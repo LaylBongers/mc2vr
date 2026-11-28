@@ -19,6 +19,7 @@
 #include "game/bloom.hpp"
 #include "game/render_shell.hpp"
 #include "game/view_context.hpp"
+#include "log.hpp"
 #include "reimpl/render/scratch_stream.hpp"
 
 namespace mc2vr::reimpl {
@@ -74,10 +75,39 @@ float rng_unit(uint32_t lo_step, uint32_t hi_step)
     return std::bit_cast<float>((((hi_step & 0xffff01ffu) | (lo_step >> 16)) >> 9) | 0x3f800000u);
 }
 
+// The parameters the last emit read (bloom_report_window), and the current
+// environment's unapplied bloom values (read at report time). Written by the
+// producer, read by the report poller: a torn read only garbles a log line.
+constexpr int kParamWords = (kBloomMotionBlurScale - kBloomRadius) / 4 + 1;  // +0x04..+0x34
+constexpr int kParams = kParamWords + 4;  // + the shell's saturation, the environment's threshold, multiplier, grain
+float g_params[kParams];
+float g_reported[kParams];
+bool g_have_params = false;
+
 } // namespace
+
+void bloom_report_window()
+{
+    if (!g_have_params) return;
+    float now[kParams];
+    std::memcpy(now, g_params, sizeof now);
+    now[kParamWords + 1] = g_EnvBloomThreshold::get();
+    now[kParamWords + 2] = g_EnvBloomMultiplier::get();
+    now[kParamWords + 3] = g_EnvBloomGrainyOpacity::get();
+    if (std::memcmp(now, g_reported, sizeof now) == 0) return;
+    std::memcpy(g_reported, now, sizeof now);
+    MC2VR_LOG("bloom: params radius %.4g | image (mix) %.4g (exposure) %.4g | adapt %.4g %.4g | adapt2 %.4g %.4g %.4g "
+              "%.4g | filter %.4g %.4g %.4g | mblur %.4g | saturation %.4g | env unused: threshold %.4g multiplier %.4g "
+              "grain %.4g",
+              now[0], now[1], now[2], now[3], now[4], now[5], now[6], now[7], now[8], now[9], now[10], now[11],
+              now[12], now[kParamWords], now[kParamWords + 1], now[kParamWords + 2], now[kParamWords + 3]);
+}
 
 void PgLtiBloom_EmitPasses(uint8_t *bloom)
 {
+    std::memcpy(g_params, bloom + kBloomRadius, kParamWords * 4);
+    g_params[kParamWords] = at<float>(g_RenderShellPtrB::get(), kRenderShellSaturation);
+    g_have_params = true;
     uint8_t *const shell = g_RenderShellPtrB::get();
     if (at<uint16_t>(shell, kRenderShellSubViewCount) > 2) {
         return;
@@ -195,12 +225,12 @@ void PgLtiBloom_EmitPasses(uint8_t *bloom)
         emit(s.end(), size, size, (uintptr_t)g_PostFxQuadTechnique::ptr(), bloom + kBloomAdaptMat);
     }
 
-    // ---- half-size pass 0x750427-0x7504dc ----
+    // ---- half-size pass 0x750427-0x7504dc: the bloom combiner (inferred, docs/bloom.md) ----
     {
         Stream s;
-        s.target(surface(bloom, kBloomDofRT), nullptr);
+        s.target(surface(bloom, kBloomCombinerRT), nullptr);
         s.viewport(0, 0, vw / 2, vh / 2);
-        emit(s.end(), vw / 2, vh / 2, (uintptr_t)g_PostFxQuadTechnique::ptr(), bloom + kBloomDofMat);
+        emit(s.end(), vw / 2, vh / 2, (uintptr_t)g_PostFxQuadTechnique::ptr(), bloom + kBloomCombinerMat);
     }
 
     // ---- composite constants 0x7504dc-0x7505f6 ----

@@ -41,7 +41,11 @@ the sqrt, as ours reconstruct it (reimpl/shaders/normal_map.hlsli). Marked
 "[normal z fixed]"; with --self the check compares the corrected original
 with itself. Likewise the PgDiff and PgFastFP originals' clamp of the direct
 light to 1 is dropped (fix_direct_clamp), marked "[direct unclamped: N]"
-with N the saturating writes stripped.
+with N the saturating writes stripped. And the bloom chain's packing is
+dropped (BLOOM_CHAIN), marked "[bloom linear]". The originals' final colour
+clamp of 30000 becomes the Xbox's 32 (fix_output_clamp, "[out 32]"), and the
+eye adaptation's output saturate is dropped (fix_output_saturate,
+"[output unsaturated]").
 Trials run as SIMD lanes (numpy, float64), with per-lane masks for
 if/else/loops/break/predication, as a GPU would.
 
@@ -244,6 +248,9 @@ class Trials:
         self.vpos = np.stack([rng.uniform(0, 2048, n), rng.uniform(0, 2048, n), np.zeros(n), np.zeros(n)], 1)
         self.vface = rng.choice([-1.0, 1.0], n)
         self.inputs = {}
+        # The bloom chain's HDR values (bloom_chain): a per-trial scale, from
+        # its own generator so the other entries' trials stay as they were.
+        self.bloom_scale = np.random.default_rng(fnv1a(b"bloom")).choice(BLOOM_SCALES, n)
 
     def waves(self, reg, count):
         """Waves (PgWaterFP*): two sets of rows [0..5], [6..11]; [3]/[9] scale
@@ -372,6 +379,8 @@ class Machine:
         self.aL = np.zeros(n, np.int64)
         self.killed = np.zeros(n, bool)
         self.active = np.ones(n, bool)
+        self.bloom_packed = frozenset()  # samplers holding bloom-chain values (bloom_chain)
+        self.bloom_pack = False          # ... packed, as the original reads them
 
     # ---- operands -------------------------------------------------------
     def fail(self, ins, what):
@@ -505,6 +514,10 @@ class Machine:
             else:
                 self.fail(ins, "sampler type %d" % stype)
             out = 0.5 + 0.5 * np.sin(x @ kk.T + phase[None, :])
+            if name in self.bloom_packed:
+                out = out * out * self.t.bloom_scale[:, None]
+                if self.bloom_pack:
+                    out = bloom_pack(out)
         sw = (stok >> 16) & 0xFF
         return out[:, SWZ[sw]] if sw != 0xE4 else out
 
@@ -732,6 +745,44 @@ def compare(a, b, trials, tol):
     return ok, worst, msgs
 
 
+# ---- the bloom chain's packing, dropped (reimpl/shaders/bloom.hlsli) -------
+# The originals pack the bloom chain's HDR values into 16-bit integer targets
+# and unpack them on reading; ours keep them linear in fp16 targets, which is
+# unpack(pack(y)) = clamp(y, 0, 11871.73). So for these entries the original reads
+# the packed samplers through its own packing and its packed output is
+# unpacked, while ours reads and writes the values themselves (marked
+# "[bloom linear]"). The mocks are HDR there: m^2 times a per-trial scale of
+# 1, 30, 3000 or 20000 (the last beyond the range, so the clamp is checked).
+# Registry symbol -> (packed samplers, packed output).
+BLOOM_CHAIN = {
+    "PgDownSampleFP2": ((), True),
+    "PgDownSampleFP3": (("diffuseMap",), True),
+    "PgBlurHFP": (("diffuseMap",), True),
+    "PgBlurVFP": (("diffuseMap",), True),
+    "PgBloomCombinerFP": (("blurMap", "blurMap2", "blurMap3", "blurMap4"), True),
+    "PgToneMappingFP": (("blurMap", "blurMap2"), False),
+}
+BLOOM_SCALES = (1.0, 30.0, 3000.0, 20000.0)
+
+
+def _f(v):
+    return float(np.float32(v))  # the originals' def constants are float32
+
+
+def bloom_pack(y):
+    """The originals' packing (PgDownSampleFP2's tail), with their float32
+    constants (1/1.85 and 1/255, to the last bit)."""
+    with np.errstate(all="ignore"):
+        return (np.clip(y, 0, 1) * _f(0.375) +
+                np.clip(y - 1, 0, _f(11957)) ** _f(1 / 1.85) * _f(1 / 255))
+
+
+def bloom_unpack(x):
+    """The originals' unpacking (every bloom reader's), with their float32
+    constants (8/3, to the last bit)."""
+    return np.clip(x, 0, _f(0.375)) * _f(8 / 3) + (np.clip(x - _f(0.375), 0, _f(0.625)) * _f(255)) ** _f(1.85)
+
+
 # ---- the originals' normal-map z, corrected (normal_map.hlsli) ------------
 NORMAL_SAMPLER = "normalMap"
 OP_MUL, OP_MAD = 5, 4
@@ -884,6 +935,54 @@ def fix_direct_clamp(words):
     return out, len(writers)
 
 
+OUTPUT_MAX_PC = {0x46EA6000: 0x42000000, 0xC6EA6000: 0xC2000000}  # +-30000.0f -> +-32.0f
+
+
+def fix_output_clamp(words):
+    """The originals clamp their final colour at 30000, ours at 32 as the Xbox
+    360 shaders do (reimpl/shaders/output.hlsli), a deliberate difference in
+    both shadings. The original is corrected in memory: every def component of
+    +-30000 becomes +-32 (the clamp's only use of the value, e.g. the water's
+    `colour - 30000 >= 0` test; a second use would show as a difference). Returns (words, components changed)."""
+    out = list(words)
+    changed = 0
+    i = 1
+    while i < len(out):
+        t = out[i]
+        op = t & 0xFFFF
+        if t == 0x0000FFFF:
+            break
+        if op == 0xFFFE:
+            i += 1 + ((t >> 16) & 0x7FFF)
+            continue
+        n = (t >> 24) & 0xF
+        if OPS.get(op) == "def":
+            for k in range(i + 2, i + 1 + n):
+                if out[k] in OUTPUT_MAX_PC:
+                    out[k] = OUTPUT_MAX_PC[out[k]]
+                    changed += 1
+        i += 1 + n
+    return out, changed
+
+
+# Entries whose original saturates its colour output and ours doesn't: the
+# eye adaptation, unclamped as on the Xbox 360 (docs/bloom.md).
+UNSATURATED_OUTPUT = {"PgAdaptiveLuminanceFP"}
+
+
+def fix_output_saturate(words):
+    """Drops the _sat of every write to a colour output. Returns (words, writes)."""
+    out = list(words)
+    n = 0
+    for ins in decode(words)[0]:
+        if ins.dst is not None and reg_type(ins.dst[0]) == R_COLOROUT and ins.dst[0] & DST_SAT:
+            out[ins.pos + 1] = ins.dst[0] & ~DST_SAT
+            n += 1
+    if n == 0:
+        raise EmuError("output saturate: no saturating colour write")
+    return out, n
+
+
 # ---- perturbation (demonstrates that differences are caught) -------------
 def negate_src(tok):
     """Toggle a source operand's negation: none <-> neg, abs <-> absneg."""
@@ -971,6 +1070,7 @@ def modern_finite(container, registry, gen, opts):
             orig, _ = fix_normal_z(words_at(container, int(off, 16)))
             if clamps_direct_light(sym):
                 orig, _ = fix_direct_clamp(orig)
+            orig, _ = fix_output_clamp(orig)
             path = os.path.join(gen, sym + ".h")
             if not os.path.exists(path):
                 raise EmuError("no generated header %s (build first)" % path)
@@ -1085,6 +1185,12 @@ def main():
             if clamps_direct_light(sym):
                 orig, stripped = fix_direct_clamp(orig)
                 note += "  [direct unclamped: %d]" % stripped
+            orig, outs = fix_output_clamp(orig)
+            if outs:
+                note += "  [out 32]"
+            if sym in UNSATURATED_OUTPUT:
+                orig, _ = fix_output_saturate(orig)
+                note += "  [output unsaturated]"
             if self_test:
                 ours = list(orig)
             else:
@@ -1108,8 +1214,18 @@ def main():
                 trials.shadow_texels = shadow_taps(orig) >= 9
                 if trials.shadow_texels:
                     note += "  [9-tap: texel shadow]"
-            ro = Machine(orig, trials, "orig " + sym).run()
-            rn = Machine(ours, trials, "ours " + sym).run()
+            mo, mn = Machine(orig, trials, "orig " + sym), Machine(ours, trials, "ours " + sym)
+            bloom = BLOOM_CHAIN.get(sym) if not self_test else None
+            if bloom:
+                mo.bloom_packed = mn.bloom_packed = frozenset(bloom[0])
+                mo.bloom_pack = True
+                note += "  [bloom linear]"
+            ro = mo.run()
+            rn = mn.run()
+            if bloom and bloom[1]:
+                for key in ro[0]:
+                    if key[0] == R_COLOROUT:
+                        ro[0][key] = bloom_unpack(ro[0][key])
         except EmuError as e:
             print("ERR %s %-26s %s" % (h, sym, e))
             errors += 1

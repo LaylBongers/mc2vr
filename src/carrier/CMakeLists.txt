@@ -19,6 +19,7 @@ add_library(mc2vr_carrier SHARED
     hooks/install.cpp
     hooks/occlusion_queries.cpp
     hooks/shader_reimpl.cpp
+    hooks/bloom_targets.cpp
     hooks/entry.cpp
     hooks/reimpl.cpp
     hooks/render_outputs.cpp
@@ -90,6 +91,16 @@ mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFPDWE.hlsl ENTRY main PROFILE ps_
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFP)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFPbl DEFINES MC2VR_WATER_BL=1)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFP_LI DEFINES MC2VR_WATER_LI=1)
+# The bloom chain, linear in fp16 targets (docs/bloom.md).
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgDownSample.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgDownSampleFP2
+           DEFINES MC2VR_DOWNSAMPLE_FIRST=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgDownSample.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgDownSampleFP3)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgBlur.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgBlurHFP)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgBlur.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgBlurVFP DEFINES MC2VR_BLUR_V=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgBloomCombinerFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgBloomCombinerFP)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgToneMappingFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgToneMappingFP)
+# The eye adaptation, unclamped as on the Xbox 360 (docs/bloom.md).
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgAdaptiveLuminanceFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgAdaptiveLuminanceFP)
 
 # Each family in its 7 light variants (reimpl/shaders/lights.hlsli), named as
 # the originals' .sho files: <suffix>:<point lights 0|1>:<spot lights 0|1>:<_li 0|1>.

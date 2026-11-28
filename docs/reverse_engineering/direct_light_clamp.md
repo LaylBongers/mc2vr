@@ -12,7 +12,7 @@ Static RE, 2026-11-16. Prompted by a third-party RE note that PC Mercenaries 2 "
 
 ## Why it matters: the frame is HDR up to the tonemap
 
-- The main colour target is fp16 ([render_target_table.md](render_target_table.md)). The receivers clamp their output only at 30000.
+- The main colour target is fp16 ([render_target_table.md](render_target_table.md)). The receivers clamp their output only at 30000 (ours at 32, as the Xbox does: [../shaders.md](../shaders.md#output-clamp)).
 - **The composite (`shader3.bin@0x24e990`, [post_chain.md](post_chain.md)) tonemaps locally:**
   - Ls = 0.8 · Y · e, with e = `imageParams.y` / (adapted luminance + 0.001);
   - Y_out = `imageParams.z` · Ls / (min(W, W^0.7, 10) + 0.7), where W is the blur target's alpha · e (a blurred luminance);
@@ -25,7 +25,7 @@ Static RE, 2026-11-16. Prompted by a third-party RE note that PC Mercenaries 2 "
   - above that, each 1/255 step is the next integer to the power 1.85, up to about 11,900;
   - in an 8-bit target nothing between 1 and 2 is representable.
 
-  This is likely what the third-party note's "packed into 16-bit integers" describes. OPEN: the encode side and the blur targets' formats ([hdr_adaptation.md](hdr_adaptation.md) has the 1×1 luminance surfaces only).
+  This is the third-party note's "packed into 16-bit integers": the targets are A16B16G16R16, filtered bilinearly in packed form. Analysis and fix: [../bloom.md](../bloom.md).
 
 ## Light magnitudes (live)
 

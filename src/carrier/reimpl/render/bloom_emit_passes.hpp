@@ -16,7 +16,7 @@
 //   - the sun/lens flares into main (FUN_0074efe0), then op 12 again;
 //   - the luminance chain 64 -> 16 -> 4 -> 1 and the eye adaptation (op 22 keeps
 //     the previous frame's result);
-//   - a half-size pass (inferred: the DOF blur image);
+//   - a half-size pass (inferred: the bloom combiner, docs/bloom.md);
 //   - the composite into the front with the auto depth (shader3.bin 0x24e990):
 //     tone mapping, adaptation, bloom, grain, grading, DOF and motion blur.
 //
@@ -38,5 +38,10 @@
 namespace mc2vr::reimpl {
 
 void PgLtiBloom_EmitPasses(uint8_t *bloom);
+
+// 10 s window report (render_dump's poller): the bloom object's parameters as
+// the last emit read them (+0x04..+0x34, and the shell's saturation), logged
+// when they change ("bloom: params"; docs/bloom.md).
+void bloom_report_window();
 
 } // namespace mc2vr::reimpl

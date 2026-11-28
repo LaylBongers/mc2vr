@@ -2,6 +2,7 @@
 // see shader_reimpl.hpp. One line per reimplemented shader.
 
 #include "hooks/shader_reimpl.hpp"
+#include "hooks/bloom_targets.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -675,6 +676,13 @@
 #include "shaders/PgTerrainMeshFP_sl_li_modern.h"
 #include "shaders/PgUnderwaterFP.h"
 #include "shaders/PgWaterFP.h"
+#include "shaders/PgDownSampleFP2.h"
+#include "shaders/PgDownSampleFP3.h"
+#include "shaders/PgBlurHFP.h"
+#include "shaders/PgBlurVFP.h"
+#include "shaders/PgBloomCombinerFP.h"
+#include "shaders/PgToneMappingFP.h"
+#include "shaders/PgAdaptiveLuminanceFP.h"
 #include "shaders/PgWaterFPDWE.h"
 #include "shaders/PgWaterFP_LI.h"
 #include "shaders/PgWaterFPbl.h"
@@ -701,6 +709,7 @@ struct Entry {
     const uint32_t *code;    // ours (the classic shading: the original's math)
     const uint32_t *modern;  // ours in the modern shading (shading=modern), or nullptr (none: `code`)
     bool adds_camera_pos = false;  // kAddsCameraPos (below)
+    bool bloom = false;            // kBloomChain (below)
     uint32_t created = 0;         // substitutions so far
     bool failed = false;          // the device refused ours
     const uint32_t *last_used = nullptr;  // what was created for it last (ours, maybe texel-scaled)
@@ -715,6 +724,11 @@ struct Entry {
 // 2026-11-16: every such draw). tools/shader_iface.py --modern allows exactly
 // this addition for exactly these entries.
 constexpr bool kAddsCameraPos = true;
+
+// The entry is a bloom-chain pass that stores its values linearly: ours only
+// while the bloom targets are fp16 (hooks/bloom_targets.hpp linear()), else
+// the original, which packs them into the game's 16-bit integer targets.
+constexpr bool kBloomChain = true;
 
 // One line per reimplemented shader; docs/shaders.md lists them.
 Entry g_entries[] = {
@@ -1065,6 +1079,15 @@ Entry g_entries[] = {
     {0x06f59bd8u, "PgWaterFP (shader3.bin@0x2571d0)", mc2vr::shaders::PgWaterFP, nullptr},
     {0x7050482eu, "PgWaterFP_LI (shader3.bin@0x25c3d0)", mc2vr::shaders::PgWaterFP_LI, nullptr},
     {0xdcf34dbdu, "PgWaterFPbl (shader3.bin@0x24fe80)", mc2vr::shaders::PgWaterFPbl, nullptr},
+    // The bloom chain, linear in fp16 targets (docs/bloom.md; hooks/bloom_targets.hpp).
+    {0x5c4e0b16u, "PgDownSampleFP2 (shader3.bin@0x1d50a0)", mc2vr::shaders::PgDownSampleFP2, nullptr, false, kBloomChain},
+    {0x8d2a7eb9u, "PgDownSampleFP3 (shader3.bin@0x1d53e0)", mc2vr::shaders::PgDownSampleFP3, nullptr, false, kBloomChain},
+    {0x677353d5u, "PgBlurHFP (shader3.bin@0x7580)", mc2vr::shaders::PgBlurHFP, nullptr, false, kBloomChain},
+    {0x513251cau, "PgBlurVFP (shader3.bin@0x80d0)", mc2vr::shaders::PgBlurVFP, nullptr, false, kBloomChain},
+    {0x17cbcd7eu, "PgBloomCombinerFP (shader3.bin@0x6ee0)", mc2vr::shaders::PgBloomCombinerFP, nullptr, false, kBloomChain},
+    {0xbdddc872u, "PgToneMappingFP (shader3.bin@0x24e990)", mc2vr::shaders::PgToneMappingFP, nullptr, false, kBloomChain},
+    // The eye adaptation without the original's clamp to 1 (docs/bloom.md).
+    {0x655fbc85u, "PgAdaptiveLuminanceFP (shader3.bin@0x2ae0)", mc2vr::shaders::PgAdaptiveLuminanceFP, nullptr},
 };
 
 uint32_t g_seen = 0, g_reported_seen = 0;  // CreatePixelShader calls
@@ -1209,6 +1232,7 @@ const uint32_t *substitute_pixel_shader(const uint32_t *original)
     const uint32_t hash = fnv1a(reinterpret_cast<const uint8_t *>(original), size);
     for (Entry &e : g_entries) {
         if (e.original != hash || e.failed) continue;
+        if (e.bloom && !bloom_targets::linear()) break;  // the game's packed bloom chain
         e.created++;
         if (e.created == 1) {
             MC2VR_LOG("shaders: %08x %s -> reimplementation%s (%u bytes; later creations counted in the window "
@@ -1228,8 +1252,9 @@ const uint32_t *on_substitute_failed(const uint32_t *original, const uint32_t *u
         if (e.last_used != used || used == nullptr) continue;
         e.failed = true;
         MC2VR_LOG("shaders: ERROR — the device refused the reimplementation of %08x %s (hr=0x%08lx); "
-                  "the original is used",
-                  e.original, e.name, (unsigned long)hr);
+                  "the original is used%s",
+                  e.original, e.name, (unsigned long)hr,
+                  e.bloom ? " — the bloom chain is now mixed (packed and linear passes); bloom will look wrong" : "");
     }
     return texel_scaled(original);
 }

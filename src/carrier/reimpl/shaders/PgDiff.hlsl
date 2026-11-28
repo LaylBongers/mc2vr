@@ -230,7 +230,7 @@ float4 main(Input i) : COLOR
     // The highlight's luminance shows through transparent parts.
     alpha = saturate(max(alpha, dot(specular, float3(0.299, 0.587, 0.114))));
 #endif
-    return float4(min(max(colour, 1e-5), 30000), alpha);
+    return float4(min(max(colour, 1e-5), kOutputMax), alpha);
 }
 #endif  // !MC2VR_SHADING_MODERN
 
@@ -368,6 +368,6 @@ float4 main(Input i) : COLOR
     // The highlight's luminance shows through transparent parts.
     alpha = saturate(max(alpha, dot(specular, kLuminance)));
 #endif
-    return float4(min(max(colour, 1e-5), 30000), alpha);
+    return float4(min(max(colour, 1e-5), kOutputMax), alpha);
 }
 #endif  // MC2VR_SHADING_MODERN

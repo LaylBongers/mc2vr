@@ -34,7 +34,7 @@ float4 main(Input i) : COLOR
     const float3 light = direct * materialData[0].rgb + materialData[2].rgb * i.tint.rgb;
     const float4 albedo = tex2D(diffuseMap, i.uvDepthFade.xy);
     const float3 colour = albedo.rgb * light * i.extinction + i.inscatter;
-    return float4(min(max(colour, 1e-5), 30000), albedo.a * i.tint.a * materialData[5].w);
+    return float4(min(max(colour, 1e-5), kOutputMax), albedo.a * i.tint.a * materialData[5].w);
 }
 #endif  // !MC2VR_SHADING_MODERN
 
@@ -62,6 +62,6 @@ float4 main(Input i) : COLOR
     const float4 albedo = tex2D(diffuseMap, i.uvDepthFade.xy);
     const float3 lit = dielectric_colour(albedo.rgb, m, direct, materialData[0].rgb, ambient, ambient, kScrubEnvStrength);
     const float3 colour = lit * i.extinction + i.inscatter;
-    return float4(min(max(colour, 1e-5), 30000), albedo.a * i.tint.a * materialData[5].w);
+    return float4(min(max(colour, 1e-5), kOutputMax), albedo.a * i.tint.a * materialData[5].w);
 }
 #endif  // MC2VR_SHADING_MODERN

@@ -48,6 +48,6 @@ float4 main(Input i) : COLOR
     const float fresnel = lerp(materialData[2].w, 1, f * ((f * f) * (f * f)));
     const float4 refracted = tex2Dproj(RefractionMap, float4(i.refraction.xy - n.xz * i.refraction.z, i.refraction.zw));
     const float3 water = lerp(refracted.rgb, surface, fresnel * 0.8);
-    const float3 colour = min(max(water * i.extinction.rgb + i.inscatter.rgb, 1e-5), 30000);
+    const float3 colour = min(max(water * i.extinction.rgb + i.inscatter.rgb, 1e-5), kOutputMax);
     return (cut >= 0) ? float4(0, 0, 0, 0) : float4(colour, 1);
 }

@@ -114,7 +114,7 @@ float4 main(Input i) : COLOR
     const float3 light = sun + local_lights(worldPos, normal) + i.ambient;
 
     const float3 colour = light * terrain_albedo(i) * i.extinction.xyz + i.inscatter.xyz;
-    return float4(min(max(colour, 1e-5), 30000), 1);
+    return float4(min(max(colour, 1e-5), kOutputMax), 1);
 }
 #endif  // !MC2VR_SHADING_MODERN
 
@@ -146,6 +146,6 @@ float4 main(Input i) : COLOR
     const float3 lit = dielectric_colour(terrain_albedo(i), m, direct, 1, i.ambient, i.ambient, kTerrainEnvStrength);
 
     const float3 colour = lit * i.extinction.xyz + i.inscatter.xyz;
-    return float4(min(max(colour, 1e-5), 30000), 1);
+    return float4(min(max(colour, 1e-5), kOutputMax), 1);
 }
 #endif  // MC2VR_SHADING_MODERN

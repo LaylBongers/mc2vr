@@ -29,7 +29,7 @@ constexpr uintptr_t kBloomLumMat = 0x18b0;         // + k * kBloomMatStride: the
 constexpr uintptr_t kBloomLum1Mat = 0x1bd0;
 constexpr uintptr_t kBloomAdaptMat = 0x1d60;
 constexpr uintptr_t kBloomCompositeMat = 0x1ef0;
-constexpr uintptr_t kBloomDofMat = 0x2080;         // the half-size pass (inferred: the DOF blur image, blurMap2)
+constexpr uintptr_t kBloomCombinerMat = 0x2080;    // the half-size pass: the bloom combiner (inferred, docs/bloom.md)
 constexpr uintptr_t kBloomMatStride = 400;
 // Film grain transform, in the composite material (written per frame).
 constexpr uintptr_t kBloomGrainOffset = 0x1f58;    // float[2] random offset
@@ -41,16 +41,31 @@ constexpr uintptr_t kBloomGrainRow1 = 0x1f80;      // float[4] (.z untouched)
 constexpr uintptr_t kBloomDownsampleRT = 0x22a0;   // [4]
 constexpr uintptr_t kBloomBlurRT = 0x22b0;         // [4] the blur pairs' temporaries
 constexpr uintptr_t kBloomAdaptRT = 0x22c4;        // the adapted luminance (this frame)
-constexpr uintptr_t kBloomDofRT = 0x22c8;          // the half-size pass's target
+constexpr uintptr_t kBloomCombinerRT = 0x22c8;     // its target, the composite's blurMap
 constexpr uintptr_t kBloomLum64RT = 0x22d4;
 constexpr uintptr_t kBloomLumRT = 0x22d8;          // [2] 16x16, 4x4
 constexpr uintptr_t kBloomLum1RT = 0x22e0;
 constexpr uintptr_t kBloomAdaptPrevRT = 0x22e4;    // the previous frame's adapted luminance (StretchRect dst)
 
+// ---- PgLtiBloom_CreateSurfaces ---------------------------------------------------------
+// Its code range: it creates the bloom surfaces with direct device CreateTexture
+// calls, the BlurH/BlurV pyramid and the combiner as A16B16G16R16 (16-bit
+// integer) render targets, the luminance chain as A16B16G16R16F
+// (docs/bloom.md, hooks/bloom_targets.hpp).
+constexpr uintptr_t kBloomCreateSurfacesBegin = 0x0074dea0;
+constexpr uintptr_t kBloomCreateSurfacesEnd = 0x0074eb21;
+
 // ---- globals ---------------------------------------------------------------------------
 // The scratch constant buffer the emitters allocate vec4 constants from:
 // base pointer and next free byte offset.
 using g_ScratchConstBase = Global<uint8_t *, 0x00ff36d0u>;
+// The current environment (0x00dcc420, blended towards the target at 0x00dccfb0
+// by FUN_004edcc0; applied into the bloom object by FUN_004eb450): its
+// authored bloom threshold and multiplier, which nothing applies, and its
+// grain opacity, which the apply step skips (static, docs/bloom.md).
+using g_EnvBloomThreshold = Global<float, 0x00dcc550u>;
+using g_EnvBloomMultiplier = Global<float, 0x00dcc554u>;
+using g_EnvBloomGrainyOpacity = Global<float, 0x00dcc580u>;
 using g_ScratchConstNext = Global<uint32_t, 0x00ff36c8u>;
 // The post-FX grain LCG state (x * 0x19660d + 0x3c6ef35f).
 using g_PostFxGrainRng = Global<uint32_t, 0x017d2f5cu>;

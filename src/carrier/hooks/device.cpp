@@ -13,6 +13,7 @@
 #include "debug/gpu_census.hpp"
 #include "debug/ps_census.hpp"
 #include "game/addresses.h"
+#include "hooks/bloom_targets.hpp"
 #include "hooks/frame_tick.hpp"
 #include "init.hpp"
 #include "log.hpp"
@@ -61,6 +62,7 @@ constexpr size_t SLOT_SetTexture = 65;
 // Pixel-shader creation: the reimplemented shaders are substituted here
 // (hooks/shader_reimpl.hpp; d3d9.h method order, SetPixelShader = 107).
 constexpr size_t SLOT_CreatePixelShader = 106;
+constexpr size_t SLOT_CreateTexture = 23;
 // IDirect3D9::CreateDevice (d3d9.h method order, cross-checked against the
 // game's observed use: RenderSystem_Init reads the adapter count through
 // IDirect3D9 vtable +0x10 = slot 4 GetAdapterCount).
@@ -79,6 +81,7 @@ safetyhook::VmHook *g_stretchrect_hook = nullptr;
 safetyhook::VmHook *g_setds_hook = nullptr;
 safetyhook::VmHook *g_settex_hook = nullptr;
 safetyhook::VmHook *g_createps_hook = nullptr;
+safetyhook::VmHook *g_createtex_hook = nullptr;
 IDirect3DDevice9 *g_device = nullptr;
 bool g_params_logged = false;
 
@@ -399,6 +402,15 @@ HRESULT __stdcall createps_hook(IDirect3DDevice9 *self, const DWORD *function, I
     return hr;
 }
 
+// The game's texture creation: the bloom chain's targets as fp16
+// (hooks/bloom_targets.hpp). The return address is the game's call site.
+HRESULT __stdcall createtex_hook(IDirect3DDevice9 *self, UINT width, UINT height, UINT levels, DWORD usage,
+                                 D3DFORMAT format, D3DPOOL pool, IDirect3DTexture9 **texture, HANDLE *shared)
+{
+    format = hooks::bloom_targets::texture_format(format, usage, width, height, __builtin_return_address(0));
+    return g_createtex_hook->stdcall<HRESULT>(self, width, height, levels, usage, format, pool, texture, shared);
+}
+
 HRESULT __stdcall setvsconstf_hook(IDirect3DDevice9 *self, UINT start, const float *data, UINT count)
 {
     g_setvsconst_calls++;
@@ -496,6 +508,7 @@ bool hook_device(IDirect3DDevice9 *device)
         {SLOT_SetDepthStencilSurface, (void *)&setds_hook, &g_setds_hook, "SetDepthStencilSurface"},
         {SLOT_SetTexture, (void *)&settex_hook, &g_settex_hook, "SetTexture"},
         {SLOT_CreatePixelShader, (void *)&createps_hook, &g_createps_hook, "CreatePixelShader"},
+        {SLOT_CreateTexture, (void *)&createtex_hook, &g_createtex_hook, "CreateTexture"},
     };
 
     for (const SlotSpec &spec : slots) {
@@ -508,6 +521,10 @@ bool hook_device(IDirect3DDevice9 *device)
         *spec.storage = new safetyhook::VmHook(std::move(*hook)); // leaked by design
         MC2VR_LOG("D3D: hooked %s (slot %u) via cloned vtable", spec.name, (unsigned)spec.slot);
     }
+
+    // Before the game creates anything: the bloom chain's target format, and
+    // with it which bloom passes are ours (hooks/bloom_targets.hpp).
+    hooks::bloom_targets::on_device(g_device);
 
     // Debug-only slots (observe + forward; each a no-op unless its tool is on).
     census_hooks::install(g_device); // debug_ps_census / debug_gpu_census / debug_gui_census / debug_camera_census

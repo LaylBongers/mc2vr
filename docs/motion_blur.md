@@ -17,4 +17,4 @@ The constants are still uploaded because the shader reads them. Everything else 
 Live (2026-11-12): verified by eye in gameplay, no smear and the rest of the post chain looking unchanged; no errors.
 
 OPEN:
-- The half-size pass (`bloom+0x22c8`, material `+0x2080`) is still emitted. It is inferred to make `blurMap2`, which DOF alone reads. Drop it once a sampler check confirms that (a GPU saving of one half-size pass).
+- The half-size pass (`bloom+0x22c8`, material `+0x2080`) is still emitted, and must be: it is the bloom combiner (inferred, [bloom.md](bloom.md)), not a DOF-only image. DOF reads a pyramid level directly.

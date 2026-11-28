@@ -197,7 +197,7 @@ float4 main(Input i) : COLOR
 
     float3 colour = surface * i.extinction.rgb + i.inscatter.rgb;
     colour = (colour - 1e-5 >= 0) ? colour : 1e-5;
-    colour = (colour - 30000 >= 0) ? 30000 : colour;
+    colour = (colour - kOutputMax >= 0) ? kOutputMax : colour;
 #if MC2VR_WATER_LI
     return float4(colour, 1);
 #else

@@ -9,6 +9,7 @@
 #define MC2VR_SHADOW_HLSLI
 
 #include "global_light.hlsli"
+#include "output.hlsli"
 
 sampler2D globalDirLightShadowMap : register(s15);  // depth atlas, POINT
 

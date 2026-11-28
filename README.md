@@ -25,7 +25,8 @@ key and its default).
 **Graphics**
 
 - Rendering fixes: working MSAA (`msaa`), anisotropic filtering (`anisotropic_filtering`),
-  correct normal maps, unclamped direct lighting, clouds clipping fixed.
+  correct normal maps, unclamped direct lighting, linear HDR bloom, eye adaptation and colour range,
+  clouds clipping fixed.
 - Improved sun shadows: stable cascades, filtering on every surface, smooth cascade transitions,
   footprint-adaptive PCF (stable thin shadows at grazing angles).
 - Higher shadow resolution (`shadow_resolution`, 2048 by default; the game's is 1024).
