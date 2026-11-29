@@ -17,8 +17,8 @@
 // the point (the cascade blend band, docs/shadows.md).
 //
 // MC2VR_SHADING_MODERN 0 | 1 (conf shading=classic|modern): 0 the originals'
-// shading; 1 the physically based one (the `_modern` symbols; at the modern
-// main below).
+// shading; 1 the physically based one, lit in linear light (linear.hlsli; the
+// `_modern` symbols; at the modern main below).
 
 #ifndef MC2VR_SHADING_MODERN
 #define MC2VR_SHADING_MODERN 0
@@ -142,9 +142,7 @@ float4 main(Input i) : COLOR
     const PbrMaterial m = natural_surface(kTerrainAlpha, normal, view);
 
     const float visibility = sun_visibility(worldPos, i.worldPosDepth.w, i.normalFade.w);
-#if MC2VR_LINEAR
-    set_linear_ambient(i.ambient);  // only the linear builds hoist it
-#endif
+    set_linear_ambient(i.ambient);
     const LocalLights direct = direct_light_pbr(worldPos, normal, view, m, visibility);
     const float3 ambient = lin(i.ambient);
     const float3 lit = dielectric_colour(lin(terrain_albedo(i)), m, direct, 1, ambient, ambient, kTerrainEnvStrength);

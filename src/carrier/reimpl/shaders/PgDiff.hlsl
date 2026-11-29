@@ -32,8 +32,9 @@
 //
 // MC2VR_SHADING_MODERN 0 | 1 (conf shading=classic|modern): 0 is the
 // originals' shading (below, `main` under !MC2VR_SHADING_MODERN); 1 a
-// physically based model in the originals' interface (the `_modern` symbols;
-// the model, the material derivation and the constants at the modern main).
+// physically based model in the originals' interface, lit in linear light
+// (linear.hlsli; the `_modern` symbols; the model, the material derivation and
+// the constants at the modern main).
 //
 // Unlike our other receivers' originals, these already take the game's 9-tap
 // sun-shadow filter: shadow.hlsli is theirs, so the math is the originals'
@@ -326,10 +327,7 @@ float4 main(Input i) : COLOR
 
     // ---- direct light ----
     // The authored ambient the direct lights are calibrated against (linear.hlsli).
-    // (Only the linear builds hoist it: it stays live through the light loops.)
-#if MC2VR_LINEAR
     set_linear_ambient(ambient_light(i, normal) * materialData[2].rgb * aoAuthored);
-#endif
     const float visibility = sun_visibility(i.worldPos, i.uvDepthFade.z, i.uvDepthFade.w);
     const float3 toSun = -globalLightData[0].xyz;
     LocalLights direct = direct_light_pbr(i.worldPos, normal, view, m, visibility);
@@ -367,7 +365,7 @@ float4 main(Input i) : COLOR
     const float3 environment = lin(ambient_light(i, reflected) * materialData[2].rgb);
     const float3 specular = direct.specular + environment * envBrdf * (kEnvStrength * ao);
 #endif
-    // The extra terms light like a direct light (calibrated in the linear builds).
+    // The extra terms light like a direct light (calibrated, linear.hlsli).
     float3 colour = diffuseAlbedo * (direct.diffuse * diffuseScale + ambient * (1 - envBrdf) * ao) +
                     diffuseAlbedo * linear_light(saturate(extra)) * diffuseScale * ao + specular;
 #if MC2VR_PGDIFF_EMIS
@@ -381,12 +379,8 @@ float4 main(Input i) : COLOR
 
 #if MC2VR_PGDIFF_SPEC
     // The highlight's luminance shows through transparent parts (as authored:
-    // measured on the re-encoded highlight in the linear builds).
-#if MC2VR_LINEAR
+    // measured on the re-encoded highlight).
     alpha = saturate(max(alpha, dot(gam(specular), kLuminance)));
-#else
-    alpha = saturate(max(alpha, dot(specular, kLuminance)));
-#endif
 #endif
     return output_colour(colour, i.extinction, i.inscatter, alpha);
 }

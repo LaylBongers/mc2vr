@@ -81,53 +81,60 @@ add_library(mc2vr_carrier SHARED
 )
 
 # Reimplemented shaders (reimpl/shaders/, docs/shaders.md): HLSL compiled at
-# build time into generated/shaders/<name>.h (cmake/hlsl.cmake).
+# build time into generated/shaders/<name>.h (cmake/hlsl.cmake). At most two
+# builds each: classic (<name>) and modern (<name>_modern, MC2VR_SHADING_MODERN=1:
+# conf shading=modern, the linear pipeline; docs/post_modern.md).
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgBillboardTreeFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgBillboardTreeFP)
-mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgBillboardTreeFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgBillboardTreeFP_linear
-           DEFINES MC2VR_SHADING_MODERN=1 MC2VR_LINEAR=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgBillboardTreeFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgBillboardTreeFP_modern
+           DEFINES MC2VR_SHADING_MODERN=1)
+# The refraction and the water: in the modern builds the scene reads re-encoded, the result decoded.
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgDiffRefract.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgDiffRefractFP)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgDiffRefract.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgDiffRefractFP_modern
+           DEFINES MC2VR_SHADING_MODERN=1)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgDiffRefract.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgDiffRefractNormFP
            DEFINES MC2VR_PGDIFF_REFRACT_NORM=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgDiffRefract.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgDiffRefractNormFP_modern
+           DEFINES MC2VR_PGDIFF_REFRACT_NORM=1 MC2VR_SHADING_MODERN=1)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgUnderwaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgUnderwaterFP)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgUnderwaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgUnderwaterFP_modern
+           DEFINES MC2VR_SHADING_MODERN=1)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFPDWE.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFPDWE)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFPDWE.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFPDWE_modern
+           DEFINES MC2VR_SHADING_MODERN=1)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFP)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFP_modern
+           DEFINES MC2VR_SHADING_MODERN=1)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFPbl DEFINES MC2VR_WATER_BL=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFPbl_modern
+           DEFINES MC2VR_WATER_BL=1 MC2VR_SHADING_MODERN=1)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFP_LI DEFINES MC2VR_WATER_LI=1)
-# The game's shaders with linear versions (shading=modern; docs/post_modern.md): the effects and
-# the luminance measure.
-mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgFXFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgFXFP_linear)
-mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgLogLuminanceFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgLogLuminanceFP_linear
-           DEFINES MC2VR_LINEAR=1)
-# ... and in the linear pipeline (shading=modern): the scene reads re-encoded, the result decoded.
-mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgUnderwaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgUnderwaterFP_linear
-           DEFINES MC2VR_LINEAR=1)
-mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFPDWE.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFPDWE_linear
-           DEFINES MC2VR_LINEAR=1)
-mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFP_linear
-           DEFINES MC2VR_LINEAR=1)
-mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFPbl_linear
-           DEFINES MC2VR_WATER_BL=1 MC2VR_LINEAR=1)
-mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFP_LI_linear
-           DEFINES MC2VR_WATER_LI=1 MC2VR_LINEAR=1)
-mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgDiffRefract.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgDiffRefractFP_linear
-           DEFINES MC2VR_LINEAR=1)
-mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgDiffRefract.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgDiffRefractNormFP_linear
-           DEFINES MC2VR_PGDIFF_REFRACT_NORM=1 MC2VR_LINEAR=1)
-# The bloom chain, linear in fp16 targets (docs/bloom.md).
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgWaterFP_LI_modern
+           DEFINES MC2VR_WATER_LI=1 MC2VR_SHADING_MODERN=1)
+# Modern only (classic keeps the game's originals): the effects, the sky dome,
+# the cloud layer's lighting and the luminance measure.
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgFXFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgFXFP_modern
+           DEFINES MC2VR_SHADING_MODERN=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgSkyFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgSkyFP_modern
+           DEFINES MC2VR_SHADING_MODERN=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgCloudRenderFP1.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgCloudRenderFP1_modern
+           DEFINES MC2VR_SHADING_MODERN=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgLogLuminanceFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgLogLuminanceFP_modern
+           DEFINES MC2VR_SHADING_MODERN=1)
+# The bloom chain, linear in fp16 targets (docs/bloom.md); the modern post
+# chain (docs/post_modern.md): the linear bloom and the tone mapping.
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgDownSample.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgDownSampleFP2
            DEFINES MC2VR_DOWNSAMPLE_FIRST=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgDownSample.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgDownSampleFP2_modern
+           DEFINES MC2VR_DOWNSAMPLE_FIRST=1 MC2VR_SHADING_MODERN=1)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgDownSample.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgDownSampleFP3)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgBlur.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgBlurHFP)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgBlur.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgBlurVFP DEFINES MC2VR_BLUR_V=1)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgBloomCombinerFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgBloomCombinerFP)
-mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgToneMappingFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgToneMappingFP)
-# The modern post chain (shading=modern; docs/post_modern.md): the linear bloom and the tone mapping.
-mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgDownSample.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgDownSampleFP2_modern
-           DEFINES MC2VR_DOWNSAMPLE_FIRST=1 MC2VR_POST_MODERN=1)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgBloomCombinerFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgBloomCombinerFP_modern
-           DEFINES MC2VR_POST_MODERN=1)
+           DEFINES MC2VR_SHADING_MODERN=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgToneMappingFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgToneMappingFP)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgToneMappingFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgToneMappingFP_modern
-           DEFINES MC2VR_POST_MODERN=1)
+           DEFINES MC2VR_SHADING_MODERN=1)
 # The eye adaptation, unclamped as on the Xbox 360 (docs/bloom.md).
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgAdaptiveLuminanceFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgAdaptiveLuminanceFP)
 
@@ -204,12 +211,11 @@ foreach(entry IN LISTS MC2VR_LIGHT_FAMILIES)
         mc2vr_hlsl(mc2vr_carrier reimpl/shaders/${source}.hlsl ENTRY main PROFILE ps_3_0
                    SYMBOL ${family}${suffix}
                    DEFINES ${features} MC2VR_POINT_LIGHTS=${point} MC2VR_SPOT_LIGHTS=${spot} MC2VR_LIGHTS_LI=${li})
-        # ... and in the modern shading (conf shading=modern): lit in linear light
-        # (reimpl/shaders/linear.hlsli), <family><suffix>_linear.
+        # ... and modern: physically based, lit in linear light (reimpl/shaders/linear.hlsli).
         mc2vr_hlsl(mc2vr_carrier reimpl/shaders/${source}.hlsl ENTRY main PROFILE ps_3_0
-                   SYMBOL ${family}${suffix}_linear
+                   SYMBOL ${family}${suffix}_modern
                    DEFINES ${features} MC2VR_POINT_LIGHTS=${point} MC2VR_SPOT_LIGHTS=${spot} MC2VR_LIGHTS_LI=${li}
-                           MC2VR_SHADING_MODERN=1 MC2VR_LINEAR=1)
+                           MC2VR_SHADING_MODERN=1)
     endforeach()
 endforeach()
 

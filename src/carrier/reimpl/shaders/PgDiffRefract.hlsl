@@ -25,7 +25,7 @@
 #if MC2VR_PGDIFF_REFRACT_NORM
 #include "normal_map.hlsli"
 #endif
-#include "linear.hlsli"  // MC2VR_LINEAR=1: the tint decoded over the linear scene
+#include "linear.hlsli"  // modern builds: the tint decoded over the linear scene
 
 float4 viewport : register(c0);       // zw = 1 / render size
 float3 cameraPos : register(c92);

@@ -4,7 +4,7 @@
 // Everything else, including the interface, is the original's.
 
 #include "shadow.hlsli"
-#include "linear.hlsli"  // MC2VR_LINEAR=1: the scene read re-encoded, the result decoded
+#include "linear.hlsli"  // modern builds: the scene read re-encoded, the atmosphere in linear light
 
 sampler2D RefractionMap : register(s0);
 sampler2D WakeNormalMap : register(s1);
@@ -49,6 +49,6 @@ float4 main(Input i) : COLOR
     const float fresnel = lerp(materialData[2].w, 1, f * ((f * f) * (f * f)));
     const float4 refracted = tex2Dproj(RefractionMap, float4(i.refraction.xy - n.xz * i.refraction.z, i.refraction.zw));
     const float3 water = lerp(scene_read(refracted.rgb), surface, fresnel * 0.8);
-    const float3 colour = min(max(water * i.extinction.rgb + i.inscatter.rgb, 1e-5), kOutputMax);
-    return (cut >= 0) ? float4(0, 0, 0, 0) : float4(lin(colour), 1);
+    const float3 colour = output_colour(lin(water), i.extinction.rgb, i.inscatter.rgb, 1).rgb;
+    return (cut >= 0) ? float4(0, 0, 0, 0) : float4(colour, 1);
 }

@@ -1,5 +1,5 @@
 // PgLogLuminanceFP (shader3.bin@0x1de430; docs/post_modern.md) — reimplementation,
-// built only for the linear pipeline (PgLogLuminanceFP_linear; conf shading=modern).
+// built only for the linear pipeline (PgLogLuminanceFP_modern; conf shading=modern).
 // The eye adaptation's first measure step: the scene's luminance (Rec. 601) as
 // .x = ln(L + 0.001) and .y = L^2.5, averaged down the 16 -> 4 -> 1 chain into
 // a geometric and a 2.5-power mean. In the linear pipeline the scene buffer

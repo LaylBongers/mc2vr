@@ -7,7 +7,7 @@
 // (bloom.hlsli); this reads them linearly. Otherwise, including the interface
 // and the original's own constants, it is the original's.
 
-// MC2VR_POST_MODERN=1 (conf shading=modern; docs/post_modern.md): the
+// MC2VR_SHADING_MODERN=1 (conf shading=modern; docs/post_modern.md): the
 // scene-linear display transform. The scene and the bloom pyramid hold linear
 // light; the bloom is mixed in at a few percent; then AgX's sigmoid maps each
 // channel to display (as the original's stretch and clip act per channel),
@@ -16,8 +16,8 @@
 // original's chain puts them, with the original's saturation gain. Highlights
 // roll off to white instead of clipping. The game's grain and grade follow.
 // The local tone mapping and the contrast stretch are gone.
-#ifndef MC2VR_POST_MODERN
-#define MC2VR_POST_MODERN 0
+#ifndef MC2VR_SHADING_MODERN
+#define MC2VR_SHADING_MODERN 0
 #endif
 
 #include "bloom.hlsli"
@@ -41,7 +41,7 @@ float4 MotionBlurConstantY : register(c5);
 float4 MotionBlurConstantW : register(c6);
 float4 MotionBlurVelocityScale : register(c7);
 
-#if MC2VR_POST_MODERN
+#if MC2VR_SHADING_MODERN
 static const float kBloomScale = 0.2;    // the mix: the environment's Amount (0.2-0.25) times this
 
 // AgX's log encoding and its sigmoid (Troy Sobotka's AgX; the analytic
@@ -152,7 +152,7 @@ float4 main(Input i) : COLOR
     const float2 focus = saturate((viewDepth - dofParams.yw) * dofParams.xz);
     const float sharp = max(filterParams.w, focus.x * focus.y);
 
-#if MC2VR_POST_MODERN
+#if MC2VR_SHADING_MODERN
     // Linear light throughout: the blurred level, the scene, the bloom mixed in
     // at a few percent of the environment's authored amount; then the display
     // transform.

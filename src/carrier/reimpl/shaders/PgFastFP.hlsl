@@ -64,9 +64,7 @@ float4 main(Input i) : COLOR
     const float3 view = normalize(cameraPos - i.worldPos);
     const PbrMaterial m = natural_surface(kFastAlpha, normal, view);
     const float visibility = sun_visibility(i.worldPos, i.uvDepthFade.z, i.uvDepthFade.w);
-#if MC2VR_LINEAR
-    set_linear_ambient(materialData[2].rgb * i.ambient);  // only the linear builds hoist it
-#endif
+    set_linear_ambient(materialData[2].rgb * i.ambient);
     const LocalLights direct = direct_light_pbr(i.worldPos, normal, view, m, visibility);
     const float3 ambient = lin(materialData[2].rgb * i.ambient);
     const float3 lit = dielectric_colour(lin(albedo.rgb), m, direct, lin(materialData[0].rgb), ambient, ambient,

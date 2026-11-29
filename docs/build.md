@@ -29,6 +29,7 @@ Reimplemented shaders are compiled at build time with Microsoft's `d3dcompiler_4
 - The driver is `tools/hlslc/` (Win32, run under Wine). It refuses Wine's built-in compiler.
 - Configuring fails with the setup command if the DLL is missing. The prefix is `MC2VR_HLSL_PREFIX`, default `<repo>/.wine`.
 - Each shader costs one Wine start (~1 s) when it is rebuilt.
+- **Two builds at most per reimplemented shader:** classic `<name>` and modern `<name>_modern` (`DEFINES MC2VR_SHADING_MODERN=1`; [shaders.md](shaders.md#modern-shading-optional)). A heavy modern variant over SM3's temp limit is retried at another optimization level (`hlslc` reports it, e.g. `compiled with O1`).
 - Guard test: `mc2vr_hlsl_test` (`tools/test/test_hlsl.cpp`). It checks that a compiled shader keeps the `if bN` bool-register branches.
 
 Not Proton's built-in `d3dcompiler_47`: that is Wine's, backed by vkd3d-shader, which maps `bool` uniforms to float registers even with `register(bN)` (a test on 2026-11-13). The game's shaders branch statically on `bool` registers (`numPointLights` in b0–b3, `if bN`), uploaded with `SetPixelShaderConstantB`.
@@ -43,7 +44,7 @@ Not Proton's built-in `d3dcompiler_47`: that is Wine's, backed by vkd3d-shader, 
 - `tools/test/test_call_shim.cpp` — the game call shim under Wine ([reimpl.md](reimpl.md#tests)).
 - `tools/test/test_game_entry.cpp` — the entry for replacements under Wine ([reimpl.md](reimpl.md#tests)).
 - `tools/test/test_hlsl.cpp` — the build-time HLSL pipeline under Wine (above).
-- `tools/shader_iface.py <shader3.bin>` — reimplemented shaders against the originals' interfaces ([shaders.md](shaders.md)).
+- `tools/shader_iface.py <shader3.bin> [--modern]` — reimplemented shaders (classic builds; `--modern`: the modern builds) against the originals' interfaces ([shaders.md](shaders.md)).
 - `tools/ps_census_families.py <ps_census.csv> <shader3.bin>` — a `debug_ps_census=all` run's shaders ranked by family. Each hash is mapped to its original name (or to our reimplementation), grouped without the light-variant suffixes, with its share of pixels and its shadow taps ([shaders.md](shaders.md)). Run the census with `shadow_resolution=1024`, so the receivers' hashes match the container.
-- `tools/shader_equiv.py <shader3.bin>` — the same, numerically: original and ours emulated on random inputs ([shaders.md](shaders.md)).
+- `tools/shader_equiv.py <shader3.bin> [--modern-finite]` — the same, numerically: original and ours emulated on random inputs (`--modern-finite`: the modern builds stay finite; [shaders.md](shaders.md)).
 - `tools/diagrams/render_pipeline.py` → `docs/render_pipeline.svg`: one frame end to end, for people (publishing), not for agents. It's ~70 KB of layout; the facts it shows are in the notes. Re-run it after notes change what it shows.

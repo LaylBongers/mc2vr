@@ -19,11 +19,12 @@
 
 namespace mc2vr::hooks::shader_reimpl {
 
-// conf `shading = classic | modern` (default modern): the shading of every
-// reimplemented family but the water. classic = the originals' math; modern
-// = the physically based `_modern` builds (MC2VR_SHADING_MODERN in
-// reimpl/shaders/). Must precede the shader creations. False if `value`
-// isn't recognized.
+// conf `shading = classic | modern` (default modern). classic = the classic
+// builds (the originals' math, with the fixes) and the game's own shaders
+// elsewhere; modern = the `_modern` builds (MC2VR_SHADING_MODERN in
+// reimpl/shaders/): the linear pipeline, while linear_pipeline(), else as
+// classic. Must precede the shader creations. False if `value` isn't
+// recognized.
 bool set_shading(const char *value);
 
 
@@ -45,8 +46,8 @@ void on_created(const uint32_t *used, const void *object);
 // Our reimplementation's registry name for a created shader object, or
 // nullptr (an original, or unknown).
 const char *name_of(const void *object);
-// The object was created from one of the linear pipeline's builds (it writes
-// linear light; hooks/linear_scene.hpp gives it no twin).
+// The object was created from a modern build drawing linear light (every
+// modern build but the post chain's; hooks/linear_scene.hpp gives it no twin).
 bool is_linear(const void *object);
 // conf shading=modern with the fp16 bloom targets: the linear pipeline
 // (docs/post_modern.md).

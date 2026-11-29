@@ -3,9 +3,10 @@
 originals (docs/shaders.md). shader_iface.py checks the interface; this
 checks the math.
 
-For each registry entry (src/carrier/hooks/shader_reimpl.cpp), emulates the
-ORIGINAL (container at the registry's offset) and OURS (generated header) as
-ps_3_0 on N random trials and compares the outputs (oC0..oC3, oDepth):
+For each registry row with a classic build (src/carrier/hooks/shader_reimpl.cpp),
+emulates the ORIGINAL (container at the registry's offset) and OURS (the
+classic build's generated header) as ps_3_0 on N random trials and compares
+the outputs (oC0..oC3, oDepth):
 |a-b| <= tol * max(1, |a|, |b|), both NaN equal, same-signed infinities equal.
 
 Per trial, identical for both shaders:
@@ -61,8 +62,9 @@ Usage: shader_equiv.py <container shader3.bin> [registry.cpp] [generated dir]
                                 is caught: neg = negate src0 of the last
                                 instruction writing oC0; def[:K] = add 0.01 to
                                 the K-th (default first) def constant
-           [--modern-finite]    instead, for the entries with a modern shading
-                                (the registry's second symbol, <name>_modern):
+           [--modern-finite]    instead, for the rows with a modern build
+                                (the registry's second symbol, <name>_modern;
+                                shading=modern, the linear pipeline):
                                 emulate the original and the modern one on the
                                 same trials and report the fraction of trials
                                 where the original's outputs are all finite but
@@ -89,7 +91,6 @@ trial), 2 on usage/emulation errors.
 """
 
 import os
-import re
 import struct
 import sys
 import time
@@ -98,7 +99,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from shader_iface import ROOT, fnv1a, linear_entries, load_generated, modern_entries, parse_ctab, reg_type, words_at  # noqa: E402
+from shader_iface import ROOT, classic_entries, fnv1a, load_generated, modern_entries, parse_ctab, reg_type, words_at  # noqa: E402
 from shader_disasm import OPS  # noqa: E402
 
 SHADOW_SAMPLER = "globalDirLightShadowMap"
@@ -1053,12 +1054,12 @@ def all_finite(result):
     return ok | killed
 
 
-def modern_finite(container, registry, gen, opts, linear=False):
+def modern_finite(container, registry, gen, opts):
     """--modern-finite: see the docstring."""
-    # --linear-finite: the linear pipeline's builds; their output (linear light)
-    # is re-encoded (^1/2.2) for the luminance ratio against the original.
-    source = linear_entries if linear else modern_entries
-    entries = [(h, off, sym) for h, off, sym, _cam in source(registry)]
+    # (hash, offset, modern symbol, re-encode?): a modern build's output is
+    # linear light, re-encoded (^1/2.2) for the luminance ratio against the
+    # original, but the post chain's (kPostChain), compared as it is.
+    entries = [(h, off, sym, not post) for h, off, sym, _cam, post in modern_entries(registry)]
     if opts["--only"]:
         entries = [e for e in entries if opts["--only"] in (e[0], e[2], e[2][:-len("_modern")])]
     if not entries:
@@ -1068,7 +1069,7 @@ def modern_finite(container, registry, gen, opts, linear=False):
     bad = errors = degenerate = 0
     families = {}
     t0 = time.time()
-    for idx, (h, off, sym) in enumerate(entries):
+    for idx, (h, off, sym, encode) in enumerate(entries):
         try:
             orig, _ = fix_normal_z(words_at(container, int(off, 16)))
             if clamps_direct_light(sym):
@@ -1100,14 +1101,14 @@ def modern_finite(container, registry, gen, opts, linear=False):
         lost = fo & ~fn
         key = (R_COLOROUT, 0)
         co, cn = lo_run[0][key][:, :3], ln_run[0][key][:, :3]
-        if linear:
+        if encode:
             with np.errstate(all="ignore"):
                 cn = np.abs(cn) ** (1 / 2.2)
         lo, ln = co @ LUMA, cn @ LUMA
         both = all_finite(lo_run) & all_finite(ln_run) & ~(lo_run[2] | ln_run[2]) & \
             (co.max(1) < 30000) & (cn.max(1) < 30000)
         ratio = ln[both].mean() / lo[both].mean() if both.any() else float("nan")
-        family = sym[:-len("_linear" if linear else "_modern")]
+        family = sym[:-len("_modern")]
         for suf in LIGHT_SUFFIXES:
             if family.endswith(suf):
                 family = family[:-len(suf)]
@@ -1140,7 +1141,7 @@ def main():
     opts = {"--trials": "1000", "--seed": "1", "--tol": "1e-4", "--only": None, "--perturb": None, "--shadow": None,
             "--derivs": None}
     self_test = False
-    finite = linear_finite = False
+    finite = False
     pos = []
     k = 0
     while k < len(argv):
@@ -1156,8 +1157,6 @@ def main():
             self_test = True
         elif a == "--modern-finite":
             finite = True
-        elif a == "--linear-finite":
-            finite = linear_finite = True
         elif a.startswith("-"):
             print(__doc__)
             return 2
@@ -1173,9 +1172,8 @@ def main():
     registry = pos[1] if len(pos) > 1 else os.path.join(ROOT, "src/carrier/hooks/shader_reimpl.cpp")
     gen = pos[2] if len(pos) > 2 else os.path.join(ROOT, "build/win32/generated/shaders")
     if finite:
-        return modern_finite(container, registry, gen, opts, linear_finite)
-    entries = [e for e in re.findall(r'\{0x([0-9a-f]{8})u, "[^"]*\(shader3\.bin@(0x[0-9a-f]+)\)", mc2vr::shaders::(\w+)',
-                                     open(registry).read()) if not e[2].endswith("_linear")]
+        return modern_finite(container, registry, gen, opts)
+    entries = classic_entries(registry)
     if opts["--only"]:
         entries = [e for e in entries if opts["--only"] in (e[0], e[2])]
     if not entries:

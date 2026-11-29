@@ -2,8 +2,8 @@
 // step 2).
 //
 // In the linear pipeline the scene buffer (the render shell's +0x3e90, the
-// game's main colour surface) holds linear light. Our receivers have linear
-// builds (hooks/shader_reimpl.hpp). The game's other shaders drawing into it
+// game's main colour surface) holds linear light. Our receivers' modern
+// builds write it (hooks/shader_reimpl.hpp). The game's other shaders drawing into it
 // (the sky, clouds, blob shadows, flares, in-world Scaleform and whatever a
 // census didn't catch) write the authored, gamma-space colour. While RT0 is
 // the scene buffer, each of them is bound as a twin instead: the same
@@ -11,9 +11,8 @@
 // writes go to a spare temp and a short tail decodes it). That is exact for
 // opaque, multiply and additive output, and the linear-light equivalent for
 // alpha blending. Premultiplied output can't be decoded so (the alpha would
-// be decoded with it), so those shaders have explicit linear builds (the
-// effects, PgFXFP); so do the shaders that read the scene copy (water,
-// refraction).
+// be decoded with it), so those shaders have modern builds (the effects,
+// PgFXFP); so do the shaders that read the scene copy (water, refraction).
 //
 // The game's state caches see only its own objects: the twin is bound
 // underneath, at the device, and rebound when RT0 moves on or off the scene

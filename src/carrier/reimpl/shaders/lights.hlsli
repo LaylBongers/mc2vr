@@ -228,7 +228,7 @@ float3 fresnel_schlick_f90(float3 f0, float f90, float cosine)
 void add_pbr_light(inout LocalLights sum, float3 radiance, float3 toLight, float3 normal, float3 view,
                    PbrMaterial m)
 {
-    radiance = linear_light(radiance);  // the linear builds' calibrated intensity (linear.hlsli)
+    radiance = linear_light(radiance);  // the modern builds' calibrated intensity (linear.hlsli)
     const float ndl = saturate(dot(normal, toLight));
     const float3 h = view + toLight;
     const float3 halfway = h * rsqrt(max(dot(h, h), 1e-12));

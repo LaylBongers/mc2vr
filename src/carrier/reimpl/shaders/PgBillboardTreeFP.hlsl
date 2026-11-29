@@ -71,9 +71,7 @@ float4 main(Input i) : COLOR
     const float3 view = normalize(cameraPos - i.worldPos);
     const PbrMaterial m = natural_surface(kTreeAlpha, normal, view);
     const float visibility = sun_visibility(i.worldPos, i.view1.w, i.inscatter.w);
-#if MC2VR_LINEAR
-    set_linear_ambient(ambient_cube(normal) * materialData[2].rgb);  // only the linear builds hoist it
-#endif
+    set_linear_ambient(ambient_cube(normal) * materialData[2].rgb);
     const LocalLights direct = direct_light_pbr(i.worldPos, normal, view, m, visibility);
     const float3 ambient = lin(ambient_cube(normal) * materialData[2].rgb);
     const float3 environment = lin(ambient_cube(reflect(-view, normal)) * materialData[2].rgb);

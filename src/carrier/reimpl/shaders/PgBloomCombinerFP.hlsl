@@ -6,8 +6,8 @@
 // and packs its result (bloom.hlsli); this reads and stores them linearly.
 // Otherwise, including the interface, it is the original's.
 
-#ifndef MC2VR_POST_MODERN
-#define MC2VR_POST_MODERN 0  // conf shading=modern (docs/post_modern.md): linear, broader weights
+#ifndef MC2VR_SHADING_MODERN
+#define MC2VR_SHADING_MODERN 0  // conf shading=modern (docs/post_modern.md): linear, broader weights
 #endif
 
 #include "bloom.hlsli"
@@ -19,7 +19,7 @@ sampler2D blurMap4 : register(s3);
 
 float4 main(float2 uv : TEXCOORD0) : COLOR
 {
-#if MC2VR_POST_MODERN
+#if MC2VR_SHADING_MODERN
     // Linear, and weighted towards the wider levels for a broad, soft glow
     // (calibration; sum 1, so the mix stays energy-conserving).
     const float3 bloom = 0.35 * bloom_read(blurMap, uv).rgb + 0.3 * bloom_read(blurMap2, uv).rgb +

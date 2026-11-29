@@ -25,7 +25,7 @@ LocalLights direct_light_pbr(float3 worldPos, float3 normal, float3 view, PbrMat
 {
     LocalLights direct = local_lights_pbr(worldPos, normal, view, m);
     add_pbr_light(direct, visibility * globalLightData[1].rgb, -globalLightData[0].xyz, normal, view, m);
-    direct.specular *= specular_share(globalLightData[1].rgb);  // the linear builds (linear.hlsli)
+    direct.specular *= specular_share(globalLightData[1].rgb);  // the modern builds (linear.hlsli)
     return direct;
 }
 

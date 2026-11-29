@@ -16,7 +16,7 @@
 //                   fade and an opaque, unmasked output.
 
 #include "shadow.hlsli"
-#include "linear.hlsli"  // MC2VR_LINEAR=1: the scene read re-encoded, the result decoded
+#include "linear.hlsli"  // modern builds: the scene read re-encoded, the atmosphere in linear light
 
 #ifndef MC2VR_WATER_BL
 #define MC2VR_WATER_BL 0
@@ -183,7 +183,8 @@ float4 main(Input i) : COLOR
     const float f = 1 - max(dot(n, r), 0);
     const float fresnel = (1 - materialData[2].w) * (f * ((f * f) * (f * f))) + materialData[2].w;
 
-    const float3 screenRefraction = scene_read(tex2D(RefractionMap, screenUv).rgb);
+    const float3 sceneBehind = tex2D(RefractionMap, screenUv).rgb;  // as stored: linear light in the modern builds
+    const float3 screenRefraction = scene_read(sceneBehind);
     const float3 refracted = (-refractInFront >= 0) ? scene_read(tex2D(RefractionMap, refractUv).rgb) : screenRefraction;
     const float3 body = (-(depthColour.w - 1 >= 0 ? 0 : 1) >= 0) ? litDepth : lerp(refracted, litDepth, depthColour.w);
     float3 surface = lerp(body, tex2D(ReflectionMap, refractUv).rgb, fresnel * materialData[5].x);
@@ -196,14 +197,15 @@ float4 main(Input i) : COLOR
     const float3 foamColour = foamTex.rgb * (sunDiffuse + i.ambient.rgb);
     surface = (foam * foam > 0) ? lerp(surface, foamColour, foam * foamTex.w * 0.85) : surface;
 
-    float3 colour = surface * i.extinction.rgb + i.inscatter.rgb;
-    colour = (colour - 1e-5 >= 0) ? colour : 1e-5;
-    colour = (colour - kOutputMax >= 0) ? kOutputMax : colour;
+    // The atmosphere and the output clamp: the surface is decoded and fogged as
+    // the receivers are (linear.hlsli), the rest above stays authored.
+    float3 colour = output_colour(lin(surface), i.extinction.rgb, i.inscatter.rgb, 1).rgb;
 #if MC2VR_WATER_LI
-    return float4(lin(colour), 1);
+    return float4(colour, 1);
 #else
-    // Fade to the plain scene at the shoreline.
-    colour = lerp(colour, screenRefraction, clamp01(1 - shoreDepth * 0.95));
-    return float4((-mask >= 0) ? 0 : lin(colour), mask);
+    // Fade to the plain scene at the shoreline: a coverage fade, so in the
+    // modern builds it blends linear light, towards the scene as stored.
+    colour = lerp(colour, sceneBehind, clamp01(1 - shoreDepth * 0.95));
+    return float4((-mask >= 0) ? 0 : colour, mask);
 #endif
 }

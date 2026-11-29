@@ -12,8 +12,8 @@
 #ifndef MC2VR_DOWNSAMPLE_FIRST
 #define MC2VR_DOWNSAMPLE_FIRST 0
 #endif
-#ifndef MC2VR_POST_MODERN
-#define MC2VR_POST_MODERN 0  // conf shading=modern (docs/post_modern.md): FP2 without the ^2.5 curve
+#ifndef MC2VR_SHADING_MODERN
+#define MC2VR_SHADING_MODERN 0  // conf shading=modern (docs/post_modern.md): FP2 without the ^2.5 curve
 #endif
 
 #include "bloom.hlsli"
@@ -30,7 +30,7 @@ float4 tap(float2 uv)
 #endif
 }
 
-#if MC2VR_DOWNSAMPLE_FIRST && MC2VR_POST_MODERN
+#if MC2VR_DOWNSAMPLE_FIRST && MC2VR_SHADING_MODERN
 // shading=modern: the scene is linear light, and single-pixel specular spikes
 // (up to the output clamp, 32^2.2) would dominate a plain average: blocky
 // blotches at bloom resolution and a haze over everything. The first
@@ -49,7 +49,7 @@ float4 karis_tap(float2 uv, inout float weight)
 float4 main(float2 uv : TEXCOORD0) : COLOR
 {
     const float2 h = 0.5 * viewport.zw;
-#if MC2VR_DOWNSAMPLE_FIRST && MC2VR_POST_MODERN
+#if MC2VR_DOWNSAMPLE_FIRST && MC2VR_SHADING_MODERN
     float weight = 0;
     const float4 sum = karis_tap(uv + float2(-h.x, -h.y), weight) + karis_tap(uv + float2(h.x, -h.y), weight) +
                        karis_tap(uv + float2(-h.x, h.y), weight) + karis_tap(uv + float2(h.x, h.y), weight);
