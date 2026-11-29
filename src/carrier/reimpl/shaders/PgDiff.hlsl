@@ -271,7 +271,8 @@ float4 main(Input i) : COLOR
 //                the lighting underneath is modern.
 //   Refl:  the same with the original's constant weight materialData[5].x.
 //   The cube is read near-sharp, as the originals do: the mip follows GGX
-//   alpha (not its square root), capped at kReflectionMipMax. A blur by
+//   alpha (not its square root; the filtered lobe's, as every specular
+//   term: specular_aa_alpha, modern.hlsli), capped at kReflectionMipMax. A blur by
 //   sqrt(alpha) * 6 (~mip 3 on glossy paint) made the reflections look weak
 //   (live, 2026-11-15).
 //
@@ -306,13 +307,16 @@ float4 main(Input i) : COLOR
 #if MC2VR_PGDIFF_SPEC
     const float3 specMap = lin(tex2D(specularMap, uv).rgb);
     const float3 tint = saturate(specMap * lin(materialData[1].rgb));
-    m.alpha = clamp(sqrt(2 / (max(materialData[5].z, 0) + 2)), kAlphaMin, 1);
+    const float lobeAlpha = clamp(sqrt(2 / (max(materialData[5].z, 0) + 2)), kAlphaMin, 1);
     m.f0 = kDielectricF0 + tint * kSpecF0Scale;
 #else
-    m.alpha = kNoSpecAlpha;
+    const float lobeAlpha = kNoSpecAlpha;
     m.f0 = kDielectricF0;
 #endif
-    m.roughness = sqrt(m.alpha);
+    // The lobe filtered by the normal's variance (modern.hlsli; here, at the
+    // top level: the shadow lookup below branches); Burley keeps the material's.
+    m.alpha = specular_aa_alpha(lobeAlpha, normal);
+    m.roughness = sqrt(lobeAlpha);
     m.ndv = abs(dot(normal, view)) + 1e-5;
     m.specular = 1;
 #if MC2VR_PGDIFF_SPEC
@@ -348,7 +352,7 @@ float4 main(Input i) : COLOR
 #endif
 
     // ---- ambient and environment ----
-    const float3 envBrdf = env_brdf_approx(m.f0, m.roughness, m.ndv, m.f90) * m.specular;
+    const float3 envBrdf = env_brdf_approx(m.f0, sqrt(m.alpha), m.ndv, m.f90) * m.specular;  // the filtered lobe
     const float3 reflected = reflect(-view, normal);
     const float3 ambient = lin(ambient_light(i, normal) * materialData[2].rgb);
 #if MC2VR_PGDIFF_METAL || MC2VR_PGDIFF_REFL

@@ -201,8 +201,10 @@ float3 local_lights(float3 worldPos, float3 normal)
 // The surface as the BRDF sees it.
 struct PbrMaterial {
     float3 f0;         // specular reflectance at normal incidence
-    float alpha;       // GGX alpha (= roughness²)
-    float roughness;   // perceptual roughness (sqrt(alpha))
+    float alpha;       // the specular lobe's GGX alpha (the material's, widened by
+                       // specular_aa_alpha in the modern builds)
+    float roughness;   // the material's perceptual roughness (sqrt of its unfiltered
+                       // alpha): Burley's
     float ndv;         // |N.V| (+ epsilon): the view side, shared by all lights
     float specular;    // the specular's weight (1; 0 = diffuse only)
     float f90;         // the reflectance at grazing (1; lower for low-reflectance natural surfaces)

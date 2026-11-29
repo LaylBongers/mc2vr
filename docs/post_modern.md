@@ -98,7 +98,7 @@ So every effect, the flames included, takes the environment's sun colour. The Xb
 - **Live, 2026-11-28 (second run):** still "significantly washed out". The screenshots show sunlit foliage and sand gone grey-white (desaturated), with deep shadows.
   - **Cause:** in an emulated full-sun `PgFastFP` (warm sun, bluish ambient, no fog), the linear build matched modern except in the darkest channel (0.441 against 0.378). The calibration (c + a)^2.2 − a^2.2 was also applied to the **specular**, which has no authored gamma-space sum: it roughly doubled the sun's specular (2.99 against its decoded 1.49). Over the decoded, darker albedos (0.48 → 0.2), that uncoloured veil lifts the dark channels: desaturation.
   - **Fix:** `direct_light_pbr` scales the summed specular by the sun's ratio sun^2.2 / ((sun + a)^2.2 − a^2.2) (`specular_share`, linear.hlsli). That's exact for the sun; the local lights' specular takes the same ratio (approximate). A per-light split ran the eight-light variants out of SM3's 32 temps. The dark channel is now 0.405 against modern's 0.378; the rest is the linear sum of the uncoloured specular and environment terms.
-  - **The temp limit:** `tools/hlslc` retries a compile that fails only on X4505 with other schedulings (O3 + prefer flow control, O1, …) and reports the one used. `PgDiffSpecSSSNormAmbOcc(Rim)FP_pl_sl_li_modern` and `PgDiffSpecAmbOccRimFP_pl_sl_modern` compile at O1.
+  - **The temp limit:** `tools/hlslc` retries a compile that fails only on X4505 with other schedulings (O3 + prefer flow control, O1, …) and reports the one used. Which variants compile at O1: [below](#geometric-specular-anti-aliasing-implemented-2026-11-30-not-yet-seen-live).
   - Live (third run, 2026-11-28): looking towards the sun is still "extremely desaturated, trees end up grey"; looking away is better. The view dependence points at the terms that grow towards the light: the Fresnel-weighted specular and environment reflection (the ambient cube as environment), and the atmosphere's inscatter, which is still applied in the authored gamma space. All of them then go through the game's contrast stretch (×2–2.5 around ~0.2), which amplifies any lift in the dark channels.
   - **Verdict:** further look tuning is deferred until the pipeline is complete. What remains are seams between the linear parts and the game's gamma-authored stages (the stretch, the atmosphere, the calibration, the ambient-cube environment), and constants tuned at those seams would need redoing once they're gone.
 - **Log:** `shaders: the linear pipeline (shading=modern): N modern builds`, `… -> reimplementation, modern` per shader, and the `linear:` window line (scene binds, twinned binds, twins, refusals).
@@ -190,6 +190,32 @@ Every atmosphere in the scene buffer now follows the receivers' rule (`atmospher
   - The sky crossfade does the same over terrain that's already hazed towards the sky colour: a darker band before the horizon.
   - An energy-conserving form (s × T' + (1 − T') × F, with F = inscatter / (1 − T)) can't keep both endpoints exact. It's a decision for every user of `atmosphere()` at once. Look for the band live first.
 - **OPEN:** `PgSkyFP_modern` replaces the shader in every target. The census saw it only in the scene buffer, but a water-reflection view drawing it would now get linear light. The receivers' modern builds have the same exposure.
+
+## Geometric specular anti-aliasing (implemented 2026-11-30; not yet seen live)
+
+Glossy GGX lobes (α down to 0.03) on normal-mapped, curved or distant surfaces alias: the normal varies faster than a pixel resolves, so highlights shimmer and leave single-pixel fireflies (the source of the bloom blotches the Karis average masks, worst under head motion in VR).
+- **What:** every modern family with a GGX lobe (all PgDiff modern builds, terrain, PgFastFP, PgScrubLightFP, billboard trees, decals) widens its lobe's α by the screen-space variance of the final shading normal (`specular_aa_alpha`, `modern.hlsli`):
+  - kernel² = min(2σ² (|ddx N|² + |ddy N|²), κ), α' = √saturate(α² + kernel²).
+  - σ² = 0.25, κ = 0.18: the published constants (Tokuyoshi & Kaplanyan 2019, "Improved Geometric Specular Antialiasing", JCGT 8(3); after Kaplanyan et al. 2016, "Stable Specular Highlights"). No look knobs.
+- **Where α' goes:** the lobe only. `PbrMaterial.alpha` is α' (direct specular from the sun and every local light), the environment fit takes √α', the Metal/Refl reflection mip α' × 6 (still capped at 1). `PbrMaterial.roughness` stays the material's √α, Burley's (diffuse filtering isn't the aliasing source).
+- **Derivatives:** taken in the material setup (`dielectric()`, PgDiff's main), before `sun_visibility`'s `[branch]`. In the assembly: `PgDiffSpecSSSNormAmbOccRimFP_pl_sl_li_modern` has `dsx/dsy` of the mapped normal before the first branch; in `PgTerrainMeshFP_pl_sl_li_modern` fxc schedules them after the shadow band's `endif`, still at nesting depth 0 (defined).
+- **Cost:** two gradients, two dot products, a sqrt. All 702 builds compile; at O1 (temp limit at O3): `PgDiffSpecSSSNormAmbOcc(Rim)FP_pl_sl_li_modern`, `PgDiffSpecSSSNormAmbOccRimFP_pl_li_modern` (`PgDiffSpecAmbOccRimFP_pl_sl_modern` is back at O3).
+- **Checks:**
+  - classic: all 351 headers byte-identical to the pre-change build; `shader_equiv.py --shadow lit` 0 of 351, `shader_iface.py --shadow-band` 0 of 351;
+  - modern with derivatives 0 (`shader_equiv`'s machine, `DERIVS_ZERO`), against the pre-change builds: 351 of 351 equal (worst 1.1e-9 relative); with the affine mock, the 337 GGX builds differ (the 14 others are byte-identical);
+  - `shader_iface.py --modern` 0 of 351 outside the interfaces; `--modern-finite` (with and without `--derivs zero`): 0 on plausible lights, 773 on random light constants as before; family luminance ratios within 0.3%.
+- **Numbers** (the BRDF in numpy, view and sun 30° either side of N, |ddx N| = |ddy N| = θ):
+
+  | θ / px | α' (α 0.03) | peak | half-width | lobe albedo | α' (α 0.8) |
+  |---|---|---|---|---|---|
+  | 0 | 0.030 | 12.8 | 2.2° | 0.040 | 0.800 |
+  | 0.03 | 0.042 | 6.4 | 3.1° | 0.040 | 0.801 |
+  | 0.1 | 0.104 | 1.06 | 7.8° | 0.040 | 0.806 |
+  | 0.3 | 0.301 | 0.125 | 23° | 0.035 | 0.854 |
+  | ≥ 0.42 (κ) | 0.425 | 0.062 | 33° | 0.031 | 0.906 |
+
+  The glossy peak falls and the lobe widens at near-constant energy (the drop at large α' is single-scatter GGX's own loss). A box-pixel average of the unfiltered lobe gives a higher peak than α' at θ 0.03–0.3 (9.7, 2.8, 0.39): the published σ² is conservative, trading some sharpness for stability.
+- **OPEN, live:** shimmer and fireflies on glossy normal-mapped PgDiff (vehicles, panels) under head motion; whether close-up glossy highlights look softer; terrain/vegetation should look unchanged.
 
 ## OPEN
 

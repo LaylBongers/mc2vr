@@ -29,12 +29,37 @@ LocalLights direct_light_pbr(float3 worldPos, float3 normal, float3 view, PbrMat
     return direct;
 }
 
+// Geometric specular anti-aliasing (docs/post_modern.md): the GGX alpha
+// widened by the screen-space variance of the shading normal, so a lobe
+// narrower than the normal's spread over a pixel no longer aliases
+// (Kaplanyan, Hill, Patney, Lefohn 2016, "Stable Specular Highlights";
+// Tokuyoshi, Kaplanyan 2019, "Improved Geometric Specular Antialiasing",
+// whose listing gives the constants):
+//   kernel² = min(2 sigma² (|ddx N|² + |ddy N|²), kappa)
+//   alpha'  = sqrt(saturate(alpha² + kernel²))
+// The lobe's alpha only: the direct specular, the environment fit and the
+// reflection mip all read it; Burley keeps the material's roughness.
+// `normal` is the final shading normal; call at the top level, before any
+// dynamic branch (SM3 gradients are undefined inside one). Zero
+// derivatives give alpha back.
+static const float kSpecAaVariance = 0.25;   // sigma²: the pixel filter's screen-space variance
+static const float kSpecAaThreshold = 0.18;  // kappa: the kernel roughness² clamp
+
+float specular_aa_alpha(float alpha, float3 normal)
+{
+    const float3 du = ddx(normal);
+    const float3 dv = ddy(normal);
+    const float kernel2 = min(2 * kSpecAaVariance * (dot(du, du) + dot(dv, dv)), kSpecAaThreshold);
+    return sqrt(saturate(alpha * alpha + kernel2));
+}
+
 // A plain dielectric (F0 = kDielectricF0) of GGX alpha `alpha`, seen along
-// `view` (unit, towards the camera).
+// `view` (unit, towards the camera); the lobe filtered by the normal's
+// variance (specular_aa_alpha: call at the top level).
 PbrMaterial dielectric(float alpha, float3 normal, float3 view)
 {
     PbrMaterial m;
-    m.alpha = alpha;
+    m.alpha = specular_aa_alpha(alpha, normal);
     m.f0 = kDielectricF0;
     m.roughness = sqrt(alpha);
     m.ndv = abs(dot(normal, view)) + 1e-5;
@@ -73,7 +98,7 @@ PbrMaterial natural_surface(float alpha, float3 normal, float3 view)
 float3 dielectric_colour(float3 albedo, PbrMaterial m, LocalLights direct, float3 diffuseScale, float3 ambient,
                          float3 environment, float envStrength)
 {
-    const float3 envBrdf = env_brdf_approx(m.f0, m.roughness, m.ndv, m.f90) * m.specular;
+    const float3 envBrdf = env_brdf_approx(m.f0, sqrt(m.alpha), m.ndv, m.f90) * m.specular;  // the filtered lobe
     return albedo * (direct.diffuse * diffuseScale + ambient * (1 - envBrdf)) + direct.specular +
            environment * envBrdf * envStrength;
 }

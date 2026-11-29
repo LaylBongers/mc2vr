@@ -113,6 +113,7 @@ The descriptions below are of the receivers' material model. Classic is the fait
   - Tint = specular map × `materialData[1]`. Dielectric F0 = 0.04 + tint · `kSpecF0Scale` (0.25).
   - **Every surface is a dielectric with its full albedo.** The game's "Metal" is an environment-mapped reflective material (car paint, glass, panels), not bare metal. A first version derived metalness from the specular map's luminance, and coloured car paint washed out to grey with pink splotches (live, 2026-11-15). It was removed.
   - **Families without Spec:** F0 = 0.04, α = 0.6.
+  - **Specular anti-aliasing:** every GGX lobe (direct, environment, reflection mip) takes α widened by the shading normal's screen-space variance (Tokuyoshi & Kaplanyan 2019; Burley keeps α): [post_modern.md](post_modern.md#geometric-specular-anti-aliasing-implemented-2026-11-30-not-yet-seen-live).
 - **Ambient and environment:**
   - **Diffuse ambient** (ambient cube or vertex ambient): × (1 − EnvBRDF) × AO.
   - **Specular ambient:** the ambient cube along R (Norm families) or the vertex ambient, weighted by Karis's `EnvBRDFApprox` × `kEnvStrength` (1.0) × AO.
