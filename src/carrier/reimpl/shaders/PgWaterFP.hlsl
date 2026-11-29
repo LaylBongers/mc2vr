@@ -16,6 +16,7 @@
 //                   fade and an opaque, unmasked output.
 
 #include "shadow.hlsli"
+#include "linear.hlsli"  // MC2VR_LINEAR=1: the scene read re-encoded, the result decoded
 
 #ifndef MC2VR_WATER_BL
 #define MC2VR_WATER_BL 0
@@ -182,8 +183,8 @@ float4 main(Input i) : COLOR
     const float f = 1 - max(dot(n, r), 0);
     const float fresnel = (1 - materialData[2].w) * (f * ((f * f) * (f * f))) + materialData[2].w;
 
-    const float3 screenRefraction = tex2D(RefractionMap, screenUv).rgb;
-    const float3 refracted = (-refractInFront >= 0) ? tex2D(RefractionMap, refractUv).rgb : screenRefraction;
+    const float3 screenRefraction = scene_read(tex2D(RefractionMap, screenUv).rgb);
+    const float3 refracted = (-refractInFront >= 0) ? scene_read(tex2D(RefractionMap, refractUv).rgb) : screenRefraction;
     const float3 body = (-(depthColour.w - 1 >= 0 ? 0 : 1) >= 0) ? litDepth : lerp(refracted, litDepth, depthColour.w);
     float3 surface = lerp(body, tex2D(ReflectionMap, refractUv).rgb, fresnel * materialData[5].x);
 
@@ -199,10 +200,10 @@ float4 main(Input i) : COLOR
     colour = (colour - 1e-5 >= 0) ? colour : 1e-5;
     colour = (colour - kOutputMax >= 0) ? kOutputMax : colour;
 #if MC2VR_WATER_LI
-    return float4(colour, 1);
+    return float4(lin(colour), 1);
 #else
     // Fade to the plain scene at the shoreline.
     colour = lerp(colour, screenRefraction, clamp01(1 - shoreDepth * 0.95));
-    return float4((-mask >= 0) ? 0 : colour, mask);
+    return float4((-mask >= 0) ? 0 : lin(colour), mask);
 #endif
 }

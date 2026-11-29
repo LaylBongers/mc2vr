@@ -25,6 +25,7 @@
 #if MC2VR_PGDIFF_REFRACT_NORM
 #include "normal_map.hlsli"
 #endif
+#include "linear.hlsli"  // MC2VR_LINEAR=1: the tint decoded over the linear scene
 
 float4 viewport : register(c0);       // zw = 1 / render size
 float3 cameraPos : register(c92);
@@ -59,5 +60,6 @@ float4 main(Input i) : COLOR
     const float3 view = normalize(cameraPos - i.worldPos);
     const float2 offset = normal.xy * (dot(view, normal) * materialData[5].y);
     const float2 screenUv = (i.vpos + 0.5) * viewport.zw + offset;
-    return float4(light * tex2D(diffuseMap, screenUv).rgb, materialData[5].w);
+    // Linear: lin(light * gam(scene)) = lin(light) * scene.
+    return float4(lin(light) * tex2D(diffuseMap, screenUv).rgb, materialData[5].w);
 }

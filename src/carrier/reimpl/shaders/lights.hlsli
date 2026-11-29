@@ -19,6 +19,8 @@
 #ifndef MC2VR_LIGHTS_HLSLI
 #define MC2VR_LIGHTS_HLSLI
 
+#include "linear.hlsli"
+
 #ifndef MC2VR_POINT_LIGHTS
 #define MC2VR_POINT_LIGHTS 0
 #endif
@@ -202,6 +204,8 @@ struct PbrMaterial {
     float alpha;       // GGX alpha (= roughness²)
     float roughness;   // perceptual roughness (sqrt(alpha))
     float ndv;         // |N.V| (+ epsilon): the view side, shared by all lights
+    float specular;    // the specular's weight (1; 0 = diffuse only)
+    float f90;         // the reflectance at grazing (1; lower for low-reflectance natural surfaces)
 };
 
 float pow5(float x)
@@ -215,9 +219,16 @@ float3 fresnel_schlick(float3 f0, float cosine)
     return f0 + (1 - f0) * pow5(1 - cosine);
 }
 
+// Schlick towards a grazing reflectance f90 below 1.
+float3 fresnel_schlick_f90(float3 f0, float f90, float cosine)
+{
+    return f0 + (f90 - f0) * pow5(1 - cosine);
+}
+
 void add_pbr_light(inout LocalLights sum, float3 radiance, float3 toLight, float3 normal, float3 view,
                    PbrMaterial m)
 {
+    radiance = linear_light(radiance);  // the linear builds' calibrated intensity (linear.hlsli)
     const float ndl = saturate(dot(normal, toLight));
     const float3 h = view + toLight;
     const float3 halfway = h * rsqrt(max(dot(h, h), 1e-12));
@@ -229,7 +240,7 @@ void add_pbr_light(inout LocalLights sum, float3 radiance, float3 toLight, float
     const float piD = a2 / (d * d);
     // Height-correlated Smith-GGX, as the visibility term V = G / (4 N.L N.V).
     const float vis = 0.5 / (ndl * sqrt(m.ndv * m.ndv * (1 - a2) + a2) + m.ndv * sqrt(ndl * ndl * (1 - a2) + a2));
-    const float3 f = fresnel_schlick(m.f0, ldh);
+    const float3 f = fresnel_schlick_f90(m.f0, m.f90, ldh) * m.specular;
     sum.specular += radiance * (ndl * piD * vis) * f;
     // pi * Burley: (1 + (f90 - 1)(1 - N.L)^5)(1 + (f90 - 1)(1 - N.V)^5)
     const float f90 = 0.5 + 2 * m.roughness * ldh * ldh;
@@ -272,14 +283,14 @@ LocalLights local_lights_pbr(float3 worldPos, float3 normal, float3 view, PbrMat
 // Karis's analytic fit of the split-sum environment BRDF (Unreal, "Physically
 // Based Shading on Mobile", 2014): the specular reflectance integrated over
 // the hemisphere, for an environment's light along the reflection vector.
-float3 env_brdf_approx(float3 f0, float roughness, float ndv)
+float3 env_brdf_approx(float3 f0, float roughness, float ndv, float f90 = 1)
 {
     const float4 c0 = float4(-1, -0.0275, -0.572, 0.022);
     const float4 c1 = float4(1, 0.0425, 1.04, -0.04);
     const float4 r = roughness * c0 + c1;
     const float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
     const float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
-    return f0 * ab.x + ab.y;
+    return f0 * ab.x + ab.y * f90;  // (f90 on the grazing term, as Unreal's EnvBRDFApprox)
 }
 
 #endif

@@ -24,7 +24,7 @@ if [ ! -f "$LAUNCHER_BIN" ] || [ ! -f "$CARRIER_BIN" ]; then
     echo "mc2vr is not built yet (or out of date). Building now:"
     cmake -B "$MC2VR_ROOT/build/win32" -S "$MC2VR_ROOT" \
         -DCMAKE_TOOLCHAIN_FILE="$MC2VR_ROOT/cmake/i686-w64-mingw32.cmake" >&2
-    cmake --build "$MC2VR_ROOT/build/win32" >&2
+    cmake --build "$MC2VR_ROOT/build/win32" --parallel "$(nproc)" >&2
 fi
 
 DEPLOY_DIR="$GAME_DIR/mc2vr"

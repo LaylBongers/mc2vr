@@ -170,9 +170,10 @@ static void load_conf()
                 MC2VR_LOG("conf: anisotropic_filtering=%s not recognized (use off|2|4|8|16)", value);
             }
         } else if (strcmp(key, "shading") == 0) {
-            // The PgDiff material shaders' shading (hooks/shader_reimpl.hpp,
-            // docs/shaders.md): classic (the originals') or modern (physically
-            // based). Must precede device creation.
+            // The look (hooks/shader_reimpl.hpp, docs/shaders.md,
+            // docs/post_modern.md): classic (the game's shading and post chain)
+            // or modern (physically based, linear pipeline). Must precede device
+            // creation.
             if (!hooks::shader_reimpl::set_shading(value)) {
                 MC2VR_LOG("conf: shading=%s not recognized (use classic|modern)", value);
             }

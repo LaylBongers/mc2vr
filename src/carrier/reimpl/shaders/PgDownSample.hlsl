@@ -12,6 +12,9 @@
 #ifndef MC2VR_DOWNSAMPLE_FIRST
 #define MC2VR_DOWNSAMPLE_FIRST 0
 #endif
+#ifndef MC2VR_POST_MODERN
+#define MC2VR_POST_MODERN 0  // conf shading=modern (docs/post_modern.md): FP2 without the ^2.5 curve
+#endif
 
 #include "bloom.hlsli"
 
@@ -27,9 +30,31 @@ float4 tap(float2 uv)
 #endif
 }
 
+#if MC2VR_DOWNSAMPLE_FIRST && MC2VR_POST_MODERN
+// shading=modern: the scene is linear light, and single-pixel specular spikes
+// (up to the output clamp, 32^2.2) would dominate a plain average: blocky
+// blotches at bloom resolution and a haze over everything. The first
+// downsample takes the luminance-weighted ("Karis") average instead, each tap
+// weighted 1 / (1 + its luminance) (Jimenez, "Next-Generation Post Processing
+// in Call of Duty: Advanced Warfare", 2014).
+float4 karis_tap(float2 uv, inout float weight)
+{
+    const float4 c = tex2D(diffuseMap, uv);
+    const float w = 1 / (1 + dot(c.rgb, float3(0.2126, 0.7152, 0.0722)));
+    weight += w;
+    return c * w;
+}
+#endif
+
 float4 main(float2 uv : TEXCOORD0) : COLOR
 {
     const float2 h = 0.5 * viewport.zw;
+#if MC2VR_DOWNSAMPLE_FIRST && MC2VR_POST_MODERN
+    float weight = 0;
+    const float4 sum = karis_tap(uv + float2(-h.x, -h.y), weight) + karis_tap(uv + float2(h.x, -h.y), weight) +
+                       karis_tap(uv + float2(-h.x, h.y), weight) + karis_tap(uv + float2(h.x, h.y), weight);
+    return bloom_store(sum / weight);
+#else
     const float4 box = 0.25 * (tap(uv + float2(-h.x, -h.y)) + tap(uv + float2(h.x, -h.y)) +
                                tap(uv + float2(-h.x, h.y)) + tap(uv + float2(h.x, h.y)));
 #if MC2VR_DOWNSAMPLE_FIRST
@@ -37,5 +62,6 @@ float4 main(float2 uv : TEXCOORD0) : COLOR
     return bloom_store(pow(abs(box), 2.5));
 #else
     return bloom_store(box);
+#endif
 #endif
 }

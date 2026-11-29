@@ -37,6 +37,7 @@
 #include "debug/ps_census.hpp"
 #include "debug/wait_census.hpp"
 #include "reimpl/render/bloom_emit_passes.hpp"
+#include "hooks/linear_scene.hpp"
 #include "reimpl/render/sky_emit.hpp"
 #include "reimpl/render/fit_shadow_cascades.hpp"
 #include "hooks/shader_reimpl.hpp"
@@ -248,6 +249,7 @@ void report_window()
     reimpl::sky_report_window();
     reimpl::bloom_report_window();
     hooks::shader_reimpl::report_window();
+    hooks::linear_scene::report_window();
     cull_probe::report_window();
     first_person::report_window();
     occlusion_queries::report_window();

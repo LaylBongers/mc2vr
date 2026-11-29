@@ -294,16 +294,17 @@ float4 main(Input i) : COLOR
     const float3 view = normalize(cameraPos - i.worldPos);
     const float4 albedo = tex2D(diffuseMap, uv);
 #if MC2VR_PGDIFF_AMBOCC
-    const float3 ao = i.ambOcc.rgb;
+    const float3 aoAuthored = i.ambOcc.rgb;
 #else
-    const float3 ao = 1;
+    const float3 aoAuthored = 1;
 #endif
+    const float3 ao = lin(aoAuthored);
 
     // ---- the material ----
     PbrMaterial m;
 #if MC2VR_PGDIFF_SPEC
-    const float3 specMap = tex2D(specularMap, uv).rgb;
-    const float3 tint = saturate(specMap * materialData[1].rgb);
+    const float3 specMap = lin(tex2D(specularMap, uv).rgb);
+    const float3 tint = saturate(specMap * lin(materialData[1].rgb));
     m.alpha = clamp(sqrt(2 / (max(materialData[5].z, 0) + 2)), kAlphaMin, 1);
     m.f0 = kDielectricF0 + tint * kSpecF0Scale;
 #else
@@ -312,9 +313,23 @@ float4 main(Input i) : COLOR
 #endif
     m.roughness = sqrt(m.alpha);
     m.ndv = abs(dot(normal, view)) + 1e-5;
-    const float3 diffuseAlbedo = albedo.rgb;
+    m.specular = 1;
+#if MC2VR_PGDIFF_SPEC
+    m.f90 = 1;
+#else
+    // No specular map: a low-reflectance natural surface (modern.hlsli natural_surface).
+    m.f0 = kNaturalF0;
+    m.f90 = saturate(50 * 0.33 * kNaturalF0);
+#endif
+    const float3 diffuseAlbedo = lin(albedo.rgb);
+    const float3 diffuseScale = lin(materialData[0].rgb);
 
     // ---- direct light ----
+    // The authored ambient the direct lights are calibrated against (linear.hlsli).
+    // (Only the linear builds hoist it: it stays live through the light loops.)
+#if MC2VR_LINEAR
+    set_linear_ambient(ambient_light(i, normal) * materialData[2].rgb * aoAuthored);
+#endif
     const float visibility = sun_visibility(i.worldPos, i.uvDepthFade.z, i.uvDepthFade.w);
     const float3 toSun = -globalLightData[0].xyz;
     LocalLights direct = direct_light_pbr(i.worldPos, normal, view, m, visibility);
@@ -335,9 +350,9 @@ float4 main(Input i) : COLOR
 #endif
 
     // ---- ambient and environment ----
-    const float3 envBrdf = env_brdf_approx(m.f0, m.roughness, m.ndv);
+    const float3 envBrdf = env_brdf_approx(m.f0, m.roughness, m.ndv, m.f90) * m.specular;
     const float3 reflected = reflect(-view, normal);
-    const float3 ambient = ambient_light(i, normal) * materialData[2].rgb;
+    const float3 ambient = lin(ambient_light(i, normal) * materialData[2].rgb);
 #if MC2VR_PGDIFF_METAL || MC2VR_PGDIFF_REFL
     // The reflective coat, weighted as the artists set it.
 #if MC2VR_PGDIFF_METAL
@@ -346,16 +361,17 @@ float4 main(Input i) : COLOR
     const float coat = materialData[5].x;
 #endif
     const float mip = min(m.alpha * kReflectionMips, kReflectionMipMax);
-    const float3 reflection = texCUBElod(reflectionMap, float4(reflected, mip)).rgb;
+    const float3 reflection = lin(texCUBElod(reflectionMap, float4(reflected, mip)).rgb);
     const float3 specular = direct.specular + reflection * specMap * (coat * ao);
 #else
-    const float3 environment = ambient_light(i, reflected) * materialData[2].rgb;
+    const float3 environment = lin(ambient_light(i, reflected) * materialData[2].rgb);
     const float3 specular = direct.specular + environment * envBrdf * (kEnvStrength * ao);
 #endif
-    float3 colour = diffuseAlbedo * (direct.diffuse * materialData[0].rgb + ambient * (1 - envBrdf) * ao) +
-                    albedo.rgb * saturate(extra) * materialData[0].rgb * ao + specular;
+    // The extra terms light like a direct light (calibrated in the linear builds).
+    float3 colour = diffuseAlbedo * (direct.diffuse * diffuseScale + ambient * (1 - envBrdf) * ao) +
+                    diffuseAlbedo * linear_light(saturate(extra)) * diffuseScale * ao + specular;
 #if MC2VR_PGDIFF_EMIS
-    colour += tex2D(emissiveMap, uv).rgb * materialData[3].rgb * ao;
+    colour += lin(tex2D(emissiveMap, uv).rgb) * lin(materialData[3].rgb) * ao;
 #endif
 
     float alpha = albedo.a * materialData[5].w;
@@ -363,11 +379,15 @@ float4 main(Input i) : COLOR
     alpha *= i.ambOcc.a;
 #endif
 
-    colour = colour * i.extinction + i.inscatter;
 #if MC2VR_PGDIFF_SPEC
-    // The highlight's luminance shows through transparent parts.
+    // The highlight's luminance shows through transparent parts (as authored:
+    // measured on the re-encoded highlight in the linear builds).
+#if MC2VR_LINEAR
+    alpha = saturate(max(alpha, dot(gam(specular), kLuminance)));
+#else
     alpha = saturate(max(alpha, dot(specular, kLuminance)));
 #endif
-    return float4(min(max(colour, 1e-5), kOutputMax), alpha);
+#endif
+    return output_colour(colour, i.extinction, i.inscatter, alpha);
 }
 #endif  // MC2VR_SHADING_MODERN

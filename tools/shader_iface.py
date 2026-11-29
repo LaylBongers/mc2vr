@@ -13,7 +13,7 @@ with the original in the container:
   - the original's hash (the registry's key) against the container's bytes.
 Reports the shadow-map taps (texld* on s15) and token counts for information.
 
-Usage: shader_iface.py <container shader3.bin> [registry.cpp] [generated dir] [--shadow-band] [--modern]
+Usage: shader_iface.py <container shader3.bin> [registry.cpp] [generated dir] [--shadow-band] [--modern] [--linear]
   --shadow-band: accept one extra innermost dynamic branch (`ifc ... endif`)
   in ours: the cascade blend band (reimpl/shaders/shadow.hlsli).
   --modern: check instead the entries' modern shading (the registry's second
@@ -34,6 +34,8 @@ Usage: shader_iface.py <container shader3.bin> [registry.cpp] [generated dir] [-
       stale), and nothing else may be added.
   The math is not compared (it differs by design; shader_equiv.py
   --modern-finite checks it stays finite).
+  --linear: the linear pipeline's builds (g_linear_entries) within the
+  original's interface, with the same cameraPos allowance and LINEAR_ADDITIONS.
 Exit 1 if any interface differs (with --modern: any violation).
 """
 
@@ -190,12 +192,45 @@ CARRIER_CAMERA = ("cameraPos", ("c", 92, 1))
 def modern_entries(registry):
     """The registry's entries with a modern symbol: (hash, offset, modern
     symbol, added cameraPos?)."""
-    return [(h, off, sym, bool(cam)) for h, off, sym, cam in re.findall(
+    return [(h, off, sym, "kAddsCameraPos" in flags) for h, off, sym, flags in re.findall(
         r'\{0x([0-9a-f]{8})u, "[^"]*\(shader3\.bin@(0x[0-9a-f]+)\)", mc2vr::shaders::\w+, '
-        r'mc2vr::shaders::(\w+)(, kAddsCameraPos)?\}', open(registry).read())]
+        r'mc2vr::shaders::(\w+)((?:, \w+)*)\}', open(registry).read())]
 
 
-def subset_problems(orig, ours, carrier_camera=False):
+# The linear pipeline's additions (--linear): constants a linear build declares
+# beyond the original's interface, which the game uploads by name or which hold
+# the receivers' upload (hooks/shader_reimpl.cpp g_linear_entries).
+LINEAR_ADDITIONS = {"PgFXFP_linear": ("globalLightData", ("c", 9, 2))}
+
+
+def linear_entries(registry):
+    """The linear table's entries: (hash, offset, linear symbol, added cameraPos?),
+    the cameraPos allowance taken from the same hash's registry entry."""
+    text = open(registry).read()
+    # The kAddsCameraPos flag of the same hash's registry entry.
+    cam = {h: "kAddsCameraPos" in flags for h, flags in re.findall(
+        r'\{0x([0-9a-f]{8})u, "[^"]*", mc2vr::shaders::\w+, (?:mc2vr::shaders::\w+|nullptr)((?:, \w+)*)\}', text)}
+    return [(h, off, sym, cam.get(h, False)) for h, off, sym in re.findall(
+        r'\{0x([0-9a-f]{8})u, "[^"]*\(shader3\.bin@(0x[0-9a-f]+)\)", mc2vr::shaders::(\w+_linear)\}', text)]
+
+
+def check_linear(container, registry, gen):
+    entries = linear_entries(registry)
+    bad = 0
+    for h, off, sym, cam in entries:
+        orig = words_at(container, int(off, 16))
+        ours = load_generated(os.path.join(gen, sym + ".h"))
+        problems = subset_problems(orig, ours, cam, LINEAR_ADDITIONS.get(sym))
+        print("%s %s %-44s tokens %d->%d%s" % ("ok " if not problems else "BAD", h, sym, len(orig), len(ours),
+                                               "  [added cameraPos]" if cam else ""))
+        for p in problems:
+            print("    " + p)
+        bad += bool(problems)
+    print("%d of %d linear entries outside the original's interface" % (bad, len(entries)))
+    return 1 if bad else 0
+
+
+def subset_problems(orig, ours, carrier_camera=False, addition=None):
     """Where OURS uses anything outside ORIGINAL's interface (--modern);
     carrier_camera: the kAddsCameraPos allowance (see the docstring)."""
     problems = []
@@ -222,6 +257,8 @@ def subset_problems(orig, ours, carrier_camera=False):
                 name, nc.get(name), want[0], want[1], want[2]))
         else:
             del nc[name]  # the allowed addition
+    if addition is not None and nc.get(addition[0]) == addition[1]:
+        del nc[addition[0]]  # a linear build's allowed addition (LINEAR_ADDITIONS)
     for name, (rset, reg, count) in sorted(nc.items()):
         o = oc.get(name)
         if o is None:
@@ -267,15 +304,18 @@ def main():
         return 2
     shadow_band = "--shadow-band" in sys.argv
     modern = "--modern" in sys.argv
-    sys.argv = [a for a in sys.argv if a not in ("--shadow-band", "--modern")]
+    linear = "--linear" in sys.argv
+    sys.argv = [a for a in sys.argv if a not in ("--shadow-band", "--modern", "--linear")]
     container = open(sys.argv[1], "rb").read()
     registry = sys.argv[2] if len(sys.argv) > 2 else os.path.join(
         ROOT, "src/carrier/hooks/shader_reimpl.cpp")
     gen = sys.argv[3] if len(sys.argv) > 3 else os.path.join(ROOT, "build/win32/generated/shaders")
     if modern:
         return check_modern(container, registry, gen)
-    entries = re.findall(r'\{0x([0-9a-f]{8})u, "[^"]*\(shader3\.bin@(0x[0-9a-f]+)\)", mc2vr::shaders::(\w+)',
-                         open(registry).read())
+    if linear:
+        return check_linear(container, registry, gen)
+    entries = [e for e in re.findall(r'\{0x([0-9a-f]{8})u, "[^"]*\(shader3\.bin@(0x[0-9a-f]+)\)", mc2vr::shaders::(\w+)',
+                                     open(registry).read()) if not e[2].endswith("_linear")]
     if not entries:
         print("no registry entries found in", registry)
         return 2

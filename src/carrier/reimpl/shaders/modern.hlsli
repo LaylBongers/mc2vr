@@ -25,6 +25,7 @@ LocalLights direct_light_pbr(float3 worldPos, float3 normal, float3 view, PbrMat
 {
     LocalLights direct = local_lights_pbr(worldPos, normal, view, m);
     add_pbr_light(direct, visibility * globalLightData[1].rgb, -globalLightData[0].xyz, normal, view, m);
+    direct.specular *= specular_share(globalLightData[1].rgb);  // the linear builds (linear.hlsli)
     return direct;
 }
 
@@ -37,6 +38,29 @@ PbrMaterial dielectric(float alpha, float3 normal, float3 view)
     m.f0 = kDielectricF0;
     m.roughness = sqrt(alpha);
     m.ndv = abs(dot(normal, view)) + 1e-5;
+    m.specular = 1;
+    m.f90 = 1;
+    return m;
+}
+
+// A surface the game gives no specular data (no specular map: the terrain,
+// vegetation, billboard trees, decals, the PgDiff families without Spec): a
+// low-reflectance natural surface, Unreal's convention for it: F0 0.02 (as
+// measured soil and vegetation) and the grazing reflectance tied to it, F90 =
+// saturate(50 x 0.33 x F0) = 0.33, on the light's specular and the
+// environment fit's grazing term alike. GGX alpha `alpha` (Burley's
+// retro-reflection follows it). The full dielectric (F0 0.04, F90 1) put the
+// GGX lobe's forward peak over sunlit ground seen low towards the sun (facet
+// Fresnel ~0.13 at l.h 0.38, times the lobe's peak) which in linear light
+// rivalled its colour; diffuse only took the sheen away entirely
+// (docs/post_modern.md). Under trial (2026-11-29).
+static const float kNaturalF0 = 0.02;
+
+PbrMaterial natural_surface(float alpha, float3 normal, float3 view)
+{
+    PbrMaterial m = dielectric(alpha, normal, view);
+    m.f0 = kNaturalF0;
+    m.f90 = saturate(50 * 0.33 * kNaturalF0);
     return m;
 }
 
@@ -49,7 +73,7 @@ PbrMaterial dielectric(float alpha, float3 normal, float3 view)
 float3 dielectric_colour(float3 albedo, PbrMaterial m, LocalLights direct, float3 diffuseScale, float3 ambient,
                          float3 environment, float envStrength)
 {
-    const float3 envBrdf = env_brdf_approx(m.f0, m.roughness, m.ndv);
+    const float3 envBrdf = env_brdf_approx(m.f0, m.roughness, m.ndv, m.f90) * m.specular;
     return albedo * (direct.diffuse * diffuseScale + ambient * (1 - envBrdf)) + direct.specular +
            environment * envBrdf * envStrength;
 }

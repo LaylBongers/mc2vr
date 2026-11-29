@@ -98,7 +98,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from shader_iface import ROOT, fnv1a, load_generated, modern_entries, parse_ctab, reg_type, words_at  # noqa: E402
+from shader_iface import ROOT, fnv1a, linear_entries, load_generated, modern_entries, parse_ctab, reg_type, words_at  # noqa: E402
 from shader_disasm import OPS  # noqa: E402
 
 SHADOW_SAMPLER = "globalDirLightShadowMap"
@@ -1053,9 +1053,12 @@ def all_finite(result):
     return ok | killed
 
 
-def modern_finite(container, registry, gen, opts):
+def modern_finite(container, registry, gen, opts, linear=False):
     """--modern-finite: see the docstring."""
-    entries = [(h, off, sym) for h, off, sym, _cam in modern_entries(registry)]
+    # --linear-finite: the linear pipeline's builds; their output (linear light)
+    # is re-encoded (^1/2.2) for the luminance ratio against the original.
+    source = linear_entries if linear else modern_entries
+    entries = [(h, off, sym) for h, off, sym, _cam in source(registry)]
     if opts["--only"]:
         entries = [e for e in entries if opts["--only"] in (e[0], e[2], e[2][:-len("_modern")])]
     if not entries:
@@ -1097,11 +1100,14 @@ def modern_finite(container, registry, gen, opts):
         lost = fo & ~fn
         key = (R_COLOROUT, 0)
         co, cn = lo_run[0][key][:, :3], ln_run[0][key][:, :3]
+        if linear:
+            with np.errstate(all="ignore"):
+                cn = np.abs(cn) ** (1 / 2.2)
         lo, ln = co @ LUMA, cn @ LUMA
         both = all_finite(lo_run) & all_finite(ln_run) & ~(lo_run[2] | ln_run[2]) & \
             (co.max(1) < 30000) & (cn.max(1) < 30000)
         ratio = ln[both].mean() / lo[both].mean() if both.any() else float("nan")
-        family = sym[:-len("_modern")]
+        family = sym[:-len("_linear" if linear else "_modern")]
         for suf in LIGHT_SUFFIXES:
             if family.endswith(suf):
                 family = family[:-len(suf)]
@@ -1134,7 +1140,7 @@ def main():
     opts = {"--trials": "1000", "--seed": "1", "--tol": "1e-4", "--only": None, "--perturb": None, "--shadow": None,
             "--derivs": None}
     self_test = False
-    finite = False
+    finite = linear_finite = False
     pos = []
     k = 0
     while k < len(argv):
@@ -1150,6 +1156,8 @@ def main():
             self_test = True
         elif a == "--modern-finite":
             finite = True
+        elif a == "--linear-finite":
+            finite = linear_finite = True
         elif a.startswith("-"):
             print(__doc__)
             return 2
@@ -1165,9 +1173,9 @@ def main():
     registry = pos[1] if len(pos) > 1 else os.path.join(ROOT, "src/carrier/hooks/shader_reimpl.cpp")
     gen = pos[2] if len(pos) > 2 else os.path.join(ROOT, "build/win32/generated/shaders")
     if finite:
-        return modern_finite(container, registry, gen, opts)
-    entries = re.findall(r'\{0x([0-9a-f]{8})u, "[^"]*\(shader3\.bin@(0x[0-9a-f]+)\)", mc2vr::shaders::(\w+)',
-                         open(registry).read())
+        return modern_finite(container, registry, gen, opts, linear_finite)
+    entries = [e for e in re.findall(r'\{0x([0-9a-f]{8})u, "[^"]*\(shader3\.bin@(0x[0-9a-f]+)\)", mc2vr::shaders::(\w+)',
+                                     open(registry).read()) if not e[2].endswith("_linear")]
     if opts["--only"]:
         entries = [e for e in entries if opts["--only"] in (e[0], e[2])]
     if not entries:

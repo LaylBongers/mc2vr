@@ -1,0 +1,176 @@
+# The modern post chain and linear pipeline (`shading=modern`)
+
+A deliberate look change, 2026-11-28. Since 2026-11-28 it has been part of `shading=modern`: one switch for the materials and the post chain (the separate `post` key was merged into it). It's the post chain's counterpart of `shading=modern` ([shaders.md](shaders.md#modern-shading-optional)). Classic is the game's chain as on the Xbox 360, with the PC fixes ([bloom.md](bloom.md)). Modern keeps the game's exposure, adaptation, local tone mapping, contrast levels, grain and grade, and changes three things:
+
+- **Bloom: linear and energy-conserving.** `PgDownSampleFP2_modern` drops the `^2.5` curve and `PgBloomCombinerFP_modern` drops the `^0.4` undo, so the pyramid is a plain blur of the scene.
+  - The combiner weights the levels towards the wide ones (0.35/0.3/0.2/0.15 instead of 0.6/0.3/0.08/0.02) for a broad, soft glow.
+  - The composite lerps towards it at `imageParams.x` × `kBloomScale` (0.2), i.e. 4–5% at the authored Amount of 0.2–0.25. Classic lerps 20–25% of the way towards 1.2 × a power-mean blur.
+  - The bloom's alpha, the neighbourhood luminance the local tone mapping divides by, is now a linear mean. Small bright sources raise it less, so they're compressed less and stand out.
+- **A filmic highlight roll-off** (`PgToneMappingFP_modern`, `shoulder()`), in display space where the game clips: after its local tone mapping and contrast levels, unchanged below display 0.75 (`kShoulderStart`). Above that, the peak channel runs exponentially to 1 (slope 1 at the start, 95% of the way three widths above it). The other channels scale with it (hue-preserving), then desaturate towards white by how much was compressed (`kShoulderDesat`, PBR Neutral's 0.15). Values the game clipped now reach white with gradation, and a fire's core goes white instead of clipping per channel. At contrast levels 0.2 / 2.45, for a uniform area at a = luminance × exposure / adapted:
+
+  | a | 0.5 | 0.8 | 1 | 1.5 | 2 | 4 |
+  |---|---|---|---|---|---|---|
+  | classic | 0.53 | 0.76 | 0.86 | 1 | 1 | 1 |
+  | modern | 0.53 | 0.76 | 0.84 | 0.95 | 0.98 | 1.00 |
+
+  - **Rejected versions:**
+    - PBR Neutral on the exposed colour with a mid-tone match crushed the shadows: its toe offset is amplified ×2–2.5 by the game's contrast stretch (0.05 against 0.15 at a = 0.2).
+    - A PBR Neutral shoulder before the contrast stage, asymptotic to the stage's white point, kept the shadows. But it pulled everything above display ≈ 0.69 down and left former whites at 0.9–0.95: "previous bright highlights appear strongly crushed down" (live, 2026-11-28, modern shading and post).
+  - The game's measure is already a log-average: `PgLogLuminanceFP` writes ln(L) and L^2.5, and `PgExpAvgLuminanceFP` gives back their geometric and 2.5-power means, which the adaptation blends 0.9 / 0.1. So the auto-exposure needs no replacement.
+- **The sRGB matrix:** the original's XYZ→RGB green row has 0.0722 for Z (the Rec. 709 luminance weight, a slip), where the sRGB inverse has 0.0415. That greens blue-heavy colours. Modern uses 0.0415; classic keeps the slip.
+
+## Mechanism
+
+- The three entries carry `kPostChain` in `hooks/shader_reimpl.cpp`. Their `modern` build follows `shading=` rather than `shading=`, and the three switch together, because the modern composite reads the modern pyramid. They are also `kBloomChain`: without the fp16 bloom targets, neither post mode replaces anything.
+- The other bloom passes (FP3, the blurs) and the adaptation are shared by both modes.
+- **Knobs:** `kBloomScale`, `kShoulderStart` and `kShoulderDesat` (`PgToneMappingFP.hlsl`), and the combiner's level weights. They are compile-time for now.
+- **Checks:** classic is unchanged (`shader_equiv.py`, 0 of 351). `shader_iface.py --modern` keeps the modern builds within the originals' interfaces; its registry parser now allows trailing flags. `shader_equiv.py --modern-finite` finds no non-finite output where the original is finite.
+
+## Not done
+
+- **Linear lighting:** decoding textures as sRGB and encoding the output. It's wanted eventually; the shoulder works in the game's gamma-space values for now ([shaders.md](shaders.md#modern-shading-optional), "Shading stays in the game's gamma space").
+- **Grain:** unchanged, so it's independent per eye. VR effects (vignette, chromatic aberration, DOF) are deliberately not added.
+
+## The plan: a linear pipeline (decided 2026-11-28)
+
+**Live, 2026-11-28:** the display-space roll-off is an improvement, but specular highlights still look "clamped to the sun colour instead of blowing out". The cause is in the design, not the calibration:
+- The game's tone mapping compresses luminance only (xyY), so a highlight keeps the light's chromaticity at any brightness. The roll-off is hue-preserving too.
+- The scene is lit in gamma space: textures and authored light colours aren't decoded. That flattens the range: the sun against the ambient is ~2.4 : 1 in gamma values, ~7 : 1 in linear.
+
+More roll-off tweaks would be hacks. The fix is the pipeline. The modern look is one linear pipeline under `shading=modern`; `shading=classic` stays the faithful one. The steps:
+1. **Census:** every shader drawing into the HDR scene buffer, ours or the game's, by pixel share and blend state (`debug_ps_census=all` → `ps_census_targets.csv`, category `scene`). It decides whether the buffer can hold linear light, or the game's own passes (additive particles, sky, clouds) force keeping it gamma-encoded with linear maths inside ours.
+2. **Linear lighting in modern shading:**
+   - decode the colour textures from sRGB;
+   - linearise the authored colours (sun, ambient cube, local lights, material colours, vertex colours, fog);
+   - write the buffer's encoding from step 1;
+   - recalibrate the modern material constants analytically against classic mid-tones.
+3. **A scene-linear display transform** in the modern composite: exposure from the game's adaptation, converted to linear; an AgX-type curve with a path to white; the game's grade in display space. Each environment's contrast levels are translated into the transform's parameters by `PgLtiBloom_EmitPasses`, derived to match classic's mid-tones, with no manual tuning. This replaces the display-space roll-off.
+4. The bloom is already linear.
+
+## The census (2026-11-28)
+
+Desktop, modern shading, ~6 min, 2433 sampled frames; `ps_census_targets.csv`. Pixels drawn into the scene buffer per frame, with overdraw, 45 Mpix in total:
+
+| Source | Share | Blend |
+|---|---|---|
+| Our receivers (PgDiff, terrain, vegetation, billboard trees, water) | 54.1% opaque, 1.5% alpha | — |
+| `PgFXFP` (`shader3.bin@0x1dd0d0`), the effects: fire, explosions, smoke | 21.6% | premultiplied (one / inv-src-alpha) |
+| `PgSkyFP` | 6.0% | opaque |
+| `PgCloudRenderFP2` | 5.1% | alpha |
+| `PgBlobShadowFP` | 4.6% | multiply (dest-colour / zero) |
+| Scaleform shaders (solid colour, the colour-write-masked half included; cxform multiply) | ~5.3% | opaque, multiply |
+| `PgDiffuseFP` | 1.3% | opaque |
+| `PgHDRFlareFP` | 0.3% | additive |
+
+**Verdict:** the scene buffer can hold linear light. The game's own contributors are a handful of small shaders. Each would get a linear counterpart (decode its authored colours and textures, write linear), as ours do. The blob shadows' multiply factor needs decoding too. OPEN: what the Scaleform draws into the scene buffer are (the in-world markers?).
+
+**The effects' colour** (`PgFXVP`, `shader3.bin@0x1dd640`, read 2026-11-28):
+- particle colour = vertex colour × |per-particle value|;
+- the pixel shader then multiplies it by fog transmittance × **the sun colour** (`globalLightData[1]`) × `atmosphereData[6].x`, and adds inscatter × the sun colour × `atmosphereData[6].y`;
+- a negative per-particle value drops the inscatter and zeroes the alpha, which under the premultiplied blend makes the particle **additive**: the flames.
+
+So every effect, the flames included, takes the environment's sun colour. The Xbox does this too: the Remastered soft-particle work keeps this VS. It's right for smoke, but backwards for emissive fire, which goes dim and cool at night ("explosions and fire effects are affected by the different environment tones", live 2026-11-28). With the environment's grade and contrast applied to the whole frame on top, that is the "strong filter".
+
+## Step 2: the linear pipeline (implemented 2026-11-28; not yet seen live)
+
+`shading=modern` with the fp16 bloom targets (`shader_reimpl::linear_pipeline()`) makes the scene buffer hold linear light. 
+- **Our receivers:** every modern family has a `_linear` build (`MC2VR_LINEAR=1`, `reimpl/shaders/linear.hlsli`), substituted from `g_linear_entries` before `g_entries`.
+  - Colour textures and authored colours are decoded (^2.2, extended above 1): albedo, specular and emissive maps, the reflection cube, ambient, material colours and vertex AO.
+  - Each direct light's intensity is calibrated per pixel against its authored ambient a: (c + a)^2.2 − a^2.2, in `add_pbr_light`. Full light and full shadow reproduce the gamma-space sums exactly; N·L, specular and overlapping lights add linearly.
+  - The atmosphere is applied in the authored space (`output_colour`): gam(colour) × extinction + inscatter, clamped at 32, then decoded.
+  - The ambient reference is hoisted only in the linear builds: in the non-linear ones it ran the light-heavy PgDiff variant out of temps.
+- **Water and refraction:** `_linear` builds re-encode their scene reads (`scene_read`) and decode their result; refraction is `lin(tint) × scene`.
+- **The game's effects** (`PgFXFP_linear`): linear output, premultiplied after decoding, clamped at 32.
+  - The flames (flag 0) are emissive: the VS's transmittance × sun × scale term is divided by the sun colour (`globalLightData[1]`, declared at c9 where every receiver has it: uploaded by name, or still holding the receivers' value of the same view). Smoke keeps the sun's light.
+  - The game's `PgFXVP` stays.
+- **The game's other scene shaders:** a scene twin (`hooks/linear_scene`, `hooks/ps_output_decode`), the bytecode with its output decoded. It's bound under the game's state cache via the new core SetPixelShader hook (slot 107), while RT0 is the scene buffer. The twins are dropped at Reset and rebuilt on demand.
+- **The measure** (`PgLogLuminanceFP_linear`) re-encodes the texel, so the adaptation's authored ranges keep their units.
+- **The step-2 composite** re-encodes the scene, the bloom and the DOF level before the game's curve (with the display-space roll-off). Step 3 replaces this with a scene-linear transform.
+- **Checks:**
+  - classic is unchanged: `shader_equiv.py --shadow lit` 0 of 351, `shader_iface.py` 0 of 351;
+  - the non-linear modern builds are unchanged: emulated against the builds before step 2, 340 of 340 the same;
+  - `shader_iface.py --linear`: 0 of 346 outside the originals' interfaces (cameraPos as for modern; `LINEAR_ADDITIONS`: the effects' `globalLightData`);
+  - `shader_equiv.py --linear-finite`: no non-finite output on plausible lights;
+  - the twin patch (`tools/test/test_ps_output_decode.cpp` + `check_ps_output_decode.py`): all 405 ps_3_0 shaders of `shader3.bin` patched, each emulated exactly rgb^2.2 with alpha unchanged;
+  - re-encoded linear against modern output, all-positive inputs, lit or shadowed: median luminance ratio 1.000 in every family, p10–p90 ≈ 0.85–1.09 (terrain up to 1.3), where light now adds linearly.
+- **Live, 2026-11-28 (first run):** "a lot of areas very washed out, with sharp blotchy artifacts on extreme-angle terrain or buildings".
+  - The log was clean: 346 linear builds substituted, the post chain modern, 15 scene twins, no refusals, and no fxc warnings on a rebuild.
+  - **Diagnosis** (static, unconfirmed live): grazing-angle GGX specular spikes. The output clamp caps them at 32^2.2 ≈ 2048 in linear light, which displays the same per pixel as the gamma pipeline's 32. But the bloom averages linear light, so a spike gives up to 512 at the /2 level: blocky blotches at bloom resolution. Many spikes over sunlit glossy surfaces lift the whole bloom into a haze, which reads as washed out. In the gamma pipeline they carried ~64× less.
+  - **Fix:** the modern first downsample takes the luminance-weighted ("Karis") average, each tap weighted 1/(1 + luminance) (Jimenez, CoD: AW, 2014). Live (second run): the blotches are gone.
+- **Live, 2026-11-28 (second run):** still "significantly washed out". The screenshots show sunlit foliage and sand gone grey-white (desaturated), with deep shadows.
+  - **Cause:** in an emulated full-sun `PgFastFP` (warm sun, bluish ambient, no fog), the linear build matched modern except in the darkest channel (0.441 against 0.378). The calibration (c + a)^2.2 − a^2.2 was also applied to the **specular**, which has no authored gamma-space sum: it roughly doubled the sun's specular (2.99 against its decoded 1.49). Over the decoded, darker albedos (0.48 → 0.2), that uncoloured veil lifts the dark channels: desaturation.
+  - **Fix:** `direct_light_pbr` scales the summed specular by the sun's ratio sun^2.2 / ((sun + a)^2.2 − a^2.2) (`specular_share`, linear.hlsli). That's exact for the sun; the local lights' specular takes the same ratio (approximate). A per-light split ran the eight-light variants out of SM3's 32 temps. The dark channel is now 0.405 against modern's 0.378; the rest is the linear sum of the uncoloured specular and environment terms.
+  - **The temp limit:** `tools/hlslc` retries a compile that fails only on X4505 with other schedulings (O3 + prefer flow control, O1, …) and reports the one used. `PgDiffSpecSSSNormAmbOcc(Rim)FP_pl_sl_li_linear` compile at O1.
+  - Live (third run, 2026-11-28): looking towards the sun is still "extremely desaturated, trees end up grey"; looking away is better. The view dependence points at the terms that grow towards the light: the Fresnel-weighted specular and environment reflection (the ambient cube as environment), and the atmosphere's inscatter, which is still applied in the authored gamma space. All of them then go through the game's contrast stretch (×2–2.5 around ~0.2), which amplifies any lift in the dark channels.
+  - **Verdict:** further look tuning is deferred until the pipeline is complete. What remains are seams between the linear parts and the game's gamma-authored stages (the stretch, the atmosphere, the calibration, the ambient-cube environment), and constants tuned at those seams would need redoing once they're gone.
+- **Log:** `shaders: the linear pipeline …`, `… -> linear build` per shader, and the `linear:` window line (scene binds, twinned binds, twins, refusals).
+
+## Step 3: the scene-linear display transform (implemented 2026-11-29; not yet seen live)
+
+`PgToneMappingFP_modern` now works on linear light end to end. The step-2 re-encoding, the game's local operator, its contrast stretch and the display-space roll-off are gone from it.
+1. **Bloom:** the DOF level, the scene, and the Karis-weighted pyramid mixed in at `imageParams.x` × 0.2, all linear.
+2. **Each channel through AgX's sigmoid:** the log2 encoding over [−12.47, 4.03] EV and the analytic polynomial in common use (`agx_curve`). It's applied per channel, without AgX's inset and outset matrices, as the original's stretch and clip act per channel:
+   - bright colours keep their hue;
+   - fire runs through yellow to white as its channels saturate one by one;
+   - anything far above the adapted level goes white.
+3. **Calibrated per pixel from the game's values**, no hand-set constants:
+   - **Mid point:** a uniform area at the adapted level, a = `imageParams.y` × (1 + 0.2 × `imageParams.x`). The second factor is the original's bloom lerp on a uniform area.
+   - **Exposure:** AgX's position x_mid gives the original chain's display value there (local operator → `imageParams.z` → contrast stretch, `classic_display`), via the curve's inverse (Newton; the curve is monotonic on [0, 1], slope ≥ 0.106).
+   - **Contrast:** AgX's log-domain contrast k is scaled to the original's slope per stop there (central difference). The authored levels give k ≈ 2–2.6.
+   - **Units:** offsets from the adapted level are counted in the original's stops, log2(channel)/2.2 − log2(adapted), since its exposure variable scales with the authored gamma-space value. The first build counted linear stops, which made the curve 2.2× too steep.
+4. **The original's saturation gain:** its per-channel stretch also multiplies the colour around grey. The gain at the mid point (stretch × pre-stretch level / display level, ≈ 1.35) is applied around the luma.
+5. **Then the game's grain and grade,** as in classic.
+
+- **Rejected on the way** (emulated):
+  - luminance-only mapping with a constant-luminance path to white turned a moderately over-bright red pink-white (1, 0.74, 0.74);
+  - with PBR Neutral's whitening, fire went salmon (1, 0.64, 0.55);
+  - AgX with its matrices kept the red pink (1, 0.53, 0.48), its channel crosstalk amplified by k ≈ 2.
+- **End to end (emulated):** the original composite on a gamma scene against ours on the same scene decoded; adapted 0.3, `imageParams` (0.25, 0.4, 1), `filterParams` (0.15, 2):
+
+  | input | classic | modern |
+  |---|---|---|
+  | grey −2 / −1 / 0 / +1 / +2 / +3 stops | 0.06 / 0.22 / 0.46 / 0.75 / 1 / 1 | 0.08 / 0.22 / 0.45 / 0.71 / 0.90 / 0.98 |
+  | foliage (0.18, 0.30, 0.10) | 0.23, 0.50, 0.06 | 0.22, 0.45, 0.03 |
+  | sand (0.62, 0.52, 0.38) | 0.84, 0.70, 0.45 | 0.72, 0.64, 0.48 |
+  | bright red (1.6, 0.25, 0.15) | 1, 0.26, 0.09 | 1, 0.33, 0.11 |
+  | fire (6, 3, 0.8) | 1, 1, 0.34 | 1, 1, 0.72 |
+
+  Classic's greys are slightly green: its XYZ→RGB slip; modern's are neutral.
+- The combiner still writes the bloom's luminance into alpha; the modern composite no longer reads it.
+
+- **Live, 2026-11-29 (step 3, first run):** looking towards the sun, geometry (camera-facing terrain too, not just grazing angles) looks much more desaturated than classic; the haze also needs its fix.
+  - **Not the composite:** dim colours one and two stops down, and a hazy mix, come out within ~0.01–0.03 of classic in the end-to-end emulation.
+  - **The receivers' environment reflection:** `PgFastFP` emulated with the sun behind the surface (ambient-lit only; bluish sky ambient 0.35/0.42/0.55, albedo 0.35/0.45/0.15):
+    - classic 0.122/0.189/0.082 (saturation 0.56);
+    - modern gamma 0.128/0.194/0.093 (0.52);
+    - linear 0.133/0.198/0.124 (0.38).
+
+    Lit from the camera side the three are close (0.64/0.63/0.57). Without the environment term the linear result is exactly classic's (0.122/0.189/0.081 by hand), so that term is the whole difference.
+  - **Why:** the modern families reflect the ambient cube along R at the split-sum weight (F0 ≥ 0.04) with no specular occlusion. In linear light, a few percent of the sky over a dark albedo channel (blue 0.15 → 0.015 linear) outweighs the diffuse, and a sky-coloured veil covers everything lit mostly by ambient. In gamma space the same term was small next to the undecoded albedo.
+  - **Corrected on checking:** specular occlusion would barely help. The AO families already scale the reflection by AO, which the rough-surface Lagarde formula approximates; and the vegetation has no occlusion data (the scrub VS computes its ambient straight from the cube; `PgMeshVP` passes only the vertex colour). For a rough dielectric under a uniform sky, the 2–2.5% reflection is physically right; over decoded albedos with tiny dark channels it desaturates. "Full shadow reproduces the authored look" was only the step-2 light calibration's reference point, not a requirement.
+  - **Decided (2026-11-29):** departing from the authored look is fine if it looks good. The sky reflection keeps its physics, and the views towards the sun get two real fixes:
+    - **Linear-light fog** (`output_colour`, every linear receiver): colour × extinction^2.2 + inscatter^2.2, which matches no fog and full fog. Authored-space fog added the haze before decoding and lifted the dark channels under strong inscatter: on the backlit case at extinction 0.6, 0.33/0.35/0.26 against 0.26/0.25/0.20 now. The haze's own colour is unchanged. Water and the effects still fog in authored space.
+    - **Foliage translucency:** tried (thin-leaf transmission on brush and billboard trees) and taken out again (2026-11-29). It only addressed leaves; revisit later, together with which `PgFastFP` draws are foliage.
+- **Live, 2026-11-29:** terrain is "completely washed out" looking towards the sun, against the same spot looking away (screenshot pair).
+  - **Cause:** that terrain is sunlit, not backlit, so the difference is view-dependent: the sun's specular lobe. Emulated `PgFastFP` (ground facing up, camera 15° above the horizon, sun 30° up): sun behind the camera 0.54/0.53/0.32 (saturation 0.41), towards the sun 0.68/0.66/0.52 (0.24). Classic is view-independent (0.40/0.40/0.24). Looking low towards the sun over flat ground, the facets that mirror the sun into the camera are the most common ones (n·h ≈ 0.99): the camera sits on the GGX lobe's peak (π·D 2.6 at α 0.6). Fresnel is evaluated per facet at l·h (0.38 here), so it was only 0.126, not near 1, but 13% of the peak is 0.33 of the incoming light, 2–8× the decoded albedo in the dark channels. With the sun behind, the camera sees the lobe's tail (0.017). Granular, porous ground (dirt, sand, soil) scatters mostly diffusely and backwards; a microfacet specular at F0 0.04 over-predicts its forward peak.
+  - **Trial (2026-11-29): diffuse only for surfaces without specular data** (`diffuse_surface`, `PbrMaterial.specular` = 0): the terrain, `PgFastFP`, brush, billboard trees, decals, and the PgDiff families without Spec. Their specular (reflectance 0.04, roughness 0.6–0.8) was an invention of the modern shading; the game gives them none. They keep Burley diffuse (roughness-dependent retro-reflection) and the linear lighting, but lose the sun and lamp specular, the Fresnel split and the sky reflection. The PgDiff Spec families keep full PBR specular.
+  - **Emulated after:** sun behind 0.54/0.52/0.29 (0.46), towards the sun 0.47/0.46/0.26 (0.45). Facing the sun is now slightly darker (Burley's retro-reflection), as rough ground is.
+  - **Live (2026-11-29):** strong vibrancy on terrain and foliage, and distant mountains much darker and sharper; but perhaps too extreme next to objects that do have specular (roads).
+  - **Second trial (2026-11-29): a low-reflectance natural material** (`natural_surface`, modern.hlsli; the PgDiff families without Spec inline). It uses Unreal's convention: F0 0.02 (as measured soil and vegetation) and the grazing reflectance tied to it, F90 = saturate(50 × 0.33 × F0) = 0.33, on the light's specular and on the environment fit's grazing term (`fresnel_schlick_f90`, `env_brdf_approx(…, f90)`). The F90 tie lowers every facet's reflectance off-angle too (at l·h 0.38: 0.126 → 0.048), which is what lowering F0 alone doesn't do. If dirt still looks too sheeny, the physical next step is a backscattering diffuse model for granular materials (Oren-Nayar or Hapke style), not more specular tuning.
+  - **Facing the sun, saturation of the test ground** (numpy model of the BRDF; α 0.6 / 0.8):
+
+    | Specular | α 0.6 | α 0.8 |
+    |---|---|---|
+    | full | 0.24 | 0.29 |
+    | F0 0.04 with F90 = saturate(50·F0) | 0.24 | 0.29 |
+    | F0 0.02, F90 0.33 | 0.31 | 0.37 |
+    | F0 0.016, F90 0.26 | 0.33 | 0.38 |
+    | diffuse only | 0.45 | 0.45 |
+
+    With the sun behind, all of them stay 0.43–0.46. Emulated `PgFastFP_linear` with the natural material: 0.43 behind, 0.32 towards. OPEN: live verdict.
+
+- **Builds (2026-11-29):** the gamma-space `_modern` receiver builds are gone. With one switch they were only a fallback for GPUs without filtered fp16 targets; now classic covers that case. What's left are classic, `_linear` and the three post-chain `_modern` builds: 692 shaders. `launch.sh` builds in parallel (`--parallel $(nproc)`): a full shader rebuild takes ~97 s on 32 threads, against well over ten minutes serially with the extra set.
+
+## OPEN
+
+- **Live:** the look, and calibrating `kBloomScale` and the level weights. Then decide the default.

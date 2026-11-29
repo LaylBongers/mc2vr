@@ -9,6 +9,8 @@
 #include <cstring>
 #include <vector>
 
+#include "game/render_shell.hpp"
+#include "hooks/shader_reimpl.hpp"
 #include "log.hpp"
 #include "reimpl/render/shadow_surfaces.hpp"
 #include "vr/render_outputs.hpp"
@@ -21,8 +23,10 @@ namespace {
 constexpr uint32_t kSampleEvery = 8;
 constexpr int kSeg = 4096;
 constexpr int kPasses = 3;
-enum Cat : uint8_t { CAT_MAIN, CAT_ATLAS, CAT_SQUARE, CAT_OTHER, CAT_N };
-const char *const kCat[CAT_N] = {"main", "atlas", "square", "other"};
+enum Cat : uint8_t { CAT_MAIN, CAT_ATLAS, CAT_SQUARE, CAT_OTHER, CAT_SCENE, CAT_N };
+// scene: RT0 is the game's main colour surface (the HDR scene buffer, the
+// render shell's +0x3e90), the one category told apart by surface, not size.
+const char *const kCat[CAT_N] = {"main", "atlas", "square", "other", "scene"};
 
 struct Rec {
     bool pending = false;
@@ -33,6 +37,7 @@ struct Rec {
     uint8_t pass[kSeg];
     uint8_t cat[kSeg];
     uint16_t draws[kSeg];
+    uint32_t blend[kSeg];  // blend_key() at the segment's draws
 };
 
 bool g_enabled = false;
@@ -43,6 +48,58 @@ uint64_t g_frames = 0;
 uint32_t g_pass = 0;
 uint8_t g_cat = CAT_OTHER;
 IDirect3DPixelShader9 *g_ps = nullptr;
+uint32_t g_blend = 0;  // the open segment's blend key
+
+// The blend state as one key: enable | src << 1 | dst << 6 | op << 11 |
+// colour-write mask << 14 (debug_ps_census=all's target table).
+uint32_t blend_key()
+{
+    DWORD en = 0, src = 0, dst = 0, op = 0, mask = 0;
+    g_device->GetRenderState(D3DRS_ALPHABLENDENABLE, &en);
+    g_device->GetRenderState(D3DRS_SRCBLEND, &src);
+    g_device->GetRenderState(D3DRS_DESTBLEND, &dst);
+    g_device->GetRenderState(D3DRS_BLENDOP, &op);
+    g_device->GetRenderState(D3DRS_COLORWRITEENABLE, &mask);
+    if (!en) src = dst = op = 0;
+    return (en ? 1u : 0u) | (src & 31) << 1 | (dst & 31) << 6 | (op & 7) << 11 | (mask & 15) << 14;
+}
+
+// debug_ps_census=all: run totals per (shader, target category, blend key).
+struct Use {
+    IDirect3DPixelShader9 *obj;
+    uint8_t cat;
+    uint32_t blend;
+    uint64_t pix, draws;
+};
+constexpr int kUses = 4096;
+Use g_use[kUses];
+int g_use_n = 0;
+uint64_t g_use_overflow = 0;
+
+void add_use(IDirect3DPixelShader9 *obj, uint8_t cat, uint32_t blend, uint64_t pix, uint64_t draws)
+{
+    for (int i = 0; i < g_use_n; i++) {
+        Use &u = g_use[i];
+        if (u.obj == obj && u.cat == cat && u.blend == blend) {
+            u.pix += pix;
+            u.draws += draws;
+            return;
+        }
+    }
+    if (g_use_n >= kUses) {
+        g_use_overflow++;
+        return;
+    }
+    g_use[g_use_n++] = {obj, cat, blend, pix, draws};
+}
+
+const char *blend_name(uint32_t v)
+{
+    static const char *const k[] = {"0", "zero", "one", "srccolor", "invsrccolor", "srcalpha", "invsrcalpha",
+                                    "destalpha", "invdestalpha", "destcolor", "invdestcolor", "srcalphasat",
+                                    "bothsrcalpha", "bothinvsrcalpha", "blendfactor", "invblendfactor"};
+    return v < sizeof k / sizeof k[0] ? k[v] : "?";
+}
 
 // ---- per-shader aggregation ----------------------------------------------------
 struct Shader {
@@ -88,6 +145,49 @@ void write_all_csv()
         std::fprintf(f, "%08x,%u,%s,%llu,%.4f,%.4f,%.2f\n", s.hash, s.size, kCat[s.cat],
                      (unsigned long long)g_tot_frames, s.tot_gpu / n, (double)s.tot_pix / n / 1e6,
                      (double)s.tot_draws / n);
+    }
+    std::fclose(f);
+}
+
+// debug_ps_census=all: ps_census_targets.csv, the run totals per shader, target
+// category and blend state (the linear-pipeline census, docs/post_modern.md).
+struct Shader;
+Shader *shader_for(IDirect3DPixelShader9 *obj, bool create);
+
+void write_targets_csv()
+{
+    wchar_t path[MAX_PATH];
+    HMODULE self = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCWSTR)&write_targets_csv, &self) ||
+        !GetModuleFileNameW(self, path, MAX_PATH)) {
+        return;
+    }
+    wchar_t *slash = wcsrchr(path, L'\\');
+    if (slash == nullptr) return;
+    wcscpy(slash + 1, L"ps_census_targets.csv");
+    FILE *f = _wfopen(path, L"w");
+    if (f == nullptr) return;
+    const double n = g_tot_frames > 0 ? (double)g_tot_frames : 1.0;
+    std::fprintf(f, "hash,ours,category,blend,src,dst,op,write_mask,sampled_frames,mpix_per_frame,draws_per_frame\n");
+    for (int i = 0; i < g_use_n; i++) {
+        const Use &u = g_use[i];
+        if (u.draws == 0) continue;
+        const Shader *s = shader_for(u.obj, false);
+        const char *ours = hooks::shader_reimpl::name_of(u.obj);
+        char name[64] = "";
+        if (ours != nullptr) {
+            size_t k = 0;
+            while (ours[k] != '\0' && ours[k] != ' ' && k + 1 < sizeof name) {
+                name[k] = ours[k];
+                k++;
+            }
+            name[k] = '\0';
+        }
+        std::fprintf(f, "%08x,%s,%s,%u,%s,%s,%u,%x,%llu,%.4f,%.2f\n", s ? s->hash : 0u, name, kCat[u.cat],
+                     u.blend & 1, blend_name(u.blend >> 1 & 31), blend_name(u.blend >> 6 & 31), u.blend >> 11 & 7,
+                     u.blend >> 14 & 15, (unsigned long long)g_tot_frames, (double)u.pix / n / 1e6,
+                     (double)u.draws / n);
     }
     std::fclose(f);
 }
@@ -184,6 +284,7 @@ void open_segment()
     r.pass[r.n] = (uint8_t)g_pass;
     r.cat[r.n] = g_cat;
     r.draws[r.n] = 0;
+    r.blend[r.n] = g_blend;
     r.n++;
 }
 
@@ -217,6 +318,7 @@ void read_rec(Rec &r)
         s->pix[r.pass[i]] += px[i];
         s->draws[r.pass[i]] += r.draws[i];
         s->cat = r.cat[i];
+        if (g_all) add_use(r.ps[i], r.cat[i], r.blend[i], px[i], r.draws[i]);
     }
     w_frames++;
 }
@@ -298,10 +400,14 @@ void on_pass(uint32_t pass)
     open_segment();
 }
 
-void on_set_rt(uint32_t w, uint32_t h)
+void on_set_rt(uint32_t w, uint32_t h, IDirect3DSurface9 *surface)
 {
     if (!g_enabled) return;
-    const uint8_t c = view_rewrite::is_main_size(w, h) ? CAT_MAIN
+    uint8_t *const shell = game::g_RenderShellPtrB::get();
+    IDirect3DSurface9 *const scene =
+        shell != nullptr ? *reinterpret_cast<IDirect3DSurface9 **>(shell + game::kRenderShellRT0Surface) : nullptr;
+    const uint8_t c = (surface != nullptr && surface == scene) ? CAT_SCENE
+                      : view_rewrite::is_main_size(w, h) ? CAT_MAIN
                       : (w == reimpl::shadow_cascade_size() && h == 4 * reimpl::shadow_cascade_size())      ? CAT_ATLAS
                       : (w == h)                      ? CAT_SQUARE
                                                       : CAT_OTHER;
@@ -321,6 +427,13 @@ void on_set_ps(IDirect3DPixelShader9 *ps)
 void on_draw()
 {
     if (g_cur < 0) return;
+    if (g_all && g_device != nullptr) {
+        const uint32_t b = blend_key();
+        if (b != g_blend) {
+            g_blend = b;
+            open_segment();
+        }
+    }
     Rec &r = g_rec[g_cur];
     if (r.n > 0 && r.draws[r.n - 1] < 0xffff) r.draws[r.n - 1]++;
 }
@@ -341,6 +454,7 @@ void on_reset()
     g_device = nullptr;
     g_ps = nullptr;
     g_sh_n = 0;  // shader objects are recreated after Reset
+    g_use_n = 0;
 }
 
 void report_window()
@@ -357,9 +471,10 @@ void report_window()
               (unsigned long long)w_overflow, w_gpu_total[0] / n, w_gpu_total[1] / n,
               w_gpu_total[2] / n);
     for (int p = 1; p < kPasses; p++) {
-        MC2VR_LOG("ps:   pass%d Mpix/frame main %.2f atlas %.2f square %.2f other %.2f", p,
-                  w_pix_total[p][CAT_MAIN] / n / 1e6, w_pix_total[p][CAT_ATLAS] / n / 1e6,
-                  w_pix_total[p][CAT_SQUARE] / n / 1e6, w_pix_total[p][CAT_OTHER] / n / 1e6);
+        MC2VR_LOG("ps:   pass%d Mpix/frame scene %.2f main %.2f atlas %.2f square %.2f other %.2f", p,
+                  w_pix_total[p][CAT_SCENE] / n / 1e6, w_pix_total[p][CAT_MAIN] / n / 1e6,
+                  w_pix_total[p][CAT_ATLAS] / n / 1e6, w_pix_total[p][CAT_SQUARE] / n / 1e6,
+                  w_pix_total[p][CAT_OTHER] / n / 1e6);
     }
     // top shaders by GPU time (both eye passes)
     bool used[kShaders] = {};
@@ -405,7 +520,9 @@ void report_window()
             s.tot_draws += s.draws[1] + s.draws[2];
         }
         write_all_csv();
-        MC2VR_LOG("ps: all: run totals over %llu sampled frames -> ps_census.csv", (unsigned long long)g_tot_frames);
+        write_targets_csv();
+        MC2VR_LOG("ps: all: run totals over %llu sampled frames -> ps_census.csv, ps_census_targets.csv (%d uses%s)",
+                  (unsigned long long)g_tot_frames, g_use_n, g_use_overflow ? ", table full" : "");
     }
     for (int i = 0; i < g_sh_n; i++) {
         memset(g_sh[i].gpu, 0, sizeof g_sh[i].gpu);

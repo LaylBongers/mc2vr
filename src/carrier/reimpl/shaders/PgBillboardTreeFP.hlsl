@@ -69,14 +69,17 @@ float4 main(Input i) : COLOR
     const float3 n1 = view_normal(i.uv.zw, i.view1.x, i.view1.z);
     const float3 normal = normalize(lerp(n0, n1, i.view0.w));
     const float3 view = normalize(cameraPos - i.worldPos);
-    const PbrMaterial m = dielectric(kTreeAlpha, normal, view);
+    const PbrMaterial m = natural_surface(kTreeAlpha, normal, view);
     const float visibility = sun_visibility(i.worldPos, i.view1.w, i.inscatter.w);
+#if MC2VR_LINEAR
+    set_linear_ambient(ambient_cube(normal) * materialData[2].rgb);  // only the linear builds hoist it
+#endif
     const LocalLights direct = direct_light_pbr(i.worldPos, normal, view, m, visibility);
-    const float3 ambient = ambient_cube(normal) * materialData[2].rgb;
-    const float3 environment = ambient_cube(reflect(-view, normal)) * materialData[2].rgb;
+    const float3 ambient = lin(ambient_cube(normal) * materialData[2].rgb);
+    const float3 environment = lin(ambient_cube(reflect(-view, normal)) * materialData[2].rgb);
     const float4 albedo = lerp(tex2D(gDiffuseTexture, i.uv.xy), tex2D(gDiffuseTexture, i.uv.zw), i.view0.w);
-    const float3 lit = dielectric_colour(albedo.rgb, m, direct, materialData[0].rgb, ambient, environment, kTreeEnvStrength);
-    const float3 colour = lit * i.extinction.rgb + i.inscatter.rgb;
-    return float4(min(max(colour, 1e-5), kOutputMax), albedo.a * i.extinction.w);
+    const float3 lit = dielectric_colour(lin(albedo.rgb), m, direct, lin(materialData[0].rgb), ambient, environment,
+                                         kTreeEnvStrength);
+    return output_colour(lit, i.extinction.rgb, i.inscatter.rgb, albedo.a * i.extinction.w);
 }
 #endif  // MC2VR_SHADING_MODERN

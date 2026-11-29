@@ -26,6 +26,7 @@ namespace mc2vr::hooks::shader_reimpl {
 // isn't recognized.
 bool set_shading(const char *value);
 
+
 // The bytecode to create instead of `original` (a CreatePixelShader
 // argument): ours (in the current shading) when the original is
 // reimplemented, else `original`. At a non-stock shadow_resolution the 9-tap
@@ -44,6 +45,12 @@ void on_created(const uint32_t *used, const void *object);
 // Our reimplementation's registry name for a created shader object, or
 // nullptr (an original, or unknown).
 const char *name_of(const void *object);
+// The object was created from one of the linear pipeline's builds (it writes
+// linear light; hooks/linear_scene.hpp gives it no twin).
+bool is_linear(const void *object);
+// conf shading=modern with the fp16 bloom targets: the linear pipeline
+// (docs/post_modern.md).
+bool linear_pipeline();
 
 // 10 s window report; logs only when something changed.
 void report_window();

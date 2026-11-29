@@ -62,12 +62,15 @@ float4 main(Input i) : COLOR
     const float4 albedo = tex2D(diffuseMap, i.uvDepthFade.xy);
     const float3 normal = normalize(i.normal);
     const float3 view = normalize(cameraPos - i.worldPos);
-    const PbrMaterial m = dielectric(kFastAlpha, normal, view);
+    const PbrMaterial m = natural_surface(kFastAlpha, normal, view);
     const float visibility = sun_visibility(i.worldPos, i.uvDepthFade.z, i.uvDepthFade.w);
+#if MC2VR_LINEAR
+    set_linear_ambient(materialData[2].rgb * i.ambient);  // only the linear builds hoist it
+#endif
     const LocalLights direct = direct_light_pbr(i.worldPos, normal, view, m, visibility);
-    const float3 ambient = materialData[2].rgb * i.ambient;
-    const float3 lit = dielectric_colour(albedo.rgb, m, direct, materialData[0].rgb, ambient, ambient, kFastEnvStrength);
-    const float3 colour = lit * i.extinction + i.inscatter;
-    return float4(min(max(colour, 1e-5), kOutputMax), albedo.a * materialData[5].w);
+    const float3 ambient = lin(materialData[2].rgb * i.ambient);
+    const float3 lit = dielectric_colour(lin(albedo.rgb), m, direct, lin(materialData[0].rgb), ambient, ambient,
+                                         kFastEnvStrength);
+    return output_colour(lit, i.extinction, i.inscatter, albedo.a * materialData[5].w);
 }
 #endif  // MC2VR_SHADING_MODERN

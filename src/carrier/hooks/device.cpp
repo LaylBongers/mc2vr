@@ -15,6 +15,7 @@
 #include "game/addresses.h"
 #include "hooks/bloom_targets.hpp"
 #include "hooks/frame_tick.hpp"
+#include "hooks/linear_scene.hpp"
 #include "init.hpp"
 #include "log.hpp"
 #include "hooks/shader_reimpl.hpp"
@@ -63,6 +64,7 @@ constexpr size_t SLOT_SetTexture = 65;
 // (hooks/shader_reimpl.hpp; d3d9.h method order, SetPixelShader = 107).
 constexpr size_t SLOT_CreatePixelShader = 106;
 constexpr size_t SLOT_CreateTexture = 23;
+constexpr size_t SLOT_SetPixelShader = 107;
 // IDirect3D9::CreateDevice (d3d9.h method order, cross-checked against the
 // game's observed use: RenderSystem_Init reads the adapter count through
 // IDirect3D9 vtable +0x10 = slot 4 GetAdapterCount).
@@ -82,6 +84,7 @@ safetyhook::VmHook *g_setds_hook = nullptr;
 safetyhook::VmHook *g_settex_hook = nullptr;
 safetyhook::VmHook *g_createps_hook = nullptr;
 safetyhook::VmHook *g_createtex_hook = nullptr;
+safetyhook::VmHook *g_setps_hook = nullptr;
 IDirect3DDevice9 *g_device = nullptr;
 bool g_params_logged = false;
 
@@ -286,6 +289,7 @@ HRESULT __stdcall reset_hook(IDirect3DDevice9 *self, D3DPRESENT_PARAMETERS *pp)
 {
     g_reset.total++;
     g_reset.window++;
+    hooks::linear_scene::on_reset();  // the scene twins are rebuilt on demand
 
     // Reset carries the NEW present parameters. Log
     // every Reset (they're rare).
@@ -351,6 +355,11 @@ HRESULT __stdcall setrendertarget_hook(IDirect3DDevice9 *self, DWORD index,
     // (the engine only ever sees its own surfaces).
     gui_census::on_set_render_target(index, surface);
     const HRESULT hr = g_setrt_hook->stdcall<HRESULT>(self, index, msaa::map_render_target(index, surface));
+    // The linear pipeline: the game's shader or its scene twin, as RT0 moves on
+    // or off the scene buffer (hooks/linear_scene.hpp).
+    if (index == 0 && hooks::linear_scene::on_set_rt0(surface)) {
+        g_setps_hook->stdcall<HRESULT>(self, hooks::linear_scene::bound());
+    }
     IDirect3DSurface9 *depth = nullptr;
     if (index == 0 && msaa::depth_after_rt0(&depth)) {
         g_setds_hook->stdcall<HRESULT>(self, depth);  // the depth that fits the new RT0
@@ -366,7 +375,7 @@ HRESULT __stdcall setrendertarget_hook(IDirect3DDevice9 *self, DWORD index,
         }
         view_rewrite::on_set_render_target(w, h);
         gpu_census::on_set_rt(w, h);
-        ps_census::on_set_rt(w, h);
+        ps_census::on_set_rt(w, h, surface);
     }
     return hr;
 }
@@ -400,6 +409,21 @@ HRESULT __stdcall createps_hook(IDirect3DDevice9 *self, const DWORD *function, I
         hooks::shader_reimpl::on_created(use, *shader);
     }
     return hr;
+}
+
+// The game's pixel-shader binds: the linear pipeline's scene twins
+// (hooks/linear_scene.hpp); the original otherwise.
+HRESULT __stdcall setps_hook(IDirect3DDevice9 *self, IDirect3DPixelShader9 *ps)
+{
+    return g_setps_hook->stdcall<HRESULT>(self, hooks::linear_scene::on_set_ps(ps));
+}
+
+// The device's own CreatePixelShader, bypassing the substitution: the scene twins.
+IDirect3DPixelShader9 *create_ps_direct(const DWORD *code)
+{
+    IDirect3DPixelShader9 *ps = nullptr;
+    if (g_device == nullptr || FAILED(g_createps_hook->stdcall<HRESULT>(g_device, code, &ps))) return nullptr;
+    return ps;
 }
 
 // The game's texture creation: the bloom chain's targets as fp16
@@ -509,6 +533,7 @@ bool hook_device(IDirect3DDevice9 *device)
         {SLOT_SetTexture, (void *)&settex_hook, &g_settex_hook, "SetTexture"},
         {SLOT_CreatePixelShader, (void *)&createps_hook, &g_createps_hook, "CreatePixelShader"},
         {SLOT_CreateTexture, (void *)&createtex_hook, &g_createtex_hook, "CreateTexture"},
+        {SLOT_SetPixelShader, (void *)&setps_hook, &g_setps_hook, "SetPixelShader"},
     };
 
     for (const SlotSpec &spec : slots) {
@@ -525,6 +550,7 @@ bool hook_device(IDirect3DDevice9 *device)
     // Before the game creates anything: the bloom chain's target format, and
     // with it which bloom passes are ours (hooks/bloom_targets.hpp).
     hooks::bloom_targets::on_device(g_device);
+    hooks::linear_scene::on_device(&create_ps_direct);
 
     // Debug-only slots (observe + forward; each a no-op unless its tool is on).
     census_hooks::install(g_device); // debug_ps_census / debug_gpu_census / debug_gui_census / debug_camera_census

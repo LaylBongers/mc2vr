@@ -6,6 +6,7 @@
 // little optimization: the redundant moves are not reproduced).
 
 #include "shadow.hlsli"
+#include "linear.hlsli"  // MC2VR_LINEAR=1: the scene read re-encoded, the result decoded
 
 float4 viewport : register(c0);       // zw = 1 / render size
 float4 ProjectParams : register(c1);  // depth linearization: y / (z - x); z = the depth colour's range
@@ -83,8 +84,8 @@ float4 main(Input i) : COLOR
     const float f = 1 - max(dot(n, r), 0);
     const float fresnel = (1 - materialData[2].w) * (f * ((f * f) * (f * f))) + materialData[2].w;
 
-    const float3 screenRefraction = tex2D(RefractionMap, screenUv).rgb;
-    const float3 refracted = (-refractInFront >= 0) ? tex2D(RefractionMap, refractUv).rgb : screenRefraction;
+    const float3 screenRefraction = scene_read(tex2D(RefractionMap, screenUv).rgb);
+    const float3 refracted = (-refractInFront >= 0) ? scene_read(tex2D(RefractionMap, refractUv).rgb) : screenRefraction;
     const float3 body = (-(depthColour.w - 1 >= 0 ? 0 : 1) >= 0) ? litDepth : lerp(refracted, litDepth, depthColour.w);
     const float3 surface = lerp(body, tex2D(ReflectionMap, refractUv).rgb, fresnel * materialData[5].x);
 
@@ -92,5 +93,5 @@ float4 main(Input i) : COLOR
     colour = (colour - 1e-5 >= 0) ? colour : 1e-5;
     colour = (colour - kOutputMax >= 0) ? kOutputMax : colour;
     colour = lerp(colour, screenRefraction, clamp01(1 - shoreDepth * 0.95));
-    return float4((-mask >= 0) ? 0 : colour, mask);
+    return float4((-mask >= 0) ? 0 : lin(colour), mask);
 }

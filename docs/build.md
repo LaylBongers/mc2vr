@@ -4,7 +4,7 @@
 
 ```
 cmake -B build/win32 -DCMAKE_TOOLCHAIN_FILE=cmake/i686-w64-mingw32.cmake
-cmake --build build/win32
+cmake --build build/win32 --parallel "$(nproc)"
 ```
 
 → `build/win32/bin/{mc2vr_launcher.exe,mc2vr_carrier.dll}`. Everything is 32-bit; a 64-bit configure is refused.

@@ -194,10 +194,33 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < names.size(); i++) macros.push_back({names[i].c_str(), values[i].c_str()});
     macros.push_back({nullptr, nullptr});
 
+    // Level 3 first. A shader that fails only on SM3's temp limit (X4505, the
+    // linear pipeline's heaviest light variants) is retried with schedulings
+    // that allocate registers differently; the one used is reported.
+    const UINT kFlags[] = {D3DCOMPILE_OPTIMIZATION_LEVEL3,
+                           D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_PREFER_FLOW_CONTROL,
+                           D3DCOMPILE_OPTIMIZATION_LEVEL1, D3DCOMPILE_OPTIMIZATION_LEVEL1 | D3DCOMPILE_PREFER_FLOW_CONTROL,
+                           D3DCOMPILE_OPTIMIZATION_LEVEL0};
+    const char *const kFlagNames[] = {"O3", "O3 + prefer flow control", "O1", "O1 + prefer flow control", "O0"};
     ID3DBlob *code = nullptr, *errors = nullptr;
-    const HRESULT hr = compile(src.data(), src.size(), host_path(source).c_str(), macros.data(), &inc, entry.c_str(),
-                               profile.c_str(), D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
-    if (errors != nullptr) {
+    HRESULT hr = E_FAIL;
+    for (size_t k = 0; k < sizeof kFlags / sizeof kFlags[0]; k++) {
+        if (code != nullptr) code->Release();
+        if (errors != nullptr) errors->Release();
+        code = errors = nullptr;
+        hr = compile(src.data(), src.size(), host_path(source).c_str(), macros.data(), &inc, entry.c_str(),
+                     profile.c_str(), kFlags[k], 0, &code, &errors);
+        const bool tempLimit = errors != nullptr &&
+                               std::string((const char *)errors->GetBufferPointer(), errors->GetBufferSize())
+                                       .find("X4505") != std::string::npos;
+        if (SUCCEEDED(hr) && code != nullptr) {
+            if (k > 0) std::fprintf(stderr, "hlslc: %s: %s compiled with %s (temp limit at O3)\n", source.c_str(),
+                                    symbol.c_str(), kFlagNames[k]);
+            break;
+        }
+        if (!tempLimit) break;
+    }
+    if (errors != nullptr && (FAILED(hr) || code == nullptr)) {
         std::fprintf(stderr, "%.*s", (int)errors->GetBufferSize(), (const char *)errors->GetBufferPointer());
     }
     if (FAILED(hr) || code == nullptr) {

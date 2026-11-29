@@ -1,5 +1,7 @@
 # Bloom: linear in fp16 targets
 
+The optional modern look built on top of it: [post_modern.md](post_modern.md).
+
 A fix, 2026-11-17. A third-party RE note says the PC version "packed the bloom into 16-bit integers and lost most of the glow of fire, explosions and lights". Confirmed statically, and fixed. Code: `hooks/bloom_targets.{hpp,cpp}`, `reimpl/shaders/bloom.hlsli` and the six shaders below. The chain's passes: [reverse_engineering/post_chain.md](reverse_engineering/post_chain.md).
 
 ## The original
