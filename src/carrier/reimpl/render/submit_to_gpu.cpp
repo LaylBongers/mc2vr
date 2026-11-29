@@ -164,7 +164,9 @@ bool begin_pass()  // 0x8556a7-0x855754
     return reimpl::LtiRenderer_BeginSubmit(render_shell());  // ours; the original is a vtable call (slot 15)
 }
 
-void submit_record(PgPrimitive *rec)
+// VR: draw = false runs the record's state and stream without its draw
+// (pass 2's luminance measure, vr/adaptation.hpp).
+void submit_record(PgPrimitive *rec, bool draw = true)
 {
     // ---- lookups 0x855887-0x855931 ----
     ScreenView *const screen = g_ScreenViewTable::get() + rec->screenIdx;
@@ -364,7 +366,7 @@ void submit_record(PgPrimitive *rec)
     reimpl::RenderCmd_ExecuteStream(rec->cmdStream, tech, pass);
     // VR: a world marker's quad placed for this eye (vr/world_markers.hpp).
     const bool marker = world_markers::before_draw((uint32_t)(rec - g_PrimitiveBase::get()), rec, tech);
-    if (tech != nullptr && camera_census::on_draw(rec, tech, pass)) {  // debug tap (true unless a debug skip)
+    if (draw && tech != nullptr && camera_census::on_draw(rec, tech, pass)) {  // debug tap (true unless a debug skip)
         RenderShell_BindRecordStreams(rec);
         if (g_LastGeometry::get() != rec->geometryObj) {
             if (rec->geometryObj != nullptr) {
@@ -418,7 +420,8 @@ uint16_t g_hud_records[kMaxHudRecords];
 // One submission pass: the original function's body. VR: on headset frames
 // the HUD records (vr/hud.hpp) leave the walk; pass 1 draws them once into the
 // HUD layer afterwards, pass 2 skips them; each eye then gets the layer
-// composited.
+// composited. The eye adaptation runs in pass 1 only (vr/adaptation.hpp):
+// pass 2 skips the adaptation record and the luminance measure's draws.
 void submit_pass(uint32_t pass)
 {
     g_InRenderFrame::set(1);
@@ -450,7 +453,8 @@ void submit_pass(uint32_t pass)
         if (hud_layer && hud::is_hud_record(idx)) {
             if (pass == 1 && hud_records < kMaxHudRecords) g_hud_records[hud_records++] = idx;
         } else {
-            submit_record(rec);
+            const adaptation::Replay replay = adaptation::on_record(rec->cmdStream, pass);
+            if (replay != adaptation::Replay::Skip) submit_record(rec, replay == adaptation::Replay::Normal);
         }
         idx = g_PrimitiveSortKeys::at(idx).next;
     }

@@ -10,6 +10,8 @@
 #include <cstdio>
 
 #include "game/addresses.h"
+#include "game/bloom.hpp"
+#include "game/render_cmd.hpp"
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
 #include "vr/render_outputs.hpp"
@@ -178,8 +180,145 @@ int apply_saved(IDirect3DDevice9 *device)
     return restored;
 }
 
+namespace {
+
+// ---- stereo: one adaptation per frame (adaptation.hpp) ----
+// Render thread: the build (on_emit) and the submit (on_record) run there in
+// sequence, so the stash needs no lock. The window counters are read by the
+// poller: a torn read only garbles a log line.
+struct Stash {
+    const void *measure[4] = {};  // the 64x64, 16x16, 4x4 and 1x1 targets
+    const void *adapt_src = nullptr, *adapt_dst = nullptr;  // op 22 of the adaptation record
+    bool valid = false;
+};
+Stash g_stash;
+uint32_t g_frames = 0, g_emits = 0, g_steps = 0, g_measures = 0, g_skipped_steps = 0, g_skipped_measures = 0;
+
+// The adapted value both composites read, sampled once per window: a copy
+// into SYSTEMMEM at a frame start (GetRenderTargetData), locked kReadbackLag
+// frames later so the lock doesn't wait on the GPU.
+constexpr uint32_t kReadbackLag = 8;
+constexpr double kReadbackPeriodS = 10.0;
+IDirect3DSurface9 *g_readback = nullptr;
+D3DSURFACE_DESC g_readback_desc = {};
+uint32_t g_readback_wait = 0;  // frames until the lock; 0 = no copy in flight
+LARGE_INTEGER g_readback_last = {};
+char g_exposure[96] = "n/a";
+uint32_t g_exposure_reads = 0;
+
+void readback_step(IDirect3DDevice9 *device)
+{
+    if (g_readback_wait > 0) {
+        if (--g_readback_wait == 0) {
+            fmt_pixel(g_readback, g_readback_desc.Format, g_exposure, sizeof g_exposure);
+            g_exposure_reads++;
+        }
+        return;
+    }
+    LARGE_INTEGER now, freq;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&freq);
+    if (g_readback_last.QuadPart != 0 &&
+        (double)(now.QuadPart - g_readback_last.QuadPart) < kReadbackPeriodS * (double)freq.QuadPart) {
+        return;
+    }
+    // The persistent value at the frame start: this frame's op 22 copies it
+    // into the composites' luminanceMap.
+    IDirect3DSurface9 *const surf = g_slots[1].holder ? *g_slots[1].holder : nullptr;
+    D3DSURFACE_DESC d = {};
+    if (!device || !desc_of(surf, &d) || d.MultiSampleType != D3DMULTISAMPLE_NONE) {
+        return;
+    }
+    g_readback_last = now;
+    if (g_readback && (d.Width != g_readback_desc.Width || d.Height != g_readback_desc.Height ||
+                       d.Format != g_readback_desc.Format)) {
+        g_readback->Release();
+        g_readback = nullptr;
+    }
+    if (!g_readback) {
+        if (FAILED(device->CreateOffscreenPlainSurface(d.Width, d.Height, d.Format, D3DPOOL_SYSTEMMEM,
+                                                       &g_readback, nullptr))) {
+            g_readback = nullptr;
+            return;
+        }
+        g_readback_desc = d;
+    }
+    if (SUCCEEDED(device->GetRenderTargetData(surf, g_readback))) {
+        g_readback_wait = kReadbackLag;
+    }
+}
+
+} // namespace
+
+void on_emit(const uint8_t *bloom)
+{
+    auto surface = [bloom](uintptr_t off) { return *reinterpret_cast<const void *const *>(bloom + off); };
+    g_stash.measure[0] = surface(game::kBloomLum64RT);
+    g_stash.measure[1] = surface(game::kBloomLumRT);
+    g_stash.measure[2] = surface(game::kBloomLumRT + 4);
+    g_stash.measure[3] = surface(game::kBloomLum1RT);
+    g_stash.adapt_src = surface(game::kBloomAdaptRT);
+    g_stash.adapt_dst = surface(game::kBloomAdaptPrevRT);
+    g_stash.valid = true;
+    g_emits++;
+}
+
+Replay on_record(const uint32_t *c, uint32_t pass)
+{
+    if (c == nullptr || !g_stash.valid || (pass != 1 && pass != 2)) {
+        return Replay::Normal;
+    }
+    using game::RenderCmdOp;
+    // The adaptation record starts with op 22 (prev <- persistent), the
+    // measure records with op 6 into their target (the 64x64 one after op 12).
+    if (c[0] == (uint32_t)RenderCmdOp::StretchRect) {
+        const auto &cmd = *reinterpret_cast<const game::rcmd::StretchRect *>(c);
+        if (cmd.src != g_stash.adapt_src || cmd.dst != g_stash.adapt_dst) {
+            return Replay::Normal;
+        }
+        if (pass == 1) {
+            g_steps++;
+            return Replay::Normal;
+        }
+        g_skipped_steps++;
+        return Replay::Skip;
+    }
+    if (c[0] == (uint32_t)RenderCmdOp::ViewType9StretchBlit) {
+        c += game::kRenderCmdSize[c[0]];
+    }
+    if (c[0] != (uint32_t)RenderCmdOp::SetRenderTargetAndDepth) {
+        return Replay::Normal;
+    }
+    const void *const target = reinterpret_cast<const game::rcmd::SetRenderTargetAndDepth *>(c)->color0;
+    for (const void *m : g_stash.measure) {
+        if (target == m) {
+            if (pass == 1) {
+                g_measures++;
+                return Replay::Normal;
+            }
+            g_skipped_measures++;
+            return Replay::NoDraw;
+        }
+    }
+    return Replay::Normal;
+}
+
+void report_window()
+{
+    // Working (gameplay): emits = steps = skipped steps = frames, measures =
+    // skipped measures = 4 x frames, i.e. pass 1 steps once per frame and
+    // pass 2 never. The exposure is the composites' luminanceMap value.
+    MC2VR_LOG("adapt: stereo window frames=%u emits=%u | pass 1 ran: steps=%u measures=%u | pass 2 skipped: "
+              "steps=%u measures=%u | exposure %s (reads=%u)",
+              g_frames, g_emits, g_steps, g_measures, g_skipped_steps, g_skipped_measures, g_exposure,
+              g_exposure_reads);
+    g_frames = g_emits = g_steps = g_measures = 0;
+    g_skipped_steps = g_skipped_measures = g_exposure_reads = 0;
+}
+
 void on_frame_begin()
 {
+    g_frames++;
     if (g_hold_frames > 0) {
         g_hold_frames--;
         if (IDirect3DDevice9 *device = render_outputs::device()) {
@@ -188,6 +327,7 @@ void on_frame_begin()
         return;
     }
     if (!g_reset_done) {
+        readback_step(render_outputs::device());
         return;
     }
     IDirect3DDevice9 *device = nullptr;

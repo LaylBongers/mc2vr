@@ -40,12 +40,14 @@ constexpr uintptr_t kBloomGrainRow1 = 0x1f80;      // float[4] (.z untouched)
 // Surfaces (IDirect3DSurface9 *).
 constexpr uintptr_t kBloomDownsampleRT = 0x22a0;   // [4]
 constexpr uintptr_t kBloomBlurRT = 0x22b0;         // [4] the blur pairs' temporaries
-constexpr uintptr_t kBloomAdaptRT = 0x22c4;        // the adapted luminance (this frame)
+constexpr uintptr_t kBloomAdaptRT = 0x22c4;        // the adaptation draw's target: the persistent adapted value
+                                                   // ("_pPrevAdaptiveLuminanceSurface", texture PrevAdaptiveLumTex)
 constexpr uintptr_t kBloomCombinerRT = 0x22c8;     // its target, the composite's blurMap
 constexpr uintptr_t kBloomLum64RT = 0x22d4;
 constexpr uintptr_t kBloomLumRT = 0x22d8;          // [2] 16x16, 4x4
 constexpr uintptr_t kBloomLum1RT = 0x22e0;
-constexpr uintptr_t kBloomAdaptPrevRT = 0x22e4;    // the previous frame's adapted luminance (StretchRect dst)
+constexpr uintptr_t kBloomAdaptPrevRT = 0x22e4;    // op 22's copy of it before the step ("AdaptiveLuminance"): the
+                                                   // adaptation's previousLuminanceMap and the composite's luminanceMap
 
 // ---- PgLtiBloom_CreateSurfaces ---------------------------------------------------------
 // Its code range: it creates the bloom surfaces with direct device CreateTexture

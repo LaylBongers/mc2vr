@@ -3,8 +3,9 @@
 // (scalar SSE). Deviations: the fld/fstp float copies are plain copies
 // (bit-identical except that x87 would quiet a signaling NaN); pow is the
 // C runtime's, not the game's __libm_sse2_pow (may differ in the last bit of
-// the double before its float conversion); and the VR changes to the
-// composite (motion blur and depth of field off), marked "VR:".
+// the double before its float conversion); and the VR changes, marked "VR:":
+// the composite without motion blur and depth of field, and the measure and
+// adaptation targets handed to the per-pass replay (vr/adaptation.hpp).
 
 #include "reimpl/render/bloom_emit_passes.hpp"
 
@@ -21,6 +22,7 @@
 #include "game/view_context.hpp"
 #include "log.hpp"
 #include "reimpl/render/scratch_stream.hpp"
+#include "vr/adaptation.hpp"
 
 namespace mc2vr::reimpl {
 
@@ -112,6 +114,9 @@ void PgLtiBloom_EmitPasses(uint8_t *bloom)
     if (at<uint16_t>(shell, kRenderShellSubViewCount) > 2) {
         return;
     }
+    // VR: pass 2 recognises this frame's luminance-measure and adaptation
+    // records by these targets, and skips them: one adaptation per frame.
+    adaptation::on_emit(bloom);
     ViewContext *const ctx = reinterpret_cast<ViewContext *>(
         shell + (uint32_t)at<uint16_t>(shell, kRenderShellSubView) * kRenderShellViewStride + 0x10);
     int32_t vx, vy, vw, vh;

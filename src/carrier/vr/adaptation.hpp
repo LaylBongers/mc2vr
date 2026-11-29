@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <d3d9.h> // types only
 
+#include <cstdint>
+
 // HDR eye-adaptation continuity across carrier-driven device resets
 // (render-size switches, docs/render_resolution.md;
 // RE: docs/reverse_engineering/hdr_adaptation.md).
@@ -35,5 +37,25 @@ void on_reset_done();
 // after a completed Reset, restores a pending save into the re-created
 // surfaces.
 void on_frame_begin();
+
+// ---- Stereo: one eye adaptation per frame ----
+// The post chain is emitted once per frame and replayed per pass, so the
+// luminance measure and the adaptation step would run once per eye: twice the
+// adaptation speed, and the RIGHT composite reading a value one step ahead of
+// the LEFT's. Pass 1 measures (LEFT image) and steps; pass 2 keeps the measure
+// records' streams (op 12 refreshes ColorBufferCopy after the flares) but not
+// their draws, and skips the adaptation record whole (its op-22 copy must not
+// re-run), so both composites read the same luminanceMap.
+
+// Render thread, from PgLtiBloom_EmitPasses (the build, before the submit):
+// the surfaces this frame's measure and adaptation records target.
+void on_emit(const uint8_t *bloom);
+
+enum class Replay { Normal, NoDraw, Skip };
+// Per record of either pass: what the walk does with it.
+Replay on_record(const uint32_t *stream, uint32_t pass);
+
+// 10 s report line (poller thread).
+void report_window();
 
 } // namespace mc2vr::adaptation

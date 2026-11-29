@@ -12,6 +12,7 @@
 #include "game/addresses.h"
 #include "hooks/site.hpp"
 #include "vr/hud.hpp"
+#include "vr/adaptation.hpp"
 #include "vr/msaa.hpp"
 #include "vr/world_markers.hpp"
 #include "vr/eye_replay.hpp"
@@ -248,6 +249,7 @@ void report_window()
     reimpl::shadow_fit_report_window();
     reimpl::sky_report_window();
     reimpl::bloom_report_window();
+    adaptation::report_window();
     hooks::shader_reimpl::report_window();
     hooks::linear_scene::report_window();
     cull_probe::report_window();
