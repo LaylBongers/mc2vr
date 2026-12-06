@@ -51,6 +51,16 @@ void on_frame_begin();
 // the surfaces this frame's measure and adaptation records target.
 void on_emit(const uint8_t *bloom);
 
+// The post chain was emitted for the frame being submitted (valid from
+// on_frame_begin to the next): false in menus and loading screens.
+bool post_chain_this_frame();
+
+// The persistent adapted luminance (the adaptation's own units: the measure of
+// the authored-encoded scene), read back to the CPU each frame a few frames
+// late (non-blocking), or `fallback` before the first read. The modern first
+// bloom downsample weights its taps relative to it (docs/post_modern.md).
+float adapted_luminance(float fallback);
+
 enum class Replay { Normal, NoDraw, Skip };
 // Per record of either pass: what the walk does with it.
 Replay on_record(const uint32_t *stream, uint32_t pass);

@@ -5,7 +5,9 @@
 // C runtime's, not the game's __libm_sse2_pow (may differ in the last bit of
 // the double before its float conversion); and the VR changes, marked "VR:":
 // the composite without motion blur and depth of field, and the measure and
-// adaptation targets handed to the per-pass replay (vr/adaptation.hpp).
+// adaptation targets handed to the per-pass replay (vr/adaptation.hpp); and
+// one modern-shading addition, "Modern:": the adapted luminance uploaded for
+// the first downsample.
 
 #include "reimpl/render/bloom_emit_passes.hpp"
 
@@ -42,6 +44,11 @@ constexpr float kDtMax = 0.1f;            // [0x00b92b58]
 constexpr float kNegZero = -0.0f;         // [0x00bea764]
 constexpr float kSineSteps = 8192.0f;     // [0x00bea6e0]
 constexpr uint32_t kLcgMul = 0x19660d, kLcgAdd = 0x3c6ef35f;
+
+// Modern: PgDownSampleFP2_modern's adaptedLuminance register, and the value
+// before the first read back (a typical daylight adapted level).
+constexpr uint32_t kKarisAdaptedReg = 1;
+constexpr float kAdaptedFallback = 0.25f;
 
 template <class T>
 T &at(uint8_t *base, uintptr_t off)
@@ -138,6 +145,19 @@ void PgLtiBloom_EmitPasses(uint8_t *bloom)
             }
             s.target(surface(bloom, kBloomDownsampleRT + level * 4), nullptr);
             s.viewport(0, 0, w, h);
+            if (level == 0) {
+                // Modern: the adapted luminance into c1, for the first
+                // downsample's exposure-relative Karis weight (only
+                // PgDownSampleFP2_modern declares it; the other builds ignore
+                // the register). Read back a few frames late (vr/adaptation.hpp).
+                float *const adapted = alloc_constants(1);
+                adapted[0] = adaptation::adapted_luminance(kAdaptedFallback);
+                adapted[1] = adapted[2] = adapted[3] = 0.0f;
+                s.op(3);  // PS constants: start register, data, count
+                s.op(kKarisAdaptedReg);
+                s.ptr(adapted);
+                s.op(1);
+            }
             emit(s.end(), w, h, (uintptr_t)g_PostFxQuadTechnique::ptr(), mats + kBloomDownsampleMat);
         }
         float *const c = alloc_constants(1);

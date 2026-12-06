@@ -71,12 +71,12 @@ float4 main(Input i) : COLOR
     const float3 view = normalize(cameraPos - i.worldPos);
     const PbrMaterial m = natural_surface(kTreeAlpha, normal, view);
     const float visibility = sun_visibility(i.worldPos, i.view1.w, i.inscatter.w);
-    set_linear_ambient(ambient_cube(normal) * materialData[2].rgb);
+    set_linear_ambient(ambient_cube(normal) * materialData[2].rgb, materialData[0].rgb);
     const LocalLights direct = direct_light_pbr(i.worldPos, normal, view, m, visibility);
     const float3 ambient = lin(ambient_cube(normal) * materialData[2].rgb);
     const float3 environment = lin(ambient_cube(reflect(-view, normal)) * materialData[2].rgb);
     const float4 albedo = lerp(tex2D(gDiffuseTexture, i.uv.xy), tex2D(gDiffuseTexture, i.uv.zw), i.view0.w);
-    const float3 lit = dielectric_colour(lin(albedo.rgb), m, direct, lin(materialData[0].rgb), ambient, environment,
+    const float3 lit = dielectric_colour(lin(albedo.rgb), m, direct, ambient, environment,
                                          kTreeEnvStrength);
     return output_colour(lit, i.extinction.rgb, i.inscatter.rgb, albedo.a * i.extinction.w);
 }

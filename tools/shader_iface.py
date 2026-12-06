@@ -187,9 +187,15 @@ def declarations(words):
 CARRIER_CAMERA = ("cameraPos", ("c", 92, 1))
 
 # The modern builds' other additions (--modern): constants a modern build
-# declares beyond the original's interface, which the game uploads by name or
-# which hold the receivers' upload.
-MODERN_ADDITIONS = {"PgFXFP_modern": ("globalLightData", ("c", 9, 2))}
+# declares beyond the original's interface, which the game uploads by name,
+# which hold the receivers' upload, or which a reimplemented emitter uploads.
+MODERN_ADDITIONS = {
+    "PgFXFP_modern": ("globalLightData", ("c", 9, 2)),
+    # The adapted luminance for the first downsample's exposure-relative Karis
+    # weight: uploaded into c1 by the emitter's own record stream
+    # (reimpl/render/bloom_emit_passes.cpp), not by name.
+    "PgDownSampleFP2_modern": ("adaptedLuminance", ("c", 1, 1)),
+}
 
 ROW = re.compile(r'\{0x([0-9a-f]{8})u, "[^"]*\(shader3\.bin@(0x[0-9a-f]+)\)", '
                  r'(?:mc2vr::shaders::(\w+)|nullptr), (?:mc2vr::shaders::(\w+)|nullptr)((?:, \w+)*)\}')

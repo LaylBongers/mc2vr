@@ -193,6 +193,74 @@ struct Stash {
 };
 Stash g_stash;
 uint32_t g_frames = 0, g_emits = 0, g_steps = 0, g_measures = 0, g_skipped_steps = 0, g_skipped_measures = 0;
+// The post chain was emitted since the last frame start / for the frame being
+// submitted (the build precedes its submit on the render thread).
+bool g_emitted = false, g_frame_post = false;
+
+// ---- the adapted luminance on the CPU (adapted_luminance) ----
+// A ring of SYSTEMMEM copies of the persistent value: each frame start locks
+// the copy issued kLumRing frames earlier without waiting (the GPU has long
+// finished it: every pass's BeginSubmit drains the GPU) and issues a new one.
+constexpr uint32_t kLumRing = 3;
+IDirect3DSurface9 *g_lum_copy[kLumRing] = {};
+bool g_lum_inflight[kLumRing] = {};
+D3DSURFACE_DESC g_lum_desc = {};
+uint32_t g_lum_next = 0;
+float g_lum_value = 0.0f;
+bool g_lum_valid = false;
+uint32_t g_lum_reads = 0;
+
+// The first channel of a SYSTEMMEM 1x1 copy (fp16 or fp32 formats), or false.
+bool read_first_channel(IDirect3DSurface9 *sysmem, D3DFORMAT fmt, float *out)
+{
+    D3DLOCKED_RECT lr = {};
+    if (FAILED(sysmem->LockRect(&lr, nullptr, D3DLOCK_READONLY | D3DLOCK_DONOTWAIT)) || !lr.pBits) return false;
+    bool ok = true;
+    if (fmt == D3DFMT_A16B16G16R16F || fmt == D3DFMT_R16F || fmt == D3DFMT_G16R16F) {
+        *out = half_to_float(*(const uint16_t *)lr.pBits);
+    } else if (fmt == D3DFMT_R32F || fmt == D3DFMT_G32R32F || fmt == D3DFMT_A32B32G32R32F) {
+        *out = *(const float *)lr.pBits;
+    } else {
+        ok = false;
+    }
+    sysmem->UnlockRect();
+    return ok;
+}
+
+void lum_step(IDirect3DDevice9 *device)
+{
+    IDirect3DSurface9 *const surf = g_slots[1].holder ? *g_slots[1].holder : nullptr;
+    D3DSURFACE_DESC d = {};
+    if (!device || !desc_of(surf, &d) || d.MultiSampleType != D3DMULTISAMPLE_NONE) return;
+    if (d.Width != g_lum_desc.Width || d.Height != g_lum_desc.Height || d.Format != g_lum_desc.Format) {
+        for (uint32_t k = 0; k < kLumRing; k++) {
+            if (g_lum_copy[k]) g_lum_copy[k]->Release();
+            g_lum_copy[k] = nullptr;
+            g_lum_inflight[k] = false;
+        }
+        g_lum_desc = d;
+    }
+    const uint32_t k = g_lum_next;
+    if (g_lum_inflight[k]) {
+        float v = 0.0f;
+        if (!read_first_channel(g_lum_copy[k], g_lum_desc.Format, &v)) return;  // not done yet: next frame
+        g_lum_inflight[k] = false;
+        if (v == v && v >= 0.0f && v < 1e6f) {
+            g_lum_value = v;
+            g_lum_valid = true;
+            g_lum_reads++;
+        }
+    }
+    if (!g_lum_copy[k] && FAILED(device->CreateOffscreenPlainSurface(d.Width, d.Height, d.Format, D3DPOOL_SYSTEMMEM,
+                                                                      &g_lum_copy[k], nullptr))) {
+        g_lum_copy[k] = nullptr;
+        return;
+    }
+    if (SUCCEEDED(device->GetRenderTargetData(surf, g_lum_copy[k]))) {
+        g_lum_inflight[k] = true;
+        g_lum_next = (k + 1) % kLumRing;
+    }
+}
 
 // The adapted value both composites read, sampled once per window: a copy
 // into SYSTEMMEM at a frame start (GetRenderTargetData), locked kReadbackLag
@@ -261,6 +329,17 @@ void on_emit(const uint8_t *bloom)
     g_stash.adapt_dst = surface(game::kBloomAdaptPrevRT);
     g_stash.valid = true;
     g_emits++;
+    g_emitted = true;
+}
+
+bool post_chain_this_frame()
+{
+    return g_frame_post;
+}
+
+float adapted_luminance(float fallback)
+{
+    return g_lum_valid ? g_lum_value : fallback;
 }
 
 Replay on_record(const uint32_t *c, uint32_t pass)
@@ -309,16 +388,18 @@ void report_window()
     // skipped measures = 4 x frames, i.e. pass 1 steps once per frame and
     // pass 2 never. The exposure is the composites' luminanceMap value.
     MC2VR_LOG("adapt: stereo window frames=%u emits=%u | pass 1 ran: steps=%u measures=%u | pass 2 skipped: "
-              "steps=%u measures=%u | exposure %s (reads=%u)",
+              "steps=%u measures=%u | exposure %s (reads=%u) | per-frame adapted %.5f (reads=%u)",
               g_frames, g_emits, g_steps, g_measures, g_skipped_steps, g_skipped_measures, g_exposure,
-              g_exposure_reads);
+              g_exposure_reads, (double)g_lum_value, g_lum_reads);
     g_frames = g_emits = g_steps = g_measures = 0;
-    g_skipped_steps = g_skipped_measures = g_exposure_reads = 0;
+    g_skipped_steps = g_skipped_measures = g_exposure_reads = g_lum_reads = 0;
 }
 
 void on_frame_begin()
 {
     g_frames++;
+    g_frame_post = g_emitted;
+    g_emitted = false;
     if (g_hold_frames > 0) {
         g_hold_frames--;
         if (IDirect3DDevice9 *device = render_outputs::device()) {
@@ -328,6 +409,7 @@ void on_frame_begin()
     }
     if (!g_reset_done) {
         readback_step(render_outputs::device());
+        lum_step(render_outputs::device());
         return;
     }
     IDirect3DDevice9 *device = nullptr;

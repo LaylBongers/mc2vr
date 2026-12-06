@@ -220,8 +220,15 @@ int main(int argc, char **argv)
         }
         if (!tempLimit) break;
     }
-    if (errors != nullptr && (FAILED(hr) || code == nullptr)) {
-        std::fprintf(stderr, "%.*s", (int)errors->GetBufferSize(), (const char *)errors->GetBufferPointer());
+    // The message blob: the errors of a failed compile, the warnings of a
+    // successful one (both are worth seeing; a clean compile has none).
+    if (errors != nullptr && errors->GetBufferSize() > 0) {
+        const char *text = (const char *)errors->GetBufferPointer();
+        int len = (int)errors->GetBufferSize();
+        while (len > 0 && (text[len - 1] == '\0' || text[len - 1] == '\n' || text[len - 1] == '\r')) len--;
+        if (len > 0) {
+            std::fprintf(stderr, "%s%.*s\n", SUCCEEDED(hr) && code != nullptr ? "hlslc: warnings:\n" : "", len, text);
+        }
     }
     if (FAILED(hr) || code == nullptr) {
         std::fprintf(stderr, "hlslc: %s: compile failed (0x%08lx)\n", source.c_str(), (unsigned long)hr);

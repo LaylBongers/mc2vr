@@ -145,7 +145,7 @@ float4 main(Input i) : COLOR
     set_linear_ambient(i.ambient);
     const LocalLights direct = direct_light_pbr(worldPos, normal, view, m, visibility);
     const float3 ambient = lin(i.ambient);
-    const float3 lit = dielectric_colour(lin(terrain_albedo(i)), m, direct, 1, ambient, ambient, kTerrainEnvStrength);
+    const float3 lit = dielectric_colour(lin(terrain_albedo(i)), m, direct, ambient, ambient, kTerrainEnvStrength);
     return output_colour(lit, i.extinction.xyz, i.inscatter.xyz, 1);
 }
 #endif  // MC2VR_SHADING_MODERN

@@ -63,7 +63,7 @@ float4 main(Input i) : COLOR
     set_linear_ambient(ambient_cube(normal));
     const LocalLights direct = direct_light_pbr(i.worldPos, normal, view, m, visibility);
     const float3 environment = lin(ambient_cube(reflect(-view, normal)));
-    const float3 lit = dielectric_colour(lin(albedo.rgb), m, direct, 1, lin(ambient_cube(normal)), environment,
+    const float3 lit = dielectric_colour(lin(albedo.rgb), m, direct, lin(ambient_cube(normal)), environment,
                                          kDecalEnvStrength);
     return output_colour(lit, i.extinction.rgb, i.inscatter, albedo.a * i.extinction.w);
 }

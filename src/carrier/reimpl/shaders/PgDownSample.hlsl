@@ -7,7 +7,8 @@
 //   PgDownSampleFP3: the further levels, from the level above.
 // The originals pack their output, and FP3 unpacks its taps (bloom.hlsli);
 // these store and read the values linearly. Otherwise, including the
-// interface, they are the originals'.
+// interface, they are the originals' (PgDownSampleFP2_modern adds one
+// constant, c1: tools/shader_iface.py MODERN_ADDITIONS).
 
 #ifndef MC2VR_DOWNSAMPLE_FIRST
 #define MC2VR_DOWNSAMPLE_FIRST 0
@@ -35,12 +36,26 @@ float4 tap(float2 uv)
 // (up to the output clamp, 32^2.2) would dominate a plain average: blocky
 // blotches at bloom resolution and a haze over everything. The first
 // downsample takes the luminance-weighted ("Karis") average instead, each tap
-// weighted 1 / (1 + its luminance) (Jimenez, "Next-Generation Post Processing
-// in Call of Duty: Advanced Warfare", 2014).
-float4 karis_tap(float2 uv, inout float weight)
+// weighted 1 / (1 + its luminance relative to the display's white) (Jimenez,
+// "Next-Generation Post Processing in Call of Duty: Advanced Warfare", 2014,
+// where luminance 1 is white). Relative, because the scene is in absolute
+// units: weighted by 1 / (1 + L) a lamp at 1-5 (10-50x a daylight adapted
+// level) lost most of its glow, while what matters is what the display can't
+// show. White is kKarisWhiteStops of the original's stops above the adapted
+// level (an authored stop is 2.2 linear ones): where the modern composite's
+// sigmoid reaches ~0.98 at the authored contrast levels (docs/post_modern.md).
+// The adapted value is the eye adaptation's (its authored units; a few frames
+// late), uploaded by the emitter (reimpl/render/bloom_emit_passes.cpp); the
+// game resolves no constant of this name, so nothing else writes c1.
+float4 adaptedLuminance : register(c1);  // x: the adapted luminance (authored units)
+
+static const float kSceneGamma = 2.2;      // linear.hlsli's kGamma
+static const float kKarisWhiteStops = 3;   // display white, in the original's stops above the adapted level
+
+float4 karis_tap(float2 uv, float invWhite, inout float weight)
 {
     const float4 c = tex2D(diffuseMap, uv);
-    const float w = 1 / (1 + dot(c.rgb, float3(0.2126, 0.7152, 0.0722)));
+    const float w = 1 / (1 + dot(c.rgb, float3(0.2126, 0.7152, 0.0722)) * invWhite);
     weight += w;
     return c * w;
 }
@@ -50,9 +65,14 @@ float4 main(float2 uv : TEXCOORD0) : COLOR
 {
     const float2 h = 0.5 * viewport.zw;
 #if MC2VR_DOWNSAMPLE_FIRST && MC2VR_SHADING_MODERN
+    // 1 / the linear luminance of the display's white.
+    const float invWhite =
+        exp2(-kKarisWhiteStops * kSceneGamma) / pow(max(adaptedLuminance.x, 1e-3), kSceneGamma);
     float weight = 0;
-    const float4 sum = karis_tap(uv + float2(-h.x, -h.y), weight) + karis_tap(uv + float2(h.x, -h.y), weight) +
-                       karis_tap(uv + float2(-h.x, h.y), weight) + karis_tap(uv + float2(h.x, h.y), weight);
+    const float4 sum = karis_tap(uv + float2(-h.x, -h.y), invWhite, weight) +
+                       karis_tap(uv + float2(h.x, -h.y), invWhite, weight) +
+                       karis_tap(uv + float2(-h.x, h.y), invWhite, weight) +
+                       karis_tap(uv + float2(h.x, h.y), invWhite, weight);
     return bloom_store(sum / weight);
 #else
     const float4 box = 0.25 * (tap(uv + float2(-h.x, -h.y)) + tap(uv + float2(h.x, -h.y)) +

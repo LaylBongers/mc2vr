@@ -7,11 +7,14 @@
 // and material colours are summed as stored. Here they are decoded (^2.2,
 // extended above 1 for HDR values) and lit in linear light. Two authored
 // looks are kept as they were:
-//   - the light intensities, analytically: a direct light of authored colour c
-//     over the pixel's authored ambient a gets the linear intensity
-//     (c + a)^2.2 - a^2.2 (linear_light). Full light and full shadow then
-//     reproduce the gamma-space sum exactly; everything between (N.L, specular,
-//     overlapping lights) adds up linearly;
+//   - the diffuse light, analytically: a direct light of authored colour c on
+//     a material of authored diffuse scale m0 (materialData[0]) over the
+//     pixel's authored ambient a gets the linear diffuse intensity
+//     (c m0 + a)^2.2 - a^2.2 (linear_diffuse; the classic sum is
+//     albedo (c m0 + a)). Full light and full shadow then reproduce the
+//     gamma-space sum exactly for any m0; everything between (N.L, overlapping
+//     lights) adds up linearly. The specular has no authored sum: a light's
+//     specular intensity is its decoded colour, c^2.2 (specular_light);
 //   - the atmosphere, at its endpoints: no fog keeps the surface, full fog
 //     gives the authored inscatter; in between the haze adds in linear light,
 //     colour * extinction^2.2 + inscatter^2.2 (atmosphere, output_colour).
@@ -26,14 +29,17 @@
 
 static const float kGamma = 2.2;
 
-// The pixel's authored (gamma-space) ambient, for linear_light; set by the
-// shader before its direct lights.
+// The pixel's authored (gamma-space) ambient and the material's authored
+// diffuse scale (materialData[0], 1 for the families without one), for
+// linear_diffuse; set by the shader before its direct lights.
 static float3 g_linearAmbientRef = 0;
 static float3 g_linearAmbientRefLin = 0;  // its decoded value, once per pixel
+static float3 g_linearDiffuseScale = 1;
 
-void set_linear_ambient(float3 ambient)
+void set_linear_ambient(float3 ambient, float3 diffuseScale = 1)
 {
     g_linearAmbientRef = max(ambient, 0);
+    g_linearDiffuseScale = max(diffuseScale, 0);
 #if MC2VR_SHADING_MODERN
     g_linearAmbientRefLin = pow(g_linearAmbientRef, kGamma);
 #endif
@@ -49,22 +55,33 @@ float3 lin(float3 g)
 #endif
 }
 
-// The direct specular's share of linear_light. The calibration reproduces the
-// authored diffuse sums; the specular has no authored gamma-space sum, and the
-// calibrated intensity roughly doubles it (sun 1.2 over ambient 0.5: 2.99
-// instead of its decoded 1.49), a white veil that over the decoded (darker)
-// albedos desaturates every sunlit surface. So the summed specular is scaled
-// by the sun's ratio, decoded / calibrated: exact for the sun, the dominant
-// light; the local lights' specular takes the same ratio (approximate). Per
-// pixel, after the sum: a per-light conversion has no temps left in the
-// eight-light variants under SM3's 32.
-float3 specular_share(float3 sun)
+// A local light's specular intensity: its authored radiance (colour times
+// falloff) decoded, c^2.2. The diffuse calibration would roughly double it
+// (sun 1.2 over ambient 0.5: 2.99 instead of 1.49), a white veil that over the
+// decoded (darker) albedos desaturated every lit surface; and it has no
+// authored sum to reproduce.
+float3 specular_light(float3 radiance)
+{
+#if MC2VR_SHADING_MODERN
+    return pow(max(radiance, 0), kGamma);
+#else
+    return radiance;
+#endif
+}
+
+// The sun's specular intensity at visibility v: its calibrated light (m0-free),
+// scaled by the ratio decoded / calibrated at full light, sun^2.2 /
+// ((sun + a)^2.2 - a^2.2), so that it is the decoded sun, sun^2.2, in full
+// light and 0 in full shadow, and follows the calibrated shadow edge between.
+// The ratio is the sun's alone: the local lights take specular_light.
+float3 sun_specular_light(float3 sun, float visibility)
 {
 #if MC2VR_SHADING_MODERN
     const float3 c = max(sun, 0);
-    return pow(c, kGamma) / max(pow(c + g_linearAmbientRef, kGamma) - g_linearAmbientRefLin, 1e-4);
+    const float3 a = g_linearAmbientRef, aLin = g_linearAmbientRefLin;
+    return (pow(max(visibility * c, 0) + a, kGamma) - aLin) * pow(c, kGamma) / max(pow(c + a, kGamma) - aLin, 1e-4);
 #else
-    return 1;
+    return visibility * sun;
 #endif
 }
 
@@ -75,14 +92,16 @@ float3 gam(float3 l)
 }
 
 // A direct light's authored radiance (colour times its falloff or visibility)
-// as linear intensity, calibrated against the pixel's ambient (above): that
-// is what reproduces the authored gamma-space diffuse sums.
-float3 linear_light(float3 radiance)
+// as linear diffuse intensity times the material's diffuse scale, calibrated
+// against the pixel's ambient (above): (c m0 + a)^2.2 - a^2.2, what
+// reproduces the authored gamma-space diffuse sums. The caller applies no
+// diffuse scale on top.
+float3 linear_diffuse(float3 radiance)
 {
 #if MC2VR_SHADING_MODERN
-    return pow(max(radiance, 0) + g_linearAmbientRef, kGamma) - g_linearAmbientRefLin;
+    return pow(max(radiance, 0) * g_linearDiffuseScale + g_linearAmbientRef, kGamma) - g_linearAmbientRefLin;
 #else
-    return radiance;
+    return radiance * g_linearDiffuseScale;
 #endif
 }
 

@@ -227,10 +227,12 @@ float3 fresnel_schlick_f90(float3 f0, float f90, float cosine)
     return f0 + (f90 - f0) * pow5(1 - cosine);
 }
 
-void add_pbr_light(inout LocalLights sum, float3 radiance, float3 toLight, float3 normal, float3 view,
-                   PbrMaterial m)
+// One light through the BRDF, from its diffuse intensity (calibrated, the
+// material's diffuse scale included: linear_diffuse) and its specular
+// intensity (linear.hlsli).
+void add_pbr_lobes(inout LocalLights sum, float3 diffuseRadiance, float3 specularRadiance, float3 toLight,
+                   float3 normal, float3 view, PbrMaterial m)
 {
-    radiance = linear_light(radiance);  // the modern builds' calibrated intensity (linear.hlsli)
     const float ndl = saturate(dot(normal, toLight));
     const float3 h = view + toLight;
     const float3 halfway = h * rsqrt(max(dot(h, h), 1e-12));
@@ -243,11 +245,19 @@ void add_pbr_light(inout LocalLights sum, float3 radiance, float3 toLight, float
     // Height-correlated Smith-GGX, as the visibility term V = G / (4 N.L N.V).
     const float vis = 0.5 / (ndl * sqrt(m.ndv * m.ndv * (1 - a2) + a2) + m.ndv * sqrt(ndl * ndl * (1 - a2) + a2));
     const float3 f = fresnel_schlick_f90(m.f0, m.f90, ldh) * m.specular;
-    sum.specular += radiance * (ndl * piD * vis) * f;
+    sum.specular += specularRadiance * (ndl * piD * vis) * f;
     // pi * Burley: (1 + (f90 - 1)(1 - N.L)^5)(1 + (f90 - 1)(1 - N.V)^5)
     const float f90 = 0.5 + 2 * m.roughness * ldh * ldh;
     const float burley = (1 + (f90 - 1) * pow5(1 - ndl)) * (1 + (f90 - 1) * pow5(1 - m.ndv));
-    sum.diffuse += radiance * (ndl * burley) * (1 - f);
+    sum.diffuse += diffuseRadiance * (ndl * burley) * (1 - f);
+}
+
+// A local light of authored radiance (colour times falloff): calibrated
+// diffuse, decoded specular (linear.hlsli).
+void add_pbr_light(inout LocalLights sum, float3 radiance, float3 toLight, float3 normal, float3 view,
+                   PbrMaterial m)
+{
+    add_pbr_lobes(sum, linear_diffuse(radiance), specular_light(radiance), toLight, normal, view, m);
 }
 
 #if MC2VR_POINT_LIGHTS
@@ -268,8 +278,8 @@ void add_spot_pbr(inout LocalLights sum, int k, float3 worldPos, float3 normal, 
 }
 #endif
 
-// The variant's local lights through the BRDF: diffuse (without the albedo)
-// and specular, each summed over the variant's lights.
+// The variant's local lights through the BRDF: diffuse (without the albedo,
+// with the diffuse scale) and specular, each summed over the variant's lights.
 LocalLights local_lights_pbr(float3 worldPos, float3 normal, float3 view, PbrMaterial m)
 {
     LocalLights sum;

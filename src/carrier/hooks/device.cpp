@@ -344,6 +344,9 @@ HRESULT __stdcall stretchrect_hook(IDirect3DDevice9 *self, IDirect3DSurface9 *sr
     g_stretch_calls++;
     gui_census::on_stretch_rect(src, dst);
     msaa::before_stretch_rect(src, dst);  // resolves an MSAA stand-in read as the source
+    // The linear pipeline: the scene buffer's copy into the front (menus,
+    // loading screens) display-encoded (hooks/linear_scene.hpp).
+    if (hooks::linear_scene::on_stretch_rect(self, src, src_rect, dst, dst_rect)) return D3D_OK;
     return g_stretchrect_hook->stdcall<HRESULT>(self, src, src_rect, dst, dst_rect,
                                                 filter);
 }
@@ -396,16 +399,20 @@ HRESULT __stdcall settex_hook(IDirect3DDevice9 *self, DWORD stage, IDirect3DBase
 
 // The game's shader creation: ours instead of a reimplemented original. The
 // game keeps the object it gets back (no cache desync). If the device refuses
-// ours, the original is created instead.
+// ours, the entry steps down (modern -> classic -> original) until one is
+// created; the object is recorded with what it was created from.
 HRESULT __stdcall createps_hook(IDirect3DDevice9 *self, const DWORD *function, IDirect3DPixelShader9 **shader)
 {
     const auto *original = reinterpret_cast<const uint32_t *>(function);
     const uint32_t *use = hooks::shader_reimpl::substitute_pixel_shader(original);
     HRESULT hr = g_createps_hook->stdcall<HRESULT>(self, reinterpret_cast<const DWORD *>(use), shader);
-    if (FAILED(hr) && use != original) {
-        const uint32_t *retry = hooks::shader_reimpl::on_substitute_failed(original, use, (long)hr);
-        hr = g_createps_hook->stdcall<HRESULT>(self, reinterpret_cast<const DWORD *>(retry), shader);
-    } else if (SUCCEEDED(hr) && shader != nullptr) {
+    for (int retries = 0; FAILED(hr) && retries < 4; retries++) {
+        const uint32_t *next = hooks::shader_reimpl::on_substitute_failed(original, use, (long)hr);
+        if (next == nullptr) break;
+        use = next;
+        hr = g_createps_hook->stdcall<HRESULT>(self, reinterpret_cast<const DWORD *>(use), shader);
+    }
+    if (SUCCEEDED(hr) && shader != nullptr) {
         hooks::shader_reimpl::on_created(use, *shader);
     }
     return hr;
@@ -424,6 +431,25 @@ IDirect3DPixelShader9 *create_ps_direct(const DWORD *code)
     IDirect3DPixelShader9 *ps = nullptr;
     if (g_device == nullptr || FAILED(g_createps_hook->stdcall<HRESULT>(g_device, code, &ps))) return nullptr;
     return ps;
+}
+
+// The device's own SetPixelShader, bypassing the twin choice: the linear
+// pipeline's encode pass.
+HRESULT set_ps_direct(IDirect3DPixelShader9 *ps)
+{
+    if (g_device == nullptr) return D3DERR_INVALIDCALL;
+    return g_setps_hook->stdcall<HRESULT>(g_device, ps);
+}
+
+// A test creation (created and released): the bloom and post chains' preflight
+// (hooks/shader_reimpl.hpp).
+long try_create_ps(const uint32_t *code)
+{
+    IDirect3DPixelShader9 *ps = nullptr;
+    if (g_device == nullptr) return (long)D3DERR_INVALIDCALL;
+    const HRESULT hr = g_createps_hook->stdcall<HRESULT>(g_device, reinterpret_cast<const DWORD *>(code), &ps);
+    if (SUCCEEDED(hr) && ps != nullptr) ps->Release();
+    return (long)hr;
 }
 
 // The game's texture creation: the bloom chain's targets as fp16
@@ -550,7 +576,8 @@ bool hook_device(IDirect3DDevice9 *device)
     // Before the game creates anything: the bloom chain's target format, and
     // with it which bloom passes are ours (hooks/bloom_targets.hpp).
     hooks::bloom_targets::on_device(g_device);
-    hooks::linear_scene::on_device(&create_ps_direct);
+    hooks::linear_scene::on_device(&create_ps_direct, &set_ps_direct);
+    hooks::shader_reimpl::on_device(&try_create_ps);
 
     // Debug-only slots (observe + forward; each a no-op unless its tool is on).
     census_hooks::install(g_device); // debug_ps_census / debug_gpu_census / debug_gui_census / debug_camera_census

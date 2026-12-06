@@ -1,49 +1,59 @@
-// The linear pipeline's scene twins — see linear_scene.hpp.
+// The linear pipeline's scene twins and its present-path encode — see
+// linear_scene.hpp.
 
 #include "hooks/linear_scene.hpp"
 
 #include <cstdint>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 #include "game/render_shell.hpp"
+#include "hooks/device.hpp"
 #include "hooks/ps_output_decode.hpp"
 #include "hooks/shader_reimpl.hpp"
 #include "log.hpp"
+#include "shaders/LinearEncodeFP.h"
+#include "vr/adaptation.hpp"
+#include "vr/render_outputs.hpp"
 
 namespace mc2vr::hooks::linear_scene {
 
 namespace {
 
+// Render thread only (binds, Reset): no lock. A record is valid for the
+// creation it was made for (shader_reimpl's serial): a creation at a reused
+// address gets a new serial, and the old twin is released here, on the render
+// thread, at the next bind of that address.
 struct Twin {
-    IDirect3DPixelShader9 *original;
+    uint32_t serial;
     IDirect3DPixelShader9 *twin;  // nullptr: bind the original (one of ours, or the patch refused)
-    UINT size;
 };
-std::vector<Twin> g_twins;
+std::unordered_map<IDirect3DPixelShader9 *, Twin> g_twins;
 CreatePs g_create = nullptr;
+SetPs g_set_direct = nullptr;
 IDirect3DPixelShader9 *g_game_ps = nullptr, *g_bound = nullptr;
 bool g_scene = false;
 unsigned long long w_twinned_binds = 0, w_binds = 0;
-unsigned g_created = 0, g_refused = 0, g_ours = 0;
+unsigned g_created = 0, g_refused = 0, g_ours = 0, g_reused = 0;
 
-const Twin &twin_for(IDirect3DPixelShader9 *ps)
+IDirect3DPixelShader9 *twin_for(IDirect3DPixelShader9 *ps)
 {
-    UINT size = 0;
-    ps->GetFunction(nullptr, &size);
-    for (size_t k = 0; k < g_twins.size(); k++) {
-        Twin &t = g_twins[k];
-        if (t.original != ps) continue;
-        if (t.size == size) return t;
-        // The object was reused for another shader: forget the old twin.
-        if (t.twin != nullptr) t.twin->Release();
-        g_twins.erase(g_twins.begin() + (long)k);
-        break;
+    const shader_reimpl::ShaderInfo info = shader_reimpl::info_of(ps);
+    auto it = g_twins.find(ps);
+    if (it != g_twins.end()) {
+        if (it->second.serial == info.serial) return it->second.twin;
+        // The address was reused for another shader: forget the old twin.
+        if (it->second.twin != nullptr) it->second.twin->Release();
+        g_twins.erase(it);
+        g_reused++;
     }
-    Twin t{ps, nullptr, size};
-    if (shader_reimpl::is_linear(ps)) {
+    Twin t{info.serial, nullptr};
+    if (info.linear) {
         g_ours++;
     } else {
+        UINT size = 0;
+        ps->GetFunction(nullptr, &size);
         std::vector<uint32_t> code(size / 4);
         if (size >= 8 && SUCCEEDED(ps->GetFunction(code.data(), &size))) {
             const std::vector<uint32_t> patched = ps_output_decode::patch(code.data(), code.size());
@@ -53,41 +63,165 @@ const Twin &twin_for(IDirect3DPixelShader9 *ps)
             g_created++;
         } else {
             g_refused++;
-            const char *name = shader_reimpl::name_of(ps);
             MC2VR_LOG("linear: no scene twin for pixel shader %p (%s, %u bytes): its gamma-space output is kept", ps,
-                      name ? name : "the game's", size);
+                      info.name ? info.name : "the game's", size);
         }
     }
-    g_twins.push_back(t);
-    return g_twins.back();
+    g_twins.emplace(ps, t);
+    return t.twin;
 }
 
 IDirect3DPixelShader9 *choose(IDirect3DPixelShader9 *ps)
 {
     if (ps == nullptr || !g_scene || !shader_reimpl::linear_pipeline()) return ps;
     w_binds++;
-    const Twin &t = twin_for(ps);
-    if (t.twin == nullptr) return ps;
+    IDirect3DPixelShader9 *const twin = twin_for(ps);
+    if (twin == nullptr) return ps;
     w_twinned_binds++;
-    return t.twin;
+    return twin;
+}
+
+IDirect3DSurface9 *shell_surface(uintptr_t offset)
+{
+    uint8_t *const shell = game::g_RenderShellPtrB::get();
+    return shell != nullptr ? *reinterpret_cast<IDirect3DSurface9 **>(shell + offset) : nullptr;
+}
+
+// ---- the present-path encode ----
+IDirect3DPixelShader9 *g_encode_ps = nullptr;  // survives Reset (D3D9 shaders aren't pool resources)
+IDirect3DTexture9 *g_copy = nullptr;           // D3DPOOL_DEFAULT: released at Reset
+IDirect3DSurface9 *g_copy_surface = nullptr;
+D3DSURFACE_DESC g_copy_desc = {};
+unsigned long long w_encoded = 0, w_encoded_no_post = 0, w_encode_failed = 0;
+bool g_encode_failure_logged = false;
+
+void release_copy()
+{
+    if (g_copy_surface != nullptr) g_copy_surface->Release();
+    if (g_copy != nullptr) g_copy->Release();
+    g_copy_surface = nullptr;
+    g_copy = nullptr;
+    g_copy_desc = {};
+}
+
+bool ensure_copy(IDirect3DDevice9 *device, const D3DSURFACE_DESC &src)
+{
+    if (g_copy != nullptr && g_copy_desc.Width == src.Width && g_copy_desc.Height == src.Height &&
+        g_copy_desc.Format == src.Format) {
+        return true;
+    }
+    release_copy();
+    if (FAILED(device->CreateTexture(src.Width, src.Height, 1, D3DUSAGE_RENDERTARGET, src.Format, D3DPOOL_DEFAULT,
+                                     &g_copy, nullptr)) ||
+        g_copy == nullptr || FAILED(g_copy->GetSurfaceLevel(0, &g_copy_surface))) {
+        release_copy();
+        return false;
+    }
+    g_copy_desc = src;
+    return true;
+}
+
+struct EncodeVertex {
+    float x, y, z, rhw, u, v;
+};
+
+// The scene buffer's linear light into `dst`, display-encoded (rgb^(1/2.2),
+// the inverse of the twins' decode): a copy of the source rectangle, then a
+// screen quad through LinearEncodeFP. The device state is restored with a
+// state block; RT0 and depth go back to what the engine's bind caches say.
+bool encode(IDirect3DDevice9 *dev, IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSurface9 *dst,
+            const RECT *dst_rect)
+{
+    D3DSURFACE_DESC sd = {}, dd = {};
+    if (FAILED(src->GetDesc(&sd)) || FAILED(dst->GetDesc(&dd)) || sd.MultiSampleType != D3DMULTISAMPLE_NONE) {
+        return false;
+    }
+    if (g_encode_ps == nullptr && g_create != nullptr) {
+        g_encode_ps = g_create(reinterpret_cast<const DWORD *>(mc2vr::shaders::LinearEncodeFP));
+    }
+    if (g_encode_ps == nullptr || g_set_direct == nullptr || !ensure_copy(dev, sd)) return false;
+    const RECT full_src = {0, 0, (LONG)sd.Width, (LONG)sd.Height};
+    const RECT full_dst = {0, 0, (LONG)dd.Width, (LONG)dd.Height};
+    const RECT &s = src_rect != nullptr ? *src_rect : full_src;
+    const RECT &d = dst_rect != nullptr ? *dst_rect : full_dst;
+    if (!device::stretch_surfaces(src, &s, g_copy_surface, &s, D3DTEXF_NONE)) return false;
+
+    IDirect3DStateBlock9 *state = nullptr;
+    if (FAILED(dev->CreateStateBlock(D3DSBT_ALL, &state)) || state == nullptr) return false;
+    IDirect3DSurface9 *const engine_rt = game::g_CurRenderTarget::at(0);
+    IDirect3DSurface9 *const engine_ds = game::g_DepthStencilCache::get();
+
+    const float u0 = (float)s.left / (float)sd.Width, u1 = (float)s.right / (float)sd.Width;
+    const float v0 = (float)s.top / (float)sd.Height, v1 = (float)s.bottom / (float)sd.Height;
+    const float x0 = (float)d.left - 0.5f, x1 = (float)d.right - 0.5f;
+    const float y0 = (float)d.top - 0.5f, y1 = (float)d.bottom - 0.5f;
+    const EncodeVertex quad[4] = {
+        {x0, y0, 0.0f, 1.0f, u0, v0},
+        {x1, y0, 0.0f, 1.0f, u1, v0},
+        {x0, y1, 0.0f, 1.0f, u0, v1},
+        {x1, y1, 0.0f, 1.0f, u1, v1},
+    };
+    const bool same_size = (s.right - s.left) == (d.right - d.left) && (s.bottom - s.top) == (d.bottom - d.top);
+
+    dev->SetRenderTarget(0, dst);
+    dev->SetDepthStencilSurface(nullptr);
+    // Inside the engine's scene or not (EndSubmit's copy and EndScene order
+    // aside): a scene of our own only if none is open.
+    const bool began = SUCCEEDED(dev->BeginScene());
+    dev->SetVertexShader(nullptr);
+    g_set_direct(g_encode_ps);  // not through linear_scene's bind tracking
+    dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
+    dev->SetTexture(0, g_copy);
+    for (DWORD stage = 1; stage < 4; stage++) dev->SetTexture(stage, nullptr);
+    const DWORD filter = same_size ? D3DTEXF_POINT : D3DTEXF_LINEAR;
+    dev->SetSamplerState(0, D3DSAMP_MINFILTER, filter);
+    dev->SetSamplerState(0, D3DSAMP_MAGFILTER, filter);
+    dev->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+    dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+    dev->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
+    dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+    dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+    dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+    dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+    dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+    dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+    dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
+    dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+    dev->SetRenderState(D3DRS_LIGHTING, FALSE);
+    dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+    dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+    const HRESULT hr = dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(EncodeVertex));
+    if (began) dev->EndScene();
+
+    if (engine_rt != nullptr) dev->SetRenderTarget(0, engine_rt);
+    dev->SetDepthStencilSurface(engine_ds);
+    state->Apply();
+    state->Release();
+    return SUCCEEDED(hr);
 }
 
 } // namespace
 
-void on_device(CreatePs create)
+void on_device(CreatePs create, SetPs set_direct)
 {
     g_create = create;
+    g_set_direct = set_direct;
+    if (g_encode_ps != nullptr) g_encode_ps->Release();  // the old device's (a re-created device)
+    g_encode_ps = nullptr;
     on_reset();
 }
 
 void on_reset()
 {
-    for (Twin &t : g_twins) {
-        if (t.twin != nullptr) t.twin->Release();
+    for (auto &kv : g_twins) {
+        if (kv.second.twin != nullptr) kv.second.twin->Release();
     }
     g_twins.clear();
     g_game_ps = g_bound = nullptr;
     g_scene = false;
+    release_copy();
 }
 
 IDirect3DPixelShader9 *on_set_ps(IDirect3DPixelShader9 *ps)
@@ -99,9 +233,7 @@ IDirect3DPixelShader9 *on_set_ps(IDirect3DPixelShader9 *ps)
 
 bool on_set_rt0(IDirect3DSurface9 *surface)
 {
-    uint8_t *const shell = game::g_RenderShellPtrB::get();
-    IDirect3DSurface9 *const scene =
-        shell != nullptr ? *reinterpret_cast<IDirect3DSurface9 **>(shell + game::kRenderShellRT0Surface) : nullptr;
+    IDirect3DSurface9 *const scene = shell_surface(game::kRenderShellRT0Surface);
     const bool now = surface != nullptr && surface == scene;
     if (now == g_scene) return false;
     g_scene = now;
@@ -116,12 +248,37 @@ IDirect3DPixelShader9 *bound()
     return g_bound;
 }
 
+bool on_stretch_rect(IDirect3DDevice9 *device, IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSurface9 *dst,
+                     const RECT *dst_rect)
+{
+    if (device == nullptr || src == nullptr || dst == nullptr || !shader_reimpl::linear_pipeline()) return false;
+    if (src != shell_surface(game::kRenderShellRT0Surface)) return false;
+    IDirect3DSurface9 *const front = render_outputs::front();
+    if (dst != front && dst != shell_surface(game::kRenderShellFront)) return false;
+    if (encode(device, src, src_rect, dst, dst_rect)) {
+        w_encoded++;
+        if (!adaptation::post_chain_this_frame()) w_encoded_no_post++;
+        return true;
+    }
+    w_encode_failed++;
+    if (!g_encode_failure_logged) {
+        g_encode_failure_logged = true;
+        MC2VR_LOG("linear: ERROR — re-encoding the scene buffer for the present copy failed; it's copied raw "
+                  "(linear light shown unencoded: too dark) — later failures counted in the window line");
+    }
+    return false;
+}
+
 void report_window()
 {
     if (!shader_reimpl::linear_pipeline()) return;
-    MC2VR_LOG("linear: scene binds %llu, %llu of them twinned | twins %u, ours (linear) %u, refused %u", w_binds,
-              w_twinned_binds, g_created, g_ours, g_refused);
+    MC2VR_LOG("linear: scene binds %llu, %llu of them twinned | twins %u, ours (linear) %u, refused %u, reused "
+              "addresses %u | present copies (scene -> front) re-encoded %llu (%llu in frames without the post "
+              "chain), raw after a failure %llu",
+              w_binds, w_twinned_binds, g_created, g_ours, g_refused, g_reused, w_encoded, w_encoded_no_post,
+              w_encode_failed);
     w_binds = w_twinned_binds = 0;
+    w_encoded = w_encoded_no_post = w_encode_failed = 0;
 }
 
 } // namespace mc2vr::hooks::linear_scene

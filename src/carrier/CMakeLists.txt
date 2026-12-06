@@ -80,6 +80,9 @@ add_library(mc2vr_carrier SHARED
     debug/watch.cpp
 )
 
+# The linear pipeline's present-path encode (hooks/linear_scene.hpp): the carrier's own, not a game shader.
+mc2vr_hlsl(mc2vr_carrier hooks/LinearEncodeFP.hlsl ENTRY main PROFILE ps_2_0 SYMBOL LinearEncodeFP)
+
 # Reimplemented shaders (reimpl/shaders/, docs/shaders.md): HLSL compiled at
 # build time into generated/shaders/<name>.h (cmake/hlsl.cmake). At most two
 # builds each: classic (<name>) and modern (<name>_modern, MC2VR_SHADING_MODERN=1:

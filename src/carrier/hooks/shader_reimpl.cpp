@@ -6,7 +6,10 @@
 
 #include <cstdio>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
+
+#include <windows.h>
 
 #include "log.hpp"
 #include "reimpl/render/shadow_surfaces.hpp"
@@ -731,7 +734,7 @@ struct Entry {
     bool post = false;             // kPostChain (below)
     uint32_t created = 0;          // substitutions so far (either build)
     bool classic_logged = false, modern_logged = false;  // each build's first substitution logged
-    bool failed = false;          // the device refused ours: the original (a post-chain row: either build)
+    bool failed = false;          // the device refused the classic build (or its group fell back): the original
     bool modern_failed = false;   // the device refused the modern build: the classic build, else the original
     const uint32_t *last_used = nullptr;  // what was created for it last (ours, maybe texel-scaled)
     bool last_modern = false;             // ... and whether that was the modern build
@@ -748,13 +751,21 @@ constexpr bool kAddsCameraPos = true;
 
 // The entry is a bloom-chain pass that stores its values linearly: ours only
 // while the bloom targets are fp16 (hooks/bloom_targets.hpp linear()), else
-// the original, which packs them into the game's 16-bit integer targets.
+// the original, which packs them into the game's 16-bit integer targets. The
+// chain switches as one: if the device refuses any row's classic build, every
+// row is the original (packed values, consistent among themselves), and the
+// linear pipeline is off (its composite needs ours).
 constexpr bool kBloomChain = true;
 
-// The entry is part of the post chain (docs/post_modern.md): a refusal of either
-// of its builds disables the row (the original), and its modern build doesn't
-// count as linear for the scene twins (is_linear: it writes the bloom pyramid
-// or the display image, not the scene's linear light).
+// The entry is part of the post chain (docs/post_modern.md): the three modern
+// builds switch together, because the modern composite reads the modern
+// pyramid and the scene's linear light. If the device refuses any of them, the
+// linear pipeline is off: every row takes its classic build, and so do the
+// receivers, since the classic composite reads an authored scene. Its modern
+// build doesn't count as linear for the scene twins (is_linear: it writes the
+// bloom pyramid or the display image, not the scene's linear light).
+// Both groups are checked once per device, before the first creation
+// (preflight, below), so the fallback never mixes builds.
 constexpr bool kPostChain = true;
 
 // One line per reimplemented shader; docs/shaders.md lists them.
@@ -1129,6 +1140,11 @@ Entry g_entries[] = {
 uint32_t g_seen = 0, g_reported_seen = 0;  // CreatePixelShader calls
 bool g_modern = true;                       // shading=modern (the default)
 bool g_linear_logged = false;
+// The device refused a post-chain or bloom-chain build (preflight): the linear
+// pipeline is off for this device, whatever shading= says.
+bool g_linear_refused = false;
+TryCreate g_try_create = nullptr;  // this device's test creation (on_device)
+bool g_preflight_done = false;
 
 // The bytecode's length in bytes: tokens up to and including the end token
 // (comments skipped by their length), 0 if it doesn't look like SM2/3.
@@ -1256,12 +1272,56 @@ bool set_shading(const char *value)
     return true;
 }
 
+namespace {
+
+const char *group_name(bool post) { return post ? "post chain (modern builds)" : "bloom chain (classic builds)"; }
+
+// The bloom and post chains switch as groups (kBloomChain, kPostChain): each
+// group's builds are test-created once per device, before the game creates
+// anything, so a refusal falls back for the whole group at once instead of
+// mixing builds that read each other's targets.
+void preflight()
+{
+    if (g_preflight_done || g_try_create == nullptr) return;
+    g_preflight_done = true;
+    if (!bloom_targets::linear()) return;  // the game's packed chain: no row of either group is ours
+    for (int pass = 0; pass < 2; pass++) {
+        const bool post = pass == 1;
+        if (post && (!g_modern || g_linear_refused)) continue;
+        for (const Entry &e : g_entries) {
+            const uint32_t *code = post ? (e.post ? e.modern : nullptr) : (e.bloom ? e.classic : nullptr);
+            if (code == nullptr) continue;
+            const long hr = g_try_create(code);
+            if (hr >= 0) continue;
+            for (Entry &g : g_entries) {
+                if (post && g.post) g.modern_failed = true;
+                if (!post && g.bloom) g.failed = true;
+            }
+            g_linear_refused = true;
+            MC2VR_LOG("shaders: ERROR — the device refused %08x %s (hr=0x%08lx, preflight): the %s falls back as a "
+                      "whole (%s); the linear pipeline is off, every receiver takes its classic build",
+                      e.original, e.name, (unsigned long)hr, group_name(post),
+                      post ? "the classic post chain" : "the originals, packed in the fp16 targets");
+            break;
+        }
+    }
+}
+
+} // namespace
+
+void on_device(TryCreate try_create)
+{
+    g_try_create = try_create;
+    g_preflight_done = false;
+}
+
 const uint32_t *substitute_pixel_shader(const uint32_t *original)
 {
     g_seen++;
     if (original == nullptr) return original;
     const uint32_t size = bytecode_size(original);
     if (size == 0) return original;
+    preflight();
     const uint32_t hash = fnv1a(reinterpret_cast<const uint8_t *>(original), size);
     const bool linear = linear_pipeline();
     if (linear && !g_linear_logged) {
@@ -1293,65 +1353,118 @@ const uint32_t *substitute_pixel_shader(const uint32_t *original)
 
 const uint32_t *on_substitute_failed(const uint32_t *original, const uint32_t *used, long hr)
 {
+    if (used == nullptr) return nullptr;
     for (Entry &e : g_entries) {
-        if (e.last_used != used || used == nullptr) continue;
-        if (e.last_modern && !e.post) {
+        if (e.last_used != used) continue;
+        if (e.last_modern) {
             e.modern_failed = true;
+            if (e.post) {
+                // After a clean preflight this can't happen (same bytecode); the
+                // chain's objects created so far keep their builds.
+                for (Entry &g : g_entries) g.modern_failed |= g.post;
+                g_linear_refused = true;
+                MC2VR_LOG("shaders: ERROR — the device refused the modern build of %08x %s (hr=0x%08lx) after the "
+                          "preflight: the linear pipeline is off for later creations; objects already created keep "
+                          "their builds (the frame may look wrong until the next device)",
+                          e.original, e.name, (unsigned long)hr);
+            }
+            if (e.classic != nullptr && !e.failed) {
+                e.last_modern = false;
+                e.last_used = texel_scaled(e.classic);
+                MC2VR_LOG("shaders: ERROR — the device refused the modern build of %08x %s (hr=0x%08lx); its "
+                          "classic build is used instead (through the scene twin)",
+                          e.original, e.name, (unsigned long)hr);
+                return e.last_used;
+            }
             MC2VR_LOG("shaders: ERROR — the device refused the modern build of %08x %s (hr=0x%08lx); the "
-                      "original is used, through the scene twin (later creations: the classic build, if any)",
+                      "original is used instead (through the scene twin)",
                       e.original, e.name, (unsigned long)hr);
-            continue;
+            e.last_used = nullptr;
+            return texel_scaled(original);
         }
         e.failed = true;
-        if (e.post) e.modern_failed = true;
-        MC2VR_LOG("shaders: ERROR — the device refused the reimplementation%s of %08x %s (hr=0x%08lx); "
-                  "the original is used%s",
-                  e.last_modern ? " (modern)" : "", e.original, e.name, (unsigned long)hr,
-                  e.bloom ? " — the bloom chain is now mixed (packed and linear passes); bloom will look wrong" : "");
+        if (e.bloom) {
+            for (Entry &g : g_entries) g.failed |= g.bloom;
+            g_linear_refused = true;
+        }
+        MC2VR_LOG("shaders: ERROR — the device refused the reimplementation of %08x %s (hr=0x%08lx); the original "
+                  "is used instead%s",
+                  e.original, e.name, (unsigned long)hr,
+                  e.bloom ? " — after the preflight: the bloom chain's objects created so far keep their builds "
+                            "(bloom may look wrong until the next device); later creations are the originals"
+                          : "");
+        e.last_used = nullptr;
+        return texel_scaled(original);
     }
-    return texel_scaled(original);
+    // Not one of ours: the original itself, texel-scaled. Its scaled copy can
+    // fall back to the unscaled bytecode; the bytecode itself has no fallback.
+    return used != original ? original : nullptr;
 }
 
+// ---- created objects ----------------------------------------------------------------
+//
+// Every pixel shader the device creates for the game, by object: its registry
+// name (ours) and whether it draws linear light. Written on the load thread at
+// creation, read on the render thread at every SetPixelShader into the scene
+// buffer (linear_scene) and by the debug tools: a hash map under an SRW lock.
+// A creation at an address the allocator reused replaces the record and bumps
+// its serial, which is how the twin cache notices the reuse.
 namespace {
-struct Created {
-    const void *object;
-    const char *name;
-    bool linear;  // a modern build drawing linear light (no scene twin)
+
+struct Record {
+    const char *name;  // nullptr: the game's own shader
+    bool linear;
+    uint32_t serial;
 };
-std::vector<Created> g_created;  // load thread writes at creation; debug readers on the render thread
+std::unordered_map<const void *, Record> g_objects;
+SRWLOCK g_objects_lock = SRWLOCK_INIT;
+uint32_t g_serial = 0;
 
 } // namespace
 
 void on_created(const uint32_t *used, const void *object)
 {
-    if (object == nullptr || used == nullptr) return;
-    for (const Entry &e : g_entries) {
-        if (e.last_used == used) {
-            g_created.push_back(Created{object, e.name, e.last_modern && !e.post});
-            return;
+    if (object == nullptr) return;
+    Record r{nullptr, false, 0};
+    if (used != nullptr) {
+        for (const Entry &e : g_entries) {
+            if (e.last_used == used) {
+                r.name = e.name;
+                r.linear = e.last_modern && !e.post;
+                break;
+            }
         }
     }
+    AcquireSRWLockExclusive(&g_objects_lock);
+    r.serial = ++g_serial;
+    g_objects[object] = r;
+    ReleaseSRWLockExclusive(&g_objects_lock);
+}
+
+ShaderInfo info_of(const void *object)
+{
+    ShaderInfo out{nullptr, false, 0};
+    if (object == nullptr) return out;
+    AcquireSRWLockShared(&g_objects_lock);
+    const auto it = g_objects.find(object);
+    if (it != g_objects.end()) out = ShaderInfo{it->second.name, it->second.linear, it->second.serial};
+    ReleaseSRWLockShared(&g_objects_lock);
+    return out;
 }
 
 bool is_linear(const void *object)
 {
-    for (const Created &c : g_created) {
-        if (c.object == object) return c.linear;
-    }
-    return false;
+    return info_of(object).linear;
 }
 
 bool linear_pipeline()
 {
-    return g_modern && bloom_targets::linear();
+    return g_modern && bloom_targets::linear() && !g_linear_refused;
 }
 
 const char *name_of(const void *object)
 {
-    for (const Created &c : g_created) {
-        if (c.object == object) return c.name;
-    }
-    return nullptr;
+    return info_of(object).name;
 }
 
 void report_window()

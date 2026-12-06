@@ -30,6 +30,7 @@ Reimplemented shaders are compiled at build time with Microsoft's `d3dcompiler_4
 - Configuring fails with the setup command if the DLL is missing. The prefix is `MC2VR_HLSL_PREFIX`, default `<repo>/.wine`.
 - Each shader costs one Wine start (~1 s) when it is rebuilt.
 - **Two builds at most per reimplemented shader:** classic `<name>` and modern `<name>_modern` (`DEFINES MC2VR_SHADING_MODERN=1`; [shaders.md](shaders.md#modern-shading-optional)). A heavy modern variant over SM3's temp limit is retried at another optimization level (`hlslc` reports it, e.g. `compiled with O1`).
+- `hlslc` prints the compiler's message blob on success too (`hlslc: warnings:`), not only on failure. A full rebuild prints none.
 - Guard test: `mc2vr_hlsl_test` (`tools/test/test_hlsl.cpp`). It checks that a compiled shader keeps the `if bN` bool-register branches.
 
 Not Proton's built-in `d3dcompiler_47`: that is Wine's, backed by vkd3d-shader, which maps `bool` uniforms to float registers even with `register(bN)` (a test on 2026-11-13). The game's shaders branch statically on `bool` registers (`numPointLights` in b0–b3, `if bN`), uploaded with `SetPixelShaderConstantB`.

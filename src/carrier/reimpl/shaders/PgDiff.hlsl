@@ -13,7 +13,8 @@
 //                        the ambient cube; without it, the interpolated
 //                        normal and a per-vertex ambient (COLOR1)
 //   MC2VR_PGDIFF_AMBOCC  the vertex colour (COLOR0) multiplies the lit colour
-//                        and the alpha
+//                        and the alpha (modern: the ambient-side terms only,
+//                        not the direct light; deliberate, see main)
 //   MC2VR_PGDIFF_METAL   reflectionMap: a cube reflection, tinted by the
 //                        specular map, weighted by a Fresnel term
 //   MC2VR_PGDIFF_REFL    reflectionMap: the same reflection at a constant
@@ -327,11 +328,11 @@ float4 main(Input i) : COLOR
     m.f90 = saturate(50 * 0.33 * kNaturalF0);
 #endif
     const float3 diffuseAlbedo = lin(albedo.rgb);
-    const float3 diffuseScale = lin(materialData[0].rgb);
 
     // ---- direct light ----
-    // The authored ambient the direct lights are calibrated against (linear.hlsli).
-    set_linear_ambient(ambient_light(i, normal) * materialData[2].rgb * aoAuthored);
+    // The authored ambient the direct lights are calibrated against, and the
+    // diffuse scale folded into the calibration (linear.hlsli).
+    set_linear_ambient(ambient_light(i, normal) * materialData[2].rgb * aoAuthored, materialData[0].rgb);
     const float visibility = sun_visibility(i.worldPos, i.uvDepthFade.z, i.uvDepthFade.w);
     const float3 toSun = -globalLightData[0].xyz;
     LocalLights direct = direct_light_pbr(i.worldPos, normal, view, m, visibility);
@@ -369,9 +370,14 @@ float4 main(Input i) : COLOR
     const float3 environment = lin(ambient_light(i, reflected) * materialData[2].rgb);
     const float3 specular = direct.specular + environment * envBrdf * (kEnvStrength * ao);
 #endif
-    // The extra terms light like a direct light (calibrated, linear.hlsli).
-    float3 colour = diffuseAlbedo * (direct.diffuse * diffuseScale + ambient * (1 - envBrdf) * ao) +
-                    diffuseAlbedo * linear_light(saturate(extra)) * diffuseScale * ao + specular;
+    // The extra terms light like a direct light (calibrated, the diffuse scale
+    // included: linear.hlsli). The vertex AO (AmbOcc) occludes the ambient,
+    // the environment, the extra terms and the emission, but not the sun's or
+    // the local lights' direct light: ambient occlusion is the occlusion of
+    // the surrounding (ambient) light. A deliberate difference from classic,
+    // whose AO multiplies the whole lit colour.
+    float3 colour = diffuseAlbedo * (direct.diffuse + ambient * (1 - envBrdf) * ao) +
+                    diffuseAlbedo * linear_diffuse(saturate(extra)) * ao + specular;
 #if MC2VR_PGDIFF_EMIS
     colour += lin(tex2D(emissiveMap, uv).rgb) * lin(materialData[3].rgb) * ao;
 #endif
