@@ -36,7 +36,9 @@ Per trial, identical for both shaders:
     it tap for tap: there the random-depth trials add per-texel noise in
     [-1,1] (a hash of the point-sampled texel of the stock 1024x4096 atlas),
     so the uv side is checked too;
-Originals reading normalMap are first corrected in memory (fix_normal_z): their
+PgBillboardTreeFP's gNormalmap trial texels are valid under both its decodes
+(billboard_normal_texel; ours reads the two-channel encoding, the original
+xyz). Originals reading normalMap are first corrected in memory (fix_normal_z): their
 normal-map z slip, sqrt(|1 - x^2 - 2y|), becomes saturate'd 1 - x^2 - y^2 under
 the sqrt, as ours reconstruct it (reimpl/shaders/normal_map.hlsli). Marked
 "[normal z fixed]"; with --self the check compares the corrected original
@@ -515,6 +517,8 @@ class Machine:
             else:
                 self.fail(ins, "sampler type %d" % stype)
             out = 0.5 + 0.5 * np.sin(x @ kk.T + phase[None, :])
+            if name == BILLBOARD_NORMAL_SAMPLER:
+                out = billboard_normal_texel(out)
             if name in self.bloom_packed:
                 out = out * out * self.t.bloom_scale[:, None]
                 if self.bloom_pack:
@@ -786,6 +790,26 @@ def bloom_unpack(x):
 
 # ---- the originals' normal-map z, corrected (normal_map.hlsli) ------------
 NORMAL_SAMPLER = "normalMap"
+
+# PgBillboardTreeFP's gNormalmap: the original reads it as xyz, ours as the
+# two-channel encoding (x in alpha, y in green, z reconstructed) with x times
+# BILLBOARD_NORMAL_X_SIGN (reimpl/shaders/PgBillboardTreeFP.hlsl
+# kBillboardNormalXSign), a deliberate fix in both shadings. Its trial texels
+# are made valid under both decodes (billboard_normal_texel), so the two
+# shaders see the same normal and everything else is compared.
+BILLBOARD_NORMAL_SAMPLER = "gNormalmap"
+BILLBOARD_NORMAL_X_SIGN = 1.0
+
+
+def billboard_normal_texel(out):
+    """A texel both decodes read as the same normal: x (alpha) and y (green)
+    within the unit disc, red = x times the sign, blue = the reconstructed z."""
+    xy = out[:, [3, 1]] * 2 - 1
+    r = np.linalg.norm(xy, axis=1, keepdims=True)
+    xy = np.where(r > 1, xy / np.maximum(r, 1e-12), xy)
+    z = np.sqrt(np.clip(1 - (xy * xy).sum(axis=1), 0, None))
+    x, y = xy[:, 0], xy[:, 1]
+    return np.stack([(BILLBOARD_NORMAL_X_SIGN * x + 1) / 2, (y + 1) / 2, (z + 1) / 2, (x + 1) / 2], 1)
 OP_MUL, OP_MAD = 5, 4
 
 

@@ -1,15 +1,25 @@
 // PgBillboardTreeFP and PgBillboardTreeFP_fade (shader3.bin@0x2ff0 and
 // @0x3790, one bytecode; docs/shaders.md) — reimplementation. Billboard
 // trees: two billboard views blended, each with its own normal-map lookup
-// rotated into the world. The original takes a single binary shadow tap; this
-// one uses the game's own 9-tap filter (shadow.hlsli). Everything else,
-// including the interface, is the original's.
+// rotated into the world. Two deliberate changes, in both shadings:
+//   - the shadow: the original takes a single binary tap; this one uses the
+//     game's own 9-tap filter (shadow.hlsli);
+//   - the normal map's decode (view_normal): the original reads it as xyz,
+//     but the shipped billboard normal maps are the game's two-channel
+//     encoding (x in alpha, y in green, red and blue copies of green), as
+//     every other normalMap (normal_map.hlsli). The original's normal was
+//     (g, g, g) * 2 - 1: every texel along the tangent-space diagonal,
+//     flipping to its opposite where green crosses 0.5, so the billboards
+//     were lit unlike the modelled trees they stand in for
+//     (docs/shaders.md "Normal maps").
+// Everything else, including the interface, is the original's.
 
 #ifndef MC2VR_SHADING_MODERN
 #define MC2VR_SHADING_MODERN 0  // conf shading=classic|modern: the `_modern` symbols at the modern main
 #endif
 
 #include "shadow.hlsli"
+#include "normal_map.hlsli"
 
 sampler2D gDiffuseTexture : register(s0);
 sampler2D gNormalmap : register(s2);
@@ -24,10 +34,20 @@ struct Input {
     float3 worldPos : TEXCOORD5;
 };
 
-// A billboard view's tangent-space normal, rotated about Y into the world.
+// The billboard normal map's tangent x against the view rotation below: the
+// rotation takes tangent +x to (cos a, 0, -sin a), the camera's left in the
+// game's left-handed world, and the quad draws the texture's +u (+x in the
+// map) to the camera's left too: its corners on the camera's right
+// (gBillboardData[3..6] x > 0) take the cell's smaller u ([7..10]; dumped
+// live, 2026-12-06, all 29 sets). So the map's x is used as stored.
+static const float kBillboardNormalXSign = 1;
+
+// A billboard view's tangent-space normal (two-channel encoding, z towards
+// the viewer: normal_map.hlsli), rotated about Y into the world.
 float3 view_normal(float2 uv, float sinA, float cosA)
 {
-    const float3 n = tex2D(gNormalmap, uv).xyz * 2 - 1;
+    float3 n = tangent_space_normal(tex2D(gNormalmap, uv));
+    n.x *= kBillboardNormalXSign;
     return float3(n.x * cosA + n.z * sinA, n.y, n.z * cosA - n.x * sinA);
 }
 
