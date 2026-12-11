@@ -77,16 +77,24 @@ float shadow_tap(float3 t, float2 offsetTexels, bool lod = false)
     return (t.z - stored >= 0) ? 0 : 1;
 }
 
-// The receiver's footprint: how far the atlas uv moves over one screen pixel
-// in x (.xy) and y (.zw), from the world position's derivatives through the
-// cascade's rows. World-space derivatives keep it continuous where
-// neighbouring pixels pick different cascades, and let the blend band's
-// second lookup use it without derivatives inside its branch.
-float4 shadow_footprint(float3 dWdx, float3 dWdy, float cascade)
+// The receiver's footprint: how far the atlas uv (.xy) and the receiver's light
+// depth (.z) move over one screen pixel in x (dx) and y (dy), from the world
+// position's derivatives through the cascade's rows. World-space derivatives
+// keep it continuous where neighbouring pixels pick different cascades, and let
+// the blend band's second lookup use it without derivatives inside its branch.
+struct ShadowFootprint {
+    float3 dx;
+    float3 dy;
+};
+
+ShadowFootprint shadow_footprint(float3 dWdx, float3 dWdy, float cascade)
 {
     float4 u, v, d;
     shadow_rows(cascade, u, v, d);
-    return float4(dot(dWdx, u.xyz), dot(dWdx, v.xyz), dot(dWdy, u.xyz), dot(dWdy, v.xyz));
+    ShadowFootprint f;
+    f.dx = float3(dot(dWdx, u.xyz), dot(dWdx, v.xyz), dot(dWdx, d.xyz));
+    f.dy = float3(dot(dWdy, u.xyz), dot(dWdy, v.xyz), dot(dWdy, d.xyz));
+    return f;
 }
 
 // One tap, clamped to the cascade's quarter of the atlas (cascade c spans
@@ -114,6 +122,11 @@ float shadow_tap_at(float3 t, float2 uv, float cascade, bool lod)
 // "N-rooks"), each 1/9, so a thin shadow moves the result by ~1/9 instead of
 // all the way. Below kFootprintStart: exactly the game's filter. Footprints
 // are capped at kFootprintMax texels. Same 9 taps, no branch.
+// Each spread tap compares at the receiver's own depth there (its plane, from
+// the same derivatives), not at the pixel centre's: the casters' slope bias
+// only covers ~2.5 texels, so wide footprints running along the light's slope
+// would shadow the receiver with itself, in blotches growing towards each
+// cascade's far end (docs/shadows.md).
 static const float kFootprintStart = 2.0;
 static const float kFootprintFull = 4.0;
 static const float kFootprintMax = 32.0;
@@ -123,15 +136,15 @@ static const float kFootprintMax = 32.0;
 // position within the texel: a 2-texel tent (with the original's constant
 // half-texel shift). As per-tap weights it is separable: per axis
 // (1-f)/2, 1/2, f/2 at -1/2, +1/2, +3/2.
-float shadow_9tap(float3 t, float4 footprint, float cascade, bool lod = false)
+float shadow_9tap(float3 t, ShadowFootprint footprint, float cascade, bool lod = false)
 {
     const float2 f = frac((t.xy + 0.5 * kShadowTexel) * kShadowSize);
     const float3 wx = float3(0.5 - 0.5 * f.x, 0.5, 0.5 * f.x);
     const float3 wy = float3(0.5 - 0.5 * f.y, 0.5, 0.5 * f.y);
 
     // The footprint in texels, capped; the blend towards the spread filter.
-    float2 a = footprint.xy, b = footprint.zw;
-    const float len = max(length(a * kShadowSize), length(b * kShadowSize));
+    float3 a = footprint.dx, b = footprint.dy;
+    const float len = max(length(a.xy * kShadowSize), length(b.xy * kShadowSize));
     const float cap = min(1, kFootprintMax / max(len, 1e-6));
     a *= cap, b *= cap;
     const float k = saturate((len - kFootprintStart) / (kFootprintFull - kFootprintStart));
@@ -146,8 +159,10 @@ float shadow_9tap(float3 t, float4 footprint, float cascade, bool lod = false)
             const float wt = wx[i] * wy[j];
             // The spread's tap n: row n, column (4n mod 9), centred in the footprint.
             const float2 r = (float2(n, (n * 4) % 9) + 0.5) / 9.0 - 0.5;
-            const float2 spread = centre + r.x * a + r.y * b;
-            s += lerp(wt, 1.0 / 9.0, k) * shadow_tap_at(t, lerp(tent, spread, k), cascade, lod);
+            const float3 offset = r.x * a + r.y * b;
+            const float2 spread = centre + offset.xy;
+            const float3 tap = float3(t.xy, t.z + k * offset.z);
+            s += lerp(wt, 1.0 / 9.0, k) * shadow_tap_at(tap, lerp(tent, spread, k), cascade, lod);
         }
     }
     return s;
