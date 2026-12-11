@@ -149,7 +149,7 @@ The descriptions below are of the receivers' material model. Classic is the fait
   - Non-Norm families' environment has no direction.
   - Light-heavy variants run about twice the instructions.
 - **Checks:**
-  - `shader_iface.py --modern`: every row's modern build (351) has its inputs, samplers and constants within the original's interface, since the game sets nothing else. The allowances: `cameraPos` at c92 for the `kAddsCameraPos` rows, and `MODERN_ADDITIONS` (the effects' `globalLightData`, [post_modern.md](post_modern.md)).
+  - `shader_iface.py --modern`: every row's modern build (351) has its inputs, samplers and constants within the original's interface, since the game sets nothing else. The allowances: `cameraPos` at c92 for the `kAddsCameraPos` rows, and `MODERN_ADDITIONS` (the effects' `globalLightData`; the post chain's `adaptedLuminance` and `displayTransform`, [post_modern.md](post_modern.md)).
   - `shader_equiv.py --modern-finite`: no NaN or infinity where the original is finite, on plausible lights. It also gives each family's modern/classic luminance ratio as a rough calibration aid (the modern output re-encoded, the post chain's as it is).
 - **Cost, live (2026-11-15, same spot, `debug_gpu_census`, 90 Hz both):** classic against modern.
 

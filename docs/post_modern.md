@@ -131,7 +131,7 @@ So every effect, the flames included, takes the environment's sun colour. The Xb
    - bright colours keep their hue;
    - fire runs through yellow to white as its channels saturate one by one;
    - anything far above the adapted level goes white.
-3. **Calibrated per pixel from the game's values**, no hand-set constants:
+3. **Calibrated from the game's values**, no hand-set constants. The calibration depends only on `imageParams` and `filterParams`, so the CPU computes it once a frame (`reimpl/render/display_calibration.cpp`) and the emitter uploads it with the composite's other constants, as `displayTransform` in c8 (x_mid, positions per stop, saturation gain; `MODERN_ADDITIONS`). The adapted luminance stays a texture read. The sigmoid is one source for both sides (`agx_curve.hlsli`).
    - **Mid point:** a uniform area at the adapted level, a = `imageParams.y` × (1 + 0.2 × `imageParams.x`). The second factor is the original's bloom lerp on a uniform area.
    - **Exposure:** AgX's position x_mid gives the original chain's display value there (local operator → `imageParams.z` → contrast stretch, `classic_display`), via the curve's inverse (Newton; the curve is monotonic on [0, 1], slope ≥ 0.106).
    - **Contrast:** AgX's log-domain contrast k is scaled to the original's slope per stop there (central difference). The authored levels give k ≈ 2–2.6.
@@ -155,6 +155,11 @@ So every effect, the flames included, takes the environment's sun colour. The Xb
 
   Classic's greys are slightly green: its XYZ→RGB slip; modern's are neutral.
 - The combiner still writes the bloom's luminance into alpha; the modern composite no longer reads it.
+- **Why c8:** the first register after the composite's c0–c7. The only pixel shader in `shader3.bin` that declares it is the lens flare (`scaleset`, `@0x1ddf10`), whose block c0–c8 the composite already overwrites up to c7. The free lanes (`imageParams.w`, `projectParams.zw`) would have split one value over two of the original's constants.
+- **Checks of the CPU calibration:**
+  - `mc2vr_display_calibration_test` ([reimpl.md](reimpl.md#tests)): the sigmoid meets the original chain's level and slope over the authored ranges, and no input (NaN and infinities included) gives an out-of-range constant.
+  - Emulated against the per-pixel calibration it replaced (200k trials per set, dark to HDR, adapted 0.01–1.4; script not kept): at most 5e-6 of display over the authored ranges, 1.3e-4 over far wider ones. The shader went from 229 to 68 arithmetic and control instructions.
+- **Dead work left in:** the emitter always turns depth of field and motion blur off (`filterParams.w` = 1, zero velocity), so 5 of the composite's 8 texture reads (three scene taps, `depthMap`, `blurMap2`) don't affect the image. Dropping them would change the result by float rounding only.
 
 - **Live, 2026-11-29 (step 3, first run):** looking towards the sun, geometry (camera-facing terrain too, not just grazing angles) looks much more desaturated than classic; the haze also needs its fix.
   - **Not the composite:** dim colours one and two stops down, and a hazy mix, come out within ~0.01–0.03 of classic in the end-to-end emulation.

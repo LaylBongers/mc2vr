@@ -54,3 +54,4 @@ We only test what nothing else verifies. A test whose expected values come from 
 
 - `tools/test/test_call_shim.cpp` (`mc2vr_call_shim_test`, i386, run under Wine) covers the hand-written asm call shim. A shim bug in the game would show up as a crash far from its cause. Build and run: `cmake --build build/win32 --target mc2vr_call_shim_test && wine build/win32/bin/mc2vr_call_shim_test.exe`.
 - `tools/test/test_game_entry.cpp` (`mc2vr_game_entry_test`, same) covers the entry for replacements: register and stack parameters, AL bools, XMM0, the callee-pop return, the result and the restored registers. Same build and run with `mc2vr_game_entry_test`.
+- `tools/test/test_display_calibration.cpp` (`mc2vr_display_calibration_test`, same) covers the modern composite's calibration ([post_modern.md](post_modern.md)), where a bad value would reach every pixel of the frame: the sigmoid against the original chain's formula, and odd inputs.

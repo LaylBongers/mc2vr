@@ -6,8 +6,9 @@
 // the double before its float conversion); and the VR changes, marked "VR:":
 // the composite without motion blur and depth of field, and the measure and
 // adaptation targets handed to the per-pass replay (vr/adaptation.hpp); and
-// one modern-shading addition, "Modern:": the adapted luminance uploaded for
-// the first downsample.
+// the modern-shading additions, "Modern:": the adapted luminance uploaded for
+// the first downsample, and the display transform's calibration for the
+// composite.
 
 #include "reimpl/render/bloom_emit_passes.hpp"
 
@@ -23,6 +24,7 @@
 #include "game/render_shell.hpp"
 #include "game/view_context.hpp"
 #include "log.hpp"
+#include "reimpl/render/display_calibration.hpp"
 #include "reimpl/render/scratch_stream.hpp"
 #include "vr/adaptation.hpp"
 
@@ -49,6 +51,10 @@ constexpr uint32_t kLcgMul = 0x19660d, kLcgAdd = 0x3c6ef35f;
 // before the first read back (a typical daylight adapted level).
 constexpr uint32_t kKarisAdaptedReg = 1;
 constexpr float kAdaptedFallback = 0.25f;
+
+// Modern: PgToneMappingFP_modern's displayTransform register, the first one
+// after the composite's own (c0-c7).
+constexpr uint32_t kDisplayTransformReg = 8;
 
 template <class T>
 T &at(uint8_t *base, uintptr_t off)
@@ -330,6 +336,17 @@ void PgLtiBloom_EmitPasses(uint8_t *bloom)
     s.upload(3, *g_CompositeMotionBlurY::ptr(), motion + 4, 1);
     s.upload(3, *g_CompositeMotionBlurW::ptr(), motion + 8, 1);
     s.upload(3, *g_CompositeMotionBlurScale::ptr(), motion + 12, 1);
+    // Modern: the display transform's calibration into c8, from the constants
+    // above (only PgToneMappingFP_modern declares it; the other builds ignore
+    // the register).
+    const DisplayCalibration calibration = display_calibration(image, filter);
+    float *const display = alloc_constants(1);
+    static_assert(sizeof calibration == 16);
+    std::memcpy(display, &calibration, sizeof calibration);
+    s.op(3);  // PS constants: start register, data, count
+    s.op(kDisplayTransformReg);
+    s.ptr(display);
+    s.op(1);
     emit(s.end(), vw, vh, (uintptr_t)g_PostFxCompositeTechnique::ptr(), bloom + kBloomCompositeMat);
     PgPrimitive &scratch = *g_ScratchPrimitive::ptr();
     scratch.viewId = (uint16_t)(scratch.viewId + 1);

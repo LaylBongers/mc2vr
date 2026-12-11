@@ -195,6 +195,10 @@ MODERN_ADDITIONS = {
     # weight: uploaded into c1 by the emitter's own record stream
     # (reimpl/render/bloom_emit_passes.cpp), not by name.
     "PgDownSampleFP2_modern": ("adaptedLuminance", ("c", 1, 1)),
+    # The display transform's calibration, computed once a frame on the CPU
+    # (reimpl/render/display_calibration.cpp): uploaded into c8, the first
+    # register after the original's c0-c7, by the same emitter's stream.
+    "PgToneMappingFP_modern": ("displayTransform", ("c", 8, 1)),
 }
 
 ROW = re.compile(r'\{0x([0-9a-f]{8})u, "[^"]*\(shader3\.bin@(0x[0-9a-f]+)\)", '
