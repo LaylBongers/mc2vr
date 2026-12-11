@@ -244,4 +244,6 @@ Glossy GGX lobes (α down to 0.03) on normal-mapped, curved or distant surfaces 
 
 ## OPEN
 
+- **Sun flares aren't visible:** a PC side effect of the packed bloom, but the authored sun flare is very faint anyway. Evidence and numbers: [reverse_engineering/post_chain.md](reverse_engineering/post_chain.md#the-sun-flare). In modern, the scene twin's decode (^2.2) dims it further. If it's wanted there, give `PgHDRFlareFP` a modern build without the decode. The twin dims the lamps' flares (`FlareObject`) too; not compared live.
+
 - **Live:** the look, and calibrating `kBloomScale` and the level weights. Then decide the default.
