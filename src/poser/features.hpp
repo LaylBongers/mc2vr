@@ -29,7 +29,7 @@
 
 namespace mc2vr::poser {
 
-inline constexpr int kWindow = 80;
+inline constexpr int kWindow = (int)poser_shm::kWindowFrames;
 
 // ---- constants (tools/egoposer_features.py has the same) ----------------------------------
 // A relaxed hand (grip lost or never tracked): this offset from the head, in

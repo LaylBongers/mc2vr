@@ -61,8 +61,10 @@ bool rewritten_entry(uintptr_t rows, UnionSample *sample = nullptr, math::Quat *
 // Update thread, in the frame before the fill (the camera updates, the
 // animation): the HMD union pose (LOCAL) this frame's fill will compose,
 // sampled now if it isn't yet (the fill reuses it). False when the fill
-// won't rewrite (row signs not measured yet, or no pose).
-bool frame_union(math::Quat *rot, math::Vec3 *pos);
+// won't rewrite (row signs not measured yet, or no pose). *display_time
+// (optional) = the predicted display time of the views it came from (a held
+// pose keeps its own).
+bool frame_union(math::Quat *rot, math::Vec3 *pos, int64_t *display_time = nullptr);
 
 // The world offset the fill adds to a camera whose matrix is mtx (4x4, rows =
 // axes) for a union position local_pos: the head's LOCAL offset along the

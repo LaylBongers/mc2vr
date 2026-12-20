@@ -22,7 +22,7 @@
 namespace mc2vr::poser_shm {
 
 inline constexpr uint32_t kMagic = 0x5350434du;  // "MCPS"
-inline constexpr uint32_t kVersion = 3;
+inline constexpr uint32_t kVersion = 4;
 
 // Named objects: common/poser_names.h (shared with the launcher, which is C).
 inline constexpr const wchar_t *kMappingName = MC2VR_POSER_MAPPING_NAME;
@@ -64,6 +64,7 @@ inline constexpr uint32_t kRingSize = 128;  // samples; the server needs one at 
 // ---- the body (server -> carrier) ------------------------------------------------------------
 
 inline constexpr uint32_t kJoints = 22;  // SMPL-H body joints 0..21 (docs/egoposer.md "Outputs")
+inline constexpr uint32_t kWindowFrames = 80;  // EgoPoser's window (Body::window_frames is 1..80)
 
 // One joint, in the carrier's tracking space (STAGE, unscaled metres).
 //   global_rot: the joint frame in STAGE; its axes are SMPL's canonical ones
@@ -88,20 +89,25 @@ inline constexpr uint32_t kBodyRightRest = 1u << 4;      // right hand fully rel
 inline constexpr uint32_t kBodyWindowPadded = 1u << 5;   // fewer than 80 frames since the last gap (padded)
 
 struct alignas(8) Body {
-    int64_t time;            // XrTime of the sample this pose belongs to (its newest window frame)
+    int64_t time;            // XrTime of the sample this pose belongs to (its newest window frame): the
+                             // tracking sample's grid time, which is a pose predicted to that display time
     int64_t grid;            // that sample's grid index
     uint32_t seq;            // inference number (1, 2, ...)
     uint32_t flags;          // kBody*
     float scale;             // template / player scale used (positions here are unscaled)
-    uint32_t window_frames;  // real frames in the window (1..80; the rest padded)
+    uint32_t window_frames;  // real frames in the window (1..kWindowFrames; the rest padded)
     // Per hand (left, right): how much the grip drives it, 1 = tracked, 0 =
     // relaxed. A grip that goes invalid (or inactive) relaxes over
     // kHandRelaxS, a returning one over kHandReturnS (VR practice: no hand
     // frozen in mid-air, no snapping). The carrier weights its hand IK by it.
     float hand_tracked[2];
+    // The pelvis's global rotation (STAGE, xyzw) before the temporal filter
+    // (docs/poser_server.md "Temporal filter"), for the filter's diagnostics;
+    // joint[0].global_rot is the filtered one.
+    float raw_pelvis_rot[4];
     Joint joint[kJoints];
 };
-static_assert(sizeof(Body) == 40 + 22 * 48 && alignof(Body) == 8);
+static_assert(sizeof(Body) == 56 + 22 * 48 && alignof(Body) == 8);
 inline constexpr double kHandRelaxS = 0.3;
 inline constexpr double kHandReturnS = 0.2;
 

@@ -7,6 +7,7 @@ add_library(mc2vr_poser_core STATIC
     body.cpp
     cpu.cpp
     features.cpp
+    filter.cpp
     files.cpp
     net.cpp
 )

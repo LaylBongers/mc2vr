@@ -67,6 +67,47 @@ Sample g_ring[kRingSize];
 std::atomic<uint32_t> g_written{0};  // samples published (wraps; differences stay exact)
 std::atomic<uint64_t> g_produced{0};
 
+// ---- the per-frame ring (frame thread writes, any thread reads) ----------------------------
+// The same sequence-counter scheme as the sample ring.
+Located g_located[kLocatedRing];
+std::atomic<uint32_t> g_located_written{0};
+
+void publish_located(const Located &l)
+{
+    const uint32_t n = g_located_written.load(std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    g_located[n % kLocatedRing] = l;
+    g_located_written.store(n + 1, std::memory_order_release);
+}
+
+// The located frame at `time` among the published ones. 1 found, 0 not
+// published yet (every published frame is older), -1 not in the ring.
+int find_located(int64_t time, Located *out)
+{
+    for (int attempt = 0; attempt < 8; attempt++) {
+        const uint32_t w1 = g_located_written.load(std::memory_order_acquire);
+        // At most size - 1: the writer's next slot (w1 % size) may be half written.
+        const uint32_t count = w1 < kLocatedRing - 1 ? w1 : kLocatedRing - 1;
+        int result = count == 0 ? 0 : -1;
+        for (uint32_t i = 0; i < count; i++) {  // newest first
+            const Located &l = g_located[(w1 - 1 - i) % kLocatedRing];
+            if (i == 0 && l.time < time) {
+                result = 0;
+                break;
+            }
+            if (l.time == time) {
+                *out = l;
+                result = 1;
+                break;
+            }
+        }
+        std::atomic_thread_fence(std::memory_order_acquire);
+        const uint32_t w2 = g_located_written.load(std::memory_order_relaxed);
+        if (w2 - (w1 - count) < kLocatedRing) return result;  // nothing copied or compared was overwritten
+    }
+    return -1;
+}
+
 // ---- 10 s window (frame thread writes, poller reads; under g_stat_lock) -----------------
 SRWLOCK g_stat_lock = SRWLOCK_INIT;
 struct Window {
@@ -296,6 +337,11 @@ uint32_t read_latest(Sample *out, uint32_t n)
     return 0;  // lapped every time (the reader was descheduled for seconds)
 }
 
+bool located_at(int64_t display_time, Located *out)
+{
+    return find_located(display_time, out) == 1;
+}
+
 bool tracking_in_local(Pose *out)
 {
     AcquireSRWLockShared(&g_t2l_lock);
@@ -457,6 +503,10 @@ void on_frame_begun(XrTime display_time)
     w.hand_inactive[1] += inactive[1];
     ReleaseSRWLockExclusive(&g_stat_lock);
     if (XR_FAILED(sr)) ok(sr, "xrSyncActions");
+    Located located;
+    located.time = cur.time;
+    for (uint32_t i = 0; i < kPoseCount; i++) located.pose[i] = cur.pose[i];
+    publish_located(located);
     resample(cur);
     poser_link::flush();  // wake the server once for this frame's samples
 }

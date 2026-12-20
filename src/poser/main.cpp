@@ -21,6 +21,7 @@
 
 #include "common/poser_shm.hpp"
 #include "poser/body.hpp"
+#include "poser/filter.hpp"
 #include "poser/features.hpp"
 #include "poser/files.hpp"
 #include "poser/net.hpp"
@@ -92,6 +93,11 @@ struct Stats {
     // tracked), STAGE metres: how far the network moved the hand it was given.
     uint32_t wrist_n[2] = {};
     double wrist_sum[2] = {}, wrist_max[2] = {};
+    // The temporal filter's effect: the pelvis rotation's change between
+    // consecutive inferences of a run, per 60 Hz sample step, deg, before and
+    // after the filter.
+    uint32_t pelvis_n = 0;
+    double pelvis_raw_sum = 0, pelvis_filtered_sum = 0;
 };
 
 } // namespace
@@ -236,6 +242,12 @@ int wmain(int argc, wchar_t **argv)
     Window win;
     BodyPose body;
     shm::Body out{};
+    // The temporal filter runs per run of inferences: it restarts when the
+    // window's real frames don't reach back to the previous inference (a gap).
+    OneEuro6D filter;
+    int64_t filtered_grid = 0;
+    bool filtering = false;
+    M3 prev_raw_pelvis, prev_pelvis;
     uint32_t next = shm::load_acquire(m->samples_written);  // only samples from now on
     uint32_t seq = 0, consumed_total = 0, lapped_total = 0;
     Stats st;
@@ -291,8 +303,22 @@ int wmain(int argc, wchar_t **argv)
             builder.build(rest, eye, win);
             float root[6], pose[126];
             net.forward(win.feat, root, pose);
+            const M3 raw_pelvis = transpose(kStageToAmass) * decode6d(root);
+            const int64_t steps = win.grid - filtered_grid;
+            const bool same_run = filtering && steps > 0 && (int64_t)win.frames > steps;
+            if (!same_run) filter.reset();
+            filter(root, pose, (double)steps / 60.0);
+            filtering = true;
+            filtered_grid = win.grid;
             solve_body(rest, root, pose, win, body);
-            to_shm(body, win, ++seq, out);
+            to_shm(body, raw_pelvis, win, ++seq, out);
+            if (same_run) {
+                st.pelvis_n++;
+                st.pelvis_raw_sum += rotation_angle(prev_raw_pelvis, raw_pelvis) / (double)steps;
+                st.pelvis_filtered_sum += rotation_angle(prev_pelvis, body.global[0]) / (double)steps;
+            }
+            prev_raw_pelvis = raw_pelvis;
+            prev_pelvis = body.global[0];
             for (int h = 0; h < 2; h++) {
                 if (win.hand_tracked[h] < 1.0) continue;
                 const V3 fed = transpose(kStageToAmass) * win.wrist[h] * (1.0 / win.scale);
@@ -333,6 +359,9 @@ int wmain(int argc, wchar_t **argv)
                 log("  wrists vs fed (tracked hands): L avg %.1f max %.1f cm (%u) R avg %.1f max %.1f cm (%u)",
                     st.wrist_n[0] ? st.wrist_sum[0] / st.wrist_n[0] * 100 : 0.0, st.wrist_max[0] * 100, st.wrist_n[0],
                     st.wrist_n[1] ? st.wrist_sum[1] / st.wrist_n[1] * 100 : 0.0, st.wrist_max[1] * 100, st.wrist_n[1]);
+                log("  filter: pelvis rotation change per sample raw avg %.4f filtered avg %.4f deg (%u steps)",
+                    st.pelvis_n ? st.pelvis_raw_sum / st.pelvis_n * 57.29577951 : 0.0,
+                    st.pelvis_n ? st.pelvis_filtered_sum / st.pelvis_n * 57.29577951 : 0.0, st.pelvis_n);
             }
             st = Stats{};
             st.start = qpc();

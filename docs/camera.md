@@ -44,7 +44,7 @@ Full chain (plates in Ghidra; narrative: [draw_camera_chain.md](reverse_engineer
 
 ## Reading the injection ahead of the fill
 
-`camera_table::frame_union` samples (or returns) this frame's union pose before the fill, and `union_offset` gives the position term the fill will add to a camera matrix. The tracked body uses both to put the camera base where base + offset = the posed eye ([first_person.md](first_person.md#camera-at-the-posed-eyes)).
+`camera_table::frame_union` samples (or returns) this frame's union pose before the fill, with the predicted display time of the views it came from, and `union_offset` gives the position term the fill will add to a camera matrix. The tracked body uses both to put the camera base where base + offset = the posed eye, and poses the body for that display time ([first_person.md](first_person.md#camera-at-the-posed-eyes)).
 
 ## Pose-hold (2026-10-09)
 

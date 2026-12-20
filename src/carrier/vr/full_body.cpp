@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -11,6 +12,7 @@
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
 #include "vr/body_retarget.hpp"
+#include "vr/body_timing.hpp"
 #include "vr/camera_table.hpp"
 #include "vr/first_person.hpp"
 #include "vr/poser_link.hpp"
@@ -31,9 +33,9 @@ namespace bc = hooks::body_controller;
 
 bool g_preview = false;
 
-// The body may trail the newest tracking sample by this many 60 Hz samples
-// (the server infers at 60/s on the newest; a stalled server falls behind).
-constexpr int64_t kMaxBodyLag = 30;
+// The newest body may trail the frame's display time by this much (the
+// server infers at 60/s on the newest sample; a stalled server falls behind).
+constexpr int64_t kMaxBodyLagNs = 500ll * 1000 * 1000;
 // Re-attach when the attached controller got no OnPose for this long while
 // the camera follows its character (the runtime was rebuilt under us).
 constexpr uint64_t kWatchdogFrames = 120;
@@ -64,6 +66,14 @@ float g_base_rows[12];
 uint64_t g_posed_frame = 0;
 Vec3 g_eye_model;
 
+// The served bodies, evaluated at each frame's display time, and the grips
+// latched from each frame's located poses (body_timing.hpp).
+body_timing::BodyHistory g_history;
+body_timing::PlaybackDelay g_delay;  // the body played back behind the display time (a jitter buffer)
+body_timing::HandLatch g_hands;
+body_timing::BodySample g_prev_body;  // the previous served body (the filter diagnostics)
+float g_prev_raw_pelvis[4];
+
 // The feet's planting state (body_retarget::Plant), per attached character;
 // reset after this long without a solve (the feet re-plant where they are).
 br::Plant g_plant;
@@ -82,17 +92,18 @@ ULONGLONG g_last_posed_ms = 0;
 // stock game is right (another camera class; first person without the
 // headset); the rest are errors: first person with the HMD requires the body
 // (the last pose is held; kMaxUnposedMs of them is fatal).
-enum Skip { kNotOnFoot, kNoHmd, kUndecodable, kSkeleton, kNoBody, kStale, kNoHead, kSkipCount };
+enum Skip { kNotOnFoot, kNoHmd, kUndecodable, kSkeleton, kNoBody, kStale, kNoHead, kNoHands, kSkipCount };
 const char *const kSkipName[kSkipCount] = {"notOnFoot", "noHmd", "undecodable", "skeleton",
-                                           "noBody",    "stale", "noHead"};
+                                           "noBody",    "stale", "noHead",      "noHands"};
 const char *const kErrorText[kSkipCount] = {
     nullptr,
     nullptr,
     "the pose handed to the controller could not be decoded",
     "the character's skeleton is not the mapped player skeleton",
     "no body from the poser server (link not connected or server not serving: see the poser: lines)",
-    "the poser server's body trails the tracking samples by more than 0.5 s (server stalled)",
+    "the poser server's newest body trails the frame's display time by more than 0.5 s (server stalled)",
     "no HMD pose for this frame (camera-table union pose or STAGE-in-LOCAL missing)",
+    "no controller poses located for this frame's display time (tracking: lines)",
 };
 struct Window {
     uint64_t posed = 0, camera = 0;
@@ -113,6 +124,23 @@ struct Window {
     double slide_sum[2] = {};
     float slide_max[2] = {};
     float contact_min = 1e9f, contact_max = -1e9f, last_contact = 0;
+    // Timing: the hand targets' age (the display time minus the time of the
+    // poses the latched grips came from; 0 while tracked), the body's target
+    // time past the newest body, the frames carried past it.
+    double hand_age_sum = 0;
+    uint64_t hand_age_n = 0;
+    int64_t hand_age_max = 0;
+    double offset_sum = 0;
+    int64_t offset_max = INT64_MIN, offset_min = INT64_MAX;
+    uint64_t extrapolated = 0;
+    int64_t extrapolated_max = 0, overrun_max = 0;  // carried; asked past the cap
+    uint64_t body_gaps = 0;
+    double delay_sum = 0;      // the jitter buffer's playback delay, ns
+    int64_t delay_max = 0;
+    // The temporal filter's effect on the served bodies: the pelvis rotation's
+    // change between consecutive bodies of a run, per 60 Hz step, deg.
+    uint64_t pelvis_n = 0;
+    double pelvis_raw_sum = 0, pelvis_filtered_sum = 0;
     float last_eye_y = 0, last_hmd_y = 0, last_yaw_deg = 0, last_scale = 0, last_ground = 0;
 };
 Window w;
@@ -308,20 +336,56 @@ void on_pose(uint32_t handle, bc::PoseView &v)
 
     static poser_link::Body body;  // update thread
     if (!poser_link::latest(body)) return hold(v, kNoBody);
-    tracking::Sample s;
-    if (tracking::read_latest(&s, 1) != 1) return hold(v, kNoHead);
-    if (s.grid - body.grid > kMaxBodyLag) return hold(v, kStale);
 
-    // The HMD as this frame's camera-table fill will render it (LOCAL), in STAGE.
+    // The HMD as this frame's camera-table fill will render it (LOCAL), in
+    // STAGE, and the frame's display time: the time everything below is posed for.
     Quat hq_local;
     Vec3 hp_local;
+    int64_t display_time = 0;
     tracking::Pose t2l;
-    if (!camera_table::frame_union(&hq_local, &hp_local) || !tracking::tracking_in_local(&t2l)) return hold(v, kNoHead);
+    if (!camera_table::frame_union(&hq_local, &hp_local, &display_time) || !tracking::tracking_in_local(&t2l)) {
+        return hold(v, kNoHead);
+    }
+    if (display_time - body.time > kMaxBodyLagNs) return hold(v, kStale);
+    // The controllers located for that same display time (the head's frame).
+    tracking::Located located;
+    if (!tracking::located_at(display_time, &located)) return hold(v, kNoHands);
     const Quat q_ls = math::normalized(t2l.rot);  // STAGE -> LOCAL
     br::Tracked head;
     head.valid = true;
     head.rot = math::normalized(conj(q_ls) * hq_local);
     head.pos = rotate(conj(q_ls), hp_local - t2l.pos);
+
+    // The served bodies: a new one joins the history (a discontinuity restarts it).
+    const body_timing::BodySample served = body_timing::from_shm(body);
+    const bool new_body = g_history.empty() || served.seq != g_history.newest().seq;
+    if (new_body) {
+        const bool restarted = g_history.push(served);
+        if (restarted) {
+            w.body_gaps++;
+        } else {
+            const auto angle = [](const float *a, const float *b) {
+                const float d = std::fabs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
+                return 2.0f * std::acos(d < 1.0f ? d : 1.0f) * 57.29578f;
+            };
+            const float steps = (float)(served.grid - g_prev_body.grid);
+            const Quat pf = g_prev_body.rot[0], cf = served.rot[0];
+            const float prev_f[4] = {pf.x, pf.y, pf.z, pf.w}, cur_f[4] = {cf.x, cf.y, cf.z, cf.w};
+            w.pelvis_n++;
+            w.pelvis_raw_sum += angle(g_prev_raw_pelvis, body.raw_pelvis_rot) / steps;
+            w.pelvis_filtered_sum += angle(prev_f, cur_f) / steps;
+        }
+        g_prev_body = served;
+        std::memcpy(g_prev_raw_pelvis, body.raw_pelvis_rot, sizeof g_prev_raw_pelvis);
+    }
+    // Played back behind the display time by the jitter buffer's delay, so
+    // the frame interpolates between real bodies instead of extrapolating
+    // EgoPoser's noise (body_timing::PlaybackDelay).
+    const int64_t delay = g_delay.update(display_time, display_time - g_history.newest().time);
+    static body_timing::Resampled at;
+    g_history.evaluate(display_time - delay, at);
+    w.delay_sum += (double)delay;
+    if (delay > w.delay_max) w.delay_max = delay;
 
     game::Pose world{};
     if (!game::PoseStore_GetPoseByHandle(handle, &world)) return skip(kNotOnFoot);
@@ -350,32 +414,29 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     static br::Inputs in;
     static br::Output out;
     for (int j = 0; j < br::kJoints; j++) {
-        const float *g = body.joint[j].global_rot;
-        in.joint_rot[j] = math::normalized({g[0], g[1], g[2], g[3]});
-        in.joint_pos[j] = math::load3(body.joint[j].pos);
+        in.joint_rot[j] = at.rot[j];
+        in.joint_pos[j] = at.pos[j];
     }
     in.placement = P;
     in.head = head;
-    // The grips relative to the head, from the last sample where both were
-    // valid: a lost grip fades out from there with the server's hand weight
-    // (poser_shm::Body::hand_tracked; VR practice: relax, don't freeze or snap).
-    static Vec3 last_head_pos;
-    static tracking::Pose last_grip[2];
-    static bool have_grip[2] = {};
-    const bool head_sample = tracked(s.pose[tracking::kHead]);
-    if (head_sample) last_head_pos = s.pose[tracking::kHead].pos;
-    for (int side = 0; side < 2; side++) {
-        const tracking::Pose &g = s.pose[tracking::kGripLeft + side];
-        if (head_sample && tracked(g)) {
-            last_grip[side] = g;
-            have_grip[side] = true;
-        }
-        in.grip[side].valid = have_grip[side];
-        in.grip[side].rot = math::normalized(last_grip[side].rot);
-        in.grip[side].pos = last_grip[side].pos;
-        in.grip[side].weight = body.hand_tracked[side];
-    }
-    in.hand_origin = last_head_pos;
+    // The grips relative to the head, from this frame's located poses; a
+    // frame without a valid grip keeps the last valid one, which fades out
+    // with the server's hand weight (poser_shm::Body::hand_tracked; VR
+    // practice: relax, don't freeze or snap).
+    body_timing::FramePoses fp;
+    fp.time = located.time;
+    const auto tracked_pose = [](const tracking::Pose &p) {
+        br::Tracked t;
+        t.valid = tracked(p);
+        t.rot = math::normalized(p.rot);
+        t.pos = p.pos;
+        return t;
+    };
+    fp.head = tracked_pose(located.pose[tracking::kHead]);
+    fp.grip[0] = tracked_pose(located.pose[tracking::kGripLeft]);
+    fp.grip[1] = tracked_pose(located.pose[tracking::kGripRight]);
+    g_hands.update(fp);
+    g_hands.apply(in, body.hand_tracked);
     in.eye_target = eye_target;
     in.scale = scale;
     in.ground_y = ground_t.y;
@@ -385,7 +446,9 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     model_of(v, v.parent[br::bone::kRoot], &in.root_parent_q, &in.root_parent_t);
     in.world_q = wq;
     in.world_t = {world.pos[0], world.pos[1], world.pos[2]};
-    in.body_grid = body.grid;
+    in.body_grid = g_history.newest().grid;
+    in.stance_ankle[0] = g_history.newest().pos[br::kJointAnkle[0]];
+    in.stance_ankle[1] = g_history.newest().pos[br::kJointAnkle[1]];
     LARGE_INTEGER now_qpc, freq;
     QueryPerformanceCounter(&now_qpc);
     QueryPerformanceFrequency(&freq);
@@ -410,6 +473,22 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     g_eye_model = eye_target;
 
     w.posed++;
+    for (int side = 0; side < 2; side++) {
+        if (g_hands.grip_time(side) == 0) continue;
+        const int64_t age = display_time - g_hands.grip_time(side);
+        w.hand_age_sum += (double)age;
+        w.hand_age_n++;
+        w.hand_age_max = age > w.hand_age_max ? age : w.hand_age_max;
+    }
+    w.offset_sum += (double)at.offset_ns;
+    w.offset_max = at.offset_ns > w.offset_max ? at.offset_ns : w.offset_max;
+    w.offset_min = at.offset_ns < w.offset_min ? at.offset_ns : w.offset_min;
+    if (at.extrapolated_ns > 0) {
+        w.extrapolated++;
+        w.extrapolated_max = at.extrapolated_ns > w.extrapolated_max ? at.extrapolated_ns : w.extrapolated_max;
+        const int64_t over = at.offset_ns - at.extrapolated_ns;
+        w.overrun_max = over > w.overrun_max ? over : w.overrun_max;
+    }
     w.eye_err_max = std::fmax(w.eye_err_max, out.eye_error);
     w.pelvis_sum += out.pelvis_offset;
     w.pelvis_max = std::fmax(w.pelvis_max, out.pelvis_offset);
@@ -487,6 +566,16 @@ void report_window()
               win.hand_err_max[1] * 100.0f, (unsigned long long)win.ik[1], win.last_eye_y, win.last_hmd_y,
               win.last_scale, win.last_ground, win.last_yaw_deg);
     if (win.posed == 0) return;
+    MC2VR_LOG("body: timing | hand-target age avg %.1f max %.1f ms | playback delay avg %.1f max %.1f ms | body at display "
+              "time - delay: past the newest body avg %.1f "
+              "min %.1f max %.1f ms, carried past it %llu frames (max %.1f ms, cap %.1f; asked beyond the cap max %.1f ms), "
+              "history restarts %llu | filter: pelvis rotation change per sample raw avg %.4f filtered avg %.4f deg (%llu)",
+              win.hand_age_n ? win.hand_age_sum / (double)win.hand_age_n / 1e6 : 0.0, (double)win.hand_age_max / 1e6,
+              win.delay_sum / (double)win.posed / 1e6, (double)win.delay_max / 1e6, win.offset_sum / (double)win.posed / 1e6, (double)win.offset_min / 1e6, (double)win.offset_max / 1e6,
+              (unsigned long long)win.extrapolated, (double)win.extrapolated_max / 1e6,
+              (double)body_timing::kMaxExtrapolationNs / 1e6, (double)win.overrun_max / 1e6,
+              (unsigned long long)win.body_gaps, win.pelvis_n ? win.pelvis_raw_sum / (double)win.pelvis_n : 0.0,
+              win.pelvis_n ? win.pelvis_filtered_sum / (double)win.pelvis_n : 0.0, (unsigned long long)win.pelvis_n);
     MC2VR_LOG("body: feet planted/swing/step frames L %llu/%llu/%llu (steps %llu) R %llu/%llu/%llu (steps %llu) | "
               "planted slide L avg %.2f max %.2f R avg %.2f max %.2f mm | EgoPoser contact height %.3f m (%.3f..%.3f)",
               (unsigned long long)win.planted[0], (unsigned long long)win.swinging[0],

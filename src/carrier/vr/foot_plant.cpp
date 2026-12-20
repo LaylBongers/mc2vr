@@ -74,7 +74,7 @@ void observe(const Rig &rig, const Inputs &in, Plant &plant)
     float h[2];
     Vec3 a[2];
     for (int s = 0; s < 2; s++) {
-        a[s] = in.joint_pos[kJointAnkle[s]];
+        a[s] = in.stance_ankle[s];
         h[s] = a[s].y - rig.smpl_ankle_h[s] / in.template_scale;
     }
     const float low = std::fmin(h[0], h[1]);

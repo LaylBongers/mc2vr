@@ -5,7 +5,10 @@
 //   - the server comes up ready and exposes the rest skeleton, with the grip
 //     -> wrist mapping of rest_joints.bin (the carrier's only source of it);
 //   - the reference sample stream (data/egoposer/reference.bin) published
-//     through poser_link yields, for its last sample, the reference body;
+//     through poser_link, one sample at a time (each waits for its body, so
+//     the server infers every sample as the reference's filter run assumes),
+//     yields for its last sample the reference body after the temporal
+//     filter, and the unfiltered pelvis rotation beside it;
 //   - the server exits when the "game" exits.
 // Run under Wine from the repo root, after both builds:
 //   cmake --build build/win32 --target mc2vr_poser_link_test && \
@@ -91,9 +94,15 @@ int main(int argc, char **argv)
     memcpy(&n_samples, &ref[12], 4);
     memcpy(&n_cases, &ref[16], 4);
     memcpy(&eye, &ref[20], 4);
+    uint32_t ref_version;
+    memcpy(&ref_version, &ref[8], 4);
+    if (ref_version != 2) {
+        printf("FAIL: reference.bin is version %u, not 2 (run python3 -I tools/egoposer_export.py)\n", ref_version);
+        return 1;
+    }
     std::vector<poser_shm::Sample> samples(n_samples);
     memcpy(samples.data(), &ref[32], sizeof(poser_shm::Sample) * n_samples);
-    const size_t case_size = 16 + 4 * (80 * 60 + 6 + 126 + 22 * 9 * 2 + 22 * 3);
+    const size_t case_size = 16 + 4 * (80 * 60 + 2 * (6 + 126 + 22 * 9 * 2 + 22 * 3));
     const uint8_t *last_case = nullptr;
     for (uint32_t c = 0; c < n_cases; c++) {
         const uint8_t *p = &ref[32 + sizeof(poser_shm::Sample) * n_samples + case_size * c];
@@ -196,8 +205,11 @@ int main(int argc, char **argv)
         }
         poser_link::publish(t);
         poser_link::flush();
-        Sleep(8);
         poser_link::Body b;
+        for (int i = 0; i < 500; i++) {
+            if (poser_link::latest(b) && b.grid == s.grid) break;
+            Sleep(1);
+        }
         if (poser_link::latest(b) && b.seq != last_seq) bodies++, last_seq = b.seq;
     }
     poser_link::Body b{};
@@ -222,9 +234,16 @@ int main(int argc, char **argv)
     uint32_t flags, frames;
     memcpy(&flags, last_case + 4, 4);
     memcpy(&frames, last_case + 8, 4);
-    const float *rf = reinterpret_cast<const float *>(last_case + 16) + 80 * 60 + 6 + 126;
+    // the unfiltered body's pelvis, then the filtered body
+    const float *raw = reinterpret_cast<const float *>(last_case + 16) + 80 * 60 + 6 + 126;
+    const float *rf = raw + 22 * 21 + 6 + 126;
     const float *rglob = rf, *rloc = rf + 22 * 9, *rpos = rf + 22 * 18;
-    double pos_err = 0, rot_err = 0;
+    double pos_err = 0, rot_err = 0, raw_pelvis_err = 0;
+    {
+        double g[9];
+        quat_mat(b.raw_pelvis_rot, g);
+        for (int e = 0; e < 9; e++) raw_pelvis_err = fmax(raw_pelvis_err, fabs(g[e] - raw[e]));
+    }
     for (int j = 0; j < 22; j++) {
         double g[9], l[9];
         quat_mat(b.joint[j].global_rot, g);
@@ -238,7 +257,8 @@ int main(int argc, char **argv)
     printf("published %u samples in %.1f s; %u distinct bodies seen; last body seq %u grid %lld flags %u/%u frames "
            "%u/%u\n",
            n_samples, secs, bodies, b.seq, (long long)b.grid, b.flags, flags, b.window_frames, frames);
-    printf("last body vs reference: rotation entries %.2e, positions %.2e m\n", rot_err, pos_err);
+    printf("last body vs reference (filtered): rotation entries %.2e, positions %.2e m; unfiltered pelvis rotation "
+           "%.2e\n", rot_err, pos_err, raw_pelvis_err);
 
     // the game exits -> the server exits
     TerminateProcess(game, 0);
@@ -247,7 +267,7 @@ int main(int argc, char **argv)
     printf("server exit after the game's: %s\n", w == WAIT_OBJECT_0 ? "yes" : "NO (still running)");
     if (w != WAIT_OBJECT_0) TerminateProcess(srv, 1);
 
-    const bool ok = pos_err <= 1e-4 && rot_err <= 1e-4 && b.flags == flags && b.window_frames == frames &&
+    const bool ok = pos_err <= 1e-4 && rot_err <= 1e-4 && raw_pelvis_err <= 1e-4 && bodies == n_samples && b.flags == flags && b.window_frames == frames &&
                     w == WAIT_OBJECT_0;
     printf("%s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;

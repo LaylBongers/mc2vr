@@ -48,6 +48,7 @@ add_library(mc2vr_carrier SHARED
     vr/camera_table.cpp
     vr/cull_frustum.cpp
     vr/body_retarget.cpp
+    vr/body_timing.cpp
     vr/foot_plant.cpp
     vr/first_person.cpp
     vr/full_body.cpp

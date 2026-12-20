@@ -23,7 +23,12 @@ M3 decode6d(const float v[6]);
 
 void solve_body(const Rest &rest, const float root[6], const float pose[126], const Window &win, BodyPose &out);
 
-// Into the shared-memory record (quaternions xyzw).
-void to_shm(const BodyPose &b, const Window &win, uint32_t seq, poser_shm::Body &out);
+// Into the shared-memory record (quaternions xyzw). raw_pelvis: the pelvis's
+// global rotation (STAGE) from the network's output before the temporal
+// filter (poser_shm::Body::raw_pelvis_rot).
+void to_shm(const BodyPose &b, const M3 &raw_pelvis, const Window &win, uint32_t seq, poser_shm::Body &out);
+
+// The angle between two rotations, radians.
+double rotation_angle(const M3 &a, const M3 &b);
 
 } // namespace mc2vr::poser

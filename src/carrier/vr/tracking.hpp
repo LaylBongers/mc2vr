@@ -16,6 +16,11 @@
 // between the two frames that bracket each grid time. Locating at past grid
 // times directly is not relied on (runtimes don't promise a pose history).
 //
+// Per-frame hand-off: the poses located for each frame (at its predicted
+// display time, before resampling) go into a second, short ring, so the body
+// can take its hand targets at the display time its camera renders
+// (located_at).
+//
 // Hand-off: the samples go into a ring (kRingSize) behind a sequence counter:
 // the frame thread is the only writer and never waits; any number of readers
 // (update thread, the report) copy the latest N without locking and retry if
@@ -71,6 +76,24 @@ inline constexpr uint32_t kMaxRead = 96;     // most samples one read_latest cop
 // Any thread, never blocks the writer: copies the latest min(n, kMaxRead,
 // available) samples into out, oldest first; returns how many.
 uint32_t read_latest(Sample *out, uint32_t n);
+
+// One OpenXR frame's located poses: the head and the action spaces at the
+// frame's predicted display time, raw (flags as located; 0 for a hand whose
+// actions were inactive).
+struct Located {
+    int64_t time = 0;  // the frame's predicted display time (XrTime, ns)
+    Pose pose[kPoseCount];
+};
+
+inline constexpr uint32_t kLocatedRing = 32;  // slots; the newest 31 frames are readable (about 0.34 s at 90 Hz)
+
+// Any thread: the poses located for the frame whose predicted display time is
+// `display_time` (xr_session::ViewState::display_time, the camera's head
+// pose). The frame thread locates them before it offers that frame to the
+// render thread, so they're published before anyone sees the frame's views;
+// never waits. False when that frame isn't in the ring (never located, or
+// older than kLocatedRing frames).
+bool located_at(int64_t display_time, Located *out);
 
 // Any thread: the tracking space's pose in the session's LOCAL space (the
 // render space, docs/camera.md), located every frame at its display time:

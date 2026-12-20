@@ -23,6 +23,7 @@
 #include <random>
 
 #include "vr/body_retarget.hpp"
+#include "vr/body_timing.hpp"
 
 static int g_fail = 0;
 #define CHECK(cond, ...)                                                          \
@@ -300,6 +301,7 @@ static void inputs_from(const Rig &rig, const Quat *Rm, const Vec3 *pm, Vec3 eye
     in.world_t = {};
     in.dt = 0.0f;
     in.body_grid = 0;
+    for (int s = 0; s < 2; s++) in.stance_ankle[s] = in.joint_pos[kJointAnkle[s]];
 }
 
 // One stateless solve: a fresh planting state (the feet EgoPoser has on its
@@ -642,6 +644,7 @@ static void test_planting(const Rig &rig, const SmplRest &rest, Vec3 eye_mid)
         in.ground_y = ground;
         in.eye_target.y += ground;
         edit(in);
+        for (int s = 0; s < 2; s++) in.stance_ankle[s] = in.joint_pos[kJointAnkle[s]];
         in.dt = 1.0f / 60.0f;
         in.body_grid = grid++;
         in.world_q = wq;
@@ -791,6 +794,80 @@ static void test_planting(const Rig &rig, const SmplRest &rest, Vec3 eye_mid)
     }
 }
 
+// The hand targets' timing (vr/body_timing.hpp HandLatch): the frame's
+// located controller poses differ from the 60 Hz sample's (the hands moved 6 cm
+// and turned 12 deg since the grid point); the arm IK must land the hands on
+// the located ones, and keep them through a frame whose grips are invalid.
+static void test_hand_timing(const Rig &rig, const SmplRest &rest, Vec3 eye_mid)
+{
+    static Inputs in;
+    static Output out;
+    static Quat G[kMaxBones];
+    static Vec3 X[kMaxBones];
+    const float char_eye = 0.5f * (rig.ref_model_t[bone::kEyeL].y + rig.ref_model_t[bone::kEyeR].y);
+    const float tmpl_eye = eye_mid.y - rest.sole_y;
+    const float k = 1.0f, ts = tmpl_eye * k / char_eye, m = k / ts;
+    const Posture pz = posture(0);
+    Quat Rm[kJoints];
+    globals(pz, rest.parent, Rm);
+    Vec3 pm[kJoints];
+    Vec3 pt[kJoints];
+    for (int j = 0; j < kJoints; j++) {
+        const int pj = rest.parent[j];
+        pt[j] = pj < 0 ? Vec3{} : pt[pj] + rotate(Rm[pj], rest.joint[j] - rest.joint[pj]);
+        pm[j] = pt[j] * m;
+    }
+    const Vec3 eye = (pt[kJointHead] + rotate(Rm[kJointHead], eye_mid - rest.joint[kJointHead])) * m;
+    const Quat P = math::quat_yaw(0.4f);
+    inputs_from(rig, Rm, pm, eye, P, Vec3{}, k, ts, in);
+    // The 60 Hz sample's grips (what inputs_from set) and this frame's.
+    body_timing::FramePoses sample, frame;
+    sample.time = 1000;
+    frame.time = 1000 + 11111111;  // the frame's display time, 11 ms past the grid point
+    sample.head = frame.head = in.head;
+    for (int s = 0; s < 2; s++) {
+        sample.grip[s] = in.grip[s];
+        frame.grip[s] = in.grip[s];
+        frame.grip[s].pos = in.grip[s].pos + rotate(conj(P), Vec3{0.0f, 0.04f, 0.045f});
+        frame.grip[s].rot = math::normalized(in.grip[s].rot * rx(12.0f));
+    }
+    const float weight[2] = {1.0f, 1.0f};
+    body_timing::HandLatch latch;
+    latch.update(sample);  // an earlier frame had the sample's poses
+    latch.update(frame);
+    latch.apply(in, weight);
+    auto target = [&](const body_timing::FramePoses &f, int s) {
+        return in.eye_target + rotate(P, (grip_wrist_pos(rig, s, f.grip[s].rot, f.grip[s].pos) - f.head.pos) * k);
+    };
+    float worst_pos = 0, worst_rot = 0, apart = 1e9f;
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1) {  // the next frame: grips invalid, the latch keeps this frame's
+            body_timing::FramePoses lost = frame;
+            lost.time += 11111111;
+            lost.grip[0].valid = lost.grip[1].valid = false;
+            lost.grip[0].pos = lost.grip[1].pos = Vec3{9, 9, 9};
+            latch.update(lost);
+            latch.apply(in, weight);
+        }
+        solve_once(rig, in, out);
+        fk(rig, out, G, X);
+        for (int s = 0; s < 2; s++) {
+            const Vec3 want = target(frame, s);
+            worst_pos = std::fmax(worst_pos, length(X[bone::kHand[s]] - want));
+            apart = std::fmin(apart, length(target(sample, s) - want));
+            // The hand's rotation: the located grip's, through P and the wrist's alignment.
+            const Quat want_q = math::normalized(P * grip_wrist_rot(rig, s, frame.grip[s].rot) * rig.align[kJointWrist[s]]);
+            worst_rot = std::fmax(worst_rot, qdist_deg(G[bone::kHand[s]], want_q));
+        }
+    }
+    CHECK(worst_pos < 1e-4f && worst_rot < 0.05f, "hand timing: hands off the located grips by %.2e m, %.3f deg",
+          worst_pos, worst_rot);
+    CHECK(apart > 0.04f, "hand timing: the sample's targets are only %.3f m from the frame's", apart);
+    CHECK(latch.grip_time(0) == frame.time && latch.grip_time(1) == frame.time, "hand timing: latched grip time");
+    std::printf("rig: hand timing: hands on this frame's located grips within %.1e m, %.3f deg (the 60 Hz sample's "
+                "targets %.3f m away), kept through an invalid frame\n", worst_pos, worst_rot, apart);
+}
+
 static void test_rig(const char *log, const char *dir)
 {
     static int16_t parent[kMaxBones];
@@ -896,6 +973,7 @@ static void test_rig(const char *log, const char *dir)
     test_consistency(sk, rest, rig);
     test_mismatch(rig, rest, eye_mid);
     test_planting(rig, rest, eye_mid);
+    test_hand_timing(rig, rest, eye_mid);
 }
 
 int main(int argc, char **argv)

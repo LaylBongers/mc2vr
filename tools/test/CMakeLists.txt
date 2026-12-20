@@ -19,6 +19,7 @@ endif()
 #   cmake --build build/win32 --target mc2vr_hlsl_test && wine build/win32/bin/mc2vr_hlsl_test.exe
 #   cmake --build build/win32 --target mc2vr_display_calibration_test && wine build/win32/bin/mc2vr_display_calibration_test.exe
 #   cmake --build build/win32 --target mc2vr_body_retarget_test && wine build/win32/bin/mc2vr_body_retarget_test.exe
+#   cmake --build build/win32 --target mc2vr_body_timing_test && wine build/win32/bin/mc2vr_body_timing_test.exe
 # Not built by default and never deployed.
 add_executable(mc2vr_call_shim_test EXCLUDE_FROM_ALL
     test_call_shim.cpp
@@ -62,11 +63,24 @@ target_compile_options(mc2vr_display_calibration_test PRIVATE -msse2 -mfpmath=ss
 add_executable(mc2vr_body_retarget_test EXCLUDE_FROM_ALL
     test_body_retarget.cpp
     ${PROJECT_SOURCE_DIR}/src/carrier/vr/body_retarget.cpp
+    ${PROJECT_SOURCE_DIR}/src/carrier/vr/body_timing.cpp
     ${PROJECT_SOURCE_DIR}/src/carrier/vr/foot_plant.cpp
 )
-target_include_directories(mc2vr_body_retarget_test PRIVATE ${PROJECT_SOURCE_DIR}/src/carrier)
+target_include_directories(mc2vr_body_retarget_test PRIVATE ${PROJECT_SOURCE_DIR}/src/carrier ${PROJECT_SOURCE_DIR}/src)
 target_link_options(mc2vr_body_retarget_test PRIVATE -static -static-libgcc -static-libstdc++)
 target_compile_options(mc2vr_body_retarget_test PRIVATE -msse2 -mfpmath=sse)
+
+# The body's timing (vr/body_timing.cpp): the served bodies resampled to a
+# frame's display time (exact at body times, monotonic between, the bounded
+# extrapolation, the reset at a discontinuity) and the grip latch:
+#   cmake --build build/win32 --target mc2vr_body_timing_test && wine build/win32/bin/mc2vr_body_timing_test.exe
+add_executable(mc2vr_body_timing_test EXCLUDE_FROM_ALL
+    test_body_timing.cpp
+    ${PROJECT_SOURCE_DIR}/src/carrier/vr/body_timing.cpp
+)
+target_include_directories(mc2vr_body_timing_test PRIVATE ${PROJECT_SOURCE_DIR}/src/carrier ${PROJECT_SOURCE_DIR}/src)
+target_link_options(mc2vr_body_timing_test PRIVATE -static -static-libgcc -static-libstdc++)
+target_compile_options(mc2vr_body_timing_test PRIVATE -msse2 -mfpmath=sse)
 
 # The build-time HLSL pipeline (cmake/hlsl.cmake): a shader compiled with the
 # project's d3dcompiler_43 keeps the game's bool-register static branches.

@@ -369,7 +369,7 @@ void on_entry_filled(uintptr_t rot, uintptr_t slot)
     }
 }
 
-bool frame_union(Quat *rot, Vec3 *pos)
+bool frame_union(Quat *rot, Vec3 *pos, int64_t *display_time)
 {
     if (g_s0 == 0) {
         return false;  // the fill doesn't rewrite yet
@@ -380,6 +380,7 @@ bool frame_union(Quat *rot, Vec3 *pos)
     }
     *rot = g_pose_rot;
     *pos = g_pose_pos;
+    if (display_time != nullptr) *display_time = g_pose_display_time;
     return true;
 }
 

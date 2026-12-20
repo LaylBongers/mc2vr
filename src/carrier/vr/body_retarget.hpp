@@ -208,9 +208,13 @@ struct Inputs {
     Vec3 world_t;
     // Seconds since the previous solve (the planting's blends and steps).
     float dt = 0.0f;
-    // The body's sample (poser_shm::Body::grid): EgoPoser's foot motion is
-    // measured between bodies, on the 60 Hz grid.
+    // EgoPoser's foot motion for the stance (vr/foot_plant.cpp): the newest
+    // served body's sample (poser_shm::Body::grid) and its ankles (STAGE,
+    // player metric), measured between bodies on the 60 Hz grid. joint_pos
+    // above is the body resampled to this frame's display time
+    // (vr/body_timing); the stance reads the served bodies themselves.
     int64_t body_grid = 0;
+    Vec3 stance_ankle[2];
 };
 
 // Foot planting state (vr/foot_plant.cpp), kept across frames per character.

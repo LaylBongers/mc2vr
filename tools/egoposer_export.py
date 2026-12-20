@@ -40,7 +40,7 @@ rest_joints.bin
 
 reference.bin
   0   char[8]  "MC2EGORF"
-  8   u32      version (1)
+  8   u32      version (2)
   12  u32      samples S
   16  u32      cases C
   20  f32      player eye height the cases were built with
@@ -52,6 +52,9 @@ reference.bin
       f32 features[80][60]  (the net input after the spatial/temporal preprocessing)
       f32 root[6], f32 pose[126]  (the PyTorch forward pass)
       f32 global[22][9], f32 local[22][9] (row-major 3x3), f32 pos[22][3]  (FK, STAGE space)
+      the same five after the temporal filter (ef.OneEuro6D over every sample's inference, restarted
+      where the window's real frames don't reach back to the previous inference), for stream
+      cases: f32 root[6], pose[126], global[22][9], local[22][9], pos[22][3] (zeros for the noise cases)
 """
 import argparse
 import os
@@ -268,33 +271,44 @@ def main():
     b = ef.Builder()
     cases = []
     worst_repo = 0.0
+    filt = ef.OneEuro6D()
+    filtered_grid = None
     for i, s in enumerate(samples):
         b.push(s)
-        if i not in picks:
-            continue
         raw, feat, p_head, scale, flags, m = b.window(rest, REFERENCE_EYE_HEIGHT)
         root, pose = forward_features(net, feat)
+        # the server's temporal filter, on every sample's inference (the server infers each one when
+        # they arrive one per batch, as in mc2vr_poser_link_test)
+        steps = s['grid'] - filtered_grid if filtered_grid is not None else 0
+        if not (filtered_grid is not None and steps > 0 and m > steps):
+            filt.reset()
+        fout = filt(np.concatenate([root, pose]), steps / 60.0).reshape(-1).astype(np.float32)
+        filtered_grid = s['grid']
+        if i not in picks:
+            continue
         r2, p2 = forward_repo(net, raw)
         worst_repo = max(worst_repo, float(np.abs(root - r2).max()), float(np.abs(pose - p2).max()))
         glob, loc, pos = ef.body(root, pose, rest, p_head, scale)
-        cases.append((i, flags, m, feat, root, pose, glob, loc, pos))
+        fglob, floc, fpos = ef.body(fout[:6].astype(np.float64), fout[6:].astype(np.float64), rest, p_head, scale)
+        cases.append((i, flags, m, feat, root, pose, glob, loc, pos, fout[:6], fout[6:], fglob, floc, fpos))
     # Two windows of plain noise, to cover the net away from plausible inputs.
     for k in range(2):
         feat = torch.randn(80, 60, dtype=torch.float64).numpy() * (0.5 + k)
         root, pose = forward_features(net, feat)
         z = np.zeros((22, 3, 3))
-        cases.append((0xFFFFFFFF, 0, 0, feat, root, pose, z, z, np.zeros((22, 3))))
+        cases.append((0xFFFFFFFF, 0, 0, feat, root, pose, z, z, np.zeros((22, 3)), np.zeros(6), np.zeros(126), z, z,
+                      np.zeros((22, 3))))
     print(f'repo forward (raw 54 features) vs ours (preprocessed 60): max |diff| {worst_repo:.2e}')
     if worst_repo > 1e-4:
         sys.exit('the feature preprocessing does not match AvatarNet.forward')
 
     with open(os.path.join(out_dir, 'reference.bin'), 'wb') as f:
-        f.write(struct.pack('<8sIIIf2I', b'MC2EGORF', 1, len(samples), len(cases), REFERENCE_EYE_HEIGHT, 0, 0))
+        f.write(struct.pack('<8sIIIf2I', b'MC2EGORF', 2, len(samples), len(cases), REFERENCE_EYE_HEIGHT, 0, 0))
         for s in samples:
             f.write(pack_sample(s))
-        for i, flags, m, feat, root, pose, glob, loc, pos in cases:
+        for i, flags, m, *arrays in cases:
             f.write(struct.pack('<4I', i, flags, m, 0))
-            for arr in (feat, root, pose, glob, loc, pos):
+            for arr in arrays:
                 f.write(np.asarray(arr, np.float64).astype('<f4').tobytes())
     hand = cases[-3]
     print(f'reference.bin: {len(samples)} samples, {len(cases)} cases; last case pelvis (STAGE) '

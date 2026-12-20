@@ -253,6 +253,50 @@ def body(root6, pose126, rest, p_head15_a, scale):
     return glob, np.stack(L), pos
 
 
+# ---- temporal filter of the network output (src/poser/filter.cpp) ---------------------------------
+
+# One-euro filter (Casiez, Roussel & Vogel, CHI 2012) on the 22 joints' 6D rotations, per inference
+# (docs/poser_server.md "Temporal filter"); parameters derived by tools/egoposer_filter_fit.py.
+FILTER_MIN_CUTOFF = 2.58  # Hz
+FILTER_BETA = 3.01        # Hz per (1/s) of 6D speed
+FILTER_D_CUTOFF = 1.0     # Hz, the speed estimate's own low-pass (Casiez's default)
+
+
+def one_euro_alpha(cutoff, dt):
+    """The exponential smoothing factor of a first-order low-pass at `cutoff` Hz for a step of dt s."""
+    return 1.0 / (1.0 + 1.0 / (2.0 * math.pi * cutoff * dt))
+
+
+class OneEuro6D:
+    """Per joint: the 6D vector (root_orient, then the 21 pose_body rows) is filtered as one signal whose
+    speed is the norm of its filtered derivative, so all six components share one cutoff."""
+
+    def __init__(self, min_cutoff=None, beta=None, d_cutoff=None):
+        self.min_cutoff = FILTER_MIN_CUTOFF if min_cutoff is None else min_cutoff
+        self.beta = FILTER_BETA if beta is None else beta
+        self.d_cutoff = FILTER_D_CUTOFF if d_cutoff is None else d_cutoff
+        self.y = None
+
+    def reset(self):
+        self.y = None
+
+    def __call__(self, x, dt):
+        """x: (22, 6) raw 6D of one inference; dt: seconds since the previous one (ignored at a reset)."""
+        x = np.asarray(x, float).reshape(22, 6)
+        if self.y is None:
+            self.y = x.copy()
+            self.dx = np.zeros_like(x)
+            self.speed = np.zeros(22)
+            return self.y.copy()
+        ad = one_euro_alpha(self.d_cutoff, dt)
+        self.dx = self.dx + ad * ((x - self.y) / dt - self.dx)
+        speed = np.linalg.norm(self.dx, axis=1, keepdims=True)
+        self.speed = speed[:, 0]
+        a = 1.0 / (1.0 + 1.0 / (2.0 * math.pi * (self.min_cutoff + self.beta * speed) * dt))
+        self.y = self.y + a * (x - self.y)
+        return self.y.copy()
+
+
 # ---- synthetic tracking (for the reference vectors) ----------------------------------------------
 
 def _pose(pos, R, flags=0xF):

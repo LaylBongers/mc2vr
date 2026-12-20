@@ -21,7 +21,8 @@
 
 namespace mc2vr::body_retarget::foot_plant {
 
-// EgoPoser's stance signals from a new body (Inputs::body_grid changed):
+// EgoPoser's stance signals from a new body (Inputs::body_grid changed;
+// Inputs::stance_ankle):
 // the contact height, each ankle's lift above it and its smoothed speed.
 void observe(const Rig &rig, const Inputs &in, Plant &plant);
 

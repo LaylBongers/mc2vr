@@ -850,6 +850,13 @@ DWORD WINAPI frame_thread(void *)
             continue;
         }
 
+        // Controllers first: xrSyncActions, this frame's located poses and the
+        // 60 Hz tracking samples. Before the offer, so any thread that sees
+        // this frame's views finds its controller poses already published
+        // (tracking::located_at never waits); it costs the render thread a
+        // fraction of a millisecond.
+        tracking::on_frame_begun(fs.predictedDisplayTime);
+
         // Offer the frame to the render thread and wait for its layer. The
         // render thread may never take it (the game isn't rendering): keep
         // handling events meanwhile, and end it empty when the session stops.
@@ -862,10 +869,6 @@ DWORD WINAPI frame_thread(void *)
         g_hand.end_ready = false;
         LeaveCriticalSection(&g_hand_lock);
         WakeAllConditionVariable(&g_hand_cv);
-
-        // Controllers: xrSyncActions and the 60 Hz tracking samples, while
-        // the render thread works on the frame (nothing waits on this).
-        tracking::on_frame_begun(fs.predictedDisplayTime);
 
         bool has_layer = false;
         XrCompositionLayerProjectionView pv[2];
