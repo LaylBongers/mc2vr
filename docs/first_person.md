@@ -63,17 +63,20 @@ HMD pose (play-space) → **character placement** → **body pose** → **camera
 
 ## Implemented
 
-**Camera** (`first_person=on`, default off; live-verified 2026-11-11):
-- A MidHook in `CamHuman_Update` where its final world matrix is ready (`hooks/first_person.cpp` → `vr/first_person.cpp`, [hooks.md](hooks.md)) sets the matrix translation to the eye point: the character's pose position + `first_person_eye_height` (1.65 m) up + `first_person_eye_forward` (0.15 m) along the view's horizontal forward.
-- It clears the camera's obstruction flag (`+0x4fc`), so the pull-in and near-plane clearance don't run.
-- Rotation, look input, aim mode and the pose publication stay the camera's own. The HMD stays layered on top through `g_CameraTable` ([camera.md](camera.md)).
+**Camera** (`first_person=on`, default off). `CamHuman_Update` is reimplemented (`reimpl/camera/cam_human_update.cpp`, [reimpl.md](reimpl.md)) and has a first-person view next to the stock orbit, split the way the engine's own `CamCar_Update` splits its in-car view from its orbit ([reverse_engineering/camera_classes.md](reverse_engineering/camera_classes.md#camcar)):
+- **Shared with the orbit:** the target's pose and physics actor, the camera's timers and offset block, the look deltas, and after the view the working pose and `Cam_Update`.
+- **Rotation:** yaw and pitch from the look input only. The camera's own turns (the realignment `FUN_0071d1e0`, the actor mode's turn toward its aim target) don't run, because the view never rotates without the player's input. The pitch range is the camera's tuning curves' (pivot → look-at, without the actor mode's push). The heading is the one the orbit is measured in, without the pivot's sideways (shoulder) offset.
+- **Position:** the eye point from `vr/first_person.cpp`: the character's pose position + `first_person_eye_height` (1.65 m) up + `first_person_eye_forward` (0.15 m) along the view's horizontal forward. The orbit's placement doesn't run: no boom offset (`+0x700`), no height smoothing (`+0x7c4`), no aim sway (it would move the view without the head moving).
+- **Obstruction:** off (`+0x4fc = 0`, so `Cam_Update` skips the pull-in and the near-plane clearance), as `CamCar_Update` does in its in-car view.
+- The HMD stays layered on top through `g_CameraTable` ([camera.md](camera.md)).
 - The character's pose position is at its feet (ground level). The resulting view height is feet + 1.65 m plus the HMD's offset in the OpenXR `LOCAL` space, whose origin is the head position at session start / recentre. No SteamVR height is used. Seated, that puts the eye at about the right height.
-- Vehicle, QTE (`script`), NPC-interaction (`script`) and ragdoll cameras keep their own classes, and switching to and from them works.
-- Report: `fp: window` (frames, character and eye positions, the stock boom length).
+- Vehicle, QTE (`script`), NPC-interaction (`script`) and ragdoll cameras keep their own classes, and switching to and from them works (live-verified 2026-11-11 with the earlier hook).
+- Report: `fp: window` (frames, character and eye positions).
+- Not live-verified in this form yet (2026-12-20); the earlier version overwrote the finished orbit matrix's position (MidHook, then a direct call).
 
 **Head hiding:** not implemented. A bone controller that scaled the head down in `OnPose` attached and ran every frame, but the published pose drops scale ([character_pose.md](reverse_engineering/character_pose.md#bone-controllers)), so the head stayed; that controller (our own engine bone controller with a hand-built vtable, attached through `BoneControllerRuntime_AddController`) is in git history as the starting point for the body pose. Hiding needs another way (OPEN).
 
-**Why a hook, not a reimplementation of `CamHuman_Update` (yet):** it computes the position inline (536 instructions; 28 calls to private helpers with custom register conventions; mixed SSE/x87, including x87 float returns the call shim doesn't support), so no small function owns that decision. A faithful reimplementation is the next stage for the camera, once its internals need to change (head-driven yaw, body coupling); the hook then becomes a direct call inside it. Rejected: a new camera class swapped into the on-foot mode (mode creation partly runs from VM/runtime code), and overriding at `g_CameraTable` (render-only, so gameplay stays third-person).
+**The camera's internals (from the reimplementation):** yaw (`+0x618`) and normalized pitch (`+0x61c`) come from the look deltas; in the physics actor's aim mode (actor `+0x2f4`) the yaw turns toward the actor's aim target while there's no yaw input, and the view pitch blends toward it. The pivot is a Bezier over pitch (`+0x718`, three points) in the character's frame, turned by the yaw; the view heading is the pivot's direction from the character, and the view pitch is the direction from the pivot to a second Bezier point (`+0x73c`). The matrix is `RotationX(−pitch)·RotationY(heading+π)` at the pivot, plus a decaying offset (`+0x700`), with the height smoothed (`+0x7c4`) and the aim sway on top. The first-person view is the place for head-driven yaw and body coupling.
 
 ## Frame order
 

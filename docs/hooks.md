@@ -30,6 +30,7 @@ Code: one file per group in `src/carrier/hooks/`, installed in the order of `hoo
 | `RenderCmd_ExecuteStream` | `0x008569d0` | InlineHook (replacement) | the reimplementation ([reimpl.md](reimpl.md)); its per-command debug tap feeds the opcode histogram and the stream capture |
 | `PgPrimitive_SubmitToGPU` | `0x00855690` | InlineHook (replacement) | the reimplementation: the stereo frame, LEFT then RIGHT pass ([stereo.md](stereo.md)), uploading the per-eye view record (`view_rewrite::eye_view_record`) |
 | `ViewContext_BuildCameraConstants` | `0x008591a0` | InlineHook (replacement) | the reimplementation; the HMD cull widening as a direct call ([culling.md](culling.md), [reimpl.md](reimpl.md)) |
+| `CamHuman_Update` | `0x0071dd80` | InlineHook (replacement) | the reimplementation, with the first-person view ([first_person.md](first_person.md), [reimpl.md](reimpl.md)) |
 | `RenderShell_SetupViewports` | `0x0085a9b0` | InlineHook (replacement) | the reimplementation; the HUD layer's UI scale / aspect mode policy as a direct call ([hud.md](hud.md), [reimpl.md](reimpl.md)) |
 | `PgLtiBloom_EmitPasses` | `0x0074fae0` | InlineHook (replacement) | the reimplementation; the composite without motion blur and depth of field ([motion_blur.md](motion_blur.md)) |
 | `PgClouds_EmitCloudRender1` / `2` | `0x0047ded0` / `0x0047e8c0` | InlineHook (replacement) | the reimplementations; per-eye sky matrices ([view_rewrite.md](view_rewrite.md#clouds)) |
@@ -50,7 +51,6 @@ Code: one file per group in `src/carrier/hooks/`, installed in the order of `hoo
 | HUD step-4 W/H loads | `0x0061007d` (EAX/ECX), `0x00612b91` (XMM5/XMM2), `0x00612c7a` (EDI/EAX; x87 live) | MidHook ×3 (attach) | off-screen indicators on the HUD layer's screen ([hud.md](hud.md)) |
 | `GuiRenderer_BeginDisplay` view-rect copy | `0x004af05a` (EDI = renderer, rect at +0x6c048) | MidHook (attach) | Scaleform's display rect = the HUD layer's screen ([hud.md](hud.md)) |
 | camera-table fill | `0x0070AEF8` | MidHook | union HMD-pose injection ([camera.md](camera.md)) |
-| `CamHuman_Update` final matrix | `0x0071e611` (`mov ecx,[esp+0xd8]`, 7 bytes; EBX = camera, matrix at ESP+0xa0) | MidHook (only with `first_person=on`) | first-person eye position + obstruction off ([first_person.md](first_person.md)); becomes a direct call when `CamHuman_Update` is reimplemented |
 | camera clearance | `0x007107F9` | MidHook | culling alignment ([culling.md](culling.md)) |
 | occlusion-query ring: `RenderShell_InitDrawRecordTables` pointer set / `LtiRenderer_ReleaseRenderTargets` entry / emitter id mask | `0x0085405F` / `0x0074A850` / `0x0046FA0D` | MidHook ×2 + byte patch (attach) | `g_OcclusionQueryArray` → the carrier's 4096-slot per-eye ring, released with the engine's; ids widened to 12 bits ([occluder_boxes.md](occluder_boxes.md)); `debug_occlusion_off` NOPs the box calls `0x00468eed` / `0x00468f12` instead |
 

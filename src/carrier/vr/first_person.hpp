@@ -1,15 +1,13 @@
-// First-person camera, increment 1 (docs/first_person.md): the on-foot camera
-// (CamHuman) keeps computing its rotation, look input and aim mode as stock;
-// in first person its final position is the character's eye point instead of
-// the orbit boom, and its obstruction pull-in is off. Everything downstream —
-// the working/output pose, g_CameraTable and the HMD injection, culling, the
-// aim ray — follows from the camera's own pose. Head hiding, the head-driven
-// body and room-scale placement are later increments.
+// First-person camera (docs/first_person.md). The on-foot camera's update
+// (reimpl/camera/cam_human_update.cpp) has a first-person view: rotation from
+// the look input and the camera's own tuning, no orbit placement, obstruction
+// off. This module owns the VR policy it asks for: whether first person is
+// on, and where the eyes are. Head hiding, the head-driven body and room-scale
+// placement are later increments.
 //
-// Eye point = the character's pose position (the pose store, via the camera's
-// target handle) + eye height up + a small forward offset along the camera's
-// horizontal forward (until head hiding, it keeps the view in front of the
-// face rather than inside the head mesh).
+// Eye point = the character's pose position (its feet) + eye height up + a
+// small forward offset along the view's horizontal forward (until head hiding,
+// it keeps the view in front of the face rather than inside the head mesh).
 #pragma once
 
 #include <cstdint>
@@ -25,11 +23,10 @@ bool set_eye_forward(const char *value);
 
 bool enabled();
 
-// CamHuman_Update with its final world matrix ready (update thread;
-// hooks/first_person.cpp). camera = the CamHuman object; matrix = the 4x4
-// (rows = axes, translation at [12..14]) the camera turns into its working
-// pose right after. Rewrites the translation in first person.
-void on_human_camera_matrix(uint8_t *camera, float *matrix);
+// The eye point for a character at `character` (its pose position) and the
+// view's rotation (view_matrix: 4x4, rows = axes; row 2 = forward) into out.
+// Update thread, once per on-foot camera update in first person.
+void eye_position(const float character[3], const float *view_matrix, float out[3]);
 
 // 10 s window report (render_dump's poller).
 void report_window();

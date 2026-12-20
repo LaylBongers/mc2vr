@@ -25,6 +25,9 @@ uint32_t g_seen[9];  // eax ecx edx ebx esi edi xmm0 [esp+4] [esp+8]
 uint32_t g_seen_xmm[3];  // xmm1 xmm5 xmm6
 void test_callee();
 void test_callee_xmm();
+void test_callee_ret_xmm0();
+void test_callee_ret_st0();
+float g_st0_in = 2.0f;
 }
 
 // Records its registers and two stack arguments, clobbers the callee-saved
@@ -65,6 +68,39 @@ _test_callee_xmm:
     ret
     .att_syntax prefix
 )");
+
+// Returns 2.5 in XMM0 (EAX garbage), pops 4.
+asm(R"(
+    .text
+    .globl _test_callee_ret_xmm0
+    .intel_syntax noprefix
+_test_callee_ret_xmm0:
+    mov eax, 0x40200000
+    movd xmm0, eax
+    mov eax, 0xbad
+    ret 4
+    .att_syntax prefix
+)");
+
+// Returns sqrt(g_st0_in) in ST0 (full precision), caller pops.
+asm(R"(
+    .text
+    .globl _test_callee_ret_st0
+    .intel_syntax noprefix
+_test_callee_ret_st0:
+    fld dword ptr [_g_st0_in]
+    fsqrt
+    mov eax, 0xbad
+    ret
+    .att_syntax prefix
+)");
+
+static int x87_depth()
+{
+    uint16_t sw;
+    asm volatile("fnstsw %0" : "=m"(sw));
+    return (8 - ((sw >> 11) & 7)) & 7;  // TOP counts down from 0 as values are pushed
+}
 
 namespace {
 
@@ -108,6 +144,20 @@ int main()
     xf(2.0f, 3.0f, 4.0f);
     CHECK(g_seen_xmm[0] == 0x40000000u && g_seen_xmm[1] == 0x40400000u && g_seen_xmm[2] == 0x40800000u,
           "xmm1/5/6 %08x %08x %08x", g_seen_xmm[0], g_seen_xmm[1], g_seen_xmm[2]);
+
+    const Function<float(uint32_t)> rx{"test_callee_ret_xmm0", (uintptr_t)&test_callee_ret_xmm0, {STK}, RET_XMM0};
+    const float fx = rx(1);
+    CHECK(fx == 2.5f, "xmm0 return %f", fx);
+
+    const int depth0 = x87_depth();
+    const Function<long double(uint32_t)> rs{"test_callee_ret_st0", (uintptr_t)&test_callee_ret_st0, {STK}, RET_ST0};
+    const long double ds = rs(0);
+    CHECK(ds > 1.41421356237L && ds < 1.41421356238L, "st0 return %.12f", (double)ds);
+    CHECK(ds != (long double)(double)ds, "st0 return lost its extended bits");
+    const Function<float(float)> rsf{"test_callee_ret_st0", (uintptr_t)&test_callee_ret_st0, {STK}, RET_ST0};
+    for (int i = 0; i < 10; i++) rsf(0.0f);  // more than 8: an unpopped ST0 would overflow the x87 stack
+    CHECK(x87_depth() == depth0, "x87 stack depth %d -> %d", depth0, x87_depth());
+    CHECK(rsf(0.0f) == 1.41421356f, "st0 return as float");
 
     static FakeVtbl vtbl{};
     vtbl.slots[0x88 / 4] = (void *)&fake_method;

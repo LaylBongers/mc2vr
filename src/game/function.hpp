@@ -62,6 +62,16 @@ struct Pops {
     uint16_t bytes;
 };
 
+// Where a float result comes back. Integer and pointer results are EAX (AL
+// for bool) and need no declaration; a float result must declare one of these
+// after the parameters (RET_ST0 pops the x87 stack, so it must be right).
+enum class RetLoc : uint8_t { EAX, XMM0, ST0 };
+struct Ret {
+    RetLoc loc;
+};
+inline constexpr Ret RET_XMM0{RetLoc::XMM0};
+inline constexpr Ret RET_ST0{RetLoc::ST0};
+
 // Type-erased description of a Function (what the call shim needs).
 struct FnInfo {
     enum class Kind : uint8_t {
@@ -75,6 +85,7 @@ struct FnInfo {
     uint8_t argc;
     Param params[kMaxParams];
     uint16_t pops;          // Pops; entries only
+    RetLoc ret = RetLoc::EAX;
 };
 
 namespace abi {
@@ -88,16 +99,25 @@ struct CallFrame {
     const uint32_t *stack;                 // +32 (first = [esp+4] at the callee)
     uint32_t nstack;                       // +36
     uint32_t xmm1_7[7];                    // +40 .. +64 (low lanes of XMM1..XMM7)
+    uint32_t pop_st0;                      // +68 in: the callee returns in ST0 (the shim pops it)
+    uint32_t xmm0_out;                     // +72 out: XMM0's low lane after the call
+    uint32_t st0_out[3];                   // +76 out: ST0, 80-bit extended (if pop_st0)
 };
-static_assert(sizeof(CallFrame) == 68);
+static_assert(sizeof(CallFrame) == 88);
 
-extern "C" uint32_t mc2vr_game_call(const CallFrame *frame);  // the asm shim
+extern "C" uint32_t mc2vr_game_call(CallFrame *frame);  // the asm shim
+
+struct CallResult {
+    uint32_t eax;
+    uint32_t xmm0;
+    long double st0;  // x87 extended: callers that keep it on the x87 stack see every bit
+};
 
 // Executes a call: builds the register/stack image and calls the shim.
-// Returns EAX after the call.
+// Returns EAX, XMM0 and (for RET_ST0) ST0 after the call.
 // Inlined into each Function call; `fn` is a constexpr declaration, so the
 // parameter loop folds into direct stores.
-[[gnu::always_inline]] inline uint32_t invoke(const FnInfo &fn, const uint32_t *args)
+[[gnu::always_inline]] inline CallResult invoke(const FnInfo &fn, const uint32_t *args)
 {
     CallFrame f{};
     uint32_t stack[kMaxParams];
@@ -126,7 +146,10 @@ extern "C" uint32_t mc2vr_game_call(const CallFrame *frame);  // the asm shim
     } else {
         f.target = (uint32_t)fn.va;
     }
-    return mc2vr_game_call(&f);
+    f.pop_st0 = fn.ret == RetLoc::ST0;
+    const uint32_t eax = mc2vr_game_call(&f);
+    static_assert(sizeof(long double) == sizeof(f.st0_out));
+    return {eax, f.xmm0_out, std::bit_cast<long double>(f.st0_out)};
 }
 
 template <class T>
@@ -139,6 +162,19 @@ constexpr uint32_t to_u32(T v)
     } else {
         static_assert(std::is_integral_v<T> || std::is_enum_v<T>, "unsupported parameter type");
         return (uint32_t)v;
+    }
+}
+
+template <class R>
+R from_eax(uint32_t eax);
+
+template <class R>
+R result(const FnInfo &fn, const CallResult &r)
+{
+    if constexpr (std::is_floating_point_v<R>) {
+        return fn.ret == RetLoc::ST0 ? (R)r.st0 : (R)std::bit_cast<float>(r.xmm0);
+    } else {
+        return from_eax<R>(r.eax);
     }
 }
 
@@ -171,7 +207,17 @@ struct Function<R(Args...)> {
         : info{name, va, 0, FnInfo::Kind::Direct, (uint8_t)N, {}}
     {
         static_assert(N == sizeof...(Args), "one Param per parameter");
+        static_assert(!std::is_floating_point_v<R>, "a float result needs its location: RET_XMM0 or RET_ST0");
         for (size_t i = 0; i < N; i++) info.params[i] = params[i];
+    }
+    template <size_t N>
+    constexpr Function(const char *name, uintptr_t va, const Param (&params)[N], Ret ret)
+        : info{name, va, 0, FnInfo::Kind::Direct, (uint8_t)N, {}}
+    {
+        static_assert(N == sizeof...(Args), "one Param per parameter");
+        static_assert(std::is_floating_point_v<R>, "Ret declares a float result");
+        for (size_t i = 0; i < N; i++) info.params[i] = params[i];
+        info.ret = ret.loc;
     }
     template <size_t N>
     constexpr Function(const char *name, uintptr_t va, const Param (&params)[N], Pops pops)
@@ -188,7 +234,7 @@ struct Function<R(Args...)> {
     [[gnu::always_inline]] R operator()(Args... args) const
     {
         const uint32_t a[sizeof...(Args) + 1] = {abi::to_u32(args)..., 0};
-        return abi::from_eax<R>(abi::invoke(info, a));
+        return abi::result<R>(info, abi::invoke(info, a));
     }
 };
 
@@ -219,7 +265,7 @@ struct Method<R(This, Args...)> {
     [[gnu::always_inline]] R operator()(This self, Args... args) const
     {
         const uint32_t a[] = {abi::to_u32(self), abi::to_u32(args)...};
-        return abi::from_eax<R>(abi::invoke(info, a));
+        return abi::result<R>(info, abi::invoke(info, a));
     }
 };
 

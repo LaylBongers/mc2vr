@@ -9,8 +9,10 @@
 // Loads the registers (XMM0..XMM7 low lanes too; unused ones get 0), pushes
 // the stack arguments, calls, then restores ESP
 // from EBP — so caller-pop and callee-pop (`ret N`) callees both work. EBX,
-// ESI, EDI, EBP are restored for our C++ caller; EAX is the result. The
-// callee must preserve EBP (every MSVC-compiled function does).
+// ESI, EDI, EBP are restored for our C++ caller; EAX is the result, XMM0's
+// low lane is stored back, and ST0 is popped into the frame when the callee
+// is declared RET_ST0. The callee must preserve EBP (every MSVC-compiled
+// function does).
 asm(R"(
     .text
     .globl _mc2vr_game_call
@@ -48,6 +50,12 @@ _mc2vr_game_call:
     mov edi, [eax + 24]
     mov eax, [eax + 4]
     call dword ptr [ebp - 16]
+    mov ecx, [ebp + 8]
+    movd [ecx + 72], xmm0
+    cmp dword ptr [ecx + 68], 0
+    je 3f
+    fstp tbyte ptr [ecx + 76]
+3:
     lea esp, [ebp - 12]
     pop edi
     pop esi

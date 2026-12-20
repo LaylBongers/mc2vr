@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "game/bloom.hpp"
+#include "game/camera.hpp"
 #include "game/clouds.hpp"
 #include "game/render_cmd.hpp"
 #include "game/render_shell.hpp"
@@ -15,6 +16,7 @@
 #include "hooks/entry.hpp"
 #include "log.hpp"
 #include "game/view_context.hpp"
+#include "reimpl/camera/cam_human_update.hpp"
 #include "reimpl/render/begin_submit.hpp"
 #include "reimpl/render/bloom_emit_passes.hpp"
 #include "reimpl/render/build_camera_constants.hpp"
@@ -53,6 +55,7 @@ const std::array kReplacements = {
     replace<game::Sky_EmitRecords, &reimpl::Sky_EmitRecords>(0x00480164u),
     replace<game::PgLtiShadow_CreateSurfaces, &reimpl::PgLtiShadow_CreateSurfaces>(0x00756388u),
     replace<game::RenderShell_ApplyViewSamplerStates, &reimpl::RenderShell_ApplyViewSamplerStates>(0x007512fbu),
+    replace<game::CamHuman_Update, &reimpl::CamHuman_Update>(0x0071e710u),
 };
 
 std::array<SafetyHookInline, kReplacements.size()> g_hooks;

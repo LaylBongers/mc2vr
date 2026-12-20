@@ -13,7 +13,6 @@ add_library(mc2vr_carrier SHARED
     hooks/camera_table.cpp
     hooks/cull_frustum.cpp
     hooks/device.cpp
-    hooks/first_person.cpp
     hooks/frame_tick.cpp
     hooks/hud.cpp
     hooks/install.cpp
@@ -28,6 +27,7 @@ add_library(mc2vr_carrier SHARED
     hooks/render_size.cpp
     hooks/site.cpp
     # reimpl/: reimplemented game systems (docs/reimpl.md).
+    reimpl/camera/cam_human_update.cpp
     reimpl/render/begin_submit.cpp
     reimpl/render/bloom_emit_passes.cpp
     reimpl/render/build_camera_constants.cpp

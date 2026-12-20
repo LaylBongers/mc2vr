@@ -65,6 +65,12 @@ The video cutscenes (Bink) use no game camera. Fixed-camera in-engine cutscenes 
 - Every callee is plaintext. No SecuROM involvement.
 - Look input: `CamHuman_ComputeLookDeltas` turns the stick at `+0x610`/`+0x614` and the **mouse** at `+0x10`/`+0x14` (live: deltas up to ~24 per frame while the mouse moved, stick 0 without a gamepad) into the yaw/pitch deltas. Yaw is in radians, wrapping at ±π; pitch is in [0, 1], 0.5 at rest. `+0x7dd` was set in the crouch-zoom aim windows. The stick gets there through VM code ([player_input.md](player_input.md#look-path)), probably as the camera event `0x574220ac` that `CameraTable_FillLoop` dispatches through vtable `+0x18`. `debug_gameplay_census` logs the fields.
 
+## CamCar
+
+- `CamCar_Update` (`0x00717ba0`, slot 4) has a view toggle: a request flag `+0x618` flips the view mode `+0x61c`.
+- In mode 1 (the in-car view) it turns obstruction off (`+0x4fc = 0`) and computes the view with `FUN_00716480`. Otherwise it turns obstruction on and orbits (`FUN_00716f50`). Either way it then calls `Cam_Update`.
+- `+0x4fc` is per-camera configuration, not a detection result. Constructors set it (`CamHuman_Ctor`: on), and only `CamCar_Update` changes it per frame. The CamHuman first-person view follows the same pattern ([../first_person.md](../first_person.md)).
+
 ## OPEN
 
 - The fields still to decode, in priority order:
