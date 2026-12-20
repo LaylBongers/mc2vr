@@ -6,7 +6,8 @@ Reads (licensed, git-ignored, README "Full-body pose models"):
   data/smplh/male/model.npz       the AMASS SMPL+H male body model
 Writes (derived from them: same licences, never commit; under data/):
   data/egoposer/egoposer.weights  the network as flat float32 tensors
-  data/egoposer/rest_joints.bin   the 22 SMPL-H rest joints, parents, eye midpoint, sole height
+  data/egoposer/rest_joints.bin   the 22 SMPL-H rest joints, parents, eye midpoint, sole height,
+                                  the grip -> wrist mapping
   data/egoposer/reference.bin     test vectors for tools/test/test_poser.cpp
 
 Usage: python3 tools/egoposer_export.py [--data DIR]   (needs torch and numpy)
@@ -26,13 +27,16 @@ egoposer.weights
 
 rest_joints.bin
   0   char[8]  "MC2SMPLJ"
-  8   u32      version (1)
+  8   u32      version (2)
   12  u32      joints (22)
   16  i32[22]  parent (-1 for the pelvis)
   104 f32[22][3] rest joints J_regressor . v_template (betas 0), SMPL canonical frame
       (+x left, +y up, +z forward), metres
   368 f32[3]   eye midpoint (mean of SMPL-H vertices 2800 and 6260), same frame
   380 f32      sole height (lowest template vertex y)
+  384 f32[2][3][3] grip -> wrist rotation C per hand (left, right), row-major:
+      R_wrist = R_grip C (bake_grip)
+  456 f32[2][3] the wrist joint's offset from the grip origin, wrist frame, metres
 
 reference.bin
   0   char[8]  "MC2EGORF"
@@ -105,10 +109,74 @@ def write_weights(path, state):
     return off
 
 
+# SMPL-H's hand joints (52-joint regressor): per hand the wrist, then index,
+# middle, pinky, ring, thumb, three joints each (the base joint first).
+HAND_JOINTS = ({'wrist': 20, 'index1': 22, 'middle1': 25, 'pinky1': 28, 'ring1': 31, 'thumb1': 34},
+               {'wrist': 21, 'index1': 37, 'middle1': 40, 'pinky1': 43, 'ring1': 46, 'thumb1': 49})
+
+
+def bake_grip(m, v, J52):
+    """The OpenXR grip pose -> SMPL wrist joint mapping, per hand, from the template's hand.
+
+    The grip (OpenXR 1.1 "Standard pose identifiers", docs/egoposer.md):
+      origin: the palm centroid, at the surface of the palm;
+      +X: the palm normal, away from the palm in the left hand, into it in the right;
+      -Z: the axis of the tube the closed non-thumb fingers form, little finger to thumb;
+      +Y = Z x X.
+    On the template's flat T-pose hand (joint frame = canonical axes, palm down):
+      palm normal: normal to the plane of the wrist -> middle-finger-base line and the knuckle
+        line (pinky base -> index base), the side facing down (the template's palms face -y);
+      tube axis: the fingers flex about their base joints, whose line is the knuckle line, so
+        the tube they close into runs along it: pinky base -> index base, made orthogonal to X;
+      palm centroid: the area centroid of the palm's surface: the faces skinned to the wrist
+        joint (the palm without the fingers) whose vertex normals face the palm side.
+    Returns C (rows: the grip's X, Y, Z in the wrist frame, so R_wrist = R_grip C), the
+    offset O = wrist joint - palm centroid (wrist frame), and the knuckle line's obliquity.
+    """
+    f = m['f'].astype(np.int64)
+    weights = m['weights']
+    parent52 = m['kintree_table'][0]
+    fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    vn = np.zeros_like(v)
+    for k in range(3):
+        np.add.at(vn, f[:, k], fn)
+    vn /= np.linalg.norm(vn, axis=1, keepdims=True)
+    dominant = weights.argmax(axis=1)
+    C, O, oblique = [], [], []
+    for side, h in enumerate(HAND_JOINTS):
+        wr = h['wrist']
+        for n in ('index1', 'middle1', 'pinky1', 'ring1', 'thumb1'):
+            if parent52[h[n]] != wr:
+                sys.exit(f'unexpected SMPL-H hand hierarchy: joint {h[n]} parent {parent52[h[n]]}')
+        finger = J52[h['middle1']] - J52[wr]
+        knuckles = J52[h['index1']] - J52[h['pinky1']]
+        palm = np.cross(finger, knuckles)
+        palm /= np.linalg.norm(palm)
+        if palm[1] > 0:
+            palm = -palm
+        if palm[1] > -0.9:
+            sys.exit(f'the template palm {side} does not face down ({palm})')
+        x = palm if side == 0 else -palm
+        tube = knuckles - x * (knuckles @ x)
+        tube /= np.linalg.norm(tube)
+        z = -tube
+        y = np.cross(z, x)
+        C.append(np.stack([x, y, z]))
+        sel = (dominant == wr) & (vn @ palm > 0.5)
+        faces = sel[f].all(axis=1)
+        area = 0.5 * np.linalg.norm(fn[faces], axis=1)
+        centroid = (v[f[faces]].mean(axis=1) * area[:, None]).sum(axis=0) / area.sum()
+        O.append(J52[wr] - centroid)
+        fdir = finger - palm * (finger @ palm)
+        oblique.append(float(np.degrees(np.arccos(abs(tube @ fdir) / np.linalg.norm(fdir)))))
+    return np.array(C), np.array(O), oblique
+
+
 def bake_rest(npz_path):
     m = np.load(npz_path, allow_pickle=True)
     v = m['v_template'].astype(np.float64)
-    J = (m['J_regressor'].astype(np.float64) @ v)[:22]
+    J52 = m['J_regressor'].astype(np.float64) @ v
+    J = J52[:22]
     parent = m['kintree_table'][0][:22].astype(np.int64)
     parent[0] = -1
     expected = [-1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 12, 13, 14, 16, 17, 18, 19]
@@ -116,23 +184,32 @@ def bake_rest(npz_path):
         sys.exit(f'unexpected SMPL-H parents {list(parent)}')
     eye = v[list(EYE_VERTICES)].mean(axis=0)
     sole = float(v[:, 1].min())
-    return ef.Rest(parent, J, eye, sole)
+    C, O, oblique = bake_grip(m, v, J52)
+    for side in range(2):
+        print(f'grip -> wrist {"LR"[side]}: C rows {np.round(C[side], 4).tolist()}, O {np.round(O[side], 4).tolist()} m, '
+              f'tube {90 - oblique[side]:.1f} deg off the finger-perpendicular')
+    return ef.Rest(parent, J, eye, sole, C, O)
 
 
 def write_rest(path, rest):
     with open(path, 'wb') as f:
-        f.write(struct.pack('<8sII', b'MC2SMPLJ', 1, 22))
+        f.write(struct.pack('<8sII', b'MC2SMPLJ', 2, 22))
         f.write(struct.pack('<22i', *[int(p) for p in rest.parent]))
         f.write(rest.joint.astype('<f4').tobytes())
         f.write(rest.eye_mid.astype('<f4').tobytes())
         f.write(struct.pack('<f', rest.sole_y))
+        f.write(rest.grip_rot.astype('<f4').tobytes())
+        f.write(rest.grip_off.astype('<f4').tobytes())
     # Round-trip through float32, as the server sees it.
     with open(path, 'rb') as f:
         b = f.read()
     J = np.frombuffer(b, '<f4', 66, 104).reshape(22, 3).astype(np.float64)
     eye = np.frombuffer(b, '<f4', 3, 368).astype(np.float64)
     sole = float(np.frombuffer(b, '<f4', 1, 380)[0])
-    return ef.Rest(rest.parent, J, eye, sole)
+    C = np.frombuffer(b, '<f4', 18, 384).reshape(2, 3, 3).astype(np.float64)
+    O = np.frombuffer(b, '<f4', 6, 456).reshape(2, 3).astype(np.float64)
+    assert len(b) == 480
+    return ef.Rest(rest.parent, J, eye, sole, C, O)
 
 
 def forward_features(net, feat):

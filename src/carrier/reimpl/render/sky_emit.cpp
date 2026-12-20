@@ -39,12 +39,6 @@ constexpr uint8_t kSkyBucket = 2;
 
 std::atomic<uint32_t> g_emits{0}, g_clouds_direct{0}, g_clouds_virtual{0}, g_sky_flag{0};
 
-template <class T>
-T &at(uint8_t *base, uintptr_t off)
-{
-    return *reinterpret_cast<T *>(base + off);
-}
-
 // A fresh instance matrix (0x47fa39-0x47fac4 / 0x47fd81-0x47fe00): identity,
 // its index in the record's envIdx. Returns it.
 float *new_instance_matrix(uint16_t &idx)
@@ -59,12 +53,12 @@ float *new_instance_matrix(uint16_t &idx)
 
 // The dome mesh at the current LOD into the scratch record, and the
 // technique's setup (0x47faf1-0x47fb35 / 0x47fec7-0x47ff22).
-void bind_dome_mesh(uint8_t *sky, const Technique &tech)
+void bind_dome_mesh(Sky *sky, const Technique &tech)
 {
     PgPrimitive &sc = *g_ScratchPrimitive::ptr();
     const uint32_t lod = g_SkyDomeLod::get();
-    sc.geometryObj = at<PgGeometry *>(sky, kSkyGeometry + lod * 4);
-    void *streams = at<void *>(sky, kSkyStreams + lod * 4);
+    sc.geometryObj = sky->geometry[lod];
+    void *streams = sky->streams[lod];
     sc.streamDataList = streams;
     sc.techniqueIdx = tech.tableIdx;
     sc.streamCount = 1;
@@ -91,28 +85,24 @@ void submit(uint32_t ret, uint32_t count, uint32_t first, uint32_t p1, uint32_t 
 
 } // namespace
 
-void Sky_EmitRecords(uint8_t *sky, const float *camera)
+void Sky_EmitRecords(Sky *sky, const float *camera)
 {
     PgPrimitive &sc = *g_ScratchPrimitive::ptr();
-    uint8_t *const shell = g_RenderShellPtrB::get();
-    ViewContext *const ctx = reinterpret_cast<ViewContext *>(
-        shell + (uint32_t)at<uint16_t>(shell, kRenderShellSubView) * kRenderShellViewStride + 0x10);
-    const float *const sun = reinterpret_cast<const float *>(at<uint8_t *>(g_GlobalCamCtx::get(), kGlobalCamSky) +
-                                                             kSkySunDirection);
+    RenderShell *const shell = render_shell_b();
+    ViewContext *const ctx = &shell->views[shell->curView].ctx;
+    const float *const sun = g_GlobalCamCtx::get()->sky->sunDirection;
 
     // ---- the depth window and the haze range 0x47f8a0-0x47f9bd ----
     SkyDepthWindow win{};
     ViewCtx_GetViewport(ctx, &win.x, &win.y, &win.w, &win.h);
-    if (*at<uint8_t *>(shell, kRenderShellReflectionFlag) != 0) {
-        uint8_t *const water = g_PgWater::get();
+    if (*shell->reflectionFlag != 0) {
+        const PgWater *const water = g_PgWater::get();
         win.x = 0;
         win.y = 0;
-        win.w = at<int32_t>(water, kWaterReflectionW);
-        win.h = at<int32_t>(water, kWaterReflectionH);
+        win.w = water->reflectionW;
+        win.h = water->reflectionH;
     }
-    const uint8_t *const entry =
-        reinterpret_cast<const uint8_t *>(ctx->camera) + ctx->camera[0] * kCamEntryStride;
-    const float far_z = *reinterpret_cast<const float *>(entry + kCamEntryFar);
+    const float far_z = camera_entry(ctx->camera).lens.far_z;
     const float haze_start = far_z * kSkyFarFraction;
     const float haze_end = far_z * kSkyHazeEndFraction;
     win.z = (ctx->proj[10] * haze_start + ctx->proj[14]) / (ctx->proj[11] * haze_start + ctx->proj[15]);
@@ -131,7 +121,7 @@ void Sky_EmitRecords(uint8_t *sky, const float *camera)
     g_ScratchBucketOverride::set(1);
     sc.techniqueIdx = kNoTechnique;
     sc.rtWriteMask = kSkyBucket;
-    thunk_FUN_02537cb0(sky + kSkyMaterialWindow);
+    thunk_FUN_02537cb0(&sky->windowMat);
     submit(kRetWindow, 0, 0, 0xffff, 0, 0, 0, 0);
 
     // ---- B: the dome 0x47fa39-0x47fd81 ----
@@ -147,7 +137,7 @@ void Sky_EmitRecords(uint8_t *sky, const float *camera)
     scale[0] = kSkyDomeScaleXZ;
     scale[2] = kSkyDomeScaleXZ;
     scale[3] = kOne;
-    const bool haze = at<uint8_t *>(g_GlobalCamCtx::get(), kGlobalCamSky)[0] == 0;
+    const bool haze = g_GlobalCamCtx::get()->sky->skyFlag == 0;
     {
         ScratchStream s;
         // Fix: the dome carries the window itself.
@@ -168,7 +158,7 @@ void Sky_EmitRecords(uint8_t *sky, const float *camera)
         }
         sc.cmdStream = s.end();
     }
-    thunk_FUN_02537cb0(sky + (haze ? kSkyMaterialDomeHaze : kSkyMaterialDome));
+    thunk_FUN_02537cb0(haze ? &sky->domeHazeMat : &sky->domeMat);
     const int32_t segments = g_SkyDomeSegments::data()[g_SkyDomeLod::get()];
     const uint32_t verts = (uint32_t)((segments + 1) * (segments + 1));
     const uint32_t strip = (uint32_t)((segments + 2) * segments * 2 - 2);
@@ -201,13 +191,13 @@ void Sky_EmitRecords(uint8_t *sky, const float *camera)
         s.upload(2, g_PgSunVP::ptr()->sunPosition, pos, 1);
         sc.cmdStream = s.end();
     }
-    thunk_FUN_02537cb0(sky + kSkyMaterialSun);
+    thunk_FUN_02537cb0(&sky->sunMat);
     submit(kRetSun, 0x3e, verts, 5, verts + 0x40, strip, 0x40, 0);
 
     // ---- cloud render 2 0x480074-0x480096 ----
-    if (at<uint8_t *>(g_GlobalCamCtx::get(), kGlobalCamSky)[0] == 0) {
-        uint8_t *const clouds = at<uint8_t *>(sky, kSkyClouds);
-        if (*reinterpret_cast<uintptr_t *>(clouds) == kPgCloudsVtable) {
+    if (g_GlobalCamCtx::get()->sky->skyFlag == 0) {
+        PgClouds *const clouds = sky->clouds;
+        if (clouds->vtable == kPgCloudsVtable) {
             // Fix: called directly with the window (the original's slot 2
             // tail-jumps to slot 6, PgClouds_EmitCloudRender2).
             PgClouds_EmitCloudRender2InWindow(clouds, camera, win);
@@ -230,7 +220,7 @@ void Sky_EmitRecords(uint8_t *sky, const float *camera)
     sc.techniqueIdx = kNoTechnique;
     sc.vertexShader = nullptr;
     sc.envIdx = 0;
-    thunk_FUN_02537cb0(sky + kSkyMaterialRestore);
+    thunk_FUN_02537cb0(&sky->restoreMat);
     {
         const uint16_t seq = (uint16_t)(g_PrimSortSequence::get() + 1);
         g_PrimSortSequence::set(seq);

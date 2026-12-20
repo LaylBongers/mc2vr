@@ -55,12 +55,12 @@ void bind_named_textures()  // 0x855771-0x85586f
         void *const table = g_TextureRegistry::get();
         const uint64_t key = b.key;
         EnterCriticalSection(texture_registry_lock());
-        uint8_t *const entry = HashTable_FindByHash64(table, &key);
+        TextureRegistryEntry *const entry = HashTable_FindByHash64(table, &key);
         LeaveCriticalSection(texture_registry_lock());
         if (entry != nullptr) {
-            const uint16_t kind = *reinterpret_cast<const uint16_t *>(entry + 0x14);
+            const uint16_t kind = entry->kind;
             if (kind == 2 || kind == 4) {
-                RenderShell_BindViewTexture(render_shell(), b.slot, (uint32_t)(uintptr_t)(entry + 0x1c));
+                RenderShell_BindViewTexture(render_shell(), b.slot, (uint32_t)(uintptr_t)&entry->view);
             }
         }
     }
@@ -106,8 +106,7 @@ void end_view_type()
     }
     switch (vt) {
     case 7:
-        Dx9_SetRenderTarget(0, *reinterpret_cast<IDirect3DSurface9 **>(
-                                   reinterpret_cast<uint8_t *>(g_RenderShellPtr::get()) + kRenderShellRT0Surface));
+        Dx9_SetRenderTarget(0, g_RenderShellPtr::get()->rt0Surface);
         Dx9_SetRenderTarget(1, nullptr);
         Dx9_SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
         [[fallthrough]];
@@ -382,7 +381,7 @@ void submit_record(PgPrimitive *rec, bool draw = true)
             // VR: the ring entry is a per-eye pair; Issue goes to this pass's
             // eye. A box without a ring id (0xffff: the carrier ring was full)
             // is not drawn: it has no query (vr/occlusion_queries.hpp).
-            const uint32_t flags = *reinterpret_cast<const uint32_t *>(g_LtiRenderer::get() + kLtiRendererFlags);
+            const uint32_t flags = lti_renderer()->flags;
             if (((flags >> 4) & 1) && rec->objIdx < occlusion_queries::kRingSize) {
                 occlusion_queries::on_box_draw(tech->viewContextData.count);  // diagnostic
                 IDirect3DQuery9 *const q = g_OcclusionQueryArray::get()[rec->objIdx];

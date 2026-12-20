@@ -69,8 +69,7 @@ void transform(float out[3], const float *v, const float *m)
 
 const float *slice_corners(const ViewContext *ctx, uint32_t i)
 {
-    return reinterpret_cast<const float *>(ctx->cascades + i * game::kCascadeFrustumStride +
-                                           game::kCascadeFrustumCorners);
+    return &ctx->cascades[i].corners[0][0];
 }
 
 // Per-view state: the texel counts and depth range (kept while they still
@@ -181,14 +180,14 @@ uint32_t pick_texel_count(ViewState &st, uint32_t prev, float texel)
 
 float g_sun_last[3];  // the previous fit's sun, for the stats only
 
-void fit_stable(ViewContext *ctx, const uint8_t *shell, ViewState &st)
+void fit_stable(ViewContext *ctx, const game::RenderShell *shell, ViewState &st)
 {
     // ---- light view: rotation only, along the game's sun direction ----
     // Tracked exactly: a still sun gives bit-identical matrices, and the
     // region blends (the environment regions move the sun over several
     // seconds) then move the shadows smoothly instead of in steps.
     float sun[3];
-    std::memcpy(sun, shell + game::kShellSunDirNeg, sizeof sun);
+    std::memcpy(sun, shell->sunDirNeg, sizeof sun);
     if (!g_sun_window_started) {
         std::memcpy(g_sun_window_start, sun, sizeof sun);
         g_sun_window_started = true;
@@ -310,7 +309,7 @@ void fit_stable(ViewContext *ctx, const uint8_t *shell, ViewState &st)
 
 void ViewContext_FitShadowCascades(game::ViewContext *ctx)
 {
-    const uint8_t *const shell = game::g_RenderShellPtrB::get();
+    const game::RenderShell *const shell = game::render_shell_b();
     ViewState &st = view_state(ctx);
     st.fits++;
     st.nearMin = std::fmin(st.nearMin, ctx->frustum.nearZ);

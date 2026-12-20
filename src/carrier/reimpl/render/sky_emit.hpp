@@ -16,10 +16,10 @@
 //      projected depth at 0.8 * far (the "depth window"), clip planes off;
 //   B. the sky dome (PgSkyVP + the dome material; a 16-unit sphere at the
 //      camera, placed at 0.8 * far by the window). With the sky flag clear
-//      (*(g_GlobalCamCtx + 0x104) == 0) its stream also copies main into
+//      (g_GlobalCamCtx->sky->skyFlag == 0) its stream also copies main into
 //      ColorBufferCopy and uploads PgSkyFP's projectParams: the haze;
 //   C. the sun (PgSunVP, a quad 16 units along the sun direction, x 0.8);
-//   then, with the sky flag clear, cloud render 2 (the clouds object, +0x7e0);
+//   then, with the sky flag clear, cloud render 2 (Sky::clouds);
 //   D. a technique-less record restoring the viewport to z 0..1.
 //
 // Calls (original): ViewCtx_GetViewport, thunk_FUN_02537cb0 x4,
@@ -46,6 +46,7 @@
 #include <cstdint>
 
 namespace mc2vr::game {
+struct Sky;
 struct Technique;
 struct ViewContext;
 }
@@ -59,7 +60,7 @@ struct SkyDepthWindow {
     float z;
 };
 
-void Sky_EmitRecords(uint8_t *sky, const float *camera);
+void Sky_EmitRecords(game::Sky *sky, const float *camera);
 
 // True for the techniques whose instance matrix Sky_EmitRecords anchors at the
 // camera (the dome, PgSkyVP, and the sun, PgSunVP; nothing else draws with

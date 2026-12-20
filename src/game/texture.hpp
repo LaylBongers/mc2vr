@@ -58,4 +58,14 @@ static_assert(offsetof(TextureView, samplerFlags) == 0x28);
 static_assert(offsetof(TextureView, type) == 0x2a);
 static_assert(sizeof(TextureView) == 0x34);
 
+// A g_TextureRegistry entry (HashTable_FindByHash64's result): the fields
+// PgPrimitive_SubmitToGPU's named-texture binds read.
+struct TextureRegistryEntry {
+    uint8_t x00[0x14];
+    uint16_t kind;                   // +0x14 2 and 4 are bound
+    uint8_t x16[0x1c - 0x16];
+    TextureView view;                // +0x1c
+};
+static_assert(offsetof(TextureRegistryEntry, kind) == 0x14 && offsetof(TextureRegistryEntry, view) == 0x1c);
+
 } // namespace mc2vr::game

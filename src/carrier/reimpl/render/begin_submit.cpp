@@ -26,17 +26,11 @@ using namespace game;
 
 namespace {
 
-template <class T>
-T shell_field(RenderShell *self, uintptr_t offset)
-{
-    return *reinterpret_cast<T *>(reinterpret_cast<uint8_t *>(self) + offset);
-}
-
 // Waits until the GPU has finished everything submitted so far
 // (0x74ab23-0x74ab9b).
 void drain_gpu(RenderShell *self)
 {
-    IDirect3DDevice9 *const dev = shell_field<IDirect3DDevice9 *>(self, kRenderShellDevice);
+    IDirect3DDevice9 *const dev = self->device;
     IDirect3DQuery9 *query = nullptr;
     dev->CreateQuery(D3DQUERYTYPE_EVENT, &query);
     if (query == nullptr) {
@@ -85,9 +79,9 @@ bool LtiRenderer_BeginSubmit(RenderShell *self)
     msaa::on_begin_submit();
 
     // ---- targets and clear 0x74aba3-0x74ac21 ----
-    Dx9_SetRenderTarget(0, shell_field<IDirect3DSurface9 *>(self, kRenderShellRT0Surface));
-    Dx9_SetDepthStencilSurface(shell_field<IDirect3DSurface9 *>(self, kRenderShellDepthSurface), 0);
-    if (shell_field<uint32_t>(self, kRenderShellSkipClear) == 0) {
+    Dx9_SetRenderTarget(0, self->rt0Surface);
+    Dx9_SetDepthStencilSurface(self->depthSurface, 0);
+    if (self->skipClear == 0) {
         hr = lti_device()->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 0);
         if (FAILED(hr)) {
             MC2VR_LOG("BeginSubmit: Clear failed (hr %08lx)", (unsigned long)hr);

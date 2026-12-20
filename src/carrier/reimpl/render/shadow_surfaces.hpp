@@ -29,12 +29,16 @@
 
 #include <cstdint>
 
+namespace mc2vr::game {
+struct RenderShell;
+}
+
 namespace mc2vr::reimpl {
 
 bool set_shadow_resolution(const char *value);
 uint32_t shadow_cascade_size();  // the edge of one cascade (1024 stock)
 
-void PgLtiShadow_CreateSurfaces(uint8_t *shell);
+void PgLtiShadow_CreateSurfaces(game::RenderShell *shell);
 void RenderCmd_BeginSurfacePass(uint32_t flag, uint32_t cascade, uint32_t gate);
 
 } // namespace mc2vr::reimpl

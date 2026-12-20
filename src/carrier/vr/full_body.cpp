@@ -16,6 +16,7 @@
 #include "vr/poser_link.hpp"
 #include "vr/render_size.hpp"
 #include "vr/tracking.hpp"
+#include "vr/view_rewrite.hpp"
 
 namespace mc2vr::full_body {
 
@@ -63,6 +64,12 @@ float g_base_rows[12];
 uint64_t g_posed_frame = 0;
 Vec3 g_eye_model;
 
+// The feet's planting state (body_retarget::Plant), per attached character;
+// reset after this long without a solve (the feet re-plant where they are).
+br::Plant g_plant;
+LARGE_INTEGER g_last_solve{};
+constexpr double kPlantResetS = 0.5;
+
 // The last posed locals (the Root's subtree), re-written while a frame can't
 // be posed; and when the last frame was posed (or the writer attached).
 Vec3 g_last_t[br::kMaxBones];
@@ -90,12 +97,23 @@ const char *const kErrorText[kSkipCount] = {
 struct Window {
     uint64_t posed = 0, camera = 0;
     uint64_t skip[kSkipCount] = {};
-    double eye_err_sum = 0;
     float eye_err_max = 0;
+    double pelvis_sum = 0;
+    float pelvis_max = 0;
+    float spine_bend_max = 0;  // the largest single joint's change, deg
+    double foot_err_sum[2] = {};
+    float foot_err_max[2] = {};
+    uint64_t foot_unreachable[2] = {};
     uint64_t ik[2] = {};
     double hand_err_sum[2] = {};
     float hand_err_max[2] = {};
-    float last_eye_y = 0, last_hmd_y = 0, last_yaw_deg = 0;
+    // Planting: frames per mode, steps begun, a settled planted foot's slide
+    // in the world (0 by construction while it is reachable).
+    uint64_t planted[2] = {}, swinging[2] = {}, stepping[2] = {}, steps[2] = {};
+    double slide_sum[2] = {};
+    float slide_max[2] = {};
+    float contact_min = 1e9f, contact_max = -1e9f, last_contact = 0;
+    float last_eye_y = 0, last_hmd_y = 0, last_yaw_deg = 0, last_scale = 0, last_ground = 0;
 };
 Window w;
 bool g_error_logged[kSkipCount];  // this window
@@ -199,18 +217,29 @@ bool ensure_rig(const bc::PoseView &v)
         sr.parent[j] = rs.parent[j];
         sr.joint[j] = {rs.joint[j][0], rs.joint[j][1], rs.joint[j][2]};
     }
+    sr.sole_y = rs.joint[br::kJointHead][1] - rs.head_height;  // head_height: joint 15 above the soles
+    for (int h = 0; h < 2; h++) {
+        const float *q = rs.grip_to_wrist[h];
+        sr.grip_rot[h] = {q[0], q[1], q[2], q[3]};
+        sr.grip_offset[h] = math::load3(rs.grip_offset[h]);
+    }
     const char *reason = "";
     g_rig_skeleton = v.skeleton;
     g_rig_failed = !br::init(sk, sr, g_rig, &reason);
     if (g_rig_failed) {
         fatal("body: skeleton %p (%d bones) is not the mapped player skeleton: %s", v.skeleton, v.bones, reason);
     }
+    // The playspace scaled to the character: the player's standing eye height
+    // maps onto the character's rest eye height (docs/first_person.md).
+    const float char_eye = 0.5f * (g_rig.ref_model_t[br::bone::kEyeL].y + g_rig.ref_model_t[br::bone::kEyeR].y);
+    view_rewrite::set_playspace_scale(char_eye / poser_link::eye_height());
     const float *d = g_rig.align_deg;
     MC2VR_LOG("body: rig ready for skeleton %p: rest alignment (deg) pelvis %.0f hips %.0f/%.0f knees %.0f/%.0f "
               "ankles %.0f/%.0f spine %.0f/%.0f/%.0f neck %.0f collars %.0f/%.0f shoulders %.0f/%.0f elbows "
-              "%.0f/%.0f wrists %.0f/%.0f | arm %.3f+%.3f m",
+              "%.0f/%.0f wrists %.0f/%.0f | arm %.3f+%.3f m, leg %.3f+%.3f m, rest ankle %.3f m (template %.3f m)",
               v.skeleton, d[0], d[1], d[2], d[4], d[5], d[7], d[8], d[3], d[6], d[9], d[12], d[13], d[14], d[16],
-              d[17], d[18], d[19], d[20], d[21], g_rig.upper_len[0], g_rig.lower_len[0]);
+              d[17], d[18], d[19], d[20], d[21], g_rig.upper_len[0], g_rig.lower_len[0], g_rig.thigh_len[0],
+              g_rig.shin_len[0], g_rig.ankle_h[0], g_rig.smpl_ankle_h[0]);
     return true;
 }
 
@@ -260,6 +289,7 @@ void on_camera_target(uint32_t handle, bool on_foot)
     }
     g_attach_fails = 0;
     g_have_last = false;  // a new character: nothing to hold yet
+    g_plant.reset();
     g_last_posed_ms = GetTickCount64();
     g_attach_frame = now;
     g_attaches++;
@@ -306,15 +336,24 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     // The eyes' target: where the camera puts the HMD (the fill's offset along
     // the camera base, relative to the character origin as the first-person
     // camera has it), in model space.
-    const Vec3 eye_target = rotate(conj(wq), camera_table::union_offset(g_base_rows, hp_local));
+    // Proportional height: the playspace is scaled to the character (set at
+    // rig set-up, view_rewrite::playspace_scale). The fill's offset already
+    // carries it; the STAGE heights and the offsets from the head take it here.
+    const float scale = view_rewrite::playspace_scale();
+    Vec3 eye_target = rotate(conj(wq), camera_table::union_offset(g_base_rows, hp_local));
+    // The ground: the skeleton's origin bone as the animation grounded it.
+    Quat ground_q;
+    Vec3 ground_t;
+    model_of(v, 0, &ground_q, &ground_t);
+    eye_target.y = ground_t.y + head.pos.y * scale;  // the HMD's height above the STAGE floor, from the ground
 
     static br::Inputs in;
     static br::Output out;
     for (int j = 0; j < br::kJoints; j++) {
         const float *g = body.joint[j].global_rot;
         in.joint_rot[j] = math::normalized({g[0], g[1], g[2], g[3]});
+        in.joint_pos[j] = math::load3(body.joint[j].pos);
     }
-    in.pelvis_pos = {body.joint[0].pos[0], body.joint[0].pos[1], body.joint[0].pos[2]};
     in.placement = P;
     in.head = head;
     // The grips relative to the head, from the last sample where both were
@@ -338,9 +377,26 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     }
     in.hand_origin = last_head_pos;
     in.eye_target = eye_target;
+    in.scale = scale;
+    in.ground_y = ground_t.y;
+    w.last_ground = ground_t.y;
+    in.template_scale = body.scale;
+    w.last_scale = scale;
     model_of(v, v.parent[br::bone::kRoot], &in.root_parent_q, &in.root_parent_t);
+    in.world_q = wq;
+    in.world_t = {world.pos[0], world.pos[1], world.pos[2]};
+    in.body_grid = body.grid;
+    LARGE_INTEGER now_qpc, freq;
+    QueryPerformanceCounter(&now_qpc);
+    QueryPerformanceFrequency(&freq);
+    const double since = g_last_solve.QuadPart != 0
+                             ? (double)(now_qpc.QuadPart - g_last_solve.QuadPart) / (double)freq.QuadPart
+                             : kPlantResetS + 1.0;
+    g_last_solve = now_qpc;
+    if (since > kPlantResetS) g_plant.reset();
+    in.dt = since > kPlantResetS ? 0.0f : (float)since;
 
-    br::solve(g_rig, in, out);
+    br::solve(g_rig, in, g_plant, out);
 
     write_locals(v, out.local_t, out.local_q);
     std::memcpy(g_last_t, out.local_t, sizeof(Vec3) * g_rig.bones);
@@ -349,11 +405,31 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     g_last_posed_ms = GetTickCount64();
 
     g_posed_frame = now;
-    g_eye_model = out.eye;
+    // The camera is the HMD exactly: its target (the posed eyes sit on it,
+    // out.eye_error).
+    g_eye_model = eye_target;
 
     w.posed++;
-    w.eye_err_sum += out.body_offset;
-    if (out.body_offset > w.eye_err_max) w.eye_err_max = out.body_offset;
+    w.eye_err_max = std::fmax(w.eye_err_max, out.eye_error);
+    w.pelvis_sum += out.pelvis_offset;
+    w.pelvis_max = std::fmax(w.pelvis_max, out.pelvis_offset);
+    for (float d : out.spine_bend_deg) w.spine_bend_max = std::fmax(w.spine_bend_max, d);
+    for (int side = 0; side < 2; side++) {
+        w.foot_err_sum[side] += out.foot_error[side];
+        w.foot_err_max[side] = std::fmax(w.foot_err_max[side], out.foot_error[side]);
+        if (!out.foot_reach[side]) w.foot_unreachable[side]++;
+        switch (out.foot_mode[side]) {
+        case br::FootMode::kPlanted: w.planted[side]++; break;
+        case br::FootMode::kSwing: w.swinging[side]++; break;
+        case br::FootMode::kStep: w.stepping[side]++; break;
+        }
+        if (out.stepped[side]) w.steps[side]++;
+        w.slide_sum[side] += out.slide[side];
+        w.slide_max[side] = std::fmax(w.slide_max[side], out.slide[side]);
+    }
+    w.contact_min = std::fmin(w.contact_min, out.contact);
+    w.contact_max = std::fmax(w.contact_max, out.contact);
+    w.last_contact = out.contact;
     for (int side = 0; side < 2; side++) {
         if (!out.ik[side]) continue;
         w.ik[side]++;
@@ -397,13 +473,28 @@ void report_window()
     if (n == 0) snprintf(skips, sizeof(skips), " none");
     auto avg = [](double sum, uint64_t k) { return k != 0 ? (float)(sum / (double)k) * 100.0f : 0.0f; };
     MC2VR_LOG("body: window attached=%08X (attaches %u, attach failures %u)%s | posed=%llu camera=%llu | skipped:%s | "
-              "body offset avg %.1f max %.1f cm | hand-grip err after IK L avg %.1f max %.1f (%llu) R avg %.1f max "
-              "%.1f (%llu) cm | last eye y %.2f hmd y %.2f facing %.0f deg",
-              bc::attached_handle(), g_attaches, g_attach_fails, g_preview ? " preview=orbit" : "", (unsigned long long)win.posed, (unsigned long long)win.camera, skips,
-              avg(win.eye_err_sum, win.posed), win.eye_err_max * 100.0f, avg(win.hand_err_sum[0], win.ik[0]),
+              "eye err max %.2f mm | foot-target err L avg %.1f max %.1f (unreachable %llu) R avg %.1f max %.1f "
+              "(unreachable %llu) cm | pelvis off EgoPoser's avg %.1f max %.1f cm, spine bend max %.1f deg | "
+              "hand-grip err after IK L avg %.1f max %.1f (%llu) R avg %.1f max %.1f (%llu) cm | last eye y %.2f hmd y "
+              "%.2f (scale %.3f) ground y %.3f facing %.0f deg",
+              bc::attached_handle(), g_attaches, g_attach_fails, g_preview ? " preview=orbit" : "",
+              (unsigned long long)win.posed, (unsigned long long)win.camera, skips, win.eye_err_max * 1000.0f,
+              avg(win.foot_err_sum[0], win.posed), win.foot_err_max[0] * 100.0f,
+              (unsigned long long)win.foot_unreachable[0], avg(win.foot_err_sum[1], win.posed),
+              win.foot_err_max[1] * 100.0f, (unsigned long long)win.foot_unreachable[1], avg(win.pelvis_sum, win.posed),
+              win.pelvis_max * 100.0f, win.spine_bend_max, avg(win.hand_err_sum[0], win.ik[0]),
               win.hand_err_max[0] * 100.0f, (unsigned long long)win.ik[0], avg(win.hand_err_sum[1], win.ik[1]),
               win.hand_err_max[1] * 100.0f, (unsigned long long)win.ik[1], win.last_eye_y, win.last_hmd_y,
-              win.last_yaw_deg);
+              win.last_scale, win.last_ground, win.last_yaw_deg);
+    if (win.posed == 0) return;
+    MC2VR_LOG("body: feet planted/swing/step frames L %llu/%llu/%llu (steps %llu) R %llu/%llu/%llu (steps %llu) | "
+              "planted slide L avg %.2f max %.2f R avg %.2f max %.2f mm | EgoPoser contact height %.3f m (%.3f..%.3f)",
+              (unsigned long long)win.planted[0], (unsigned long long)win.swinging[0],
+              (unsigned long long)win.stepping[0], (unsigned long long)win.steps[0], (unsigned long long)win.planted[1],
+              (unsigned long long)win.swinging[1], (unsigned long long)win.stepping[1], (unsigned long long)win.steps[1],
+              win.planted[0] ? win.slide_sum[0] / (double)win.planted[0] * 1000.0 : 0.0, win.slide_max[0] * 1000.0f,
+              win.planted[1] ? win.slide_sum[1] / (double)win.planted[1] * 1000.0 : 0.0, win.slide_max[1] * 1000.0f,
+              win.last_contact, win.contact_min, win.contact_max);
 }
 
 } // namespace mc2vr::full_body

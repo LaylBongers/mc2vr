@@ -121,11 +121,11 @@ void Builder::build(const Rest &rest, double player_eye_height, Window &out) con
     auto conv = [&](const Frame &f) {
         Conv c;
         c.r[0] = kStageToAmass * f.rot[0] * kViewToHead;
-        c.r[1] = kStageToAmass * f.rot[1] * kGripToWrist[0];
-        c.r[2] = kStageToAmass * f.rot[2] * kGripToWrist[1];
+        c.r[1] = kStageToAmass * f.rot[1] * rest.grip_rot[0];
+        c.r[2] = kStageToAmass * f.rot[2] * rest.grip_rot[1];
         c.p[0] = kStageToAmass * f.pos[0] * s + c.r[0] * rest.o_head;
-        c.p[1] = kStageToAmass * f.pos[1] * s + c.r[1] * kGripToWristOffset[0];
-        c.p[2] = kStageToAmass * f.pos[2] * s + c.r[2] * kGripToWristOffset[1];
+        c.p[1] = kStageToAmass * f.pos[1] * s + c.r[1] * rest.grip_offset[0];
+        c.p[2] = kStageToAmass * f.pos[2] * s + c.r[2] * rest.grip_offset[1];
         return c;
     };
 
@@ -164,6 +164,8 @@ void Builder::build(const Rest &rest, double player_eye_height, Window &out) con
         }
     }
     out.head_joint = cv[L - 1 - base].p[0];
+    out.wrist[0] = cv[L - 1 - base].p[1];
+    out.wrist[1] = cv[L - 1 - base].p[2];
     out.scale = s;
     out.flags = at(L - 1).flags | (pad > 0 ? shm::kBodyWindowPadded : 0);
     out.hand_tracked[0] = at(L - 1).hand_tracked[0];

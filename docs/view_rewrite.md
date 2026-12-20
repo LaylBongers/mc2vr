@@ -38,7 +38,7 @@ Shaders without `viewContextData` take the camera as `LocalToProj` (CTAB names, 
 
 The clouds' sky matrices (`g_ViewProjMtx`, used by no other shader) are the exception: they are produced per eye at their emitters ([Clouds](#clouds)), and the device tap never touches `g_ViewProjMtx`.
 
-Rewrites are done on **copies** (the eye record; a scratch copy returned to the driver call for the matrices): the game's records and upload buffers are never modified. `view_world_scale` scales the HMD position offset (units are metres, s = 1.0 — [camera.md](camera.md)).
+Rewrites are done on **copies** (the eye record; a scratch copy returned to the driver call for the matrices): the game's records and upload buffers are never modified. The playspace scale scales the HMD position offset and the per-eye deltas (units are metres; 1 outside first person, [first_person.md](first_person.md#open) — [camera.md](camera.md)).
 
 ## Clouds
 

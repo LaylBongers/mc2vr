@@ -4,6 +4,8 @@
 
 #include <cmath>
 
+#include "vr/foot_plant.hpp"
+
 namespace mc2vr::body_retarget {
 
 using math::conj;
@@ -19,19 +21,32 @@ namespace {
 
 constexpr float kPi = 3.14159265358979f;
 
-// The joint whose direction from joint j is j's rest segment (-1: none, the
-// alignment is identity; -2: the wrist, see init()).
+// How each joint's rest is matched (init()):
+//   >= 0: direction alignment, the joint whose direction from joint j is j's
+//         rest segment: the two rests differ in pose there (the arms: SMPL's
+//         T-pose against the character's A-pose; the legs), so the
+//         character's segment is turned to point where SMPL's does;
+//   -1:   identity (rest-relative): both rests are the same neutral pose
+//         there but the bones are defined differently (the torso, the
+//         collars: SMPL's collar -> shoulder segment is level, the
+//         character's clavicle -> upper arm slopes down ~30°; its neck is
+//         nearly upright, SMPL's leans 30° forward; the ankles: both stand
+//         flat-footed, but SMPL's ankle -> foot joint segment points 17-20°
+//         off the character's Foot -> Toe bone, so aligning them pitched a
+//         flat EgoPoser foot by that much), so EgoPoser's rotation away from
+//         its rest is applied to the character's reference pose;
+//   -2:   the wrist, see init().
 constexpr int kAlignChild[kJoints] = {
-    -1,      // pelvis: SMPL rest = upright facing +Z; the game Root's reference rotation is identity too
+    -1,      // pelvis
     4, 5,    // hips -> knees
-    6,       // spine1 -> spine2
+    -1,      // spine1
     7, 8,    // knees -> ankles
-    9,       // spine2 -> spine3
-    10, 11,  // ankles -> feet
-    12,      // spine3 -> neck
+    -1,      // spine2
+    -1, -1,  // ankles: both rests stand flat-footed (see init())
+    -1,      // spine3
     -1, -1,  // feet (toes): no child joint
-    15,      // neck -> head
-    16, 17,  // collars -> shoulders
+    -1,      // neck
+    -1, -1,  // collars
     -1,      // head: no child joint (the HMD drives it)
     18, 19,  // shoulders -> elbows
     20, 21,  // elbows -> wrists
@@ -71,16 +86,42 @@ bool descends(const Rig &rig, int b, int ancestor)
     return b == ancestor;
 }
 
-} // namespace
-
-Quat grip_to_wrist(int side)
+// The rotation by rotation vector w (axis · angle, radians).
+Quat quat_from_rotvec(Vec3 w)
 {
-    // kGripToWrist (rows): L (0,-1,0 / -1,0,0 / 0,0,-1), R (0,1,0 / 1,0,0 / 0,0,-1).
-    const float s = side == 0 ? -1.0f : 1.0f;
-    return math::quat_from_basis({0, s, 0}, {s, 0, 0}, {0, 0, -1});
+    const float a = length(w);
+    if (a < 1e-12f) return normalized(Quat{0.5f * w.x, 0.5f * w.y, 0.5f * w.z, 1.0f});
+    const float s = std::sin(0.5f * a) / a;
+    return {w.x * s, w.y * s, w.z * s, std::cos(0.5f * a)};
 }
 
-Vec3 grip_to_wrist_offset(int side) { return {side == 0 ? -0.08f : 0.08f, 0.0f, 0.0f}; }
+// The rotation by `angle` about unit axis a.
+Quat quat_axis_angle(Vec3 a, float angle) { return quat_from_rotvec(a * angle); }
+
+// x with M x = b for a 3x3 M (columns c0, c1, c2), Cramer's rule in double;
+// false when M is singular.
+bool solve3(const double c[3][3], const double b[3], double x[3])
+{
+    auto det = [](const double *u, const double *v, const double *w) {
+        return u[0] * (v[1] * w[2] - v[2] * w[1]) - v[0] * (u[1] * w[2] - u[2] * w[1]) +
+               w[0] * (u[1] * v[2] - u[2] * v[1]);
+    };
+    const double d = det(c[0], c[1], c[2]);
+    if (!(std::fabs(d) > 1e-30)) return false;
+    x[0] = det(b, c[1], c[2]) / d;
+    x[1] = det(c[0], b, c[2]) / d;
+    x[2] = det(c[0], c[1], b) / d;
+    return true;
+}
+
+} // namespace
+
+Quat grip_wrist_rot(const Rig &rig, int side, Quat grip_rot) { return normalized(grip_rot * rig.grip_rot[side]); }
+
+Vec3 grip_wrist_pos(const Rig &rig, int side, Quat grip_rot, Vec3 grip_pos)
+{
+    return grip_pos + rotate(grip_wrist_rot(rig, side, grip_rot), rig.grip_offset[side]);
+}
 
 Quat view_to_head(Quat view) { return normalized(view * Quat{0, 1, 0, 0}); }
 
@@ -162,6 +203,14 @@ bool init(const Skeleton &skel, const SmplRest &rest, Rig &rig, const char **rea
     for (int s = 0; s < 2; s++) {
         rig.upper_len[s] = length(rig.ref_t[kForearm[s]]);
         rig.lower_len[s] = length(rig.ref_t[kHand[s]]);
+        rig.thigh_len[s] = length(rig.ref_t[kShin[s]]);
+        rig.shin_len[s] = length(rig.ref_t[kFoot[s]]);
+        rig.ankle_h[s] = rig.ref_model_t[kFoot[s]].y;
+        rig.smpl_ankle_h[s] = rest.joint[kJointAnkle[s]].y - rest.sole_y;
+        if (!(rig.ankle_h[s] > 0.0f) || !(rig.smpl_ankle_h[s] > 0.0f)) return fail("an ankle is not above the soles");
+        if (std::fabs(math::norm_sq(rest.grip_rot[s]) - 1.0f) > 1e-4f) return fail("the grip rotation is not a unit quaternion");
+        rig.grip_rot[s] = normalized(rest.grip_rot[s]);
+        rig.grip_offset[s] = rest.grip_offset[s];
     }
     rig.ok = true;
     if (reason != nullptr) *reason = "ok";
@@ -191,14 +240,177 @@ Vec3 two_bone_ik(Vec3 s, Vec3 e, Vec3 h, Vec3 t, Vec3 p, Vec3 *reached)
     return s + u * (a * c) + v * (a * sn);
 }
 
-void solve(const Rig &rig, const Inputs &in, Output &out)
+namespace {
+
+// The per-frame pose under construction (update thread only).
+struct Pose {
+    Quat G[kMaxBones];  // model rotations
+    Vec3 pos[kMaxBones];
+};
+
+// Below bone `top` (excluded): unmapped bones follow their parents with their
+// reference-local rotation, mapped ones keep their global rotation (the
+// retarget's definition, step 1); positions by FK with the game's lengths.
+void refresh_below(const Rig &rig, Pose &p, int top)
 {
-    static Quat G[kMaxBones];  // update thread only
-    static Vec3 pos[kMaxBones];
+    for (int b = top + 1; b < rig.bones; b++) {
+        if (!rig.in_root[b] || !descends(rig, b, top)) continue;
+        const int pb = rig.parent[b];
+        if (rig.joint_of[b] < 0) p.G[b] = normalized(p.G[pb] * rig.ref_q[b]);
+        p.pos[b] = p.pos[pb] + rotate(p.G[pb], rig.ref_t[b]);
+    }
+}
+
+// FK of the whole Root subtree from the Root at root_t.
+void fk_from(const Rig &rig, Pose &p, Vec3 root_t)
+{
+    p.pos[bone::kRoot] = root_t;
+    for (int b = bone::kRoot + 1; b < rig.bones; b++) {
+        if (!rig.in_root[b]) continue;
+        const int pb = rig.parent[b];
+        p.pos[b] = p.pos[pb] + rotate(p.G[pb], rig.ref_t[b]);
+    }
+}
+
+// The eye midpoint's offset from the head bone, in the head bone's frame
+// (the eyes are the head's children; skeleton.md).
+Vec3 eye_offset(const Rig &rig) { return (rig.ref_t[bone::kEyeL] + rig.ref_t[bone::kEyeR]) * 0.5f; }
+
+// FK of the spine chain from Spine1's current position.
+void fk_spine(const Rig &rig, Pose &p)
+{
+    for (int c = 0; c < kSpineJoints; c++) {
+        const int b = kSpineChain[c], child = kSpineChain[c + 1];
+        p.pos[child] = p.pos[b] + rotate(p.G[b], rig.ref_t[child]);
+    }
+}
+
+// Step 2b: the spine chain onto the head target, with the smallest change of
+// the local rotations. Linearised, joint i turning by the small rotation ω_i
+// (model frame) moves the head by ω_i × r_i (r_i = head − joint i), and the
+// head joint's local rotation changes by −Σω_i (the head's global rotation is
+// the HMD's). Minimising Σ|ω_i|² + |Σω_i|² subject to Σ ω_i × r_i = e gives
+// ω_i = (r_i − c) × λ, c = Σr_i / (n + 1), with λ from a 3x3 system; damped
+// (Levenberg) for the near-null direction along a straight chain, iterated
+// (Gauss-Newton) to the exact target.
+void fit_spine(const Rig &rig, Pose &p, Vec3 head_target)
+{
+    constexpr int kIterations = 24;
+    constexpr float kTolerance = 2e-6f;  // m
+    constexpr double kMaxStep = 0.25;    // rad per joint per iteration
+    for (int it = 0; it < kIterations; it++) {
+        const Vec3 head = p.pos[bone::kHead];
+        const Vec3 e = head_target - head;
+        if (length(e) < kTolerance) break;
+        Vec3 r[kSpineJoints], c{};
+        for (int i = 0; i < kSpineJoints; i++) {
+            r[i] = head - p.pos[kSpineChain[i]];
+            c = c + r[i];
+        }
+        c = c * (1.0f / (float)(kSpineJoints + 1));
+        // Columns: the head's motion for λ = each unit axis.
+        double m[3][3];
+        const Vec3 axis[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        double trace = 0;
+        for (int k = 0; k < 3; k++) {
+            Vec3 col{};
+            for (int i = 0; i < kSpineJoints; i++) col = col + cross(cross(r[i] - c, axis[k]), r[i]);
+            m[k][0] = col.x;
+            m[k][1] = col.y;
+            m[k][2] = col.z;
+            trace += m[k][k];
+        }
+        // J·M⁻¹·Jᵀ is positive semi-definite: damp by a small share of its trace.
+        const double mu = 1e-3 * trace;
+        for (int k = 0; k < 3; k++) m[k][k] += mu;
+        const double rhs[3] = {e.x, e.y, e.z};
+        double l[3];
+        if (!solve3(m, rhs, l)) break;
+        const Vec3 lambda = {(float)l[0], (float)l[1], (float)l[2]};
+        Vec3 w[kSpineJoints];
+        double biggest = 0;
+        for (int i = 0; i < kSpineJoints; i++) {
+            w[i] = cross(r[i] - c, lambda);
+            biggest = std::fmax(biggest, (double)length(w[i]));
+        }
+        const float step = biggest > kMaxStep ? (float)(kMaxStep / biggest) : 1.0f;
+        // Joint i turns its segment and every segment after it.
+        for (int i = 0; i < kSpineJoints; i++) {
+            const Quat q = quat_from_rotvec(w[i] * step);
+            for (int k = i; k < kSpineJoints; k++) p.G[kSpineChain[k]] = normalized(q * p.G[kSpineChain[k]]);
+        }
+        fk_spine(rig, p);
+    }
+}
+
+// A leg whose knee turns about a hinge axis (unit, model space; positive =
+// flexion): the hip–ankle distance² at knee angle φ (from the current pose) is
+// base + A·cos φ + B·sin φ = base + R·cos(φ − φ0).
+struct Leg {
+    Vec3 hip, upper, lower;  // thigh and shin vectors
+    Vec3 hinge;
+    float base, A, B, R;
+    float reach() const { return std::sqrt(std::fmax(0.0f, base + R)); }  // the straightest (φ = φ0)
+};
+
+Leg leg_of(const Pose &p, int side, Vec3 hinge)
+{
+    Leg l;
+    l.hip = p.pos[bone::kThigh[side]];
+    l.upper = p.pos[bone::kShin[side]] - l.hip;
+    l.lower = p.pos[bone::kFoot[side]] - p.pos[bone::kShin[side]];
+    l.hinge = hinge;
+    // upper·Rot(φ)·lower = upper·l_par + cos φ · upper·l_perp + sin φ · upper·(hinge × l_perp).
+    const Vec3 l_par = hinge * dot(l.lower, hinge), l_perp = l.lower - l_par;
+    l.base = dot(l.upper, l.upper) + dot(l.lower, l.lower) + 2.0f * dot(l.upper, l_par);
+    l.A = 2.0f * dot(l.upper, l_perp);
+    l.B = 2.0f * dot(l.upper, cross(hinge, l_perp));
+    l.R = std::sqrt(l.A * l.A + l.B * l.B);
+    return l;
+}
+
+// Step 3: one leg onto its ankle target. The knee turns about the hinge by
+// the angle that makes the hip–ankle distance the target's (the solution on
+// the flexed side of the straightest configuration; straight out of reach),
+// then the thigh swings the ankle onto the target line. The foot keeps its
+// rotation.
+void fit_leg(const Rig &rig, Pose &p, int side, Vec3 target, const Leg &l)
+{
+    const int th = bone::kThigh[side], sh = bone::kShin[side];
+    float phi = 0.0f;
+    if (l.R > 1e-9f) {
+        const float d = length(target - l.hip);
+        const float cosv = std::fmax(-1.0f, std::fmin(1.0f, (d * d - l.base) / l.R));  // cos(φ − φ0)
+        phi = std::atan2(l.B, l.A) + std::acos(cosv);
+        if (phi > kPi) phi -= 2.0f * kPi;
+        if (phi < -kPi) phi += 2.0f * kPi;
+    }
+    const Quat bend = quat_axis_angle(l.hinge, phi);
+    const Vec3 ankle = l.hip + l.upper + rotate(bend, l.lower);
+    const Quat swing = math::quat_between(ankle - l.hip, target - l.hip);
+    p.G[th] = normalized(swing * p.G[th]);
+    p.G[sh] = normalized(swing * bend * p.G[sh]);
+    p.pos[sh] = l.hip + rotate(p.G[th], rig.ref_t[sh]);
+    refresh_below(rig, p, sh);
+}
+
+float local_change_deg(Quat seed_parent, Quat seed, Quat parent, Quat q)
+{
+    return angle_deg(conj(conj(seed_parent) * seed) * (conj(parent) * q));
+}
+
+} // namespace
+
+void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
+{
+    static Pose pose;  // update thread only
+    Quat *G = pose.G;
+    Vec3 *pos = pose.pos;
     using namespace bone;
     const Quat P = normalized(in.placement);
+    const float k = in.scale;
 
-    // 1. Global rotations, parents first.
+    // 1. Seed: global rotations, parents first.
     for (int b = kRoot; b < rig.bones; b++) {
         if (!rig.in_root[b]) continue;
         const int j = rig.joint_of[b];
@@ -207,48 +419,160 @@ void solve(const Rig &rig, const Inputs &in, Output &out)
             if (j == kJointHead && in.head.valid) {
                 r = view_to_head(in.head.rot);
             } else if (j == kJointWrist[0] && in.grip[0].valid) {
-                r = math::slerp(r, in.grip[0].rot * grip_to_wrist(0), in.grip[0].weight);
+                r = math::slerp(r, grip_wrist_rot(rig, 0, in.grip[0].rot), in.grip[0].weight);
             } else if (j == kJointWrist[1] && in.grip[1].valid) {
-                r = math::slerp(r, in.grip[1].rot * grip_to_wrist(1), in.grip[1].weight);
+                r = math::slerp(r, grip_wrist_rot(rig, 1, in.grip[1].rot), in.grip[1].weight);
             }
             G[b] = normalized(P * r * rig.align[j]);
         } else {
             G[b] = normalized(G[rig.parent[b]] * rig.ref_q[b]);
         }
     }
-
-    // 2. FK from a Root at the origin.
-    pos[kRoot] = {};
-    for (int b = kRoot + 1; b < rig.bones; b++) {
-        if (!rig.in_root[b]) continue;
-        const int pb = rig.parent[b];
-        pos[b] = pos[pb] + rotate(G[pb], rig.ref_t[b]);
+    auto eye_now = [&]() { return (pos[kEyeL] + pos[kEyeR]) * 0.5f; };
+    for (int s = 0; s < 2; s++) {
+        out.foot_error[s] = 0.0f;
+        out.foot_reach[s] = false;
+        out.foot_target[s] = {};
+        out.foot_mode[s] = FootMode::kSwing;
+        out.slide[s] = 0.0f;
+        out.stepped[s] = false;
     }
+    out.contact = 0.0f;
+    for (float &d : out.spine_bend_deg) d = 0.0f;
+    out.eye_error = 0.0f;
+    out.pelvis_offset = 0.0f;
 
-    // 3. Placement: the body follows the head. The Root moves so the posed
-    // eyes land on the HMD's target (horizontal) at the HMD's height.
-    const Vec3 eye0 = (pos[kEyeL] + pos[kEyeR]) * 0.5f;
-    const float eye_h = in.head.valid ? in.head.pos.y
-                                      : 0.5f * (rig.ref_model_t[kEyeL].y + rig.ref_model_t[kEyeR].y);
-    const Vec3 root_pos = {in.eye_target.x - eye0.x, eye_h - eye0.y, in.eye_target.z - eye0.z};
-    for (int b = kRoot; b < rig.bones; b++) {
-        if (rig.in_root[b]) pos[b] = pos[b] + root_pos;
-    }
-    out.eye = eye0 + root_pos;
-    {
-        const float dx = root_pos.x - rig.ref_model_t[kRoot].x, dz = root_pos.z - rig.ref_model_t[kRoot].z;
-        out.body_offset = std::sqrt(dx * dx + dz * dz);
-    }
+    if (!in.head.valid) {
+        fk_from(rig, pose, rig.ref_model_t[kRoot]);
+    } else {
+        // 2a. The head bone's target, and the Root along EgoPoser's head ->
+        // pelvis direction where the seeded Spine1 -> Head chain spans to it.
+        const Vec3 head_target = in.eye_target - rotate(G[kHead], eye_offset(rig));
+        fk_from(rig, pose, Vec3{});
+        const float span = length(pos[kHead] - pos[kSpine1]);
+        const Vec3 ego_down = rotate(P, in.joint_pos[kJointPelvis] - in.joint_pos[kJointHead]);
+        Vec3 u;
+        if (!normalize(ego_down, &u, 1e-4f)) normalize(pos[kRoot] - pos[kHead], &u);
+        // |u·t + o| = span, o = the Root -> Spine1 offset; the far root.
+        const Vec3 o = pos[kSpine1] - pos[kRoot];
+        const float uo = dot(u, o);
+        const float t = -uo + std::sqrt(std::fmax(0.0f, uo * uo - dot(o, o) + span * span));
+        Vec3 root_t = head_target + u * t;
+        fk_from(rig, pose, root_t);
 
-    // 4. Arms: the hands onto the grips, relative to the posed eye.
+        // The legs' targets (foot planting, vr/foot_plant.cpp). A swinging
+        // foot: EgoPoser's ankle relative to its pelvis from the Root
+        // (horizontal), at the ground + the rest ankle height + its lift above
+        // EgoPoser's contact height. A planted one: its place in the world,
+        // on the ground. The legs' reach: the knee bends about EgoPoser's knee
+        // hinge (the knee joint's +x, SMPL's flexion axis).
+        const bool first = !plant.started;
+        foot_plant::observe(rig, in, plant);
+        Vec3 rel[2], swing[2], want[2];
+        float ground_ankle[2], leg_length[2];
+        Leg leg[2];
+        for (int s = 0; s < 2; s++) {
+            leg[s] = leg_of(pose, s, rotate(P * in.joint_rot[kJointKnee[s]], Vec3{1, 0, 0}));
+            leg_length[s] = rig.thigh_len[s] + rig.shin_len[s];
+            rel[s] = rotate(P, (in.joint_pos[kJointAnkle[s]] - in.joint_pos[kJointPelvis]) * k);
+            ground_ankle[s] = in.ground_y + rig.ankle_h[s];
+            swing[s] = {root_t.x + rel[s].x, ground_ankle[s] + plant.foot[s].lift * k, root_t.z + rel[s].z};
+        }
+        foot_plant::stance(in, plant, swing, ground_ankle);
+        for (int s = 0; s < 2; s++) {
+            FootPlant &f = plant.foot[s];
+            if (first) {  // a fresh state: the feet start where they are
+                f.blend_u = 1.0f;
+                f.flat = f.mode == FootMode::kSwing ? 0.0f : 1.0f;
+            }
+            want[s] = foot_plant::desired(in, f, swing[s], ground_ankle[s]) + foot_plant::fade(f);
+        }
+        // 2c. Out of the legs' reach (the seeded body stands taller than the
+        // legs allow), the Root drops along the same head -> pelvis line just
+        // far enough for the farther foot, no farther than the Spine1 -> Head
+        // chain reaches straight; the spine fit takes up the longer span.
+        // Dropping moves the hips along that line; a swinging foot's target
+        // moves with the Root horizontally (only the vertical part of hip ->
+        // target changes), a planted one stays.
+        const Vec3 root_before_drop = root_t;
+        if (u.y < -1e-3f) {
+            float drop = 0.0f;
+            for (int s = 0; s < 2; s++) {
+                // |v - m·d| = reach for the smallest d >= 0.
+                const Vec3 v = want[s] - pos[kThigh[s]];
+                const Vec3 m = plant.foot[s].mode == FootMode::kSwing ? Vec3{0, u.y, 0} : u;
+                const float reach = leg[s].reach();
+                const float c = dot(v, v) - reach * reach;
+                if (c <= 0.0f) continue;  // in reach
+                const float a = dot(m, m), b = -2.0f * dot(m, v);
+                const float disc = b * b - 4.0f * a * c;
+                if (a < 1e-9f || disc < 0.0f) continue;  // dropping can't bring it into reach
+                const float d = (-b - std::sqrt(disc)) / (2.0f * a);
+                if (d > 0.0f) drop = std::fmax(drop, d);
+            }
+            if (drop > 0.0f) {
+                float chain = 0.0f;
+                for (int c = 0; c < kSpineJoints; c++) chain += length(rig.ref_t[kSpineChain[c + 1]]);
+                const Vec3 a = pos[kSpine1] - head_target;
+                const float ua = dot(u, a);
+                const float most = -ua + std::sqrt(std::fmax(0.0f, ua * ua - dot(a, a) + chain * chain));
+                root_t = root_t + u * std::fmin(drop, std::fmax(0.0f, most));
+                fk_from(rig, pose, root_t);
+            }
+        }
+        out.pelvis_offset = length(root_t - (head_target + ego_down * k));
+
+        // 2b. The chain onto the head target.
+        Quat seed[kSpineJoints + 1];
+        for (int c = 0; c <= kSpineJoints; c++) seed[c] = G[kSpineChain[c]];
+        fit_spine(rig, pose, head_target);
+        for (int c = 0; c <= kSpineJoints; c++) {
+            const int b = kSpineChain[c];
+            const Quat seed_parent = c == 0 ? G[kRoot] : seed[c - 1];
+            out.spine_bend_deg[c] = local_change_deg(seed_parent, seed[c], G[rig.parent[b]], G[b]);
+        }
+        refresh_below(rig, pose, kSpine1);
+
+        // 3. Legs: the ankles onto their targets. A planted foot the leg
+        // can't keep (out of reach after the drop, or lagging its EgoPoser
+        // place by more than the stride) steps. A planted (or stepping) foot
+        // lies flat on the ground with EgoPoser's yaw: the yaw of its seeded
+        // rotation away from the reference pose, which stands flat.
+        const Vec3 moved = root_t - root_before_drop;
+        for (int s = 0; s < 2; s++) {
+            FootPlant &f = plant.foot[s];
+            swing[s] = swing[s] + Vec3{moved.x, 0.0f, moved.z};
+            leg[s].hip = pos[kThigh[s]];  // the Root moved (the drop); the leg's shape didn't
+            out.stepped[s] = foot_plant::keep_or_step(in, f, swing[s], ground_ankle[s], leg[s].hip, leg[s].reach(),
+                                                      leg_length[s], plant.foot[1 - s].mode == FootMode::kPlanted);
+            const Vec3 target = foot_plant::advance(in, f, swing[s], ground_ankle[s], leg_length[s]);
+            const int fo = kFoot[s], to = kToe[s];
+            if (f.flat > 0.0f) {
+                const Quat flat = normalized(yaw_of(G[fo] * conj(rig.ref_model_q[fo])) * rig.ref_model_q[fo]);
+                const Quat seed_toe = G[to];
+                G[fo] = normalized(math::slerp(G[fo], flat, f.flat));
+                G[to] = normalized(math::slerp(seed_toe, normalized(flat * rig.ref_q[to]), f.flat));
+            }
+            out.foot_target[s] = target;
+            out.foot_reach[s] = length(target - leg[s].hip) <= leg[s].reach() + 1e-5f;
+            fit_leg(rig, pose, s, target, leg[s]);
+            out.foot_error[s] = length(pos[fo] - target);
+            out.slide[s] = foot_plant::settle(in, f, pos[fo]);
+            out.foot_mode[s] = f.mode;
+        }
+        out.contact = plant.contact;
+        out.eye_error = length(eye_now() - in.eye_target);
+    }
+    out.eye = eye_now();
+
+    // 4. Arms: the hands onto the grips, relative to the eye.
     for (int s = 0; s < 2; s++) {
         out.ik[s] = false;
         out.hand_error[s] = 0.0f;
         const float wgt = in.grip[s].weight;
         if (!in.grip[s].valid || wgt <= 0.0f) continue;
-        const Quat wr = in.grip[s].rot * grip_to_wrist(s);
-        const Vec3 wrist = in.grip[s].pos + rotate(wr, grip_to_wrist_offset(s));
-        const Vec3 target = out.eye + rotate(P, wrist - in.hand_origin);
+        const Vec3 wrist = grip_wrist_pos(rig, s, in.grip[s].rot, in.grip[s].pos);
+        const Vec3 target = out.eye + rotate(P, (wrist - in.hand_origin) * k);
         const int bi = kBicep[s], fo = kForearm[s], ha = kHand[s];
         const Vec3 S = pos[bi], E = pos[fo], H = pos[ha];
         Vec3 reached;
@@ -259,27 +583,28 @@ void solve(const Rig &rig, const Inputs &in, Output &out)
         // Weighted: the IK rotations blend in with the grip's weight.
         G[bi] = normalized(math::slerp(G[bi], r1 * G[bi], wgt));
         G[fo] = normalized(math::slerp(G[fo], r2 * r1 * G[fo], wgt));
-        // Re-run FK below the bicep; the hand keeps its target rotation.
-        for (int b = bi + 1; b < rig.bones; b++) {
-            if (!descends(rig, b, bi)) continue;
-            const int pb = rig.parent[b];
-            if (b != fo && b != ha) G[b] = normalized(G[pb] * rig.ref_q[b]);
-            pos[b] = pos[pb] + rotate(G[pb], rig.ref_t[b]);
-        }
+        // FK below the bicep; the hand keeps its target rotation.
+        refresh_below(rig, pose, bi);
         out.ik[s] = true;
         out.hand_error[s] = length(pos[ha] - target);
     }
 
-    // 5. Locals.
+    // 5. Locals. The Root's translation is locked (hkaBone lockTranslation:
+    // the engine resets it to the reference, skeleton.md), so the Root stays on
+    // its reference translation and its displacement goes into its children's
+    // (Bone_Hips, Bone_Spine1: unlocked) local translations, in the Root's
+    // frame. Model space comes out the same.
     const Quat rpq = normalized(in.root_parent_q);
+    const Vec3 root_ref = in.root_parent_t + rotate(rpq, rig.ref_t[kRoot]);
+    const Vec3 shift = rotate(conj(G[kRoot]), pos[kRoot] - root_ref);
     for (int b = kRoot; b < rig.bones; b++) {
         if (!rig.in_root[b]) continue;
         if (b == kRoot) {
             out.local_q[b] = normalized(conj(rpq) * G[b]);
-            out.local_t[b] = rotate(conj(rpq), pos[b] - in.root_parent_t);
+            out.local_t[b] = rig.ref_t[b];
         } else {
             out.local_q[b] = normalized(conj(G[rig.parent[b]]) * G[b]);
-            out.local_t[b] = rig.ref_t[b];
+            out.local_t[b] = rig.parent[b] == kRoot ? rig.ref_t[b] + shift : rig.ref_t[b];
         }
     }
 }

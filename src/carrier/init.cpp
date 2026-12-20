@@ -298,12 +298,6 @@ static void load_conf()
             if (parse_double(key, value, &d) && d >= 0.0) {
                 eye_replay::set_dump_delay((float)d);
             }
-        } else if (strcmp(key, "view_world_scale") == 0) {
-            // Game world units per metre for the HMD camera (default 1.0).
-            double v;
-            if (parse_double(key, value, &v)) {
-                view_rewrite::set_view_world_scale((float)v);
-            }
         } else if (strcmp(key, "debug_watch") == 0) {
             // Hardware watchpoints on ViewEntry camera fields (culling-RE
             // evidence; docs/reverse_engineering/camera_data_flow.md).

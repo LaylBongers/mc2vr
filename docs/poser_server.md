@@ -17,14 +17,14 @@ The server creates the mapping; the carrier opens it after the launcher saw `rea
 
 ## Shared memory (`src/common/poser_shm.hpp`)
 
-One header is compiled by both builds. It holds fixed-width POD only, with `static_assert`ed offsets, so i386 and x86_64 agree (25280 bytes). The protocol version (2) is part of every object name (`common/poser_names.h`: `mc2vr_poser_v2_shm`, `_samples`, `_ready`). Bump it when the layout changes.
+One header is compiled by both builds. It holds fixed-width POD only, with `static_assert`ed offsets, so i386 and x86_64 agree (25344 bytes). The protocol version (3) is part of every object name (`common/poser_names.h`: `mc2vr_poser_v3_shm`, `_samples`, `_ready`). Bump it when the layout changes.
 
 - **carrier → server:** `player_eye_height` (conf, below) and a ring of 128 `Sample`s. `Sample` is `tracking::Sample` as POD: STAGE poses for head (VIEW), grip L/R, aim L/R, with the XR location flags, the grid index, the XrTime and `kSampleGap`.
   - The carrier writes slot `n % 128`, then publishes `samples_written = n + 1` (release). Per frame batch it sets the auto-reset samples event once. It never waits.
   - The server copies each new sample and re-reads the counter. A copy is good if `written − i < 128`. Lapped samples are counted and skipped; the grid jump becomes a gap.
 - **server → carrier:**
   - state, error, heartbeat, and counters: inferences, summed and last inference µs, samples consumed and lapped;
-  - the `RestSkeleton` (parents, rest joints, eye and head-joint heights), valid once `ready`;
+  - the `RestSkeleton` (parents, rest joints, eye and head-joint heights, and the grip → wrist rotation per hand as a quaternion with its wrist offset: [egoposer.md](egoposer.md#grip--wrist-ours-derived-2026-12-20)), valid once `ready`. The carrier's arm targets and wrist rotations use this mapping, so they are the ones EgoPoser was fed;
   - the `Body`, behind a seqlock (`body_seq` is odd while the server writes it). The reader copies, then rechecks the sequence.
 - **`Body`:**
   - the sample it belongs to (`grid`, `time`), its `seq`, flags (`kBody*`: held or rest inputs, padded window), the scale used, and the number of real window frames;
@@ -46,8 +46,8 @@ The contract is [egoposer.md](egoposer.md#per-frame-raw-features-54-built-by-pre
 - **Gaps:** a gap starts a new run. A gap is `kSampleGap`, the first sample, or a grid index that isn't the previous one + 1. The window's frames before the newest run's start are copies of its first frame. Those copies and the first frame itself get zero velocity and an identity rotation increment (`kBodyWindowPadded` while fewer than 80 real frames exist). So the server infers from the first sample on.
 - **Conversion:** `p_A = s·W·p_X`, `R_head = W·R_view·diag(−1,1,−1)`, `R_wrist = W·R_grip·C`. Then come the joint offsets, in template metres:
   - head joint 15 = eyes + `R_head·o_head`, where `o_head` = J15 − eye midpoint, baked: (−0.002, −0.091, −0.065);
-  - wrist = grip + `R_wrist·(∓0.08, 0, 0)`.
-  - **OPEN:** calibrate `C` and the wrist offset ([egoposer.md](egoposer.md#openxr-stage--model-world-ours)).
+  - wrist = grip + `R_wrist·O`.
+  - `C` and `O` per hand are derived from the template's hand and baked into `rest_joints.bin` ([egoposer.md](egoposer.md#grip--wrist-ours-derived-2026-12-20)).
 - **Scale:** `s` = template eye height (1.683 m) / `poser_eye_height`. 0 means no scaling. Seated play comes later ([full_body.md](full_body.md#pipeline-planned)).
 - After conversion: 6D rotations, `R_{t−1}ᵀR_t`, positions and their frame differences, then the spatial and temporal preprocessing, giving 80 × 60 floats. The window is rebuilt from the raw STAGE history (81 frames) on every inference, so a changed eye height applies at once. The math is in double.
 
@@ -73,10 +73,12 @@ Our own fp32 forward pass; no ONNX Runtime.
 `tools/egoposer_export.py` reads `data/egoposer/egoposer.pth` and `data/smplh/male/model.npz` (README "Full-body pose models"). It writes to `data/egoposer/` (formats are in its docstring):
 
 - `egoposer.weights`: 48 named fp32 tensors, 16.5 MB.
-- `rest_joints.bin`: the 22 rest joints from `J_regressor · v_template` (betas 0), the parents, the eye midpoint (SMPL-H vertices 2800/6260) and the sole height.
+- `rest_joints.bin` (v2): the 22 rest joints from `J_regressor · v_template` (betas 0), the parents, the eye midpoint (SMPL-H vertices 2800/6260), the sole height, and the grip → wrist `C` and `O` per hand. The server refuses any other version.
 - `reference.bin`: test vectors.
 
 These files derive from licensed models: they stay under `data/` and the deploy dir and are never committed. `launch.sh` runs the export if the outputs are missing, and deploys the two runtime files to `<deploy>/data/`.
+
+`tools/egoposer_grip_check.py` validates the grip → wrist mapping through the Python feature builder and the network ([egoposer.md](egoposer.md#grip--wrist-ours-derived-2026-12-20)).
 
 The checkpoint's keys are in the module's order with identical names, so the repo's positional load is the same as a load by name; the tool checks this. The reference forward pass is the repo's `AvatarNet`, vendored in `tools/egoposer_net.py` (MIT). The Python feature builder and FK are `tools/egoposer_features.py`, twins of the C++ ones. The export asserts that its preprocessing matches `AvatarNet.forward` (6.6e-7).
 
@@ -92,25 +94,25 @@ The checkpoint's keys are in the module's order with identical names, so the rep
   - FK: rotation entries 1.5e-6, positions 5.8e-7 m;
   - flags and frame counts exact;
   - it also times the pass.
-- `mc2vr_poser_link_test` (i386; `wine build/win32/bin/mc2vr_poser_link_test.exe build/win64/bin/mc2vr_poser.exe data/egoposer`): the real `poser_link.cpp` against the real server, across the architectures under Wine. It starts a stand-in game and publishes the stream. The last body matches the reference (2.4e-7 m), and the server exits with the "game".
+- `mc2vr_poser_link_test` (i386; `wine build/win32/bin/mc2vr_poser_link_test.exe build/win64/bin/mc2vr_poser.exe data/egoposer`): the real `poser_link.cpp` against the real server, across the architectures under Wine. It starts a stand-in game and publishes the stream. The published grip → wrist mapping equals `rest_joints.bin`'s (9.9e-8), the last body matches the reference (2.4e-7 m), and the server exits with the "game".
 
 ## Logs
 
 - `mc2vr_launcher.log`: `poser server started (pid=…)`, or the reason it wasn't started.
 - `mc2vr_poser.log`:
-  - shared memory opened/created, the files loaded, `self-test: forward pass N us … pelvis y …, feet y …`, `ready`, `player eye height … -> scale …`;
-  - every 10 s, `window: samples (/s), lapped, inferences (/s), infer avg/max us` and `last body: grid, frames, flags, scale | pelvis, head joint, feet y`;
+  - shared memory opened/created, the files loaded (with the grip → wrist offsets), `self-test: forward pass N us … pelvis y …, feet y …`, `ready`, `player eye height … -> scale …`;
+  - every 10 s, `window: samples (/s), lapped, inferences (/s), infer avg/max us`, `last body: grid, frames, flags, scale | pelvis, head joint, feet y` and `wrists vs fed (tracked hands): L avg … max … cm (n) R …`. That last one is the distance between EgoPoser's predicted wrists and the wrists it was fed (STAGE, player metric), over inferences whose hand is fully tracked. On exact inputs EgoPoser misses by 2–6 cm, up to 9 cm looking down; much more means wrist rotations it doesn't believe (a runtime grip pose off the spec's, for example).
   - `game exited; server exits`.
 - `mc2vr_carrier.log`:
   - `poser: shared memory opened|created …; server <state>` at init, and state changes (`failed: <reason>`);
   - every 10 s, `poser: connected | published N (/s) | inferences N (/s), infer avg/last us | lag N grid samples | lapped | body seq flags frames`, then `poser: body (STAGE) pelvis … head joint … wrists … feet y …, scale`.
 - **Expected in a live run:**
   - `connected`, published ≈ 60/s, inferences ≈ 60/s, infer ≈ 3–4 ms, lag 0–1 (the result belongs to the newest sample at publish time), lapped 0;
-  - the body's head joint about 10 cm below and behind the HMD, wrists near the grips, feet y ≈ 0.05–0.1 while standing;
+  - the body's head joint about 10 cm below and behind the HMD, wrists near the grips (the wrist joint sits 5.6–5.7 cm from the grip origin toward the forearm and 2.3–2.5 cm toward the back of the hand), feet y ≈ 0.05–0.14 while standing (EgoPoser's bias);
   - flags 0 once both controllers are tracked.
 
 ## OPEN
 
-- Calibrating the grip → wrist rotation `C` and the offsets. Live poses will show whether the arms come out plausible.
+- The grip → wrist `C` and `O` are derived, not calibrated. Whether live runtimes put the grip pose where the spec says shows in the wrists-vs-fed line.
 - `poser_eye_height` is a conf value. A calibration step (standing height from the HMD) and seated play come later.
 - `latest()` is consumed by the pose writer ([full_body.md](full_body.md#retargeting-built)). When a grip drops out, the carrier weights its hand IK and wrist rotation by `hand_tracked` (aiming at the last valid grip), so the pin fades out to the served, relaxing arm and back in.

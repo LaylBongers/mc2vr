@@ -66,7 +66,7 @@ bool frame_union(math::Quat *rot, math::Vec3 *pos);
 
 // The world offset the fill adds to a camera whose matrix is mtx (4x4, rows =
 // axes) for a union position local_pos: the head's LOCAL offset along the
-// camera's own axes (measured row signs, view_world_scale). Rendered eye =
+// camera's own axes (measured row signs, view_rewrite::world_scale). Rendered eye =
 // the camera's position + this.
 math::Vec3 union_offset(const float *mtx, math::Vec3 local_pos);
 

@@ -1,8 +1,6 @@
 // The sky emitter Sky_EmitRecords (0x0047f890, a vtable slot at 0x00bab634):
 // the sky object's fields, its shader objects, globals and callees. Source of
 // truth: its Ghidra plate (docs/reverse_engineering/sky_clouds.md).
-//
-// The sky object is opaque here: offsets from its base.
 #pragma once
 
 #include <cstddef>
@@ -15,15 +13,25 @@
 
 namespace mc2vr::game {
 
-// ---- sky object fields ------------------------------------------------------------------
-constexpr uintptr_t kSkyMaterialDomeHaze = 0x010;  // the dome's material with the haze (sky flag clear)
-constexpr uintptr_t kSkyMaterialDome = 0x1a0;      // the dome's material without it (sky flag set)
-constexpr uintptr_t kSkyMaterialSun = 0x330;
-constexpr uintptr_t kSkyMaterialWindow = 0x4c0;    // the depth-window record
-constexpr uintptr_t kSkyMaterialRestore = 0x650;   // the viewport-restore record
-constexpr uintptr_t kSkyClouds = 0x7e0;            // -> the clouds object (vtable 0x00bab5b0)
-constexpr uintptr_t kSkyStreams = 0x7f0;           // void *[3]: the dome mesh's stream data, per LOD
-constexpr uintptr_t kSkyGeometry = 0x7fc;          // PgGeometry *[3]: the dome mesh, per LOD
+struct PgClouds;  // game/clouds.hpp
+
+// ---- the sky object (partial) ------------------------------------------------------------
+struct Sky {
+    uint8_t x000[0x10];
+    PgMaterial domeHazeMat;    // +0x010: the dome's material with the haze (sky flag clear)
+    PgMaterial domeMat;        // +0x1a0: the dome's material without it (sky flag set)
+    PgMaterial sunMat;         // +0x330
+    PgMaterial windowMat;      // +0x4c0: the depth-window record
+    PgMaterial restoreMat;     // +0x650: the viewport-restore record
+    PgClouds *clouds;          // +0x7e0: the clouds object (vtable 0x00bab5b0, or another class)
+    uint8_t x7e4[0x7f0 - 0x7e4];
+    void *streams[3];          // +0x7f0: the dome mesh's stream data, per LOD
+    PgGeometry *geometry[3];   // +0x7fc: the dome mesh, per LOD
+};
+static_assert(offsetof(Sky, domeHazeMat) == 0x010 && offsetof(Sky, domeMat) == 0x1a0 &&
+              offsetof(Sky, sunMat) == 0x330 && offsetof(Sky, windowMat) == 0x4c0 &&
+              offsetof(Sky, restoreMat) == 0x650 && offsetof(Sky, clouds) == 0x7e0 &&
+              offsetof(Sky, streams) == 0x7f0 && offsetof(Sky, geometry) == 0x7fc);
 
 // ---- constants ---------------------------------------------------------------------------
 constexpr float kSkyFarFraction = 0.8f;      // [0x00b9852c] the window's depth and the haze start, x far
@@ -68,12 +76,15 @@ using g_PgSkyFP = Global<SkyFP, 0x012849b8u>;
 // (16 at LOD 2); the dome mesh has (n + 1)^2 vertices.
 using g_SkyDomeLod = Global<uint32_t, 0x00d29efcu>;
 using g_SkyDomeSegments = GlobalArray<int32_t, 0x00d29e74u, 3>;
-// RenderShell +0x2b94: -> u8, nonzero = the view is the water reflection; its
-// viewport is then (0, 0, water +0x14, water +0x18).
-constexpr uintptr_t kRenderShellReflectionFlag = 0x2b94;
-using g_PgWater = Global<uint8_t *, 0x00d69f80u>;
-constexpr uintptr_t kWaterReflectionW = 0x14;
-constexpr uintptr_t kWaterReflectionH = 0x18;
+// The water: in its reflection view (RenderShell::reflectionFlag) the
+// viewport is (0, 0, reflectionW, reflectionH).
+struct PgWater {
+    uint8_t x00[0x14];
+    int32_t reflectionW;       // +0x14
+    int32_t reflectionH;       // +0x18
+};
+static_assert(offsetof(PgWater, reflectionW) == 0x14 && offsetof(PgWater, reflectionH) == 0x18);
+using g_PgWater = Global<PgWater *, 0x00d69f80u>;
 // While set, PgPrimitiveScratchRecord_Submit puts every record into the
 // scratch record's rtWriteMask byte (+0x48) as its sort bucket, instead of
 // the one its type selects.
@@ -88,14 +99,14 @@ inline constexpr Function<float *(float *out, float sx, float sy, float sz)> D3D
     "D3DXMatrixScaling", 0x0096bda6u, {STK, STK, STK, STK}};
 // The clouds object's vtable slot 2 (+0x08): tail-jumps to slot 6,
 // PgClouds_EmitCloudRender2. thiscall (clouds, camera world matrix).
-inline constexpr Method<void(uint8_t *clouds, const float *camera)> PgClouds_Slot2{"PgClouds vtbl slot 2", 0x08,
+inline constexpr Method<void(PgClouds *clouds, const float *camera)> PgClouds_Slot2{"PgClouds vtbl slot 2", 0x08,
                                                                                    {ECX, STK}};
 constexpr uintptr_t kPgCloudsVtable = 0x00bab5b0u;
 constexpr uintptr_t kPgCloudsSlot6 = 0x00bab5c8u;  // -> PgClouds_EmitCloudRender2
 
 // The emitter itself: thiscall (sky, the camera's world matrix), ret 4.
 // Reimplemented (reimpl/render/sky_emit.hpp); this declares its entry.
-inline constexpr Function<void(uint8_t *sky, const float *camera)> Sky_EmitRecords{
+inline constexpr Function<void(Sky *sky, const float *camera)> Sky_EmitRecords{
     "Sky_EmitRecords", 0x0047f890u, {ECX, STK}, Pops{4}};
 
 } // namespace mc2vr::game

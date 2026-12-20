@@ -13,7 +13,6 @@
 
 #include "game/addresses.h"
 #include "game/view_context.hpp"
-#include "vr/first_person.hpp"
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
 #include "vr/vec_math.hpp"
@@ -262,8 +261,6 @@ void on_entry_filled(uintptr_t rot, uintptr_t slot)
         return;
     }
 
-    first_person::note_entry(slot, rot);  // TEMPORARY near-plane probe
-
     // slot/sub are census labels, not injection inputs.
     uint32_t slot_idx = 0xffffffffu, sub_idx = 0xffffffffu;
     if (slot - MC2_G_CAMTABLE < MC2_CAMTABLE_SLOT_STRIDE * MC2_CAMTABLE_SLOTS) {
@@ -342,7 +339,7 @@ void on_entry_filled(uintptr_t rot, uintptr_t slot)
     //   qB = (qx, -qy, +qz, qw)   [s = (-1,+1,+1)]
     // verified against the probe's numbers end-to-end. Position: the head
     // offset maps to world via the rendered axes = s_j·r_j with the XR z
-    // flip:  ΔC = (s0*px*r0 + s1*py*r1 + s2*(-pz)*r2) * view_world_scale.
+    // flip:  ΔC = (s0*px*r0 + s1*py*r1 + s2*(-pz)*r2) * world_scale (the playspace scale).
     const float s0 = (float)g_s0, s1 = (float)g_s1, s2 = (float)g_s2;
     const float det = s0 * s1 * s2;
     const Quat &q = g_pose_rot;

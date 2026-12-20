@@ -26,16 +26,18 @@ From `OnPose`, at a priority above every stock pose editor:
 
 Writing model space instead would need bit `0x1` and correct children, so use local. The head-hide controller (git history, `92c3bc8^:src/carrier/vr/head_hide.cpp`) used exactly steps 1–3, but with scale, which is dropped at publish. That rotation and translation edits reach skinning is inferred from the publish, not yet seen live ([character_pose.md](character_pose.md#open)).
 
+**Locked translations.** Bones whose `hkaBone::lockTranslation` is set keep their reference translation: `Pose_EnforceSkeletonConstraintsModelSpace` (`0x008792b0`, reached indirectly) resets their model translation to parent × reference, keeping the rotation. In the player skeleton that's bones 0 and 3 (`Bone_Root`). Live (2026-12-20): a `Bone_Root` translation written from `OnPose` never showed; the body stood at full height on its reference spot. Bone 3's only children, `Bone_Hips` (4) and `Bone_Spine1` (17), are unlocked; the pose writer carries the Root's displacement in their local translations ([../full_body.md](../full_body.md#placement-slice--temporary)).
+
 The order question: `BodyBoneTracker` (25) samples 12 body bones from the pose (`BodyBones_Sample`). A pose writer above 25 hides the new pose from it; one below 25 can be overridden by later stock controllers (100, per-instance ones). The dump lists the player's actual controllers to decide this.
 
 ## The player skeleton (live dump, 2026-12-20)
 
-116 bones (the on-foot player; whether other playable characters share it is OPEN). Names: recovered ones as `Bone_*`, the rest by role from the hierarchy and rest positions. Model space: **Y up, origin at the feet, facing +Z, the character's left on +X**. Rest height: hips 1.06 m, head 1.66 m, eyes about 1.73 m.
+116 bones (the on-foot player; whether other playable characters share it is OPEN). Names: recovered ones as `Bone_*`, the rest by role from the hierarchy and rest positions. Model space: **Y up, origin at the feet, facing +Z, the character's left on +X**. The animation grounds the skeleton through bone 0's translation: (0, −0.06, 0) in the stock standing pose, so the visual ground is 6 cm below the character's origin. Rest height: hips 1.06 m, head bone 1.66 m, eyeballs 1.708 m.
 
 - **Roots:** 1, 2 and 3 `Bone_Root` (at the hips, 1.06 m) are all children of 0. 0's other children, 99–115, sit at the origin (attachment or helper bones, among them `Bone_Head2` 106 and `Bone_Head3` 110).
 - **Legs:** 4 `Bone_Hips` (child of Root; the legs' parent) → L 9 `Bone_LThigh` → 10 `Bone_LShin` → 11 foot → 12 toe; R 13 → 14 → 15 → 16. Helpers under the hips: 5–8.
 - **Spine:** 17 `Bone_Spine1` (child of Root, sibling of Hips) → 18 `Bone_Spine2` → 20 `Bone_Chest` → 25 `Bone_Neck` → 26 `Bone_Head`. Helpers: 19 (Spine2), 21–24 (chest: back and front gear).
-- **Head:** face rig 27–52 (43 `Bone_Jaw`; 39/40 at the eyes' height, ±0.04 m), 53 above the head (1.88 m), 54 behind it.
+- **Head:** face rig 27–52, lower-case FaceFX names (recovered by hash): 31/32 `bone_nose_left/right`, 34/35 `bone_cheek_left/right`, **36/37 `bone_eyeball_left/right`** (±0.03 m, 1.708 m, z +0.038), 39/40 `bone_eyebrow_left/right` (±0.04 m, 1.725 m, z +0.058), 43 `bone_jaw`; 53 above the head (1.88 m), 54 behind it. 103/109 `Bone_Hair1/2` (at the origin).
 - **Arms** (L / R): 55 / 77 `Bone_{L,R}Shoulder` (the clavicle) → 57 / 79 `Bicep` → 58 / 80 `ForeArm` → 60 / 82 `Hand`. 56 / 78 is a helper under the shoulder; 59 / 81 a forearm twist bone (sibling of the hand); 61 / 83 a palm helper.
 - **Fingers:** `Index1–3` 62–64 / 84–86, `Middle1–3` 65–67 / 87–89, `Pinky1–3` 68–70 / 90–92, `Ring1–3` 71–73 / 93–95, `Thumb1–3` 74–76 / 96–98.
 - **SMPL-H 22-joint map** ([../egoposer.md](../egoposer.md)): pelvis → 3 Root (the parent of both the legs and the spine, as SMPL's pelvis is); hips → 9 / 13; knees → 10 / 14; ankles → 11 / 15; feet → 12 / 16; spine1–3 → 17 / 18 / 20; neck → 25; head → 26; collars → 55 / 77; shoulders → 57 / 79; elbows → 58 / 80; wrists → 60 / 82. Bone 4 `Bone_Hips` has no SMPL counterpart (it stays at rest relative to Root); the fingers come from the controllers, not EgoPoser.

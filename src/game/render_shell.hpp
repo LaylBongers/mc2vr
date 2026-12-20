@@ -2,6 +2,7 @@
 // the original functions the reimplemented code calls.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <windows.h>
@@ -11,16 +12,115 @@
 #include "game/global.hpp"
 #include "game/pg_primitive.hpp"
 #include "game/texture.hpp"
+#include "game/view_context.hpp"
 
 namespace mc2vr::game {
 
-struct RenderShell;  // layout: Ghidra /RenderPath (not needed here yet)
+// ---- the render shell object (g_RenderShell) ------------------------------------------
+// Partial layout (Ghidra /RenderPath; docs/reverse_engineering/view_blocks.md).
+// One sub-view: its view context, in a 0xe80 stride.
+struct RenderShellView {
+    ViewContext ctx;
+    uint8_t xe78[0xe80 - 0xe78];
+};
+static_assert(sizeof(RenderShellView) == 0xe80);
 
-using g_RenderShellPtr = Global<RenderShell *, 0x00dfb2fcu>;  // -> g_RenderShell 0x017ceaf0
-using g_RenderShellPtrB = Global<uint8_t *, 0x00dfb2f8u>;      // the second render-shell pointer (Ghidra plate)
-constexpr uintptr_t kRenderShellViewStride = 0xe80;           // per-sub-view block in g_RenderShellPtrB's object
-constexpr uintptr_t kRenderShellViewPostFlag = 0x3c;          // u8: run the post chain for this sub-view
-using g_GlobalCamCtx = Global<uint8_t *, 0x00e79dfcu>;        // +0x108 u8 enabled, +0x104 the post-chain input (ESI)
+struct RenderShell {
+    uint8_t x0000[0x10];
+    RenderShellView views[3];          // +0x0010: 0 = the main view, 1/2 = the split views
+    uint16_t viewCount;                // +0x2b90
+    uint16_t curView;                  // +0x2b92: the current sub-view
+    const uint8_t *reflectionFlag;     // +0x2b94: -> u8, nonzero = the view is the water reflection
+    int32_t renderW;                   // +0x2b98
+    int32_t renderH;                   // +0x2b9c
+    uint8_t x2ba0[0x2bb0 - 0x2ba0];
+    float sunDirNeg[3];                // +0x2bb0: the negated sun direction (FUN_00466be0)
+    uint8_t x2bbc[4];
+    float cascadeBase;                 // +0x2bc0: the first cascade split
+    int32_t aspectMode;                // +0x2bc4: 0 = 4:3, 1 = 16:9, 2/3 = letterbox modes (vr/hud.cpp); split
+                                       // views are top/bottom halves at 0, left/right otherwise
+    float fovAspect;                   // +0x2bc8: scales the fov by the viewport aspect
+    float tanHScale;                   // +0x2bcc: scales tanH
+    float uiFactorH;                   // +0x2bd0: the horizontal UI factor
+    float renderScale;                 // +0x2bd4
+    float saturation;                  // +0x2bd8: -> composite imageParams.z (role inferred)
+    uint8_t x2bdc[0x2d28 - 0x2bdc];
+    IDirect3DDevice9 *device;          // +0x2d28: BeginSubmit's query device
+    uint8_t x2d2c[0x3e8c - 0x2d2c];
+    PgMaterial *viewportMaterial;      // +0x3e8c: the material of the view builder's viewport record
+    IDirect3DSurface9 *rt0Surface;     // +0x3e90: level 0 of mainTexture
+    IDirect3DSurface9 *autoDepth;      // +0x3e94: the device's auto depth
+    IDirect3DSurface9 *front;          // +0x3e98: the front; the composite's target
+    IDirect3DSurface9 *depthCopySurface;  // +0x3e9c: level 0 of depthCopyTexture
+    IDirect3DSurface9 *depthSurface;   // +0x3ea0
+    uint8_t x3ea4[0x3f8c - 0x3ea4];
+    D3DVIEWPORT9 savedViewport;        // +0x3f8c: saved by the first shadow cascade's pass
+    IDirect3DTexture9 *colorCopyTexture;  // +0x3fa4: "ColorBufferCopy", fp16 (op 12 destination)
+    IDirect3DTexture9 *depthCopyTexture;  // +0x3fa8: "DepthBufferCopy", G32R32F
+    uint8_t x3fac[0x43f0 - 0x3fac];
+    IDirect3DTexture9 *mainTexture;    // +0x43f0: "ColorBuffer", fp16
+    // The sun shadow atlas (PgLtiShadow_CreateSurfaces, RenderCmd_BeginSurfacePass;
+    // docs/shadows.md): four square cascades stacked vertically.
+    IDirect3DTexture9 *shadowTexture;       // +0x43f4: depth (NULL with the surface fallback)
+    IDirect3DSurface9 *shadowSurface;       // +0x43f8: its level 0, or the fallback
+    IDirect3DTexture9 *shadowColorTexture;  // +0x43fc: dummy RT0 (colour writes off)
+    IDirect3DSurface9 *shadowColorSurface;  // +0x4400: its level 0
+    IDirect3DSurface9 *shadowCombined;      // +0x4404: never used after creation
+    RECT shadowRects[4];                    // +0x4408: cascade i's quarter of the atlas
+    uint32_t skipClear;                // +0x4448: nonzero = BeginSubmit does not clear
+};
+static_assert(offsetof(RenderShell, views) == 0x10 && offsetof(RenderShell, viewCount) == 0x2b90 &&
+              offsetof(RenderShell, curView) == 0x2b92 && offsetof(RenderShell, reflectionFlag) == 0x2b94 &&
+              offsetof(RenderShell, renderW) == 0x2b98 && offsetof(RenderShell, renderH) == 0x2b9c &&
+              offsetof(RenderShell, sunDirNeg) == 0x2bb0 && offsetof(RenderShell, cascadeBase) == 0x2bc0 &&
+              offsetof(RenderShell, aspectMode) == 0x2bc4 && offsetof(RenderShell, fovAspect) == 0x2bc8 &&
+              offsetof(RenderShell, tanHScale) == 0x2bcc && offsetof(RenderShell, uiFactorH) == 0x2bd0 &&
+              offsetof(RenderShell, renderScale) == 0x2bd4 && offsetof(RenderShell, saturation) == 0x2bd8);
+static_assert(offsetof(RenderShell, device) == 0x2d28 && offsetof(RenderShell, viewportMaterial) == 0x3e8c &&
+              offsetof(RenderShell, rt0Surface) == 0x3e90 && offsetof(RenderShell, autoDepth) == 0x3e94 &&
+              offsetof(RenderShell, front) == 0x3e98 && offsetof(RenderShell, depthCopySurface) == 0x3e9c &&
+              offsetof(RenderShell, depthSurface) == 0x3ea0 && offsetof(RenderShell, savedViewport) == 0x3f8c &&
+              offsetof(RenderShell, colorCopyTexture) == 0x3fa4 && offsetof(RenderShell, depthCopyTexture) == 0x3fa8 &&
+              offsetof(RenderShell, mainTexture) == 0x43f0 && offsetof(RenderShell, shadowTexture) == 0x43f4 &&
+              offsetof(RenderShell, shadowSurface) == 0x43f8 && offsetof(RenderShell, shadowColorTexture) == 0x43fc &&
+              offsetof(RenderShell, shadowColorSurface) == 0x4400 && offsetof(RenderShell, shadowCombined) == 0x4404 &&
+              offsetof(RenderShell, shadowRects) == 0x4408 && offsetof(RenderShell, skipClear) == 0x4448);
+
+// Both pointers hold g_RenderShell (0x017ceaf0).
+using g_RenderShellPtr = Global<RenderShell *, 0x00dfb2fcu>;
+using g_RenderShellPtrB = Global<uint8_t *, 0x00dfb2f8u>;  // the second render-shell pointer (Ghidra plate)
+inline RenderShell *render_shell_b() { return reinterpret_cast<RenderShell *>(g_RenderShellPtrB::get()); }
+
+// Offsets for the code that addresses the shell bytewise.
+constexpr uintptr_t kRenderShellViewStride = sizeof(RenderShellView);
+constexpr uintptr_t kRenderShellRT0Surface = offsetof(RenderShell, rt0Surface);
+constexpr uintptr_t kRenderShellFront = offsetof(RenderShell, front);
+constexpr uintptr_t kRenderShellMainTexture = offsetof(RenderShell, mainTexture);
+constexpr uintptr_t kRenderShellDepthCopyTexture = offsetof(RenderShell, depthCopyTexture);
+
+// The sky parameters (g_GlobalCamCtx->sky), also the post chain's input
+// (PostFx_ChainAndComposite's ESI). Colours c6 / c7 of the clouds blend
+// towards colourA / colourB (c6 lights the clouds in FP1; c7 is read by no
+// shipped cloud shader).
+struct SkyParams {
+    uint8_t skyFlag;           // +0x00: 1 skips the clouds' own target, the haze and cloud render 2
+    uint8_t x01[0x20 - 0x01];
+    float sunDirection[4];     // +0x20: the clouds' c5, the sun quad's placement
+    uint8_t x30[0x40 - 0x30];
+    float colourA[4];          // +0x40
+    uint8_t x50[0x70 - 0x50];
+    float colourB[4];          // +0x70
+};
+static_assert(offsetof(SkyParams, sunDirection) == 0x20 && offsetof(SkyParams, colourA) == 0x40 &&
+              offsetof(SkyParams, colourB) == 0x70);
+
+struct GlobalCamCtx {
+    uint8_t x000[0x104];
+    SkyParams *sky;            // +0x104
+    uint8_t postEnabled;       // +0x108: gates the post chain (RenderShell_EndSubView)
+};
+static_assert(offsetof(GlobalCamCtx, sky) == 0x104 && offsetof(GlobalCamCtx, postEnabled) == 0x108);
+using g_GlobalCamCtx = Global<GlobalCamCtx *, 0x00e79dfcu>;
 
 // The engine's device bind caches (Dx9_SetRenderTarget / Dx9_SetDepthStencilSurface
 // skip identical binds against them).
@@ -35,13 +135,13 @@ inline constexpr Function<void(uint32_t phase, uint32_t view)> RenderShell_EndSu
 // Writes the view blocks from the render size (docs/reverse_engineering/view_blocks.md).
 // Reimplemented (reimpl/render/setup_viewports.hpp); this declares its entry.
 // AX = view mode (the original reads only AX), ECX = the shell.
-inline constexpr Function<void(uint32_t mode, uint8_t *shell)> RenderShell_SetupViewports{
+inline constexpr Function<void(uint32_t mode, RenderShell *shell)> RenderShell_SetupViewports{
     "RenderShell_SetupViewports", 0x0085a9b0u, {EAX, ECX}};
-inline constexpr Function<void(uint8_t *shell, uint8_t *cam_input)> PostFx_ChainAndComposite{
+inline constexpr Function<void(RenderShell *shell, SkyParams *input)> PostFx_ChainAndComposite{
     "PostFx_ChainAndComposite", 0x00468f30u, {ECX, ESI}};
 // LtiRenderer vtable slot 14 (+0x38), called between the world markers and the HUD: VirtHook_NoOp
 // (0x006b9360, vtable 0x00bd38e8) — it does nothing (Ghidra plate on RenderShell_EndSubView).
-inline constexpr Method<void(uint8_t *shell)> LtiRenderer_Slot14{"LtiRenderer vtbl slot 14", 0x38, {ECX}};
+inline constexpr Method<void(RenderShell *shell)> LtiRenderer_Slot14{"LtiRenderer vtbl slot 14", 0x38, {ECX}};
 using g_CurViewType = Global<uint8_t, 0x01169792u>;
 using g_HalfResPassAllowed = Global<uint8_t, 0x01175616u>;
 using g_HalfResPassActive = Global<uint8_t, 0x01175617u>;
@@ -103,8 +203,8 @@ inline constexpr Function<void()> RenderShell_PrecacheFinish{"RenderShell_Precac
 using g_TextureRegistry = Global<void *, 0x01175630u>;
 constexpr uintptr_t kTextureRegistryLock = 0x01173ffcu;  // g_TextureRegistryLock (CRITICAL_SECTION)
 inline CRITICAL_SECTION *texture_registry_lock() { return reinterpret_cast<CRITICAL_SECTION *>(kTextureRegistryLock); }
-// Returns the entry (+0x14 u16 kind, +0x1c the bindable texture) or NULL. Callee pops the key pointer.
-inline constexpr Function<uint8_t *(void *table, const uint64_t *key)> HashTable_FindByHash64{
+// Returns the entry or NULL. Callee pops the key pointer.
+inline constexpr Function<TextureRegistryEntry *(void *table, const uint64_t *key)> HashTable_FindByHash64{
     "HashTable_FindByHash64", 0x00874370u, {EDI, STK}};
 
 // ---- record walk helpers -----------------------------------------------------------
@@ -131,29 +231,6 @@ using s_PgPrimitive_SubmitToGPU = Global<const char, 0x00be85b0u>;      // "PgPr
 using s_FinishedPrecacheRender = Global<const char, 0x00be85ccu>;       // "- Finished PrecacheRender %i\n"
 using s_PrecacheRenderingComplete = Global<const char, 0x00be85ecu>;    // "Precache Rendering Complete.\n"
 
-// RenderShell fields (the view-type-7 frame end, BeginSubmit).
-constexpr uintptr_t kRenderShellDevice = 0x2d28;          // IDirect3DDevice9 * (BeginSubmit's query device)
-constexpr uintptr_t kRenderShellRT0Surface = 0x3e90;      // IDirect3DSurface9 *
-constexpr uintptr_t kRenderShellDepthSurface = 0x3ea0;    // IDirect3DSurface9 *
-constexpr uintptr_t kRenderShellAutoDepth = 0x3e94;       // IDirect3DSurface9 * (device auto depth)
-constexpr uintptr_t kRenderShellFront = 0x3e98;           // IDirect3DSurface9 * (the front; the composite's target)
-// Sub-views and post-FX inputs (PgLtiBloom_EmitPasses reads them through g_RenderShellPtrB).
-constexpr uintptr_t kRenderShellSubViewCount = 0x2b90;    // u16
-constexpr uintptr_t kRenderShellSubView = 0x2b92;         // u16, current sub-view (block at +0x10 + n * 0xe80)
-constexpr uintptr_t kRenderShellSaturation = 0x2bd8;      // float -> composite imageParams.z (role inferred)
-constexpr uintptr_t kRenderShellSkipClear = 0x4448;       // u32; nonzero = BeginSubmit does not clear
-// The sun shadow atlas (PgLtiShadow_CreateSurfaces, RenderCmd_BeginSurfacePass;
-// docs/shadows.md): four square cascades stacked vertically.
-constexpr uintptr_t kRenderShellSavedViewport = 0x3f8c;        // D3DVIEWPORT9, saved by the first cascade's pass
-constexpr uintptr_t kRenderShellShadowTexture = 0x43f4;        // IDirect3DTexture9 * depth (NULL with the surface fallback)
-constexpr uintptr_t kRenderShellShadowSurface = 0x43f8;        // IDirect3DSurface9 * its level 0, or the fallback
-constexpr uintptr_t kRenderShellShadowColorTexture = 0x43fc;   // IDirect3DTexture9 * dummy RT0 (colour writes off)
-constexpr uintptr_t kRenderShellShadowColorSurface = 0x4400;   // IDirect3DSurface9 * its level 0
-constexpr uintptr_t kRenderShellShadowCombined = 0x4404;       // IDirect3DSurface9 *, never used after creation
-constexpr uintptr_t kRenderShellShadowRects = 0x4408;          // RECT[4], cascade i's quarter of the atlas
-// The LtiRenderer's fields the shadow surfaces read (g_LtiRenderer).
-constexpr uintptr_t kLtiFormatTable = 0x5e0;                   // -> +0x28 list of {next +4, D3DFORMAT +0x10, flags +0x18}
-constexpr uintptr_t kLtiDepthTextureD24 = 0x5e8;               // u8: create the shadow depth as a D24S8 texture (else DF24)
 // The engine's resource registries (by name hash): surfaces and textures.
 using g_SurfaceRegistryPtrB = Global<void *, 0x00cfca0cu>;     // surfaces
 using g_SurfaceRegistryPtrA = Global<void *, 0x00cfca08u>;     // textures
@@ -162,12 +239,8 @@ inline constexpr Method<void(void *registry, uint32_t hash, void *object, uint32
     "Registry_Register", 0x1c, {ECX, STK, STK, STK}};
 // The atlas's creation, thiscall(RenderShell); called from RenderSystem_CheckDevice.
 // Reimplemented (reimpl/render/shadow_surfaces.hpp); this declares its entry.
-inline constexpr Function<void(uint8_t *shell)> PgLtiShadow_CreateSurfaces{"PgLtiShadow_CreateSurfaces", 0x00755f80u,
-                                                                         {ECX}};
-// Render-target textures (IDirect3DTexture9 *, from SetupRenderTargets' tail).
-constexpr uintptr_t kRenderShellMainTexture = 0x43f0;        // "ColorBuffer", fp16; level 0 = +0x3e90
-constexpr uintptr_t kRenderShellColorCopyTexture = 0x3fa4;   // "ColorBufferCopy", fp16 (op 12 destination)
-constexpr uintptr_t kRenderShellDepthCopyTexture = 0x3fa8;   // "DepthBufferCopy", G32R32F; level 0 = +0x3e9c
+inline constexpr Function<void(RenderShell *shell)> PgLtiShadow_CreateSurfaces{"PgLtiShadow_CreateSurfaces",
+                                                                             0x00755f80u, {ECX}};
 
 // ---- BeginSubmit -------------------------------------------------------------------
 using g_InD3DScene = Global<uint8_t, 0x0117526cu>;  // set after BeginScene succeeds

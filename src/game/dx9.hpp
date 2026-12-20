@@ -5,6 +5,7 @@
 
 #include <d3d9.h>
 
+#include <cstddef>
 #include <cstdint>
 
 #include "game/function.hpp"
@@ -12,17 +13,44 @@
 
 namespace mc2vr::game {
 
-struct LtiRenderer;  // layout: Ghidra (only the fields below are used here)
+// The LtiRenderer's device format list (PgLtiShadow_CreateSurfaces walks it).
+struct LtiFormatEntry {
+    uint8_t x00[4];
+    LtiFormatEntry *next;   // +0x04
+    uint8_t x08[0x10 - 0x08];
+    uint32_t format;        // +0x10: D3DFORMAT
+    uint8_t x14[4];
+    uint32_t flags;         // +0x18: 0x800 = usable as a render target
+};
+static_assert(offsetof(LtiFormatEntry, next) == 0x04 && offsetof(LtiFormatEntry, format) == 0x10 &&
+              offsetof(LtiFormatEntry, flags) == 0x18);
+struct LtiFormatTable {
+    uint8_t x00[0x28];
+    LtiFormatEntry *list;   // +0x28
+};
+static_assert(offsetof(LtiFormatTable, list) == 0x28);
+
+// Partial layout (Ghidra): the fields the carrier uses.
+struct LtiRenderer {
+    uint8_t x000[0x5bc];
+    IDirect3DDevice9 *dx9State;  // +0x5bc: the device
+    uint8_t x5c0[0x5e0 - 0x5c0];
+    LtiFormatTable *formats;     // +0x5e0
+    uint32_t flags;              // +0x5e4: bit 4 = occlusion queries on
+    uint8_t depthTextureD24;     // +0x5e8: create the shadow depth as a D24S8 texture (else DF24)
+};
+static_assert(offsetof(LtiRenderer, dx9State) == 0x5bc && offsetof(LtiRenderer, formats) == 0x5e0 &&
+              offsetof(LtiRenderer, flags) == 0x5e4 && offsetof(LtiRenderer, depthTextureD24) == 0x5e8);
 
 using g_LtiRenderer = Global<uint8_t *, 0x01175288u>;  // LtiRenderer*; NULL until the engine builds it
-constexpr uintptr_t kLtiRendererDevice = 0x5bc;       // IDirect3DDevice9 * (dx9State)
-constexpr uintptr_t kLtiRendererFlags = 0x5e4;        // u32; bit 4 = occlusion queries on
+inline LtiRenderer *lti_renderer() { return reinterpret_cast<LtiRenderer *>(g_LtiRenderer::get()); }
+constexpr uintptr_t kLtiRendererFlags = offsetof(LtiRenderer, flags);  // for bytewise readers
 
 // The device as the engine reads it inline: g_LtiRenderer ? ->dx9State : NULL.
 inline IDirect3DDevice9 *lti_device()
 {
-    uint8_t *const lti = g_LtiRenderer::get();
-    return lti != nullptr ? *reinterpret_cast<IDirect3DDevice9 **>(lti + kLtiRendererDevice) : nullptr;
+    LtiRenderer *const lti = lti_renderer();
+    return lti != nullptr ? lti->dx9State : nullptr;
 }
 
 // VM-slot thunk (calling it is fine, hooking it is not — securom_vm.md).

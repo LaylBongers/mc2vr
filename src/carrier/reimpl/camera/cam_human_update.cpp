@@ -1,8 +1,6 @@
 // CamHuman_Update — see cam_human_update.hpp.
-// Follows the original (0x0071dd80-0x0071e70f) block by block in its float
-// operation order (scalar SSE; the x87 blocks as long double). The comments
-// name the original's stack slots ([S+x], ESP after the prologue) where a
-// value lives in one. The VR call is marked "VR:".
+// Follows the original (0x0071dd80-0x0071e70f) block by block (scalar SSE;
+// the x87 blocks as long double). The VR parts are marked "VR:".
 
 #include "reimpl/camera/cam_human_update.hpp"
 
@@ -23,8 +21,6 @@ namespace mc2vr::reimpl {
 namespace {
 
 using namespace game;
-namespace ch = game::cam_human;
-namespace pa = game::physics_actor;
 
 // The original's constants (.rdata).
 constexpr float kOne = 1.0f;                                   // [0x00b9b664]
@@ -52,13 +48,6 @@ using DAT_0198cac4 = Global<float, 0x0198cac4u>;  // pivot z per unit of the act
 using DAT_00dfcb60 = Global<float, 0x00dfcb60u>;  // offset decay rate (6.0)
 using DAT_00dfcddc = Global<float, 0x00dfcddc>;   // scaled down while the camera has an actor (0.95 initially)
 
-template <class T>
-T &at(uint8_t *base, uintptr_t off)
-{
-    return *reinterpret_cast<T *>(base + off);
-}
-
-float *floats(uint8_t *base, uintptr_t off) { return reinterpret_cast<float *>(base + off); }
 
 // [0, 1] clamp as the original writes it (comiss 0 > x, then x > 1; NaN passes).
 float clamp01(float x)
@@ -80,42 +69,42 @@ float atan2f_d(float y, float x) { return (float)std::atan2((double)y, (double)x
 
 // What the shared part of the update hands the view branches.
 struct Inputs {
-    Pose pose;              // [S+0x80]
-    uint8_t *actor;         // [S+0x24], later EDI: the target's physics actor, if it is the on-foot kind
-    bool actor_mode;        // [S+0x17]
-    uint32_t c7b0;          // [S+0x18]
-    const float *block;     // [S+0x50]: FUN_0071c1d0's block
-    float af30;             // [S+0x4c]
-    float yaw_delta;        // [S+0x18]
-    float pitch_delta;      // [S+0x1c]
-    float blend;            // [S+0x20]: the actor mode's ramp, [0, 1] over 3 s
+    Pose pose;
+    PhysicsActor *actor;    // the target's physics actor, if it is the on-foot kind
+    bool actor_mode;
+    uint32_t c7b0;
+    const float *block;     // FUN_0071c1d0's block
+    float af30;
+    float yaw_delta;
+    float pitch_delta;
+    float blend;            // the actor mode's ramp, [0, 1] over 3 s
     bool level;             // VR: the HMD is in use, so the camera doesn't pitch (the head does)
 };
 
 // Yaw from the look input, past its dead zone.
-void apply_yaw_input(uint8_t *self, float yaw_delta)
+void apply_yaw_input(CamHuman *self, float yaw_delta)
 {
     if (std::fabs(yaw_delta) > kYawDeadZone) {
-        at<float>(self, ch::kYaw) = at<float>(self, ch::kYaw) + yaw_delta;
+        self->yaw = self->yaw + yaw_delta;
     }
 }
 
 // Wrap the yaw to [-pi, pi) (x87).
-void wrap_yaw(uint8_t *self)
+void wrap_yaw(CamHuman *self)
 {
-    const float yaw = at<float>(self, ch::kYaw);  // [S+0x1c]
+    const float yaw = self->yaw;
     const long double turns = Float_Floor((yaw + kPi) * g_Const_InvTwoPi::get());
-    at<float>(self, ch::kYaw) = (float)((long double)yaw - turns * (long double)g_Const_TwoPi::get());
+    self->yaw = (float)((long double)yaw - turns * (long double)g_Const_TwoPi::get());
 }
 
 // The camera's two tuning curves over normalized pitch: the pivot (in the
 // character's frame, before the yaw) and the look-at point.
-void eval_curves(uint8_t *self, float pitch, float pivot[3], float look[3])
+void eval_curves(CamHuman *self, float pitch, float pivot[3], float look[3])
 {
-    FUN_0070cda0(pitch, floats(self, ch::kPivotCurve), floats(self, ch::kPivotCurve + 0xc),
-                 floats(self, ch::kPivotCurve + 0x18), pivot);
-    FUN_0070cda0(pitch, floats(self, ch::kLookCurve), floats(self, ch::kLookCurve + 0xc),
-                 floats(self, ch::kLookCurve + 0x18), look);
+    FUN_0070cda0(pitch, self->pivot_curve[0], self->pivot_curve[1],
+                 self->pivot_curve[2], pivot);
+    FUN_0070cda0(pitch, self->look_curve[0], self->look_curve[1],
+                 self->look_curve[2], look);
 }
 
 // The view's pitch angle: from the pivot toward the look-at point.
@@ -128,25 +117,25 @@ float curve_view_pitch(const float pivot[3], const float look[3])
 void view_rotation(float *mtx, float view_pitch, float heading)
 {
     D3DXMatrixRotationX(mtx, kNegZero - view_pitch);
-    float heading_mtx[16];  // [S+0x120]
+    float heading_mtx[16];
     D3DXMatrixMultiply(mtx, mtx, D3DXMatrixRotationY(heading_mtx, heading + kPi));
 }
 
-void step_actor_timer(uint8_t *self, const uint8_t *actor, float dt)
+void step_actor_timer(CamHuman *self, const PhysicsActor *actor, float dt)
 {
     if (actor != nullptr) {
-        const float timer = at<uint32_t>(const_cast<uint8_t *>(actor), pa::kState) == 1
+        const float timer = actor->state == 1
                                 ? kActorTimerReset
-                                : at<float>(self, ch::kActorTimer) - dt;
-        at<float>(self, ch::kActorTimer) = timer;
+                                : self->actor_timer - dt;
+        self->actor_timer = timer;
         DAT_00dfcddc::set(clamp01(timer * kHalf) * DAT_00dfcddc::get());
     }
 }
 
 // The stock third-person view: the original's camera, block by block.
-void orbit_view(uint8_t *self, float dt, const Inputs &in, float *mtx)
+void orbit_view(CamHuman *self, float dt, const Inputs &in, float *mtx)
 {
-    uint8_t *const actor = in.actor;
+    PhysicsActor *const actor = in.actor;
     const float blend = in.blend;
 
     // Yaw and pitch from the look input; outside the actor's mode the camera
@@ -156,23 +145,23 @@ void orbit_view(uint8_t *self, float dt, const Inputs &in, float *mtx)
     if (!in.actor_mode) {
         FUN_0071d1e0(self, in.c7b0, in.block, &in.pose, in.af30);
         apply_yaw_input(self, in.yaw_delta);
-        pitch = clamp01(at<float>(self, ch::kPitch) + in.pitch_delta);
+        pitch = clamp01(self->pitch + in.pitch_delta);
     } else {
         if (std::fabs(in.yaw_delta) > kYawDeadZone) {
-            at<float>(self, ch::kYaw) = at<float>(self, ch::kYaw) + in.yaw_delta;
+            self->yaw = self->yaw + in.yaw_delta;
         } else {
-            const float *const to = floats(actor, pa::kAimTarget);  // [S+0x34]
-            const float *const from = floats(actor, pa::kAimFrom);  // [S+0x28]
+            const float *const to = actor->aim_target;
+            const float *const from = actor->aim_from;
             const float dx = to[0] - from[0];
             const float dz = to[2] - from[2];
             if (dx * dx + dz * dz > kTen) {
                 const float rate = dt * kThree;
                 const float heading = atan2f_d(dx, dz);
-                at<float>(self, ch::kYaw) = Angle_LerpWrapped(heading, at<float>(self, ch::kYaw), rate);
+                self->yaw = Angle_LerpWrapped(heading, self->yaw, rate);
             }
         }
-        const float cur = at<float>(self, ch::kPitch);  // [S+0x1c]
-        float lo = blend;                               // [S+0x18]
+        const float cur = self->pitch;
+        float lo = blend;
         if (cur > lo) {
             lo = cur;
         }
@@ -181,58 +170,58 @@ void orbit_view(uint8_t *self, float dt, const Inputs &in, float *mtx)
     if (in.level) {
         pitch = kPitchRest;  // VR: no pitch from input or the camera's own turns
     }
-    at<float>(self, ch::kPitch) = pitch;
+    self->pitch = pitch;
     wrap_yaw(self);
 
     // The character's position (the rotation of its pose is computed but unused).
-    float quat[4];  // [S+0x50]
-    float pose_mtx[16];  // [S+0xe0]
+    float quat[4];
+    float pose_mtx[16];
     D3DXMatrixRotationQuaternion(pose_mtx, D3DXQuaternionNormalize(quat, in.pose.quat));
     pose_mtx[12] = in.pose.pos[0];
     pose_mtx[13] = in.pose.pos[1];
     pose_mtx[14] = in.pose.pos[2];
     pose_mtx[15] = kOne;
-    const float pos[3] = {pose_mtx[12], pose_mtx[13], pose_mtx[14]};  // [S+0x34]
+    const float pos[3] = {pose_mtx[12], pose_mtx[13], pose_mtx[14]};
 
     // The pivot, pushed back in the actor's mode, turned by the yaw; the
     // heading is its direction from the character.
-    float yaw_mtx[16];  // [S+0x160]
-    D3DXMatrixRotationY(yaw_mtx, at<float>(self, ch::kYaw) + kPi);
-    float pivot[3];  // [S+0x40]
-    float look[3];   // [S+0x50]
-    eval_curves(self, at<float>(self, ch::kPitch), pivot, look);
+    float yaw_mtx[16];
+    D3DXMatrixRotationY(yaw_mtx, self->yaw + kPi);
+    float pivot[3];
+    float look[3];
+    eval_curves(self, self->pitch, pivot, look);
     pivot[2] = pivot[2] + DAT_0198cac4::get() * blend;
-    float offset[3];  // [S+0x50]
+    float offset[3];
     D3DXVec3TransformNormal(offset, pivot, yaw_mtx);
-    float cam[3];  // [S+0x28]
+    float cam[3];
     cam[1] = pos[1] + offset[1];
     cam[0] = offset[0] + pos[0];
     cam[2] = pos[2] + offset[2];
-    const float heading = atan2f_d(cam[0] - pos[0], cam[2] - pos[2]);  // [S+0x24]
+    const float heading = atan2f_d(cam[0] - pos[0], cam[2] - pos[2]);
 
     // The view pitch, in the actor's mode blended toward the aim target.
-    float view_pitch = curve_view_pitch(pivot, look);  // [S+0x18]
+    float view_pitch = curve_view_pitch(pivot, look);
     if (in.level) {
         view_pitch = 0.0f;  // VR: a level camera; the HMD adds the head's pitch
     } else if (in.actor_mode) {
-        const float *const to = floats(actor, pa::kAimTarget);  // [S+0x34]
+        const float *const to = actor->aim_target;
         const float *const up = g_Vec3_UnitY::data();
-        const float dx = to[0] - cam[0];  // [S+0x50]
-        const float dz = to[2] - cam[2];  // [S+0x58]
+        const float dx = to[0] - cam[0];
+        const float dz = to[2] - cam[2];
         long double t = ((long double)to[1] - (long double)cam[1]) * (long double)up[1];
         t = t + (long double)dz * (long double)up[2];
         t = t + (long double)dx * (long double)up[0];
-        const float rise = (float)t;  // [S+0x1c]
+        const float rise = (float)t;
         const long double run = Float_Sqrt(dx * dx + dz * dz);
         const float w = clamp01(blend * kFifty);
-        const float aim_pitch = (float)fpatan(rise, run);  // [S+0x1c]
+        const float aim_pitch = (float)fpatan(rise, run);
         view_pitch = (aim_pitch - view_pitch) * w + view_pitch;
     }
     view_rotation(mtx, view_pitch, heading);
 
     // The decaying offset.
     const float k = clamp01(dt * DAT_00dfcb60::get());
-    float *const off = floats(self, ch::kOffsetSmooth);
+    float *const off = self->offset_smooth;
     const float d0 = (kNegZero - off[0]) * k;
     const float o1 = (kNegZero - off[1]) * k + off[1];
     const float o2 = (kNegZero - off[2]) * k + off[2];
@@ -247,12 +236,9 @@ void orbit_view(uint8_t *self, float dt, const Inputs &in, float *mtx)
     step_actor_timer(self, actor, dt);
 
     // The height, smoothed.
-    uint8_t *const smoother = self + ch::kHeightSmooth;
-    at<float>(smoother, 0) = 0.0f;
-    at<float>(smoother, 4) = 0.0f;
-    at<float>(smoother, 8) = 0.0f;
-    FUN_0070d5c0(smoother, cam[1], dt);
-    mtx[13] = at<float>(smoother, 0x10);
+    self->height.state[0] = self->height.state[1] = self->height.state[2] = 0.0f;
+    FUN_0070d5c0(&self->height, cam[1], dt);
+    mtx[13] = self->height.value;
     mtx[14] = cam[2];
     mtx[12] = cam[0];
     mtx[15] = kOne;
@@ -266,23 +252,23 @@ void orbit_view(uint8_t *self, float dt, const Inputs &in, float *mtx)
 // view without the head moving), and the camera's own turns (the realignment
 // and the actor mode's turn toward its aim target: the view never rotates
 // without the player's input). The obstruction pass is off (see the caller).
-void first_person_view(uint8_t *self, float dt, const Inputs &in, float *mtx)
+void first_person_view(CamHuman *self, float dt, const Inputs &in, float *mtx)
 {
     apply_yaw_input(self, in.yaw_delta);
-    at<float>(self, ch::kPitch) = in.level ? kPitchRest : clamp01(at<float>(self, ch::kPitch) + in.pitch_delta);
+    self->pitch = in.level ? kPitchRest : clamp01(self->pitch + in.pitch_delta);
     wrap_yaw(self);
 
     // Orientation from the camera's own tuning: the pitch range of its curves
     // (without the actor mode's push), and the heading the orbit is measured
     // in, without the pivot's sideways (shoulder) offset.
     float pivot[3], look[3];
-    eval_curves(self, at<float>(self, ch::kPitch), pivot, look);
+    eval_curves(self, self->pitch, pivot, look);
     float yaw_mtx[16];
-    D3DXMatrixRotationY(yaw_mtx, at<float>(self, ch::kYaw) + kPi);
+    D3DXMatrixRotationY(yaw_mtx, self->yaw + kPi);
     const float behind[3] = {0.0f, 0.0f, pivot[2]};
     float dir[3];
     D3DXVec3TransformNormal(dir, behind, yaw_mtx);
-    const float heading = (dir[0] != 0.0f || dir[2] != 0.0f) ? atan2f_d(dir[0], dir[2]) : at<float>(self, ch::kYaw);
+    const float heading = (dir[0] != 0.0f || dir[2] != 0.0f) ? atan2f_d(dir[0], dir[2]) : self->yaw;
     view_rotation(mtx, in.level ? 0.0f : curve_view_pitch(pivot, look), heading);
 
     step_actor_timer(self, in.actor, dt);
@@ -298,39 +284,39 @@ void first_person_view(uint8_t *self, float dt, const Inputs &in, float *mtx)
 
 } // namespace
 
-void CamHuman_Update(uint8_t *self, float dt)
+void CamHuman_Update(CamHuman *self, float dt)
 {
     Inputs in;
-    if (!PoseStore_GetPoseByHandle(at<uint32_t>(self, ch::kTargetHandle), &in.pose)) {
+    if (!PoseStore_GetPoseByHandle(self->cam.target_handle, &in.pose)) {
         return;
     }
-    skeleton_dump::observe_target(at<uint32_t>(self, ch::kTargetHandle));  // debug tap (off by default)
+    skeleton_dump::observe_target(self->cam.target_handle);  // debug tap (off by default)
 
     in.actor = nullptr;
-    if (uint8_t **rec = ComponentStore_Find(reinterpret_cast<void *>(g_CompType_PhysicsActor),
-                                            at<uint32_t>(self, ch::kTargetHandle))) {
-        uint8_t *const a = *rec;
+    if (PhysicsActor **rec = ComponentStore_Find(reinterpret_cast<void *>(g_CompType_PhysicsActor),
+                                            self->cam.target_handle)) {
+        PhysicsActor *const a = *rec;
         if (a != nullptr && PhysicsActor_GetKind(a) == 1) {
             in.actor = a;
         }
     }
-    full_body::on_camera_target(at<uint32_t>(self, ch::kTargetHandle), in.actor != nullptr);  // VR: the body's writer
-    in.actor_mode = in.actor != nullptr && at<uint8_t>(in.actor, pa::kAimMode) != 0;
-    const uint32_t state4 = in.actor != nullptr && at<uint32_t>(in.actor, pa::kState) == 4;  // [S+0x20] (byte)
+    full_body::on_camera_target(self->cam.target_handle, in.actor != nullptr);  // VR: the body's writer
+    in.actor_mode = in.actor != nullptr && in.actor->aim_mode != 0;
+    const uint32_t state4 = in.actor != nullptr && in.actor->state == 4;
 
     // Aim mode just turned on: the mode time restarts.
-    const uint8_t aim = at<uint8_t>(self, ch::kAimMode);
+    const uint8_t aim = self->aim_mode;
     const float mode_time =
-        (at<uint8_t>(self, ch::kAimModePrev) != aim && aim != 0) ? 0.0f : at<float>(self, ch::kModeTime) + dt;
-    at<float>(self, ch::kModeTime) = mode_time;
+        (self->aim_mode_prev != aim && aim != 0) ? 0.0f : self->mode_time + dt;
+    self->mode_time = mode_time;
 
     in.c7b0 = FUN_0071c7b0(self, &in.pose);
-    float block[12];                                  // [S+0x50]
+    float block[12];
     const float *const target = FUN_0071c1d0(self, block, state4);
     in.block = block;
-    float smoothed[12];                               // [S+0x120]
-    const float *const blended = FUN_0071c360(target, floats(self, ch::kOffsetBlend), smoothed, dt);
-    std::memcpy(self + ch::kOffsetBlend, blended, sizeof(smoothed));
+    float smoothed[12];
+    const float *const blended = FUN_0071c360(target, self->blend_block, smoothed, dt);
+    std::memcpy(self->blend_block, blended, sizeof(self->blend_block));
     FUN_0071bf70(self);
     in.af30 = FUN_0071af30(self, dt);
 
@@ -338,59 +324,58 @@ void CamHuman_Update(uint8_t *self, float dt)
     CamHuman_ComputeLookDeltas(self, dt, in.c7b0, &in.pose, &in.yaw_delta, &in.pitch_delta);
 
     if (in.actor_mode) {
-        at<float>(self, ch::kActorModeTime) = at<float>(self, ch::kActorModeTime) + dt;
+        self->actor_mode_time = self->actor_mode_time + dt;
     } else {
-        at<float>(self, ch::kActorModeTime) = 0.0f;
+        self->actor_mode_time = 0.0f;
     }
-    in.blend = clamp01(at<float>(self, ch::kActorModeTime) * kOneThird);
+    in.blend = clamp01(self->actor_mode_time * kOneThird);
     in.level = render_size::hmd_in_use();
 
     // The view: the stock orbit, or (VR) first person. Like CamCar_Update's
     // in-car view, first person turns the obstruction pass off (Cam_Update
     // slot 15, the pull-in and near-plane clearance); CamHuman's constructor
     // sets it on and nothing else writes it, so the orbit leaves it alone.
-    float mtx[16];  // [S+0xa0]: the camera matrix (rows = axes, translation +0x30)
+    float mtx[16];  // the camera matrix (rows = axes, translation +0x30)
     // VR: body_preview=orbit keeps the orbit while the body is posed from the trackers.
-    const float near_before = at<float>(self, ch::kNear);  // TEMPORARY near-plane probe
     if (first_person::enabled() && !full_body::preview()) {
-        at<uint8_t>(self, ch::kObstruction) = 0;
-        at<float>(self, ch::kNear) = first_person::kNearPlane;  // the own body must not be clipped
+        self->cam.obstruction = 0;
+        self->cam.settings.lens.near_z = first_person::kNearPlane;  // the own body must not be clipped
+        first_person::on_view_camera(self);  // CamSlot_ComposeSettings: this near wins over the slot's layer
         first_person_view(self, dt, in, mtx);
     } else {
         orbit_view(self, dt, in, mtx);
         full_body::on_view(in.pose, mtx, false);  // VR: the facing base for the orbit preview
     }
 
-    if (at<uint8_t>(self, ch::kStickUsed) == 0) {
-        const float sy = at<float>(self, ch::kLookStick + 4);
-        const float sx = at<float>(self, ch::kLookStick);
+    if (self->stick_used == 0) {
+        const float sy = self->look_stick[1];
+        const float sx = self->look_stick[0];
         if (sy * sy > kStickThreshold || sx * sx > kStickThreshold) {
-            at<uint8_t>(self, ch::kStickUsed) = 1;
+            self->stick_used = 1;
         }
     }
 
     // The working pose (Pose_Copy: the serial becomes max(old, 1) + 1).
-    Pose working;  // [S+0x50]
+    Pose working;
     working.pos[0] = mtx[12];
     working.pos[1] = mtx[13];
     working.pos[2] = mtx[14];
     working.serial = 1;
     FUN_00823400(mtx, working.quat);
-    std::memcpy(self + ch::kWorkingPos, working.pos, sizeof(working.pos));
-    std::memcpy(self + ch::kWorkingQuat, working.quat, sizeof(working.quat));
-    const uint32_t serial = at<uint32_t>(self, ch::kWorkingSerial);
-    at<uint32_t>(self, ch::kWorkingSerial) = (serial > working.serial ? serial : working.serial) + 1;
+    std::memcpy(self->cam.working.pos, working.pos, sizeof(working.pos));
+    std::memcpy(self->cam.working.quat, working.quat, sizeof(working.quat));
+    const uint32_t serial = self->cam.working.serial;
+    self->cam.working.serial = (serial > working.serial ? serial : working.serial) + 1;
 
-    const float scale = at<uint8_t>(self, ch::kAimMode) ? kQuarter : kOne;
-    at<float>(self, ch::kPairOut) = at<float>(self, ch::kPair) * scale;
-    at<float>(self, ch::kPairOut + 4) = at<float>(self, ch::kPair + 4) * scale;
-    Cam_Update(self, dt);
-    first_person::note_near(self, near_before, at<float>(self, ch::kNear));  // TEMPORARY near-plane probe
+    const float scale = self->aim_mode ? kQuarter : kOne;
+    self->cam.lens_scale_out[0] = self->blend_block[10] * scale;
+    self->cam.lens_scale_out[1] = self->blend_block[11] * scale;
+    Cam_Update(&self->cam, dt);
 
-    at<uint8_t>(self, ch::kAimModePrev) = at<uint8_t>(self, ch::kAimMode);
-    at<uint8_t>(self, ch::kAimFlag) = 0;
-    at<uint8_t>(self, ch::kFlag99c) = 0;
-    at<float>(self, ch::kLastAf30) = in.af30;
+    self->aim_mode_prev = self->aim_mode;
+    self->aim_flag = 0;
+    self->flag99c = 0;
+    self->last_af30 = in.af30;
 }
 
 } // namespace mc2vr::reimpl

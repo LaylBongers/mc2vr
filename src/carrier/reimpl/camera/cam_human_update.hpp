@@ -39,10 +39,10 @@
 // precision control exactly as the original's x87 code does.
 #pragma once
 
-#include <cstdint>
+#include "game/camera.hpp"
 
 namespace mc2vr::reimpl {
 
-void CamHuman_Update(uint8_t *self, float dt);
+void CamHuman_Update(game::CamHuman *self, float dt);
 
 } // namespace mc2vr::reimpl

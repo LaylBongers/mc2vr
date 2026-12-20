@@ -200,7 +200,11 @@ struct HmdSnapshot {
 HmdSnapshot g_hmd;
 
 ULONGLONG g_hmd_ms = 0;  // last frame with sane views
-float g_world_scale = 1.0f;  // game world units per metre (VERIFIED: metres — gravity 9.81, docs/reverse_engineering/world_units.md)
+// The player's tracked space scaled to the character (first person,
+// full_body.cpp): 1 = real scale. The game's units are metres
+// (docs/reverse_engineering/world_units.md), so this is the whole world
+// scale. Set on the update thread, read by the render.
+std::atomic<float> g_playspace_scale{1.0f};
 
 // E2 probe input: the RAW (pre-rewrite) game camera from the latest
 // produced main-pass view record (see get_game_camera in the header).
@@ -413,8 +417,8 @@ void produce(EyeEntry &e)
         measure_pose_age(u_rot, smp);
         note_pitch(game);
         const vp_camera::EyePose delta = eye_delta(u_rot, u_pos, g_hmd.eye[eye]);
-        cam = vp_camera::apply_eye(game, delta, g_world_scale);
-        eye_off = vp_camera::eye_offset(game, delta, g_world_scale);
+        cam = vp_camera::apply_eye(game, delta, world_scale());
+        eye_off = vp_camera::eye_offset(game, delta, world_scale());
     }
     // The record's view block: VP rows 0..3 and camPos (+0x40, w = 1); the
     // count-6 extra row (+0x50, a world-fixed plane) is left alone.
@@ -814,7 +818,7 @@ const float *on_record_vs_constant(uint32_t start_register, const float *data, u
         return data;
     } else {
         const vp_camera::EyePose delta = eye_delta(e.rot, e.pos, g_hmd.eye[g_pass_eye > 0 ? 1 : 0]);
-        vp_camera::Camera cam = vp_camera::apply_eye(e.cam, delta, g_world_scale);
+        vp_camera::Camera cam = vp_camera::apply_eye(e.cam, delta, world_scale());
         cam.C = {0.0f, 0.0f, 0.0f};  // rotation and projection only: the sky is at infinity
         vp_camera::rebuild(cam, out);
         g_sky_up_eye++;
@@ -1012,21 +1016,18 @@ void report_window()
     g_rows_rewritten = 0;
 }
 
-void set_view_world_scale(float units_per_metre)
-{
-    if (units_per_metre > 0.0f && units_per_metre <= 1000.0f) {
-        g_world_scale = units_per_metre;
-        MC2VR_LOG("view: world scale = %g game units per metre", (double)units_per_metre);
-    } else {
-        MC2VR_LOG("view: view_world_scale=%g out of range (0,1000], keeping %g",
-                  (double)units_per_metre, (double)g_world_scale);
-    }
-}
-
 float world_scale()
 {
-    return g_world_scale;
+    return g_playspace_scale.load(std::memory_order_relaxed);
 }
+
+void set_playspace_scale(float scale)
+{
+    g_playspace_scale.store(scale, std::memory_order_relaxed);
+    MC2VR_LOG("view: playspace scale = %.3f (tracked positions and eye separation)", (double)scale);
+}
+
+float playspace_scale() { return g_playspace_scale.load(std::memory_order_relaxed); }
 
 uint32_t current_pose_id()
 {

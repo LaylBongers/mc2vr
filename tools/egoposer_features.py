@@ -27,13 +27,9 @@ HEAD_HELD, LEFT_HELD, RIGHT_HELD, LEFT_REST, RIGHT_REST, WINDOW_PADDED = 1, 2, 4
 W = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)
 # View axes -> SMPL head axes (x left, y up, z forward).
 HEAD_AXES = np.diag([-1.0, 1.0, -1.0])
-# Grip axes -> SMPL wrist axes, first guess (OPEN: calibrate; docs/egoposer.md).
-C_GRIP = [np.array([[0, -1, 0], [-1, 0, 0], [0, 0, -1]], float),
-          np.array([[0, 1, 0], [1, 0, 0], [0, 0, -1]], float)]
-# Wrist joint from the grip centre, in the wrist frame, template metres:
-# 8 cm back along the forearm (left x = wrist->fingers, right x = fingers->wrist).
-# OPEN: calibrate.
-O_HAND = [np.array([-0.08, 0.0, 0.0]), np.array([0.08, 0.0, 0.0])]
+# The grip -> wrist mapping (rotation C, offset O per hand) is derived from the
+# SMPL-H template by tools/egoposer_export.py (bake_grip) and baked into
+# rest_joints.bin: Rest.grip_rot / Rest.grip_off (docs/egoposer.md).
 # A hand never seen valid yet: this far from the head (STAGE metres, in the
 # head's yaw frame: x right, y up, -z forward), grip axes = the head's yaw.
 REST_HAND = [np.array([-0.2, -0.6, -0.1]), np.array([0.2, -0.6, -0.1])]
@@ -111,7 +107,7 @@ def sixd(R):
 class Rest:
     """data/egoposer/rest_joints.bin, as the server reads it."""
 
-    def __init__(self, parent, joint, eye_mid, sole_y):
+    def __init__(self, parent, joint, eye_mid, sole_y, grip_rot, grip_off):
         self.parent = np.asarray(parent, int)
         self.joint = np.asarray(joint, float)
         self.eye_mid = np.asarray(eye_mid, float)
@@ -119,6 +115,10 @@ class Rest:
         self.eye_height = self.eye_mid[1] - self.sole_y
         self.head_height = self.joint[15, 1] - self.sole_y
         self.o_head = self.joint[15] - self.eye_mid  # eyes -> joint 15, head frame
+        # Per hand (left, right): R_wrist = R_grip C, and the wrist joint at
+        # p_grip + R_wrist O (O in the wrist frame, template metres).
+        self.grip_rot = np.asarray(grip_rot, float).reshape(2, 3, 3)
+        self.grip_off = np.asarray(grip_off, float).reshape(2, 3)
 
 
 def scale_for(rest, player_eye_height):
@@ -190,10 +190,10 @@ class Builder:
 
         def conv(e):
             (pe, re), (pl, rl), (pr, rr) = e['poses']
-            ra = [W @ re @ HEAD_AXES, W @ rl @ C_GRIP[0], W @ rr @ C_GRIP[1]]
+            ra = [W @ re @ HEAD_AXES, W @ rl @ rest.grip_rot[0], W @ rr @ rest.grip_rot[1]]
             pa = [s * (W @ pe) + ra[0] @ rest.o_head,
-                  s * (W @ pl) + ra[1] @ O_HAND[0],
-                  s * (W @ pr) + ra[2] @ O_HAND[1]]
+                  s * (W @ pl) + ra[1] @ rest.grip_off[0],
+                  s * (W @ pr) + ra[2] @ rest.grip_off[1]]
             return ra, pa
 
         cache = {}

@@ -26,14 +26,55 @@ OpenXR: +X right, +Y up, −Z forward. Model: x right, y forward, z up.
 
 - `W = [[1,0,0],[0,0,-1],[0,1,0]]`, and `p_A = W·p_X`.
 - Head: SMPL head axes in view terms are x = left = −X_view, y = up, z = forward = −Z_view. So `R_A_head = W · R_X_view · diag(-1,1,-1)`. Check: an identity view gives head columns (−x, +z, +y) = (left, up, forward). ✓
-- Wrists (SMPL joints 20 and 21). The anatomical axes at rest (T-pose, palms down):
-  - Left: x = wrist→fingers, y = back of hand, z = thumb.
-  - Right: x = fingers→wrist, y = back of hand, z = thumb.
-- From the OpenXR grip pose (+X right for both hands, −Z along the handle from little finger to thumb, +Y = Z×X), a first guess is `R_A = W · R_X_grip · C`, with C given as rows:
-  - Left: `C_L = [[0,-1,0],[-1,0,0],[0,0,-1]]`
-  - Right: `C_R = [[0,1,0],[1,0,0],[0,0,-1]]`
-  - Both have det +1. **OPEN:** verify visually, and expect a calibrated tilt, because the handle isn't perpendicular to the forearm.
-- **Position offsets (OPEN).** The model's "head" is SMPL joint 15 (roughly mid-head or skull base, not the eyes). Its "hands" are the wrist joints 20 and 21, not the grip centre. Ours: `p_head15 = p_eyes + R_A_head·o_head` and `p_wrist = p_grip + R_A_grip·o_hand`. `o_head` is baked from the SMPL-H male template (J15 minus the midpoint of eye vertices 2800/6260): (−0.002, −0.091, −0.065) in the head frame. `o_hand` is estimated as 8 cm back along the forearm (OPEN: calibrate).
+- Wrists (SMPL joints 20 and 21): `R_A = W · R_X_grip · C` and `p_wrist = p_grip + R_A·O`, per hand; see Grip → wrist below.
+- **Head position offset.** The model's "head" is SMPL joint 15 (roughly mid-head or skull base, not the eyes): `p_head15 = p_eyes + R_A_head·o_head`, `o_head` baked from the SMPL-H male template (J15 minus the midpoint of eye vertices 2800/6260): (−0.002, −0.091, −0.065) in the head frame.
+
+### Grip → wrist (ours, derived 2026-12-20)
+
+**The grip pose** (OpenXR 1.1 specification, "Standard pose identifiers", <https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#semantic-paths-standard-pose-identifiers>, quoted):
+
+> The grip position: For tracked hands: The user's palm centroid when closing the fist, at the surface of the palm. For handheld motion controllers: A fixed position within the controller that generally lines up with the palm centroid when held by a hand in a neutral position. This position should be adjusted left or right to center the position within the controller's grip.
+> The grip orientation's +X axis: When you completely open your hand to form a flat 5-finger pose, the ray that is normal to the user's palm (away from the palm in the left hand, into the palm in the right hand).
+> The grip orientation's -Z axis: When you close your hand partially (as if holding the controller), the ray that goes through the center of the tube formed by your non-thumb fingers, in the direction of little finger to thumb.
+> The grip orientation's +Y axis: orthogonal to +Z and +X using the right-hand rule.
+
+So the grip is a frame on the hand, not on the controller. With a natural hold both hands' +X point to the user's right, and +Y points from the knuckles toward the wrist.
+
+**The SMPL wrist frame.** At the template's rest (T-pose, palms down) joints 20/21 have the canonical axes (+x body left, +y up, +z forward). Left fingers point +x, right fingers −x, thumbs +z.
+
+**Derivation** (`tools/egoposer_export.py` `bake_grip`, from the template's mesh and its 52-joint regressor, betas 0), per hand:
+
+- Palm normal: normal to the plane of the wrist → middle-finger base (joints 25/40) line and the knuckle line (pinky base 28/43 → index base 22/37), on the side facing down. Grip +X is that normal for the left hand and its negative for the right.
+- Tube axis: the fingers flex about their base joints, which lie along the knuckle line, so the tube the closed fingers form runs along it. Grip −Z is pinky base → index base, made orthogonal to +X. It is 13.5–13.9° off the perpendicular to the finger direction: the knuckle line is oblique, so the handle crosses the palm at about 104° to the fingers (power-grip literature puts a held handle at about 100–110° to the forearm).
+- Grip origin: the palm centroid at the palm's surface, the area centroid of the faces skinned to the wrist joint (the palm without the fingers, 60–63 cm²) whose normals face the palm side.
+- `C` has the grip's X, Y, Z (in the wrist frame) as its rows, so that `R_wrist = R_grip · C`. `O` is the wrist joint minus the palm centroid, in the wrist frame (template metres; the feature builder adds it after scaling, like `o_head`).
+
+| hand | C (rows) | O (m) |
+|---|---|---|
+| left | (−0.068, −0.995, 0.075) / (−0.963, 0.085, 0.257) / (−0.262, −0.055, −0.964) | (−0.057, 0.025, 0.005) |
+| right | (−0.044, 0.996, −0.078) / (0.972, 0.061, 0.225) / (0.229, −0.066, −0.971) | (0.056, 0.023, 0.002) |
+
+`C` and `O` are baked into `rest_joints.bin` (v2) with the joints. The server's feature builder and its Python twin read them there, and the carrier takes them from the server's `RestSkeleton` ([poser_server.md](poser_server.md#shared-memory-srccommonposer_shmhpp)), so there is one source.
+
+The first guess it replaced (until 2026-12-20) took the axis definitions alone: the tube exactly perpendicular to the fingers (C_L rows (0,−1,0)/(−1,0,0)/(0,0,−1), C_R (0,1,0)/(1,0,0)/(0,0,−1)), and O = 8 cm straight back along the forearm, with no palm-to-wrist depth.
+
+**Validation** (`tools/egoposer_grip_check.py --before`). It takes known template postures (arms hanging, forward with thumbs up, raised in front, out to the sides, and forward while looking down), at player eye heights of 1.683 m and 1.50 m. Each is converted to the controllers that body holds (the inverse of the mapping) and the HMD, as 120 samples with sway, then run through the feature builder and the network.
+
+- The derived mapping reproduces the exact-input baseline (EgoPoser fed the wrist joints themselves) to 0.00 mm. The conversion chain adds no error.
+- EgoPoser's own wrist error on those exact inputs is 1.9–6.4 cm, and 8.4–9.4 cm on the right wrist with arms forward while looking down. It is over 5 cm in the forward, raised and look-down postures, for one wrist or both.
+- The same controllers through the first guess (eye height 1.683 m), wrist error L / R in cm, derived → first guess:
+
+| posture | derived | first guess |
+|---|---|---|
+| hanging | 2.6 / 2.1 | 4.9 / 4.8 |
+| forward | 3.7 / 6.0 | 3.2 / 12.2 |
+| raised | 5.1 / 6.4 | 7.5 / 9.7 |
+| to the sides | 3.8 / 3.9 | 7.5 / 7.6 |
+| forward, looking down | 5.1 / 9.4 | 9.0 / 16.2 |
+
+- This checks the pipeline from end to end, given the derivation: the "true" controllers are the spec's definition applied to the template hand. It cannot check how a runtime places the grip on a physical controller.
+- Natural holds have the grip −Z pointing forward with the arms hanging (+6°), and up (+75°) with the arms straight forward and the wrist neutral. Grips pointing down with the arms hanging, or level with the arms forward, mean a wrist bent 75–80°, and the network moves those wrists by 15–20 cm under either mapping.
+- Live, the poser server logs EgoPoser's wrists against the fed ones every 10 s ([poser_server.md](poser_server.md#logs)).
 
 ## Per-frame raw features (54), built by `prepare_data.py`
 
@@ -128,6 +169,7 @@ What has to be synthesised is all 54 raw features: head and both wrists, each wi
 
 ## OPEN
 
-- The `o_hand` offset and verification of the grip → wrist C matrices (`o_head` and the template heights are baked).
+- Grip → wrist on real controllers: whether the runtime's grip pose matches the spec's hand-based definition (the live wrist-vs-fed line shows it). `o_head`, the template heights and `C`/`O` are baked.
 - Scaling player positions to the template: implemented uniformly, velocities included, from a conf eye height; a calibration step is open.
 - Yaw robustness. The inputs aren't heading-normalised, and the training data isn't rotation-augmented (`dataset_amass.py`). STAGE yaw is arbitrary but AMASS headings vary, so this is probably fine. A heading canonicalisation wrapper is possible if not.
+- Absolute foot height: even on exact inputs EgoPoser's feet stand 3–9 cm above its floor (most when looking down); the carrier plants the feet itself ([full_body.md](full_body.md#foot-planting)).

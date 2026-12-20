@@ -18,11 +18,11 @@ void RenderShell_EndSubView(uint32_t phase, uint32_t view)
     }
 
     // ---- 1. post chain + composite 0x62ee2d-0x62ee5e ----
-    uint8_t *const shell = g_RenderShellPtrB::get();
-    if (shell[view * kRenderShellViewStride + kRenderShellViewPostFlag] != 0) {
-        uint8_t *const cam = g_GlobalCamCtx::get();
-        if (cam[0x108] != 0) {
-            uint8_t *const input = *reinterpret_cast<uint8_t **>(cam + 0x104);
+    RenderShell *const shell = render_shell_b();
+    if (shell->views[view].ctx.postChain != 0) {
+        GlobalCamCtx *const cam = g_GlobalCamCtx::get();
+        if (cam->postEnabled != 0) {
+            SkyParams *const input = cam->sky;
             if (input != nullptr) {
                 PostFx_ChainAndComposite(shell, input);
             }
@@ -42,7 +42,7 @@ void RenderShell_EndSubView(uint32_t phase, uint32_t view)
 
     // ---- 3-6. the HUD and the GUI 0x62ee83-0x62eeb9 ----
     hud::begin_hud();
-    LtiRenderer_Slot14(g_RenderShellPtrB::get());
+    LtiRenderer_Slot14(render_shell_b());
     if (hud_on) {
         if (void *const ctx = context()) {
             Hud_DrawOffscreenIndicators(ctx, view);

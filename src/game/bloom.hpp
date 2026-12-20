@@ -2,52 +2,74 @@
 // PgLtiBloom_EmitPasses (0x0074fae0, bloom vtable 0x00bd4a14 slot 1) reads.
 // Note: docs/motion_blur.md; Ghidra plate of PgLtiBloom_EmitPasses.
 //
-// The object is opaque here: offsets from its base. "Material" fields are the
-// per-pass material blocks RenderShell_EmitScreenQuad draws with.
+// "Material" fields are the per-pass materials RenderShell_EmitScreenQuad
+// draws with.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "game/dx9.hpp"
 #include "game/function.hpp"
 #include "game/global.hpp"
+#include "game/pg_primitive.hpp"
 
 namespace mc2vr::game {
 
-// ---- PgLtiBloom fields ---------------------------------------------------------------
-constexpr uintptr_t kBloomRadius = 0x04;           // float: the blur radius of downsample levels 0 and 1 (x0.4, x0.8)
-constexpr uintptr_t kBloomImageParams = 0x08;      // float[2] -> composite imageParams.xy
-constexpr uintptr_t kBloomAdaptRate = 0x10;        // float[2] -> adaptation constant .yz (and pow(.y, .z * dt))
-constexpr uintptr_t kBloomAdaptParams = 0x18;      // float[4] -> the adaptation pass's second constant
-constexpr uintptr_t kBloomFilterParams = 0x28;     // float[3] -> composite filterParams.xyz
-constexpr uintptr_t kBloomMotionBlurScale = 0x34;  // float -> composite MotionBlurVelocityScale.x
-constexpr uintptr_t kBloomDownsampleMat = 0x460;   // + level * kBloomMatStride (4 levels)
-constexpr uintptr_t kBloomBlurAMat = 0xaa0;        // + level * kBloomMatStride: a blur pair's first pass
-constexpr uintptr_t kBloomBlurBMat = 0x10e0;       // + level * kBloomMatStride: its second pass
-constexpr uintptr_t kBloomLum64Mat = 0x1720;
-constexpr uintptr_t kBloomLumMat = 0x18b0;         // + k * kBloomMatStride: the 16x16 and 4x4 steps
-constexpr uintptr_t kBloomLum1Mat = 0x1bd0;
-constexpr uintptr_t kBloomAdaptMat = 0x1d60;
-constexpr uintptr_t kBloomCompositeMat = 0x1ef0;
-constexpr uintptr_t kBloomCombinerMat = 0x2080;    // the half-size pass: the bloom combiner (inferred, docs/bloom.md)
-constexpr uintptr_t kBloomMatStride = 400;
-// Film grain transform, in the composite material (written per frame).
-constexpr uintptr_t kBloomGrainOffset = 0x1f58;    // float[2] random offset
-constexpr uintptr_t kBloomGrainScale = 0x1f60;     // float[2]
-constexpr uintptr_t kBloomGrainAngle = 0x1f68;     // float, radians
-constexpr uintptr_t kBloomGrainRow0 = 0x1f70;      // float[4] (.z untouched)
-constexpr uintptr_t kBloomGrainRow1 = 0x1f80;      // float[4] (.z untouched)
-// Surfaces (IDirect3DSurface9 *).
-constexpr uintptr_t kBloomDownsampleRT = 0x22a0;   // [4]
-constexpr uintptr_t kBloomBlurRT = 0x22b0;         // [4] the blur pairs' temporaries
-constexpr uintptr_t kBloomAdaptRT = 0x22c4;        // the adaptation draw's target: the persistent adapted value
-                                                   // ("_pPrevAdaptiveLuminanceSurface", texture PrevAdaptiveLumTex)
-constexpr uintptr_t kBloomCombinerRT = 0x22c8;     // its target, the composite's blurMap
-constexpr uintptr_t kBloomLum64RT = 0x22d4;
-constexpr uintptr_t kBloomLumRT = 0x22d8;          // [2] 16x16, 4x4
-constexpr uintptr_t kBloomLum1RT = 0x22e0;
-constexpr uintptr_t kBloomAdaptPrevRT = 0x22e4;    // op 22's copy of it before the step ("AdaptiveLuminance"): the
-                                                   // adaptation's previousLuminanceMap and the composite's luminanceMap
+// ---- the PgLtiBloom object (partial) ----------------------------------------------------
+// The composite material's film grain transform is written per frame: an
+// offset (r068), scale (r070) and angle (r078) and the two rows built from
+// them (vsConsts; .z untouched).
+struct PgLtiBloom {
+    uint8_t x0000[4];
+    float radius;                     // +0x04: the blur radius of downsample levels 0 and 1 (x0.4, x0.8)
+    float imageParams[2];             // +0x08 -> composite imageParams.xy
+    float adaptRate[2];               // +0x10 -> adaptation constant .yz (and pow(.y, .z * dt))
+    float adaptParams[4];             // +0x18 -> the adaptation pass's second constant
+    float filterParams[3];            // +0x28 -> composite filterParams.xyz
+    float motionBlurScale;            // +0x34 -> composite MotionBlurVelocityScale.x
+    uint8_t x0038[0x460 - 0x38];
+    PgMaterial downsampleMat[4];      // +0x0460: per level
+    PgMaterial blurAMat[4];           // +0x0aa0: per level, a blur pair's first pass
+    PgMaterial blurBMat[4];           // +0x10e0: per level, its second pass
+    PgMaterial lum64Mat;              // +0x1720
+    PgMaterial lumMat[2];             // +0x18b0: the 16x16 and 4x4 steps
+    PgMaterial lum1Mat;               // +0x1bd0
+    PgMaterial adaptMat;              // +0x1d60
+    PgMaterial compositeMat;          // +0x1ef0
+    PgMaterial combinerMat;           // +0x2080: the half-size pass, the bloom combiner (inferred, docs/bloom.md)
+    uint8_t x2210[0x22a0 - 0x2210];
+    IDirect3DSurface9 *downsampleRT[4];  // +0x22a0
+    IDirect3DSurface9 *blurRT[4];     // +0x22b0: the blur pairs' temporaries
+    uint8_t x22c0[4];
+    IDirect3DSurface9 *adaptRT;       // +0x22c4: the adaptation draw's target: the persistent adapted value
+                                      // ("_pPrevAdaptiveLuminanceSurface", texture PrevAdaptiveLumTex)
+    IDirect3DSurface9 *combinerRT;    // +0x22c8: its target, the composite's blurMap
+    uint8_t x22cc[0x22d4 - 0x22cc];
+    IDirect3DSurface9 *lum64RT;       // +0x22d4
+    IDirect3DSurface9 *lumRT[2];      // +0x22d8: 16x16, 4x4
+    IDirect3DSurface9 *lum1RT;        // +0x22e0
+    IDirect3DSurface9 *adaptPrevRT;   // +0x22e4: op 22's copy of it before the step ("AdaptiveLuminance"): the
+                                      // adaptation's previousLuminanceMap and the composite's luminanceMap
+};
+static_assert(offsetof(PgLtiBloom, radius) == 0x04 && offsetof(PgLtiBloom, imageParams) == 0x08 &&
+              offsetof(PgLtiBloom, adaptRate) == 0x10 && offsetof(PgLtiBloom, adaptParams) == 0x18 &&
+              offsetof(PgLtiBloom, filterParams) == 0x28 && offsetof(PgLtiBloom, motionBlurScale) == 0x34);
+static_assert(offsetof(PgLtiBloom, downsampleMat) == 0x460 && offsetof(PgLtiBloom, blurAMat) == 0xaa0 &&
+              offsetof(PgLtiBloom, blurBMat) == 0x10e0 && offsetof(PgLtiBloom, lum64Mat) == 0x1720 &&
+              offsetof(PgLtiBloom, lumMat) == 0x18b0 && offsetof(PgLtiBloom, lum1Mat) == 0x1bd0 &&
+              offsetof(PgLtiBloom, adaptMat) == 0x1d60 && offsetof(PgLtiBloom, compositeMat) == 0x1ef0 &&
+              offsetof(PgLtiBloom, combinerMat) == 0x2080);
+static_assert(offsetof(PgLtiBloom, downsampleRT) == 0x22a0 && offsetof(PgLtiBloom, blurRT) == 0x22b0 &&
+              offsetof(PgLtiBloom, adaptRT) == 0x22c4 && offsetof(PgLtiBloom, combinerRT) == 0x22c8 &&
+              offsetof(PgLtiBloom, lum64RT) == 0x22d4 && offsetof(PgLtiBloom, lumRT) == 0x22d8 &&
+              offsetof(PgLtiBloom, lum1RT) == 0x22e0 && offsetof(PgLtiBloom, adaptPrevRT) == 0x22e4);
+// Offsets for the code that addresses the object bytewise (vr/adaptation).
+constexpr uintptr_t kBloomLum64RT = offsetof(PgLtiBloom, lum64RT);
+constexpr uintptr_t kBloomLumRT = offsetof(PgLtiBloom, lumRT);
+constexpr uintptr_t kBloomLum1RT = offsetof(PgLtiBloom, lum1RT);
+constexpr uintptr_t kBloomAdaptRT = offsetof(PgLtiBloom, adaptRT);
+constexpr uintptr_t kBloomAdaptPrevRT = offsetof(PgLtiBloom, adaptPrevRT);
 
 // ---- PgLtiBloom_CreateSurfaces ---------------------------------------------------------
 // Its code range: it creates the bloom surfaces with direct device CreateTexture
@@ -104,10 +126,10 @@ using g_CompositeMotionBlurScale = Global<ShaderConstParam, 0x0127b5a4u>;
 
 // ---- functions -------------------------------------------------------------------------
 // thiscall, no stack arguments, plain ret.
-inline constexpr Function<void(uint8_t *bloom)> PgLtiBloom_EmitPasses{"PgLtiBloom_EmitPasses", 0x0074fae0u, {ECX}};
+inline constexpr Function<void(PgLtiBloom *bloom)> PgLtiBloom_EmitPasses{"PgLtiBloom_EmitPasses", 0x0074fae0u, {ECX}};
 // Submits the scratch record (its cmdStream / viewId) as a w x h screen quad
 // drawn with the technique and material; stdcall, ret 0x14.
-inline constexpr Function<void(int32_t w, int32_t h, uintptr_t technique, uint8_t *material, uint32_t a5)>
+inline constexpr Function<void(int32_t w, int32_t h, uintptr_t technique, PgMaterial *material, uint32_t a5)>
     RenderShell_EmitScreenQuad{"RenderShell_EmitScreenQuad", 0x00853980u, {STK, STK, STK, STK, STK}};
 // The sun/lens-flare quads into main (inferred); returns the count drawn. cdecl.
 inline constexpr Function<int32_t(uint32_t *quads, uint32_t count)> FUN_0074efe0{"FUN_0074efe0", 0x0074efe0u,

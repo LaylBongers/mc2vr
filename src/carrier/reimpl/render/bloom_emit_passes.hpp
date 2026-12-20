@@ -33,11 +33,13 @@
 // (filterParams.w = 1). Always: neither is wanted in a headset.
 #pragma once
 
-#include <cstdint>
+namespace mc2vr::game {
+struct PgLtiBloom;
+}
 
 namespace mc2vr::reimpl {
 
-void PgLtiBloom_EmitPasses(uint8_t *bloom);
+void PgLtiBloom_EmitPasses(game::PgLtiBloom *bloom);
 
 // 10 s window report (render_dump's poller): the bloom object's parameters as
 // the last emit read them (+0x04..+0x34, and the shell's saturation), logged

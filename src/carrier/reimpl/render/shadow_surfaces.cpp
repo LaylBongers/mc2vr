@@ -29,12 +29,6 @@ uint32_t g_cascade = 2048;  // shadow_resolution default (stock: kStockCascade)
 using g_ShadowDepthBias = GlobalArray<uint32_t, 0x00dfcdf0u, 4>;
 using g_ShadowSlopeBias = GlobalArray<uint32_t, 0x00dfce00u, 4>;
 
-template <class T>
-T &field(uint8_t *base, uintptr_t off)
-{
-    return *reinterpret_cast<T *>(base + off);
-}
-
 [[noreturn]] void creation_failed(const char *what, HRESULT hr, uint32_t w, uint32_t h)
 {
     fatal("shadow: %s %ux%u failed (hr=0x%08lx)%s", what, w, h, (unsigned long)hr,
@@ -63,18 +57,16 @@ uint32_t shadow_cascade_size()
     return g_cascade;
 }
 
-void PgLtiShadow_CreateSurfaces(uint8_t *shell)
+void PgLtiShadow_CreateSurfaces(RenderShell *shell)
 {
     const uint32_t w = g_cascade, h = g_cascade * 4;
 
     // ---- the colour format: R5G6B5 if the format table has it as a render target ----
     D3DFORMAT colour = D3DFMT_R5G6B5;
     {
-        uint8_t *const table = field<uint8_t *>(g_LtiRenderer::get(), kLtiFormatTable);
-        const uint8_t *e = field<uint8_t *>(table, 0x28);
-        for (; e != nullptr; e = *reinterpret_cast<uint8_t *const *>(e + 4)) {
-            if (*reinterpret_cast<const uint32_t *>(e + 0x10) == D3DFMT_R5G6B5 &&
-                (*reinterpret_cast<const uint32_t *>(e + 0x18) & 0x800) != 0) {
+        const LtiFormatEntry *e = lti_renderer()->formats->list;
+        for (; e != nullptr; e = e->next) {
+            if (e->format == D3DFMT_R5G6B5 && (e->flags & 0x800) != 0) {
                 break;
             }
         }
@@ -83,19 +75,19 @@ void PgLtiShadow_CreateSurfaces(uint8_t *shell)
             colour = D3DFMT_X8R8G8B8;
         }
     }
-    IDirect3DDevice9 *const dev = field<IDirect3DDevice9 *>(shell, kRenderShellDevice);
+    IDirect3DDevice9 *const dev = shell->device;
     void *const surfaces = g_SurfaceRegistryPtrB::get();
 
     // ---- ShadowMapCombined: unused after creation, so at the stock size ----
-    auto &combined = field<IDirect3DSurface9 *>(shell, kRenderShellShadowCombined);
+    IDirect3DSurface9 *&combined = shell->shadowCombined;
     HRESULT hr = dev->CreateRenderTarget(kStockCascade, kStockCascade * 4, colour, D3DMULTISAMPLE_NONE, 0, FALSE,
                                          &combined, nullptr);
     if (FAILED(hr)) creation_failed("ShadowMapCombined", hr, kStockCascade, kStockCascade * 4);
     register_surface(surfaces, "ShadowMapCombined", combined);
 
     // ---- the dummy colour RT0 (must cover the cascade viewports) ----
-    auto &colourTex = field<IDirect3DTexture9 *>(shell, kRenderShellShadowColorTexture);
-    auto &colourSurf = field<IDirect3DSurface9 *>(shell, kRenderShellShadowColorSurface);
+    IDirect3DTexture9 *&colourTex = shell->shadowColorTexture;
+    IDirect3DSurface9 *&colourSurf = shell->shadowColorSurface;
     hr = dev->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, colour, D3DPOOL_DEFAULT, &colourTex, nullptr);
     if (FAILED(hr)) creation_failed("ShadowMapColorTex", hr, w, h);
     register_surface(g_SurfaceRegistryPtrA::get(), "ShadowMapColorTex", colourTex);
@@ -104,9 +96,9 @@ void PgLtiShadow_CreateSurfaces(uint8_t *shell)
     register_surface(surfaces, "ShadowMapColorSurf", colourSurf);
 
     // ---- the depth atlas ----
-    auto &depthTex = field<IDirect3DTexture9 *>(shell, kRenderShellShadowTexture);
-    auto &depthSurf = field<IDirect3DSurface9 *>(shell, kRenderShellShadowSurface);
-    if (field<uint8_t>(g_LtiRenderer::get(), kLtiDepthTextureD24) != 0) {
+    IDirect3DTexture9 *&depthTex = shell->shadowTexture;
+    IDirect3DSurface9 *&depthSurf = shell->shadowSurface;
+    if (lti_renderer()->depthTextureD24 != 0) {
         hr = dev->CreateTexture(w, h, 1, D3DUSAGE_DEPTHSTENCIL, D3DFMT_D24S8, D3DPOOL_DEFAULT, &depthTex, nullptr);
         if (FAILED(hr)) creation_failed("ShadowMapTex (D24S8)", hr, w, h);
         register_surface(g_SurfaceRegistryPtrA::get(), "ShadowMapTex", depthTex);
@@ -125,12 +117,11 @@ void PgLtiShadow_CreateSurfaces(uint8_t *shell)
     }
     register_surface(surfaces, "ShadowMapSurf", depthSurf);
     MC2VR_LOG("shadow: atlas %ux%u: depth %s %p (surface %p), colour %s %p", w, h,
-              depthTex == nullptr ? "surface" : (field<uint8_t>(g_LtiRenderer::get(), kLtiDepthTextureD24) ? "D24S8"
-                                                                                                          : "DF24"),
+              depthTex == nullptr ? "surface" : (lti_renderer()->depthTextureD24 ? "D24S8" : "DF24"),
               (void *)depthTex, (void *)depthSurf, colour == D3DFMT_R5G6B5 ? "R5G6B5" : "X8R8G8B8", (void *)colourTex);
 
     // ---- the cascades' RECTs: square quarters stacked vertically ----
-    RECT *const rects = reinterpret_cast<RECT *>(shell + kRenderShellShadowRects);
+    RECT *const rects = shell->shadowRects;
     for (uint32_t i = 0; i < 4; i++) {
         rects[i] = RECT{0, (LONG)(i * w), (LONG)w, (LONG)((i + 1) * w)};
     }
@@ -139,17 +130,17 @@ void PgLtiShadow_CreateSurfaces(uint8_t *shell)
 void RenderCmd_BeginSurfacePass(uint32_t flag, uint32_t cascade, uint32_t gate)
 {
     if ((int32_t)(gate - 1) < 0) return;
-    uint8_t *const shell = reinterpret_cast<uint8_t *>(kRenderShellObject);
+    RenderShell *const shell = render_shell();
     if (flag == 0 && cascade == 0) {
-        IDirect3DDevice9 *const dev = field<IDirect3DDevice9 *>(shell, kRenderShellDevice);
-        dev->GetViewport(&field<D3DVIEWPORT9>(shell, kRenderShellSavedViewport));
+        IDirect3DDevice9 *const dev = shell->device;
+        dev->GetViewport(&shell->savedViewport);
     }
     Dx9_SetTexture(15, 0, nullptr);
-    Dx9_SetRenderTarget(0, field<IDirect3DSurface9 *>(shell, kRenderShellShadowColorSurface));
+    Dx9_SetRenderTarget(0, shell->shadowColorSurface);
     Dx9_SetRenderTarget(1, nullptr);
-    Dx9_SetDepthStencilSurface(field<IDirect3DSurface9 *>(shell, kRenderShellShadowSurface), 0);
+    Dx9_SetDepthStencilSurface(shell->shadowSurface, 0);
 
-    RECT *const rect = reinterpret_cast<RECT *>(shell + kRenderShellShadowRects) + cascade;
+    RECT *const rect = &shell->shadowRects[cascade];
     D3DVIEWPORT9 vp;
     vp.X = (DWORD)rect->left;
     vp.Y = (DWORD)rect->top;

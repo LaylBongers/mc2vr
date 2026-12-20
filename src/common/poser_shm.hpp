@@ -22,7 +22,7 @@
 namespace mc2vr::poser_shm {
 
 inline constexpr uint32_t kMagic = 0x5350434du;  // "MCPS"
-inline constexpr uint32_t kVersion = 2;
+inline constexpr uint32_t kVersion = 3;
 
 // Named objects: common/poser_names.h (shared with the launcher, which is C).
 inline constexpr const wchar_t *kMappingName = MC2VR_POSER_MAPPING_NAME;
@@ -113,9 +113,14 @@ struct RestSkeleton {
     float joint[kJoints][3];      // rest joint positions (J_regressor . v_template)
     float eye_height;             // eyes' midpoint above the soles
     float head_height;            // joint 15 above the soles
-    uint32_t reserved[2];
+    // The grip -> wrist mapping per hand (left, right), derived from the
+    // template's hand (docs/egoposer.md "Grip -> wrist"): the wrist frame is
+    // R_grip * grip_to_wrist (xyzw), the wrist joint at
+    // p_grip + R_wrist * grip_offset (wrist frame, template metres).
+    float grip_to_wrist[2][4];
+    float grip_offset[2][3];
 };
-static_assert(sizeof(RestSkeleton) == 22 * 4 + 22 * 12 + 16);
+static_assert(sizeof(RestSkeleton) == 22 * 4 + 22 * 12 + 8 + 32 + 24);
 
 // ---- server state -------------------------------------------------------------------------------
 
@@ -170,7 +175,7 @@ static_assert(offsetof(Shm, carrier_pid) == 16 && offsetof(Shm, ring) == 80);
 static_assert(offsetof(Shm, server_pid) == 80 + kRingSize * 184 + 48);  // 23680, 64-aligned
 static_assert(offsetof(Shm, server_pid) % 64 == 0 && offsetof(Shm, body_seq) % 64 == 0);
 static_assert(offsetof(Shm, body) % 8 == 0);
-static_assert(offsetof(Shm, body) == 24136 && sizeof(Shm) == 25280);
+static_assert(offsetof(Shm, body) == 24200 && sizeof(Shm) == 25344);
 
 // ---- atomics on shared fields (both builds are GCC/MinGW) ------------------------------------
 

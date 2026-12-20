@@ -155,10 +155,16 @@ static_assert(sizeof(EffectPass) == 0xfc && offsetof(EffectPass, shader) == 0xf4
 static_assert(offsetof(EffectPass, screenBoolsA) == 0x94 && offsetof(EffectPass, materialMatrix) == 0xbc &&
               offsetof(EffectPass, viewContextData) == 0xdc && offsetof(EffectPass, blurAndTint) == 0xec);
 
+// 0x190 bytes: the stride of the materials embedded in the bloom, sky and
+// clouds objects.
 struct PgMaterial {
     float rows[6][4];                    // +0x00  scaled by the view entry into EffectPass.materialMatrix
-    uint8_t r060[0x80 - 0x60];
-    uint8_t vsConsts[0x20];              // +0x80  -> Technique.materialConsts
+    uint8_t r060[0x68 - 0x60];
+    float r068[2];                       // +0x68  (the bloom composite: the film grain offset)
+    float r070[2];                       // +0x70  (the bloom composite: the grain scale)
+    float r078;                          // +0x78  (the bloom composite: the grain angle, radians)
+    uint8_t r07c[4];
+    float vsConsts[2][4];                // +0x80  -> Technique.materialConsts
     uint8_t flagsA0;                     // +0xa0  0x02: scale rows 0-4 by row5.w; 0x0e: zero atmosphereVec.y
     uint8_t r0a1[0x170 - 0xa1];
     const void *vsConst170;              // +0x170
@@ -166,10 +172,13 @@ struct PgMaterial {
     const void *psConst178;              // +0x178
     uint8_t r17c[0x182 - 0x17c];
     uint16_t effectPass;                 // +0x182 base index into g_EffectPassTable
+    uint8_t r184[0x190 - 0x184];
 };
-static_assert(offsetof(PgMaterial, vsConsts) == 0x80 && offsetof(PgMaterial, flagsA0) == 0xa0 &&
-              offsetof(PgMaterial, vsConst170) == 0x170 && offsetof(PgMaterial, psConst178) == 0x178 &&
-              offsetof(PgMaterial, effectPass) == 0x182);
+static_assert(offsetof(PgMaterial, r068) == 0x68 && offsetof(PgMaterial, r070) == 0x70 &&
+              offsetof(PgMaterial, r078) == 0x78 && offsetof(PgMaterial, vsConsts) == 0x80 &&
+              offsetof(PgMaterial, flagsA0) == 0xa0 && offsetof(PgMaterial, vsConst170) == 0x170 &&
+              offsetof(PgMaterial, psConst178) == 0x178 && offsetof(PgMaterial, effectPass) == 0x182 &&
+              sizeof(PgMaterial) == 0x190);
 
 // g_ViewContextTable entries (0x70; layout: docs/reverse_engineering/view_context_records.md).
 struct ViewContextRecord {

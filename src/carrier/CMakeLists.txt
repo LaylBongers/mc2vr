@@ -29,6 +29,7 @@ add_library(mc2vr_carrier SHARED
     hooks/site.cpp
     # reimpl/: reimplemented game systems (docs/reimpl.md).
     reimpl/camera/cam_human_update.cpp
+    reimpl/camera/slot_settings.cpp
     reimpl/render/begin_submit.cpp
     reimpl/render/bloom_emit_passes.cpp
     reimpl/render/build_camera_constants.cpp
@@ -47,6 +48,7 @@ add_library(mc2vr_carrier SHARED
     vr/camera_table.cpp
     vr/cull_frustum.cpp
     vr/body_retarget.cpp
+    vr/foot_plant.cpp
     vr/first_person.cpp
     vr/full_body.cpp
     vr/device_params.cpp

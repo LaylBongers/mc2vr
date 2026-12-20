@@ -88,6 +88,10 @@ struct Stats {
     uint32_t samples = 0, lapped = 0, inferences = 0;
     double infer_us_sum = 0, infer_us_max = 0;
     int64_t start = 0;
+    // EgoPoser's wrists against the fed ones (inferences whose hand is fully
+    // tracked), STAGE metres: how far the network moved the hand it was given.
+    uint32_t wrist_n[2] = {};
+    double wrist_sum[2] = {}, wrist_max[2] = {};
 };
 
 } // namespace
@@ -168,8 +172,10 @@ int wmain(int argc, wchar_t **argv)
         log("fatal: %ls: %s", rest_path.c_str(), err.c_str());
         return run_failed(shm::kErrRest);
     }
-    log("loaded %ls and rest_joints.bin: template eye height %.4f m, head joint %.4f m", weights_path.c_str(),
-        rest.eye_height, rest.head_height);
+    log("loaded %ls and rest_joints.bin: template eye height %.4f m, head joint %.4f m; grip -> wrist offset "
+        "L (%.4f, %.4f, %.4f) R (%.4f, %.4f, %.4f) m",
+        weights_path.c_str(), rest.eye_height, rest.head_height, rest.grip_offset[0].x, rest.grip_offset[0].y,
+        rest.grip_offset[0].z, rest.grip_offset[1].x, rest.grip_offset[1].y, rest.grip_offset[1].z);
 
     // Self-test: one pass on a still window (the first stream sample of a
     // standing player), timed.
@@ -215,6 +221,12 @@ int wmain(int argc, wchar_t **argv)
     }
     m->rest.eye_height = (float)rest.eye_height;
     m->rest.head_height = (float)rest.head_height;
+    for (int h = 0; h < 2; h++) {
+        mat_to_quat(rest.grip_rot[h], m->rest.grip_to_wrist[h]);
+        m->rest.grip_offset[h][0] = (float)rest.grip_offset[h].x;
+        m->rest.grip_offset[h][1] = (float)rest.grip_offset[h].y;
+        m->rest.grip_offset[h][2] = (float)rest.grip_offset[h].z;
+    }
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     shm::store_release(m->server_state, shm::kServerReady);
     SetEvent(ready_event);
@@ -281,6 +293,15 @@ int wmain(int argc, wchar_t **argv)
             net.forward(win.feat, root, pose);
             solve_body(rest, root, pose, win, body);
             to_shm(body, win, ++seq, out);
+            for (int h = 0; h < 2; h++) {
+                if (win.hand_tracked[h] < 1.0) continue;
+                const V3 fed = transpose(kStageToAmass) * win.wrist[h] * (1.0 / win.scale);
+                const V3 d = body.pos[20 + h] - fed;
+                const double e = std::sqrt(dot(d, d));
+                st.wrist_n[h]++;
+                st.wrist_sum[h] += e;
+                if (e > st.wrist_max[h]) st.wrist_max[h] = e;
+            }
             const double us = qpc_us(qpc() - t0);
 
             // seqlock: odd while writing
@@ -309,6 +330,9 @@ int wmain(int argc, wchar_t **argv)
                     "(%.2f, %.2f, %.2f) feet y %.2f %.2f",
                     (long long)out.grid, out.window_frames, out.flags, out.scale, pel.pos[0], pel.pos[1], pel.pos[2],
                     hd.pos[0], hd.pos[1], hd.pos[2], out.joint[10].pos[1], out.joint[11].pos[1]);
+                log("  wrists vs fed (tracked hands): L avg %.1f max %.1f cm (%u) R avg %.1f max %.1f cm (%u)",
+                    st.wrist_n[0] ? st.wrist_sum[0] / st.wrist_n[0] * 100 : 0.0, st.wrist_max[0] * 100, st.wrist_n[0],
+                    st.wrist_n[1] ? st.wrist_sum[1] / st.wrist_n[1] * 100 : 0.0, st.wrist_max[1] * 100, st.wrist_n[1]);
             }
             st = Stats{};
             st.start = qpc();

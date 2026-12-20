@@ -2,7 +2,8 @@
 // this i386 exe plays the carrier (vr/poser_link.cpp, the real module) and a
 // stand-in game process; the real x86_64 mc2vr_poser.exe serves it over the
 // named shared memory (docs/poser_server.md "Tests"). Checks:
-//   - the server comes up ready and exposes the rest skeleton;
+//   - the server comes up ready and exposes the rest skeleton, with the grip
+//     -> wrist mapping of rest_joints.bin (the carrier's only source of it);
 //   - the reference sample stream (data/egoposer/reference.bin) published
 //     through poser_link yields, for its last sample, the reference body;
 //   - the server exits when the "game" exits.
@@ -20,6 +21,7 @@
 
 #include "log.hpp"
 #include "vr/poser_link.hpp"
+#include "vr/vec_math.hpp"
 
 using namespace mc2vr;
 
@@ -141,6 +143,42 @@ int main(int argc, char **argv)
     }
     printf("server ready: rest eye height %.4f m, head joint %.4f m, parent[21]=%d\n", rest.eye_height,
            rest.head_height, rest.parent[21]);
+    {
+        // The grip -> wrist mapping as published: the file's matrices (row-major
+        // 3x3 at 384, offsets at 456) as quaternions and offsets.
+        std::vector<uint8_t> file;
+        FILE *f = _wfopen((data + L"\\rest_joints.bin").c_str(), L"rb");
+        if (f != nullptr) {
+            uint8_t buf[480];
+            if (fread(buf, 1, sizeof buf, f) == sizeof buf) file.assign(buf, buf + sizeof buf);
+            fclose(f);
+        }
+        if (file.size() != 480) {
+            printf("FAIL: cannot read rest_joints.bin (v2, 480 bytes)\n");
+            TerminateProcess(game, 0);
+            return 1;
+        }
+        double worst = 0;
+        for (int h = 0; h < 2; h++) {
+            float m[9], o[3];
+            memcpy(m, file.data() + 384 + 36 * h, sizeof m);
+            memcpy(o, file.data() + 456 + 12 * h, sizeof o);
+            const math::Quat q = math::normalized(
+                {rest.grip_to_wrist[h][0], rest.grip_to_wrist[h][1], rest.grip_to_wrist[h][2], rest.grip_to_wrist[h][3]});
+            for (int c = 0; c < 3; c++) {
+                const math::Vec3 axis = {c == 0 ? 1.0f : 0.0f, c == 1 ? 1.0f : 0.0f, c == 2 ? 1.0f : 0.0f};
+                const math::Vec3 col = math::rotate(q, axis);
+                worst = fmax(worst, fabs(col.x - m[c]) + fabs(col.y - m[3 + c]) + fabs(col.z - m[6 + c]));
+            }
+            for (int i = 0; i < 3; i++) worst = fmax(worst, fabs(rest.grip_offset[h][i] - o[i]));
+        }
+        printf("grip -> wrist mapping as published vs rest_joints.bin: max diff %.2e\n", worst);
+        if (worst > 1e-5) {
+            printf("FAIL: the published grip mapping differs from the file's\n");
+            TerminateProcess(game, 0);
+            return 1;
+        }
+    }
 
     // publish the stream, a little faster than real time
     const DWORD t0 = GetTickCount();

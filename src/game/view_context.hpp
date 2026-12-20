@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "game/camera.hpp"
 #include "game/function.hpp"
 #include "game/global.hpp"
 #include "game/pg_primitive.hpp"
@@ -29,10 +30,15 @@ struct Frustum {
 static_assert(sizeof(Frustum) == 0x218 && offsetof(Frustum, corners) == 0x0c);
 
 // ViewContext_BuildCascadeFrusta's per-cascade slices (ctx+0x46c, 4 of them):
-// the same head as Frustum (near, far, 1/near, 8 world corners at +0x0c) in a
-// 0x114-byte stride.
-constexpr uintptr_t kCascadeFrustumStride = 0x114;
-constexpr uintptr_t kCascadeFrustumCorners = 0x0c;
+// the same head as Frustum in a 0x114-byte stride.
+struct CascadeFrustum {
+    float nearZ;              // +0x00
+    float farZ;               // +0x04
+    float invNear;            // +0x08
+    float corners[8][3];      // +0x0c world space: near 0..3, then far 4..7
+    uint8_t r06c[0x114 - 0x6c];
+};
+static_assert(sizeof(CascadeFrustum) == 0x114 && offsetof(CascadeFrustum, corners) == 0x0c);
 
 // A camera object (ctx+0x28; also each g_CameraTable slot): self-indexed,
 // active entry = cam + [cam] * 0x70. Offsets are from that entry. In gameplay
@@ -46,28 +52,38 @@ constexpr uintptr_t kCascadeFrustumCorners = 0x0c;
 //         takes halfH = fov * 0.375 * aspect), +0x5c..+0x68 the composite's
 //         dofParams, +0x6c a DOF strength (filterParams.w = 1 - it).
 // Left-handed pipeline: clip.w = +z_view.
+// The entry's settings are a CamSettings record (game/camera.hpp): matrix =
+// the world rows, lens.dof[0..3] = the composite's dofParams, lens.dof[4] =
+// the DOF strength, lens.x64 (+0x74) copied to ctx+0xe74.
 constexpr uintptr_t kCamEntryStride = 0x70;
-constexpr uintptr_t kCamEntryWorld = 0x10;  // 4x4 rows (rotation + position, w = 1)
-constexpr uintptr_t kCamEntryPos = 0x40;    // = kCamEntryWorld + 0x30
-constexpr uintptr_t kCamEntryNear = 0x50;
-constexpr uintptr_t kCamEntryFar = 0x54;
-constexpr uintptr_t kCamEntryFov = 0x58;    // radians, 4:3-normalized
-constexpr uintptr_t kCamEntryDof = 0x5c;    // float[4] -> composite dofParams (PgLtiBloom_EmitPasses)
-constexpr uintptr_t kCamEntryDofStrength = 0x6c;  // float: composite filterParams.w = 1 - it
-constexpr uintptr_t kCamEntryE74 = 0x74;    // copied to ctx+0xe74 (role unknown)
+constexpr uintptr_t kCamEntryWorld = 0x10;  // the active entry's CamSettings
+static_assert(kCamEntryWorld + offsetof(CamSettings, lens.near_z) == 0x50 &&
+              kCamEntryWorld + offsetof(CamSettings, lens.fov) == 0x58 &&
+              kCamEntryWorld + offsetof(CamSettings, lens.dof) == 0x5c &&
+              kCamEntryWorld + offsetof(CamSettings, lens.x64) == 0x74);
+
+// A camera object's active entry: cam + 0x10 + [cam] * 0x70.
+inline const CamSettings &camera_entry(const uint32_t *cam)
+{
+    return *reinterpret_cast<const CamSettings *>(reinterpret_cast<const uint8_t *>(cam) + kCamEntryWorld +
+                                                  cam[0] * kCamEntryStride);
+}
 
 struct ViewContext {
     uint8_t r000[0x10];
     int32_t vpX, vpY, vpW, vpH;  // +0x10 viewport (ViewCtx_GetViewport)
     uint8_t vpUnscaled;          // +0x20 0 = ViewCtx_GetViewport scales by the render scale
-    uint8_t r021[0x28 - 0x21];
+    uint8_t r021[0x24 - 0x21];
+    float uiScale;               // +0x24 vpH / 480 (GUI readers only, view_blocks.md)
     uint32_t *camera;            // +0x28 camera object, null = identity defaults
-    uint8_t r02c[0x30 - 0x2c];
+    uint8_t postChain;           // +0x2c run the post chain for this sub-view (RenderShell_EndSubView)
+    uint8_t r02d[0x30 - 0x2d];
     float tanH, tanV;            // +0x30 frustum half-extents (render constants)
     Frustum frustum;             // +0x38 the view
     Frustum frustumShadow;       // +0x250 near .. near + sum of the cascade splits
     uint32_t r468;               // +0x468
-    uint8_t cascades[0x8c0 - 0x46c];  // +0x46c four shadow cascades (ViewContext_BuildCascadeFrusta)
+    CascadeFrustum cascades[4];  // +0x46c four shadow cascades (ViewContext_BuildCascadeFrusta)
+    uint8_t r8bc[0x8c0 - 0x8bc];
     uint8_t cascadesB[0x900 - 0x8c0]; // +0x8c0
     uint8_t cascadesC[0x940 - 0x900]; // +0x900
     float cascadeSplits[4];      // +0x940 split distances, base * 3^i
@@ -92,6 +108,7 @@ struct ViewContext {
     float re74;                  // +0xe74 camera entry +0x74 (role unknown)
 };
 static_assert(offsetof(ViewContext, vpX) == 0x10 && offsetof(ViewContext, vpUnscaled) == 0x20);
+static_assert(offsetof(ViewContext, uiScale) == 0x24 && offsetof(ViewContext, postChain) == 0x2c);
 static_assert(offsetof(ViewContext, camera) == 0x28 && offsetof(ViewContext, tanH) == 0x30);
 static_assert(offsetof(ViewContext, frustum) == 0x38 && offsetof(ViewContext, frustumShadow) == 0x250);
 static_assert(offsetof(ViewContext, r468) == 0x468 && offsetof(ViewContext, cascadeSplits) == 0x940);
@@ -101,18 +118,8 @@ static_assert(offsetof(ViewContext, proj) == 0xb20 && offsetof(ViewContext, view
 static_assert(offsetof(ViewContext, prevViewProj) == 0xba0 && offsetof(ViewContext, re70) == 0xe70);
 static_assert(offsetof(ViewContext, cascadeViewProj) == 0xbf0 && offsetof(ViewContext, cascadeAtlas) == 0xcf0);
 static_assert(offsetof(ViewContext, cascadeScaleBias) == 0xdf0 && offsetof(ViewContext, shadowBase) == 0xe30);
-static_assert(offsetof(ViewContext, cascades) + kCascadeFrustumCorners == 0x478);
+static_assert(offsetof(ViewContext, cascades) == 0x46c && offsetof(ViewContext, cascadesB) == 0x8c0);
 static_assert(sizeof(ViewContext) == 0xe78);
-
-// ---- the render shell's fields the builder reads (g_RenderShellPtrB) ----------------
-constexpr uintptr_t kShellRenderW = 0x2b98;       // int
-constexpr uintptr_t kShellRenderH = 0x2b9c;       // int
-constexpr uintptr_t kShellSunDirNeg = 0x2bb0;     // float[3], the negated sun direction (FUN_00466be0)
-constexpr uintptr_t kShellCascadeBase = 0x2bc0;   // float, first cascade split
-constexpr uintptr_t kShellFovAspect = 0x2bc8;     // float, scales the fov by the viewport aspect
-constexpr uintptr_t kShellTanHScale = 0x2bcc;     // float, scales tanH
-constexpr uintptr_t kShellRenderScale = 0x2bd4;   // float
-constexpr uintptr_t kShellVmStepArg = 0x3e8c;     // g_RenderShellPtr: the material thunk_FUN_02537cb0 takes (ECX)
 
 // ---- globals ----------------------------------------------------------------------
 using g_SineTable = GlobalArray<float, 0x00cf1900u, 0x2000>;  // sin over one turn, filled at boot

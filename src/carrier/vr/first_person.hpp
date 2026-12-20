@@ -33,12 +33,10 @@ inline constexpr float kNearPlane = 0.05f;
 // Update thread, once per on-foot camera update in first person.
 void eye_position(const float character[3], const float *view_matrix, float out[3]);
 
-// TEMPORARY near-plane probe (2026-12-20: the 0.05 m write reaches the render
-// only briefly, then the views read 0.3). CamHuman_Update: the camera's near
-// before our write and after Cam_Update. camera_table's fill: the slot's
-// camera object and its entry's near (last frame's copy).
-void note_near(const uint8_t *camera, float before, float after);
-void note_entry(uintptr_t slot, uintptr_t entry_rot);
+// The camera whose first-person view ran this frame (CamHuman_Update), and
+// whether a camera is it (CamSlot_ComposeSettings: its own near wins).
+void on_view_camera(const void *camera);
+bool is_view_camera(const void *camera);
 
 // 10 s window report (render_dump's poller).
 void report_window();

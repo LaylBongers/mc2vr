@@ -62,6 +62,7 @@ target_compile_options(mc2vr_display_calibration_test PRIVATE -msse2 -mfpmath=ss
 add_executable(mc2vr_body_retarget_test EXCLUDE_FROM_ALL
     test_body_retarget.cpp
     ${PROJECT_SOURCE_DIR}/src/carrier/vr/body_retarget.cpp
+    ${PROJECT_SOURCE_DIR}/src/carrier/vr/foot_plant.cpp
 )
 target_include_directories(mc2vr_body_retarget_test PRIVATE ${PROJECT_SOURCE_DIR}/src/carrier)
 target_link_options(mc2vr_body_retarget_test PRIVATE -static -static-libgcc -static-libstdc++)

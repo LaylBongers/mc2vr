@@ -12,7 +12,7 @@
 //   - eye_anchored_instance(): the sky dome and the sun, placed at each eye.
 //   - on_set_render_target(): pass gate (RT0 size == engine render size) — only the main
 //     scene pass is rewritten (shadow-map/reflection/offscreen passes are not).
-//   - set_identity_oracle()/set_view_world_scale(): mc2vr.conf controls.
+//   - set_identity_oracle(): mc2vr.conf control.
 #pragma once
 
 #include "vr/xr_session.hpp"
@@ -134,10 +134,13 @@ const float *on_record_ps_constant(uint32_t start_register, const float *data, u
 // = the per-eye HMD rewrite (hmd_delta).
 bool set_identity_oracle(const char *value);
 
-// mc2vr.conf view_world_scale=<float>: game world units per metre for the HMD
-// camera (default 1.0 — VERIFIED 2026-10-07: units are metres; see
-// docs/reverse_engineering/world_units.md).
-void set_view_world_scale(float units_per_metre);
+// The player's tracked space scaled to the character's size (first person:
+// the character's eye height over the player's; full_body.cpp). The game's
+// units are metres, so this is the whole HMD world scale. It scales everything tracked uniformly: the head's
+// position and the eye separation (camera_table, the per-eye deltas), so
+// stereo and motion parallax agree. 1 = real scale.
+void set_playspace_scale(float scale);
+float playspace_scale();
 
 
 // The world scale the camtable union injection composes with (shared conf key).

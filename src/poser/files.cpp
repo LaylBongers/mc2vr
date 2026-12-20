@@ -1,5 +1,6 @@
 #include "poser/files.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -69,8 +70,10 @@ bool load_rest(const std::wstring &path, Rest &r, std::string *err)
 {
     std::vector<uint8_t> b;
     if (!read_file(path, b)) return fail(err, "cannot read file");
-    if (b.size() < 384 || memcmp(b.data(), "MC2SMPLJ", 8) != 0) return fail(err, "bad magic");
-    if (rd<uint32_t>(b, 8) != 1 || rd<uint32_t>(b, 12) != 22) return fail(err, "unsupported version");
+    if (b.size() < 8 || memcmp(b.data(), "MC2SMPLJ", 8) != 0) return fail(err, "bad magic");
+    if (b.size() != 480 || rd<uint32_t>(b, 8) != 2 || rd<uint32_t>(b, 12) != 22) {
+        return fail(err, "unsupported version (re-run tools/egoposer_export.py)");
+    }
     for (int i = 0; i < 22; i++) {
         r.parent[i] = rd<int32_t>(b, 16 + 4 * i);
         if (i == 0 ? r.parent[i] != -1 : (r.parent[i] < 0 || r.parent[i] >= i)) return fail(err, "bad parents");
@@ -81,6 +84,17 @@ bool load_rest(const std::wstring &path, Rest &r, std::string *err)
     r.eye_height = r.eye_mid.y - r.sole_y;
     r.head_height = r.joint[15].y - r.sole_y;
     r.o_head = r.joint[15] - r.eye_mid;
+    for (int h = 0; h < 2; h++) {
+        for (int i = 0; i < 9; i++) r.grip_rot[h].m[i / 3][i % 3] = rd<float>(b, 384 + 36 * h + 4 * i);
+        r.grip_offset[h] = {rd<float>(b, 456 + 12 * h), rd<float>(b, 460 + 12 * h), rd<float>(b, 464 + 12 * h)};
+        // A rotation (orthonormal, det +1) to float precision.
+        const M3 &c = r.grip_rot[h];
+        const M3 e = c * transpose(c);
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++)
+                if (std::fabs(e.m[i][j] - (i == j ? 1.0 : 0.0)) > 1e-5) return fail(err, "grip rotation not orthonormal");
+        if (dot(cross(c.col(0), c.col(1)), c.col(2)) < 0) return fail(err, "grip rotation is a reflection");
+    }
     if (!(r.eye_height > 1.0 && r.eye_height < 2.5)) return fail(err, "implausible eye height");
     return true;
 }

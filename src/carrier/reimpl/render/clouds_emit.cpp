@@ -44,12 +44,6 @@ constexpr uintptr_t kConstBlockBytes = 0xa0;  // 10 vec4
 constexpr uintptr_t kSkyOffset = 0x140;
 constexpr uint32_t kAllocBytes = 0x180;
 
-template <class T>
-T &at(uint8_t *base, uintptr_t off)
-{
-    return *reinterpret_cast<T *>(base + off);
-}
-
 // A 4-byte copy (the originals' fld/fstp and movq copies).
 void copy4(void *dst, const void *src) { std::memcpy(dst, src, 4); }
 
@@ -67,21 +61,18 @@ void upload_quads(Stream &s, uint32_t opcode, const ShaderConstParam (&params)[k
 
 ViewContext *current_view()
 {
-    uint8_t *const shell = g_RenderShellPtrB::get();
-    return reinterpret_cast<ViewContext *>(shell + (uint32_t)at<uint16_t>(shell, kRenderShellSubView) *
-                                                       kRenderShellViewStride +
-                                           0x10);
+    RenderShell *const shell = render_shell_b();
+    return &shell->views[shell->curView].ctx;
 }
 
 // The constant block (0x47df31-0x47e347). `inv` = the inverse camera matrix;
 // its translation enters multiplied by zero.
-void build_constants(uint8_t *obj, const float *inv, float *c)
+void build_constants(const PgClouds *obj, const float *inv, float *c)
 {
-    const auto fld = [obj](uintptr_t off) { return at<float>(obj, off); };
-    const float g = fld(kCloudsPhaseG);
-    const float tex_per_unit = fld(kCloudsTexRepeat) / fld(kCloudsPlaneExtent);
-    const float fade_end = fld(kCloudsFadeEnd) * tex_per_unit;      // in texture units
-    const float fade_start = fld(kCloudsFadeStart) * tex_per_unit;
+    const float g = obj->phaseG;
+    const float tex_per_unit = obj->texRepeat / obj->planeExtent;
+    const float fade_end = obj->fadeEnd * tex_per_unit;      // in texture units
+    const float fade_start = obj->fadeStart * tex_per_unit;
     const float g2 = g * g;
     const float m2g = g * kMinusTwo;
     const float c4x = ((kOne - g2) * kThree) / ((g2 + kTwo) * kTwo);
@@ -94,41 +85,41 @@ void build_constants(uint8_t *obj, const float *inv, float *c)
         c[k * 4 + 2] = t2;
         c[k * 4 + 3] = zero;
     }
-    const float r = fld(kCloudsTexRepeat) / fld(kCloudsPlaneExtent);
+    const float r = obj->texRepeat / obj->planeExtent;
     c[8] = r;
     c[9] = zero;
     c[10] = r;
     c[11] = zero;
-    copy4(&c[12], obj + kCloudsPlaneExtent);
-    c[13] = fld(kCloudsThickness) * kHalf + fld(kCloudsAltitude);
-    c[14] = fld(kCloudsAltitude) - fld(kCloudsThickness) * kHalf;
-    copy4(&c[15], obj + kCloudsThickness);
+    c[12] = obj->planeExtent;
+    c[13] = obj->thickness * kHalf + obj->altitude;
+    c[14] = obj->altitude - obj->thickness * kHalf;
+    c[15] = obj->thickness;
     c[16] = c4x;
     c[17] = c4y;
     c[18] = m2g;
-    copy4(&c[19], obj + kCloudsScatter);
-    uint8_t *const sky = at<uint8_t *>(g_GlobalCamCtx::get(), kGlobalCamSky);
-    std::memcpy(&c[20], sky + kSkySunDirection, 16);
-    const float k = fld(kCloudsBlend);
+    c[19] = obj->scatter;
+    const SkyParams *const sky = g_GlobalCamCtx::get()->sky;
+    std::memcpy(&c[20], sky->sunDirection, sizeof sky->sunDirection);
+    const float k = obj->blend;
     const float om = kOne - k;
     for (int row = 0; row < 2; row++) {
-        const float *const col = &at<float>(sky, row == 0 ? kSkyColourA : kSkyColourB);
+        const float *const col = row == 0 ? sky->colourA : sky->colourB;
         float *const out = &c[24 + row * 4];
-        out[0] = fld(kCloudsTint) * (k * col[0] + om);
-        out[1] = fld(kCloudsTint + 4) * (col[1] * k + om);
-        out[2] = fld(kCloudsTint + 8) * (col[2] * k + om);
+        out[0] = obj->tint[0] * (k * col[0] + om);
+        out[1] = obj->tint[1] * (col[1] * k + om);
+        out[2] = obj->tint[2] * (col[2] * k + om);
         out[3] = col[3] * k + om;
     }
-    c[32] = kOne / (fld(kCloudsDensityHi) - fld(kCloudsDensityLo));
-    c[33] = fld(kCloudsDensityLo) / (fld(kCloudsDensityLo) - fld(kCloudsDensityHi));
-    c[34] = fld(kCloudsOpacityHi) - fld(kCloudsOpacityLo);
-    copy4(&c[35], obj + kCloudsOpacityLo);
+    c[32] = kOne / (obj->densityHi - obj->densityLo);
+    c[33] = obj->densityLo / (obj->densityLo - obj->densityHi);
+    c[34] = obj->opacityHi - obj->opacityLo;
+    c[35] = obj->opacityLo;
     const float end2 = fade_end * fade_end;
     const float den = end2 - fade_start * fade_start;
     c[36] = end2 / den;
     c[37] = g_CloudsNegOne::get() / den;
-    c[38] = fld(kCloudsExtinction) * kMilli;
-    c[39] = fld(kCloudsThickness) * fld(kCloudsExtinction) * kMilli;
+    c[38] = obj->extinction * kMilli;
+    c[39] = obj->thickness * obj->extinction * kMilli;
 }
 
 // The sky matrix (0x47e34e-0x47e553): transpose(inverse(camera rotation) * P),
@@ -158,7 +149,7 @@ void build_sky_matrix(const ViewContext *ctx, const float *camera, float *out)
 
 // The constant allocation shared by both emitters: the block (+0xa0, copied
 // to +0) and the sky matrix (+0x140). Returns the base.
-float *build_block(uint8_t *obj, const float *camera, ViewContext *ctx)
+float *build_block(const PgClouds *obj, const float *camera, ViewContext *ctx)
 {
     float inv[16];
     {
@@ -182,24 +173,24 @@ float *build_block(uint8_t *obj, const float *camera, ViewContext *ctx)
 
 // The record's draw state and the technique's scratch-record setup before Submit
 // (0x47e740-0x47e7b7 / 0x47efd4-0x47f040).
-void bind_technique(uint8_t *obj, const CloudRenderVP &tech, uint32_t *stream, uintptr_t material_off)
+void bind_technique(PgClouds *obj, const CloudRenderVP &tech, uint32_t *stream, const PgMaterial &material)
 {
     PgPrimitive &sc = *g_ScratchPrimitive::ptr();
     sc.cmdStream = stream;
-    sc.geometryObj = reinterpret_cast<PgGeometry *>(obj + kCloudsGeometry);
+    sc.geometryObj = &obj->geometry;
     sc.techniqueIdx = tech.base.tableIdx;
-    void *streams = obj + kCloudsStreams;
+    void *streams = obj->streams;
     sc.streamDataList = streams;
     sc.streamCount = 1;
     RenderShell *const shell = g_RenderShellPtr::get();
     RenderShell_Slot17(shell, &tech.base, &streams, 1);
     sc.vertexShader = tech.base.vertexShader;
-    thunk_FUN_02537cb0(obj + material_off);  // the material: sets the scratch materialIdx
+    thunk_FUN_02537cb0(&material);  // the material: sets the scratch materialIdx
 }
 
 } // namespace
 
-void PgClouds_EmitCloudRender1(uint8_t *obj, const float *camera)
+void PgClouds_EmitCloudRender1(PgClouds *obj, const float *camera)
 {
     PgClouds_ClampParams(obj);
     ViewContext *const ctx = current_view();
@@ -217,7 +208,7 @@ void PgClouds_EmitCloudRender1(uint8_t *obj, const float *camera)
     upload_quads(s, 3, g_PgCloudRenderFP1::ptr()->cQuad, consts);
     int32_t x, y, w, h;
     if (ctx->vpUnscaled == 0) {
-        const float scale = at<float>(g_RenderShellPtrB::get(), kShellRenderScale);
+        const float scale = render_shell_b()->renderScale;
         x = (int32_t)((float)ctx->vpX * scale);
         y = (int32_t)((float)ctx->vpY * scale);
         w = (int32_t)((float)ctx->vpW * scale);
@@ -228,16 +219,15 @@ void PgClouds_EmitCloudRender1(uint8_t *obj, const float *camera)
         w = ctx->vpW;
         h = ctx->vpH;
     }
-    uint8_t *const sky_params = at<uint8_t *>(g_GlobalCamCtx::get(), kGlobalCamSky);
-    if (sky_params[0] == 0) {
-        s.target(at<void *>(obj, kCloudsOutRT), nullptr);  // the half-size clouds target, no depth
+    if (g_GlobalCamCtx::get()->sky->skyFlag == 0) {
+        s.target(obj->outRT, nullptr);  // the half-size clouds target, no depth
         s.viewport(x / 2, y / 2, w / 2, h / 2);
         s.op(15);  // clear
         s.op(0);
         s.op(1);
     }
     uint32_t *const stream = s.end();
-    bind_technique(obj, tech, stream, kCloudsMaterialRender1);
+    bind_technique(obj, tech, stream, obj->render1Mat);
     const uint16_t material = sc.materialIdx;
     build_census::set_emitter_override(kRetRender1Record);
     PgPrimitiveScratchRecord_Submit(0xfe0, 0, 4, 0x800, 0, 0x801, 0, material);
@@ -245,9 +235,9 @@ void PgClouds_EmitCloudRender1(uint8_t *obj, const float *camera)
     // ---- back to main + scene depth, full viewport 0x47e7dc-0x47e8a5 ----
     sc.vertexShader = nullptr;
     sc.envIdx = 0;
-    uint8_t *const front = reinterpret_cast<uint8_t *>(g_RenderShellPtr::get());
+    RenderShell *const front = g_RenderShellPtr::get();
     Stream r;
-    r.target(at<void *>(front, kRenderShellRT0Surface), at<void *>(front, kRenderShellDepthSurface));
+    r.target(front->rt0Surface, front->depthSurface);
     sc.viewId = (uint16_t)(sc.viewId + 1);
     r.viewport(x, y, w, h);
     sc.cmdStream = r.end();
@@ -263,7 +253,7 @@ namespace {
 
 // Cloud render 2 (0x47e8c0-0x47f088); `window` = the sky's depth window to
 // draw in (Fix, docs/clouds.md), null = as the original (inherited state).
-void emit_render2(uint8_t *obj, const float *camera, const SkyDepthWindow *window)
+void emit_render2(PgClouds *obj, const float *camera, const SkyDepthWindow *window)
 {
     PgClouds_ClampParams(obj);
     ViewContext *const ctx = current_view();
@@ -278,7 +268,7 @@ void emit_render2(uint8_t *obj, const float *camera, const SkyDepthWindow *windo
     upload_quads(s, 2, tech.cQuad, consts + kConstBlockBytes / 4);
     s.upload(2, tech.viewProjMtx, consts + kSkyOffset / 4, 4);  // the sky matrix (no register check)
     uint32_t *const stream = s.end();
-    bind_technique(obj, tech, stream, kCloudsMaterialRender2);
+    bind_technique(obj, tech, stream, obj->render2Mat);
     const uint16_t seq = (uint16_t)(g_PrimSortSequence::get() + 1);
     g_PrimSortSequence::set(seq);
     build_census::set_emitter_override(kRetRender2Record);
@@ -289,12 +279,12 @@ void emit_render2(uint8_t *obj, const float *camera, const SkyDepthWindow *windo
 
 } // namespace
 
-void PgClouds_EmitCloudRender2(uint8_t *obj, const float *camera)
+void PgClouds_EmitCloudRender2(PgClouds *obj, const float *camera)
 {
     emit_render2(obj, camera, nullptr);
 }
 
-void PgClouds_EmitCloudRender2InWindow(uint8_t *obj, const float *camera, const SkyDepthWindow &window)
+void PgClouds_EmitCloudRender2InWindow(PgClouds *obj, const float *camera, const SkyDepthWindow &window)
 {
     emit_render2(obj, camera, &window);
 }

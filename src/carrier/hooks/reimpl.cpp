@@ -17,6 +17,7 @@
 #include "log.hpp"
 #include "game/view_context.hpp"
 #include "reimpl/camera/cam_human_update.hpp"
+#include "reimpl/camera/slot_settings.hpp"
 #include "reimpl/render/begin_submit.hpp"
 #include "reimpl/render/bloom_emit_passes.hpp"
 #include "reimpl/render/build_camera_constants.hpp"
@@ -56,6 +57,7 @@ const std::array kReplacements = {
     replace<game::PgLtiShadow_CreateSurfaces, &reimpl::PgLtiShadow_CreateSurfaces>(0x00756388u),
     replace<game::RenderShell_ApplyViewSamplerStates, &reimpl::RenderShell_ApplyViewSamplerStates>(0x007512fbu),
     replace<game::CamHuman_Update, &reimpl::CamHuman_Update>(0x0071e710u),
+    replace<game::CamSlot_ComposeSettings, &reimpl::CamSlot_ComposeSettings>(0x0070afe7u),
 };
 
 std::array<SafetyHookInline, kReplacements.size()> g_hooks;

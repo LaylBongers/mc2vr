@@ -17,14 +17,18 @@
 //   - vr/hud records the stock UI scales and, while the HUD layer is laid out
 //     at 16:9, writes the layer's UI scale and aspect mode (docs/hud.md).
 //
-// Writes directly: shell +0x20..+0x3c, +0xea0..+0xeb4, +0x1d20..+0x1d34,
-// +0x2b90 (and, via vr/hud, the +0x34 scales and +0x2bc4).
+// Writes directly: the views' viewport and UI scale (views 0-2), view 0's
+// postChain, viewCount (and, via vr/hud, the UI scales and aspectMode).
 #pragma once
 
 #include <cstdint>
 
+namespace mc2vr::game {
+struct RenderShell;
+}
+
 namespace mc2vr::reimpl {
 
-void RenderShell_SetupViewports(uint32_t mode, uint8_t *shell);
+void RenderShell_SetupViewports(uint32_t mode, game::RenderShell *shell);
 
 } // namespace mc2vr::reimpl

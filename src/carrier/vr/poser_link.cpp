@@ -64,6 +64,8 @@ const char *error_name(uint32_t e)
 
 } // namespace
 
+float eye_height() { return g_eye_height; }
+
 bool set_eye_height(const char *value)
 {
     char *end = nullptr;

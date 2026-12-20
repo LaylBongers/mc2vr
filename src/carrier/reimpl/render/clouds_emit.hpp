@@ -49,12 +49,16 @@
 
 #include "reimpl/render/sky_emit.hpp"
 
+namespace mc2vr::game {
+struct PgClouds;
+}
+
 namespace mc2vr::reimpl {
 
-void PgClouds_EmitCloudRender1(uint8_t *clouds, const float *camera);
-void PgClouds_EmitCloudRender2(uint8_t *clouds, const float *camera);
+void PgClouds_EmitCloudRender1(game::PgClouds *clouds, const float *camera);
+void PgClouds_EmitCloudRender2(game::PgClouds *clouds, const float *camera);
 // Called by Sky_EmitRecords (reimpl/render/sky_emit.hpp): the record draws in
 // the sky's depth window.
-void PgClouds_EmitCloudRender2InWindow(uint8_t *clouds, const float *camera, const SkyDepthWindow &window);
+void PgClouds_EmitCloudRender2InWindow(game::PgClouds *clouds, const float *camera, const SkyDepthWindow &window);
 
 } // namespace mc2vr::reimpl

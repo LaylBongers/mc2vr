@@ -3,8 +3,6 @@
 
 #include "reimpl/render/setup_viewports.hpp"
 
-#include <cstring>
-
 #include "game/render_shell.hpp"
 #include "vr/hud.hpp"
 
@@ -17,87 +15,69 @@ namespace {
 // rounds once, to the same bits as the original's cvtsi2ss + mulss.
 constexpr float kInv480 = 0.0020833334f;
 
-void set_i32(uint8_t *shell, uintptr_t off, int32_t v)
-{
-    std::memcpy(shell + off, &v, 4);
-}
-void set_f32(uint8_t *shell, uintptr_t off, float v)
-{
-    std::memcpy(shell + off, &v, 4);
-}
-int32_t get_i32(const uint8_t *shell, uintptr_t off)
-{
-    int32_t v;
-    std::memcpy(&v, shell + off, 4);
-    return v;
-}
-void set_u16(uint8_t *shell, uintptr_t off, uint16_t v)
-{
-    std::memcpy(shell + off, &v, 2);
-}
-
 } // namespace
 
-void RenderShell_SetupViewports(uint32_t mode, uint8_t *shell)
+void RenderShell_SetupViewports(uint32_t mode, game::RenderShell *shell)
 {
-    const int32_t W = get_i32(shell, 0x2b98), H = get_i32(shell, 0x2b9c);
+    const int32_t W = shell->renderW, H = shell->renderH;
+    game::ViewContext &v0 = shell->views[0].ctx;
+    game::ViewContext &v1 = shell->views[1].ctx;
+    game::ViewContext &v2 = shell->views[2].ctx;
 
     if ((mode & 0xffff) != 2) {
         // ---- single view 0x85a9c7-0x85aa19 ----
-        set_u16(shell, 0x2b90, 1);
-        set_i32(shell, 0xea0, 0);
-        set_i32(shell, 0xea4, 0);
-        set_i32(shell, 0xea8, W);
-        set_i32(shell, 0xeac, H);
-        set_f32(shell, 0xeb4, (float)H * kInv480);
-        set_i32(shell, 0x1d20, 0);
-        set_i32(shell, 0x1d28, 0);
-        set_i32(shell, 0x1d2c, 0);
-        set_f32(shell, 0x1d34, 0.0f);
-        set_i32(shell, 0x1d24, 0);
+        shell->viewCount = 1;
+        v1.vpX = 0;
+        v1.vpY = 0;
+        v1.vpW = W;
+        v1.vpH = H;
+        v1.uiScale = (float)H * kInv480;
+        v2.vpX = 0;
+        v2.vpW = 0;
+        v2.vpH = 0;
+        v2.uiScale = 0.0f;
+        v2.vpY = 0;
     } else {
-        set_u16(shell, 0x2b90, 2);
-        if (get_i32(shell, 0x2bc4) == 0) {
+        shell->viewCount = 2;
+        if (shell->aspectMode == 0) {
             // ---- split, top/bottom halves 0x85aa2d-0x85aa9f ----
             const int32_t h2 = H / 2;
-            set_i32(shell, 0xeac, h2);
-            set_i32(shell, 0xea8, W);
-            set_i32(shell, 0xea0, 0);
-            set_i32(shell, 0xea4, 0);
-            set_f32(shell, 0xeb4, (float)h2 * kInv480);
-            set_i32(shell, 0x1d20, 0);
-            set_i32(shell, 0x1d24, h2);
-            set_i32(shell, 0x1d28, W);
-            set_i32(shell, 0x1d2c, h2);
-            set_f32(shell, 0x1d34, (float)h2 * kInv480);
+            v1.vpH = h2;
+            v1.vpW = W;
+            v1.vpX = 0;
+            v1.vpY = 0;
+            v1.uiScale = (float)h2 * kInv480;
+            v2.vpX = 0;
+            v2.vpY = h2;
+            v2.vpW = W;
+            v2.vpH = h2;
+            v2.uiScale = (float)h2 * kInv480;
         } else {
             // ---- split, left/right halves 0x85aaa1-0x85ab0f ----
             const int32_t w2 = W / 2;
-            set_i32(shell, 0xea8, w2);
-            set_i32(shell, 0xeac, H);
-            set_i32(shell, 0xea0, 0);
-            set_i32(shell, 0xea4, 0);
-            set_f32(shell, 0xeb4, (float)H * kInv480);
-            set_i32(shell, 0x1d2c, H);
-            set_i32(shell, 0x1d20, w2);
-            set_i32(shell, 0x1d28, w2);
-            set_f32(shell, 0x1d34, (float)H * kInv480);
-            set_i32(shell, 0x1d24, 0);
+            v1.vpW = w2;
+            v1.vpH = H;
+            v1.vpX = 0;
+            v1.vpY = 0;
+            v1.uiScale = (float)H * kInv480;
+            v2.vpH = H;
+            v2.vpX = w2;
+            v2.vpW = w2;
+            v2.uiScale = (float)H * kInv480;
+            v2.vpY = 0;
         }
     }
 
-    // ---- the main viewport, block 0 0x85ab15-0x85ab42 ----
-    set_i32(shell, 0x20, 0);
-    set_i32(shell, 0x24, 0);
-    set_i32(shell, 0x28, W);
-    set_i32(shell, 0x2c, H);
-    set_f32(shell, 0x34, (float)H * kInv480);
-    uint16_t n;
-    std::memcpy(&n, shell + 0x2b90, 2);
-    set_u16(shell, 0x2b90, (uint16_t)(n + 1));
-    shell[0x3c] = 0;
+    // ---- the main viewport, view 0 0x85ab15-0x85ab42 ----
+    v0.vpX = 0;
+    v0.vpY = 0;
+    v0.vpW = W;
+    v0.vpH = H;
+    v0.uiScale = (float)H * kInv480;
+    shell->viewCount = (uint16_t)(shell->viewCount + 1);
+    v0.postChain = 0;
 
-    hud::on_viewports_set(shell);  // VR: the HUD layer's UI scale / aspect mode
+    hud::on_viewports_set(reinterpret_cast<uint8_t *>(shell));  // VR: the HUD layer's UI scale / aspect mode
 }
 
 } // namespace mc2vr::reimpl

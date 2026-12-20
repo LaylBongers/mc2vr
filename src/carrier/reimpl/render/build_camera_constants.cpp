@@ -36,46 +36,36 @@ void copy16(float *dst, const float *src)
     std::memcpy(dst, src, 16 * sizeof(float));
 }
 
-template <class T>
-T shell_field(const uint8_t *shell, uintptr_t off)
-{
-    T v;
-    std::memcpy(&v, shell + off, sizeof v);
-    return v;
-}
-
 } // namespace
 
 void ViewContext_BuildCameraConstants(game::ViewContext *ctx)
 {
-    float base = kHalf;  // tan of the half fov ([esp+0x30]); 0.5 without a camera
+    float base = kHalf;  // tan of the half fov; 0.5 without a camera
     ctx->vpUnscaled = 0;
     copy16(ctx->prevViewProj, ctx->viewProj);
     int32_t vx, vy, vw, vh;
     game::ViewCtx_GetViewport(ctx, &vx, &vy, &vw, &vh);
 
     // ---- viewport aspect relative to the render size 0x8591ed-0x859269 ----
-    const uint8_t *const shell = game::g_RenderShellPtrB::get();
-    const float scale = shell_field<float>(shell, game::kShellRenderScale);
+    const game::RenderShell *const shell = game::render_shell_b();
+    const float scale = shell->renderScale;
     const float fw = (float)vw, fh = (float)vh;
-    const float sw = (float)(int32_t)((float)shell_field<int32_t>(shell, game::kShellRenderW) * scale);
+    const float sw = (float)(int32_t)((float)shell->renderW * scale);
     const float ratio_w = fw / sw;
-    const float sh = (float)(int32_t)((float)shell_field<int32_t>(shell, game::kShellRenderH) * scale);
+    const float sh = (float)(int32_t)((float)shell->renderH * scale);
     const float ratio_h = fh / sh;
     const float ratio = ratio_w / ratio_h;
-    const float fov_aspect = shell_field<float>(shell, game::kShellFovAspect) * ratio;  // [esp+0x2c]
-    const float tanh_scale = shell_field<float>(shell, game::kShellTanHScale) * ratio;  // [esp+0xc]
+    const float fov_aspect = shell->fovAspect * ratio;
+    const float tanh_scale = shell->tanHScale * ratio;
 
     // ---- camera 0x85927e-0x8593bf ----
     uint32_t *const cam = ctx->camera;
     if (cam != nullptr) {
-        const uint8_t *const e = reinterpret_cast<const uint8_t *>(cam) + cam[0] * game::kCamEntryStride;
-        std::memcpy(&ctx->frustum.nearZ, e + game::kCamEntryNear, 4);
-        std::memcpy(&ctx->frustum.farZ, e + game::kCamEntryFar, 4);
-        copy16(ctx->view, reinterpret_cast<const float *>(e + game::kCamEntryWorld));
-        float fov;
-        std::memcpy(&fov, e + game::kCamEntryFov, 4);
-        float t = fov * kFovScale;
+        const game::CamSettings &e = game::camera_entry(cam);
+        ctx->frustum.nearZ = e.lens.near_z;
+        ctx->frustum.farZ = e.lens.far_z;
+        copy16(ctx->view, e.matrix);
+        float t = e.lens.fov * kFovScale;
         t = t * fov_aspect;
         const float steps = kSineSteps / game::g_TwoPi::get();
         t = t * steps;
@@ -86,7 +76,7 @@ void ViewContext_BuildCameraConstants(game::ViewContext *ctx)
         const float cosv = kNegZero - sine[(uint32_t)(i - 0x800) & 0x1fff];
         base = sine[(uint32_t)i & 0x1fff] / cosv;
         std::memcpy(&ctx->re70, &kRe70Camera, 4);
-        std::memcpy(&ctx->re74, e + game::kCamEntryE74, 4);
+        ctx->re74 = e.lens.x64;
     } else {
         ctx->frustum.nearZ = kOne;
         ctx->frustum.farZ = kDefaultFar;
@@ -115,10 +105,10 @@ void ViewContext_BuildCameraConstants(game::ViewContext *ctx)
     const bool hmd_view = cull_frustum::on_tans_ready(ctx, th, tv, &hmd);
 
     // ---- corner directions and projection 0x85943b-0x859562 ----
-    const float c0[3] = {kNegZero - th, tv, kOne};            // [esp+0x10]
-    const float c1[3] = {kNegZero - th, kNegZero - tv, kOne}; // [esp+0x54]
-    const float c2[3] = {th, kNegZero - tv, kOne};            // [esp+0x48]
-    const float c3[3] = {th, tv, kOne};                       // [esp+0x3c]
+    const float c0[3] = {kNegZero - th, tv, kOne};
+    const float c1[3] = {kNegZero - th, kNegZero - tv, kOne};
+    const float c2[3] = {th, kNegZero - tv, kOne};
+    const float c3[3] = {th, tv, kOne};
     const float inv_th = kOne / th, inv_tv = kOne / tv;
     const float q = ctx->frustum.farZ / (ctx->frustum.farZ - ctx->frustum.nearZ);
     float *const p = ctx->proj;
@@ -147,7 +137,7 @@ void ViewContext_BuildCameraConstants(game::ViewContext *ctx)
             if (n == 0) break;
             x = x * x;
         }
-        const float s = r * shell_field<float>(shell, game::kShellCascadeBase);
+        const float s = r * shell->cascadeBase;
         ctx->cascadeSplits[i] = s;
         sum = s + sum;
     }
@@ -206,8 +196,7 @@ void ViewContext_BuildCameraConstants(game::ViewContext *ctx)
     cmd[7] = 0;  // end of stream
     game::g_ScratchCmdNext::set(n + 8);
     scratch.cmdStream = cmd;
-    uint8_t *const shell_a = reinterpret_cast<uint8_t *>(game::g_RenderShellPtr::get());
-    game::thunk_FUN_02537cb0(reinterpret_cast<const void *>(shell_field<uintptr_t>(shell_a, game::kShellVmStepArg)));
+    game::thunk_FUN_02537cb0(game::g_RenderShellPtr::get()->viewportMaterial);
     game::PgPrimitiveScratchRecord_Submit(0, 0, 0xffff, 0, 0, 0, 0, scratch.materialIdx);
     scratch.viewId = (uint16_t)(scratch.viewId + 1);
     scratch.cmdStream = nullptr;

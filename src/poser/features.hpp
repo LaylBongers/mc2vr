@@ -16,7 +16,8 @@
 //     increment), as is that first frame;
 //   - conversion to the AMASS world: p_A = s W p_X, R_A_head = W R_view
 //     diag(-1,1,-1), R_A_wrist = W R_grip C, then the head-joint and wrist
-//     offsets; s scales the player to the template's eye height;
+//     offsets (C and the wrist offset: Rest::grip_rot / grip_offset, derived
+//     from the template); s scales the player to the template's eye height;
 //   - the 54 raw features, then the spatial and temporal preprocessing (60).
 #pragma once
 
@@ -31,11 +32,6 @@ namespace mc2vr::poser {
 inline constexpr int kWindow = 80;
 
 // ---- constants (tools/egoposer_features.py has the same) ----------------------------------
-// Grip axes -> SMPL wrist axes, first guess (OPEN: calibrate; docs/egoposer.md).
-inline const M3 kGripToWrist[2] = {M3::rows(0, -1, 0, -1, 0, 0, 0, 0, -1), M3::rows(0, 1, 0, 1, 0, 0, 0, 0, -1)};
-// Wrist joint from the grip centre, wrist frame, template metres (OPEN: calibrate).
-inline constexpr V3 kGripToWristOffset[2] = {{-0.08, 0, 0}, {0.08, 0, 0}};
-// A grip never valid yet: offset from the head in its yaw frame (STAGE metres).
 // A relaxed hand (grip lost or never tracked): this offset from the head, in
 // the head's yaw frame (STAGE), with the head's yaw rotation.
 inline constexpr V3 kRestHand[2] = {{-0.2, -0.6, -0.1}, {0.2, -0.6, -0.1}};
@@ -52,6 +48,7 @@ double scale_for(const Rest &rest, double player_eye_height);
 struct Window {
     float feat[kWindow * 60];  // the net input
     V3 head_joint;             // joint 15 of the newest frame, AMASS world, scaled
+    V3 wrist[2];               // the fed wrist joints (20, 21) of the newest frame, AMASS world, scaled
     double scale = 1;
     uint32_t flags = 0;   // poser_shm::kBody*
     uint32_t frames = 0;  // real frames (the rest padded)

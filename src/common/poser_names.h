@@ -4,7 +4,7 @@
  * is part of each name; bump it with poser_shm.hpp's kVersion. */
 #pragma once
 
-#define MC2VR_POSER_NAME(s) L"mc2vr_poser_v2_" s
+#define MC2VR_POSER_NAME(s) L"mc2vr_poser_v3_" s
 #define MC2VR_POSER_MAPPING_NAME MC2VR_POSER_NAME("shm")
 #define MC2VR_POSER_SAMPLES_EVENT_NAME MC2VR_POSER_NAME("samples") /* auto-reset */
 /* Manual-reset; set once the server is ready. The launcher resumes the game

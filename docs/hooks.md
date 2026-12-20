@@ -32,6 +32,7 @@ Code: one file per group in `src/carrier/hooks/`, installed in the order of `hoo
 | `PgPrimitive_SubmitToGPU` | `0x00855690` | InlineHook (replacement) | the reimplementation: the stereo frame, LEFT then RIGHT pass ([stereo.md](stereo.md)), uploading the per-eye view record (`view_rewrite::eye_view_record`) |
 | `ViewContext_BuildCameraConstants` | `0x008591a0` | InlineHook (replacement) | the reimplementation; the HMD cull widening as a direct call ([culling.md](culling.md), [reimpl.md](reimpl.md)) |
 | `CamHuman_Update` | `0x0071dd80` | InlineHook (replacement) | the reimplementation, with the first-person view ([first_person.md](first_person.md), [reimpl.md](reimpl.md)) |
+| `CamSlot_ComposeSettings` | `0x0070af10` | InlineHook (replacement) | the reimplementation; the first-person near past the slot's near/far layer ([first_person.md](first_person.md)) |
 | `RenderShell_SetupViewports` | `0x0085a9b0` | InlineHook (replacement) | the reimplementation; the HUD layer's UI scale / aspect mode policy as a direct call ([hud.md](hud.md), [reimpl.md](reimpl.md)) |
 | `PgLtiBloom_EmitPasses` | `0x0074fae0` | InlineHook (replacement) | the reimplementation; the composite without motion blur and depth of field ([motion_blur.md](motion_blur.md)) |
 | `PgClouds_EmitCloudRender1` / `2` | `0x0047ded0` / `0x0047e8c0` | InlineHook (replacement) | the reimplementations; per-eye sky matrices ([view_rewrite.md](view_rewrite.md#clouds)) |

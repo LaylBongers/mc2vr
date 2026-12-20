@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "hooks/frame_tick.hpp"
 #include "log.hpp"
 
 namespace mc2vr::first_person {
@@ -85,38 +86,23 @@ void eye_position(const float character[3], const float *view_matrix, float out[
     g_frames++;
 }
 
-// TEMPORARY near-plane probe (first_person.hpp).
-const uint8_t *g_probe_cam = nullptr;
-float g_probe_before = 0, g_probe_after = 0;
-uint32_t g_probe_entries = 0, g_probe_match = 0;
-const void *g_probe_slot_cam = nullptr;
-float g_probe_entry_near = 0;
+const void *g_view_camera = nullptr;
+uint64_t g_view_camera_frame = 0;
 
-void note_near(const uint8_t *camera, float before, float after)
+void on_view_camera(const void *camera)
 {
-    g_probe_cam = camera;
-    g_probe_before = before;
-    g_probe_after = after;
+    g_view_camera = camera;
+    g_view_camera_frame = hooks::frame_count();
 }
 
-void note_entry(uintptr_t slot, uintptr_t entry_rot)
+bool is_view_camera(const void *camera)
 {
-    const uint8_t *cam = *reinterpret_cast<const uint8_t *const *>(slot + 0x1e0);
-    if (cam == nullptr) return;
-    g_probe_entries++;
-    if (cam == g_probe_cam) g_probe_match++;
-    g_probe_slot_cam = cam;
-    std::memcpy(&g_probe_entry_near, reinterpret_cast<const void *>(entry_rot + 0x40), 4);  // entry +0x50
+    return camera == g_view_camera && hooks::frame_count() - g_view_camera_frame <= 1;
 }
 
 void report_window()
 {
     if (!g_enabled) return;
-    MC2VR_LOG("fp: near probe: camhuman %p near before write %.3f after Cam_Update %.3f | fills %u (%u for this "
-              "camera), last slot camera %p entry near %.3f",
-              (const void *)g_probe_cam, g_probe_before, g_probe_after, g_probe_entries, g_probe_match,
-              g_probe_slot_cam, g_probe_entry_near);
-    g_probe_entries = g_probe_match = 0;
     MC2VR_LOG("fp: window frames=%llu | last character (%.2f, %.2f, %.2f) eye (%.2f, %.2f, %.2f)",
               (unsigned long long)g_frames, g_last_char[0], g_last_char[1], g_last_char[2], g_last_eye[0],
               g_last_eye[1], g_last_eye[2]);
