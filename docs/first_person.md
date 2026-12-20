@@ -7,7 +7,9 @@ Goal: a VR first-person mode, built into the engine, where **the user's real hea
 - Crouching, and even a slight lean down, bends the character by the same amount. It's continuous, not a stance switch.
 - Hitboxes follow the body.
 - Both standing and seated modes are supported.
-- Motion-controller aim comes later.
+- The motion controllers drive the hands and the aim.
+- The body's pose comes from the HMD and controllers, not the game's animation ([full_body.md](full_body.md)).
+- First person is for HMD mode. Without an HMD it is supported only if it falls out of this practically.
 
 Game side: [reverse_engineering/camera_classes.md](reverse_engineering/camera_classes.md), [reverse_engineering/character_pose.md](reverse_engineering/character_pose.md), [reverse_engineering/human_physics.md](reverse_engineering/human_physics.md), [reverse_engineering/player_input.md](reverse_engineering/player_input.md).
 
@@ -26,7 +28,7 @@ Sources: Meta's [seven design decisions](https://developers.meta.com/horizon/res
   - Movement runs at fixed velocity (no acceleration).
   - An optional vignette.
   - A single **Comfort vs Immersive** preset sets these, rather than individual knobs alone.
-- **Body.** The head and eyes follow the player. Body yaw follows the head with a dead zone, then turns smoothly toward it; this is the convention from VR bodies and mods, not a study. Legs come from animation, with crouch done by pelvis drop and bent legs. Waist-rooted spine IK alone can't crouch under things. "Incorrect arms are worse than no arms": this matters for the later motion-controller arms.
+- **Body.** The head and eyes follow the player. Body yaw follows the head with a dead zone, then turns smoothly toward it; this is the convention from VR bodies and mods, not a study. The pose, legs included, comes from the HMD and controllers ([full_body.md](full_body.md)). Waist-rooted spine IK alone can't crouch under things. "Incorrect arms are worse than no arms."
 
 ## Pipeline (per game frame, game thread)
 
@@ -43,7 +45,7 @@ HMD pose (play-space) → **character placement** → **body pose** → **camera
    - the facing comes from the body-yaw rule.
 
    The room-scale displacement is the one part that bypasses commands, because it's measured motion, not a request.
-2. **Body pose.** After animation, our bone controller ([character_pose.md](reverse_engineering/character_pose.md#bone-controllers)) bends spine/neck/head so `Bone_Head` lands at the HMD, and lowers the pelvis with bent legs for crouching and leaning. Havok Behavior foot/hand/look-at IK classes are in the binary (`hkbFootIkModifier`, `hkbHandIkModifier`, `hkbLookAtModifier`); whether they're used and callable is OPEN. The same controller could hide the head (see Head hiding below).
+2. **Body pose.** After animation, our bone controller ([character_pose.md](reverse_engineering/character_pose.md#bone-controllers)) writes the full-body pose estimated from the HMD and controllers, pinned to them by IK ([full_body.md](full_body.md)).
 3. **Height and calibration** (per the practice above).
    - Standing (floor origin): real height is calibrated against the character's eye height.
    - Seated (eye origin): a fixed offset lifts the head to the character's standing eye height, and head motion stays relative.
@@ -87,13 +89,12 @@ HMD pose (play-space) → **character placement** → **body pose** → **camera
 - **Head offset policy.** The HMD's `LOCAL` offset is relative to wherever the last recentre happened, so horizontally the eye isn't always over the character's head. Right for seated height; the horizontal part needs a policy: the room-scale placement (body follows the head) or a recentre on the character.
 - **Hiding the head.** Bone scale doesn't survive publication. Options: the render side (zero the head bones' rows in the player mesh's `BoneMatrixArray` on the eye passes only; needs the skin-bone → skeleton mapping and the player's records, and keeps the shadow), or a mesh/part-level hide if the character model has separable head parts (unexplored). Moving the head bone away instead would stretch vertices that are partly weighted to the neck.
 - **Own body in view.** Looking down, the body is visible and the near plane clips through parts of it. Decide how much of the body to show, and how to keep it clear of the near plane.
-- **Strafing.** A/D makes the character turn and walk sideways; the game has no strafe animations. Needs a design, e.g. keep the body facing the view with a sideways walk, or turn the body under a fixed view (animation RE).
+- **Strafing.** With the stock animation, A/D makes the character turn and walk sideways (the game has no strafe animations). With the pose from the trackers it's the gait layer's job ([full_body.md](full_body.md)).
 - **Standing height mapping.** Meta's advice is that the virtual body scales to the player. With a fixed-size character and its hitboxes, the options are proportional (real standing eye height → the character's eye height, crouch depth scaled with it) or 1:1 plus a body fit (a tall player sees over walls).
 - **Movement** (mapped statically, [human_physics.md](reverse_engineering/human_physics.md)): the per-id semantics of `HumanPhysics_ApplyCommand`; the player's stock crouch and the stance indices 2–6; how the displacement is injected into `HumanPhysics_IntegrateProxy` (velocity field, substep split). The look stick lands in `CamHuman`'s own input fields ([camera_classes.md](reverse_engineering/camera_classes.md#camhuman-on-foot)).
-- Whether the Havok IK is usable for the spine/legs, or the pose needs our own analytic IK.
 - **Heading:** whether body facing follows the head yaw (dead zone) or the stick, and what gameplay "camera heading" (`Player.GetCameraXZHeading`, aim) should follow.
 - **Aim** ([player_input.md](reverse_engineering/player_input.md#aim-ray)). The stock aim ray is cast from the `g_CameraTable` slot through the reticle, so in first person it follows the HMD camera, one frame late, and the reticle belongs at the view centre. Shooting in first person is not tested yet.
-  - For motion controls, the substitution point is `Player_UpdateAimRay`: write the controller's ray into the player's aim origin/direction.
+  - For the motion controllers ([input_injection.md](input_injection.md)), the substitution point is `Player_UpdateAimRay`: write the controller's ray into the player's aim origin/direction.
   - The shot takes the player's aim point; for flag-`0x1000` weapons the direction is the weapon's own forward axis at that range ([player_input.md](reverse_engineering/player_input.md#fire-site)). Not read: the no-flag branch, `MaxAimAngle`, aim assist.
 - **Mode coverage:** vehicles, turrets, binoculars and script shots keep their own classes; decide which get first-person variants, and how seated/standing work in a vehicle seat.
 - Near-camera fade/hide logic for the player model, if any.
