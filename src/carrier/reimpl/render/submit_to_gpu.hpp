@@ -34,8 +34,18 @@
 // draw-state cache (game/pg_primitive.hpp), g_CurViewType, g_HalfResPassActive.
 #pragma once
 
+#include <cstdint>
+
 namespace mc2vr::reimpl {
 
 void PgPrimitive_SubmitToGPU();
+
+// RenderShell_SetViewType (0x00856820, cdecl(view_type)) — reimplementation,
+// called from ours only (its one caller), so it has no entry. The per-record
+// view/pass transition: the previous type's teardown (as the frame end's),
+// the new type's targets and states, then the draw-state cache reset and
+// g_CurViewType. Deviation: entering view type 1 clears DepthBufferCopy to
+// R = 0 (far under reversed-Z, docs/depth_precision.md), not 1; G stays 1.
+void RenderShell_SetViewType(uint32_t view_type);
 
 } // namespace mc2vr::reimpl

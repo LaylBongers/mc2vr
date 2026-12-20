@@ -54,5 +54,5 @@ Live: the icons render correctly, fuse in stereo at their objects' distance, and
 
 OPEN:
 - Depth-tested with the single camera's depth, not per eye (no visible problem so far).
-- Pinned markers (`Hud_DrawPinnedMarkers`, depth 0, stuck to the screen edge) are unchanged: mono, original size.
+- Pinned markers (`Hud_DrawPinnedMarkers`, depth 0, stuck to the screen edge) are unchanged: mono, original size. Under reversed-Z ([depth_precision.md](depth_precision.md)) the HUD draws with the screen-space vertex shaders, whose depth is a literal in the stock sense (pinned markers' 0 = nearest), flipped on the reversed scene depth. A world marker's depth is `World_ProjectToNdc`'s, through the view's reversed projection, so the `Hud_DrawQuad` MidHook converts a nonzero depth back to the stock sense (1 − d) after noting it (the renderer call loads `[ebp+8]` after the hook). OPEN (live): world markers still depth-tested; pinned markers and the HUD drawn over the scene.
 

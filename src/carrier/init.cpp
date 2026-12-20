@@ -36,6 +36,7 @@
 #include "debug/gpu_census.hpp"
 #include "debug/gui_census.hpp"
 #include "debug/material_census.hpp"
+#include "debug/depth_census.hpp"
 #include "debug/light_census.hpp"
 #include "debug/ps_census.hpp"
 #include "debug/wait_census.hpp"
@@ -189,6 +190,12 @@ static void load_conf()
             // debug/gui_census.hpp). Must precede the hook installs.
             if (!gui_census::set_enabled(value)) {
                 MC2VR_LOG("conf: debug_gui_census=%s not recognized (use on|clouds|off)", value);
+            }
+        } else if (strcmp(key, "debug_depth_census") == 0) {
+            // The depth state at the device, logical -> physical, per surface and
+            // caller (log only; debug/depth_census.hpp).
+            if (!depth_census::set_enabled(value)) {
+                MC2VR_LOG("conf: debug_depth_census=%s not recognized (use on|off)", value);
             }
         } else if (strcmp(key, "debug_material_census") == 0) {
             // The reflective materials' constants (log/CSV only; debug/material_census.hpp).

@@ -9,6 +9,7 @@
 #include "hooks/site.hpp"
 #include "log.hpp"
 #include "vr/hud.hpp"
+#include "vr/reversed_z_math.hpp"
 #include "vr/world_markers.hpp"
 
 namespace mc2vr::hooks {
@@ -97,13 +98,21 @@ void layout_size(safetyhook::Context &ctx)
 }
 
 // Hud_DrawQuad about to emit its quad (vr/world_markers): the record it
-// writes is the current write count.
+// writes is the current write count. Its depth argument ([ebp+8]) is loaded
+// for the renderer call after this point.
 void quad_emit(safetyhook::Context &ctx)
 {
     const float cy = ctx.xmm6.f32[0];
     const float y0 = *reinterpret_cast<const float *>(ctx.esp + 0x10 + 0x4);
-    const float depth = *reinterpret_cast<const float *>(ctx.ebp + 8);
-    world_markers::on_quad(game::g_PrimWriteCount::get(), ctx.xmm5.f32[0], cy, cy - y0, depth);
+    float *const depth = reinterpret_cast<float *>(ctx.ebp + 8);
+    world_markers::on_quad(game::g_PrimWriteCount::get(), ctx.xmm5.f32[0], cy, cy - y0, *depth);
+    // Reversed-Z (docs/hud.md): the quad is drawn by a screen-space vertex
+    // shader, whose depth is a literal in the stock sense. A world marker's
+    // depth is World_ProjectToNdc's, through the view's reversed projection:
+    // back to the stock sense. Pinned markers' 0 (nearest) already is.
+    if (*depth != 0.0f) {
+        *depth = reversed_z::stock_ndc_depth(*depth);
+    }
 }
 
 void publish_return(safetyhook::Context &)

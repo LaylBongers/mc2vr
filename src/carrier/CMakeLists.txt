@@ -13,6 +13,7 @@ add_library(mc2vr_carrier SHARED
     hooks/body_controller.cpp
     hooks/camera_table.cpp
     hooks/cull_frustum.cpp
+    hooks/depth_state.cpp
     hooks/device.cpp
     hooks/frame_tick.cpp
     hooks/hud.cpp
@@ -63,6 +64,7 @@ add_library(mc2vr_carrier SHARED
     vr/poser_link.cpp
     vr/render_outputs.cpp
     vr/render_size.cpp
+    vr/reversed_z.cpp
     vr/tracking.cpp
     vr/shader_constants.cpp
     vr/view_rewrite.cpp
@@ -80,6 +82,7 @@ add_library(mc2vr_carrier SHARED
     debug/gpu_census.cpp
     debug/gui_census.cpp
     debug/material_census.cpp
+    debug/depth_census.cpp
     debug/light_census.cpp
     debug/occlusion_off.cpp
     debug/ps_census.cpp
@@ -150,6 +153,21 @@ mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgToneMappingFP.hlsl ENTRY main PROFILE 
            DEFINES MC2VR_SHADING_MODERN=1)
 # The eye adaptation, unclamped as on the Xbox 360 (docs/bloom.md).
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgAdaptiveLuminanceFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgAdaptiveLuminanceFP)
+# The two stock depth comparers, reversed-Z (docs/depth_precision.md).
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/Pg2DDepthFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL Pg2DDepthFP)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgZPassWaterFP.hlsl ENTRY main PROFILE ps_3_0 SYMBOL PgZPassWaterFP)
+# The screen-space vertex shaders, the depth under reversed-Z (reimpl/shaders/screen_depth.hlsli).
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/Pg2D.hlsl ENTRY main PROFILE vs_3_0 SYMBOL Pg2DVP)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/Pg2D.hlsl ENTRY main PROFILE vs_3_0 SYMBOL Pg2DDepthVP DEFINES MC2VR_2D_DEPTH=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/Pg2D.hlsl ENTRY main PROFILE vs_3_0 SYMBOL PgAtmosphereVP DEFINES MC2VR_2D_ATMOSPHERE=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/Pg2D.hlsl ENTRY main PROFILE vs_3_0 SYMBOL Pg2DDepthFilterVP DEFINES MC2VR_2D_FILTER=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgRainVP.hlsl ENTRY main PROFILE vs_3_0 SYMBOL PgRainVP)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgScaleformVP.hlsl ENTRY main PROFILE vs_3_0 SYMBOL PgScaleformGlyphVP)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgScaleformVP.hlsl ENTRY main PROFILE vs_3_0 SYMBOL PgScaleformStripVP
+           DEFINES MC2VR_SCALEFORM_STRIP=1)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterWakeVP.hlsl ENTRY main PROFILE vs_3_0 SYMBOL PgWaterWakeVP)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterWakeVP.hlsl ENTRY main PROFILE vs_3_0 SYMBOL PgWaterHeightMapVP
+           DEFINES MC2VR_WATER_HEIGHTMAP=1)
 
 # Each family in its 7 light variants (reimpl/shaders/lights.hlsli), named as
 # the originals' .sho files: <suffix>:<point lights 0|1>:<spot lights 0|1>:<_li 0|1>.

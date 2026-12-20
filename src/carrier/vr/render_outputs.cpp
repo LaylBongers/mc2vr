@@ -17,6 +17,7 @@
 #include "vr/hud.hpp"
 #include "vr/msaa.hpp"
 #include "vr/render_size.hpp"
+#include "vr/reversed_z.hpp"
 
 namespace mc2vr::render_outputs {
 
@@ -181,7 +182,10 @@ void take_over(const char *reason)
         g_msaa_decided = true;
     }
     if (need_front) create_surface(device, false, front_desc, &g_front, "front");
-    if (need_depth) create_surface(device, true, depth_desc, &g_depth, "depth");
+    if (need_depth) {
+        create_surface(device, true, depth_desc, &g_depth, "depth");
+        reversed_z::on_scene_depth_created(g_depth);  // float depth, or fatal
+    }
     if (!g_front || !g_depth) {
         return;
     }

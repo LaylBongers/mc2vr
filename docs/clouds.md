@@ -10,6 +10,12 @@ History: a first fix (2026-11-16) re-issued the window from cloud render 2 alone
 
 Verified live (2026-11-16, HMD off, `debug_gui_census=clouds`, 2.5 min of gameplay): `emits` = `clouds in window` = ~120 per s (one per frame), `clouds virtual=0`. The dome, sun and render 2 records each start with op 8 and draw with the window. With the water's depth pass sorted in between (`BETWEEN`, which leaves the viewport at z 0..1), render 2's first draw reads the window (`z[0.9998959, 1.000896]`, the same as the dome). The rest of each stream is the original's: the dome's `scale` and `projectParams` uploads, op 12 and op 13; the sun's stream has no upload (its constant has no register); the sort keys and order are unchanged.
 
+## Reversed-Z
+
+The scene depth is reversed-Z ([depth_precision.md](depth_precision.md)), and the window's depth comes from `ctx->proj`, so it is the reversed depth at 0.8 × far: small (≈ 0.25 · n/f), below 0.5. DXVK stores a zero-width window as `[MinZ, MinZ + 0.001]` (`SetViewport`) and widens any window with MinZ < 0.5 to at least that at bind time, so a draw's final depth is `MinZ + 0.001 · z/w`.
+- **Clouds:** the original's sky depth terms (A' = 1.0000019, B' = −A') put the cloud plane at z/w ≈ 1, which in the widened window lands at `w + 0.001`: about the depth of `n/0.001` (50 m at n = 5 cm), over distant terrain. `build_sky_matrix` mirrors them, `(1 − A', −B')` (as the main projection is mirrored): z/w = A'/z − 1.9·10⁻⁶ ≈ 0, so the clouds land at the window's low end, `w + 0.001 · A'/z` (within 1e-7 of w at 10⁴ units). The clip volume is the original's (beyond z ≈ 5.2·10⁵ clipped in both). The per-eye sky matrices read the terms back from the matrix ([view_rewrite.md](view_rewrite.md#clouds)), so they carry them unchanged.
+- **Dome and sun** draw with the main VP at 16 units: z/w ≈ n/(16 cos θ), so `0.001 · z/w` adds ~6·10⁻⁵ · n / cos θ to the window. That moves their depth from 0.8 × far to where `1/z = 1.25/f + 6.25·10⁻⁵/cos θ`, independent of n: ~0.7 × far at f = 3000, ~0.79 × far at f = 200. OPEN (live): whether that shows. Between there and 0.8 × far the dome's haze is 0 (it writes the scene copy back); the sun quad would no longer be hidden by terrain in that band.
+
 ## Sky at infinity (VR)
 
 The dome and the sun quad are placed around the camera (16 units away), and their records are replayed in both eye passes. Placed around the mono camera, they had the stereo depth of 16 units in the headset, not infinity. `SubmitToGPU` now uploads their instance matrix (`objectData`) per eye: on an eye record, `view_rewrite::eye_anchored_instance` shifts its translation by the eye's offset from the mono camera (this eye's `cameraPos` − the game's), so each eye sees them around itself. Which records: those drawn with PgSkyVP or PgSunVP (`reimpl::anchored_at_camera`); only `Sky_EmitRecords` uses those techniques. The clouds need nothing: their sky matrices are rebuilt per eye without translation ([view_rewrite.md](view_rewrite.md#clouds)), and the haze is per pixel.
@@ -17,4 +23,5 @@ The dome and the sun quad are placed around the camera (16 units away), and thei
 Log per window: `view/hmd: camera-anchored instances (sky dome, sun): eye=… passthrough=…`. Expected in the headset: `eye` = 4 per frame (dome and sun, 2 passes), `passthrough` only without a pose; with the HMD off everything is `passthrough`.
 
 OPEN:
+- Reversed-Z (above): clouds behind the mountains as before; dome and sun in the widened window.
 - Live verification in the headset: the sky and the sun read as infinitely far (no stereo depth, behind the mountains); `eye` as expected. With the HMD off: unchanged.

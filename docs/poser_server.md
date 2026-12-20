@@ -102,7 +102,6 @@ A one-euro filter (Casiez, Roussel & Vogel, CHI 2012) on the network's output, o
 
 These files derive from licensed models: they stay under `data/` and the deploy dir and are never committed. `launch.sh` runs the export if the outputs are missing, and deploys the two runtime files to `<deploy>/data/`.
 
-`tools/egoposer_grip_check.py` validates the grip → wrist mapping through the Python feature builder and the network ([egoposer.md](egoposer.md#grip--wrist-ours-derived-2026-12-20)).
 
 The checkpoint's keys are in the module's order with identical names, so the repo's positional load is the same as a load by name; the tool checks this. The reference forward pass is the repo's `AvatarNet`, vendored in `tools/egoposer_net.py` (MIT). The Python feature builder and FK are `tools/egoposer_features.py`, twins of the C++ ones. The export asserts that its preprocessing matches `AvatarNet.forward` (6.6e-7).
 

@@ -39,6 +39,16 @@ const uint32_t *substitute_pixel_shader(const uint32_t *original);
 // original): fatal. A refused unmodified original is the game's own failure.
 [[noreturn]] void on_substitute_failed(const uint32_t *original, const uint32_t *used, long hr);
 
+// The vertex-shader counterparts (CreateVertexShader, slot 91): ours for a
+// reimplemented original (the screen-space vertex shaders, whose depth follows
+// reversed-Z's screen-space convention), else `original`; a refusal of ours
+// is fatal; every creation recorded by object.
+const uint32_t *substitute_vertex_shader(const uint32_t *original);
+[[noreturn]] void on_vs_substitute_failed(const uint32_t *used, long hr);
+void on_vs_created(const uint32_t *used, const void *object);
+// `object` is one of our screen-space vertex shaders (thread-safe).
+bool is_screen_space_vs(const void *object);
+
 // The device created `object` for the game from `used` (what was finally
 // created; every creation, ours or not). Recorded by object; a creation at a
 // reused address replaces the record (a new serial).

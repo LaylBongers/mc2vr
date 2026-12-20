@@ -16,6 +16,7 @@
 #include "shaders/LinearEncodeFP.h"
 #include "vr/adaptation.hpp"
 #include "vr/render_outputs.hpp"
+#include "vr/reversed_z.hpp"
 
 namespace mc2vr::hooks::linear_scene {
 
@@ -205,6 +206,7 @@ void encode(IDirect3DDevice9 *dev, IDirect3DSurface9 *src, const RECT *src_rect,
     dev->SetDepthStencilSurface(engine_ds);
     state->Apply();
     state->Release();
+    reversed_z::reassert();  // Apply restored device state past the vtable
     if (FAILED(hr)) fatal("linear: the present encode's draw failed (hr=0x%08lx)", (unsigned long)hr);
 }
 

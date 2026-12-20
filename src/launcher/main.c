@@ -143,6 +143,41 @@ static int start_poser(DWORD game_pid)
 }
 
 // Scan the log once for a line containing `needle`.
+// DXVK's configuration for the game (docs/launcher.md): d3d9.useD32forD24
+// maps every 24-bit depth format to a float one (D24S8 ->
+// VK_FORMAT_D32_SFLOAT_S8_UINT) on every GPU, not only where D24 is
+// unsupported; reversed-Z needs it (docs/depth_precision.md; the carrier
+// checks the format and stops otherwise). DXVK reads DXVK_CONFIG (options
+// separated by ';', applied over any dxvk.conf) from the environment when the
+// game creates its D3D9 object; the game inherits ours. A value already set
+// is kept, ours appended.
+#define DXVK_OPTIONS L"d3d9.useD32forD24 = True"
+
+static int dxvk_config_init(void)
+{
+    wchar_t value[2048];
+    const DWORD n = GetEnvironmentVariableW(L"DXVK_CONFIG", value, (DWORD)(sizeof(value) / sizeof(value[0])));
+    if (n >= sizeof(value) / sizeof(value[0])) {
+        mc2_log("fatal: DXVK_CONFIG is longer than %u characters", (unsigned)(sizeof(value) / sizeof(value[0])));
+        return 1;
+    }
+    if (n == 0) {
+        wcscpy_s(value, sizeof(value) / sizeof(value[0]), DXVK_OPTIONS);
+    } else if (wcslen(value) + 1 + wcslen(DXVK_OPTIONS) < sizeof(value) / sizeof(value[0])) {
+        wcscat_s(value, sizeof(value) / sizeof(value[0]), L";");
+        wcscat_s(value, sizeof(value) / sizeof(value[0]), DXVK_OPTIONS);
+    } else {
+        mc2_log("fatal: DXVK_CONFIG has no room for %ls", DXVK_OPTIONS);
+        return 1;
+    }
+    if (!SetEnvironmentVariableW(L"DXVK_CONFIG", value)) {
+        mc2_log("fatal: setting DXVK_CONFIG failed (%lu)", GetLastError());
+        return 1;
+    }
+    mc2_log("DXVK_CONFIG=%ls", value);
+    return 0;
+}
+
 static BOOL log_has_line(const wchar_t *path, const char *needle)
 {
     FILE *f = _wfopen(path, L"r");
@@ -237,6 +272,9 @@ int main(void) // no arguments: everything is resolved from the install layout
         }
     }
     vr_registry_init(mc2_log);
+    if (dxvk_config_init() != 0) {
+        return 1;
+    }
 
     // ---- Start the game ----------------------------------------------------
     STARTUPINFOW si;

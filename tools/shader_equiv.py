@@ -106,7 +106,12 @@ from shader_disasm import OPS  # noqa: E402
 
 SHADOW_SAMPLER = "globalDirLightShadowMap"
 DERIVS_ZERO = False  # --derivs zero
-NUM_C, NUM_I, NUM_B = 224, 16, 16
+NUM_C, NUM_I, NUM_B = 224, 16, 16  # random float constants: ps_3_0's 224
+NUM_C_VS = 256  # vs_3_0's; the registers past NUM_C are 0 (the depth flag, c255)
+R_OUTPUT = 6    # vs_3_0's o# registers
+VS_VERSION = 0xFFFE0300
+VS_DEPTH_FLAG = 255  # reimpl/shaders/screen_depth.hlsli: mc2vrReversedDepth
+USAGE_POSITION = 0
 
 # Register types (D3DSHADER_PARAM_REGISTER_TYPE).
 R_TEMP, R_INPUT, R_CONST, R_ADDR, R_CONSTINT, R_COLOROUT, R_DEPTHOUT = 0, 1, 2, 3, 7, 8, 9
@@ -130,8 +135,8 @@ class Instr:
 def decode(words):
     """Token stream -> (instructions, defs, dcls, ctab). Operands are
     (token, relative-address token or None)."""
-    if words[0] != 0xFFFF0300:
-        raise EmuError("not ps_3_0 (version token %08x)" % words[0])
+    if words[0] not in (0xFFFF0300, VS_VERSION):
+        raise EmuError("not ps_3_0 / vs_3_0 (version token %08x)" % words[0])
     prog, defs, dcls, ctab = [], [], [], None
     i = 1
     while i < len(words):
@@ -238,7 +243,7 @@ class Trials:
     def __init__(self, n, rng, ctab=None):
         self.n = n
         self.rng = rng
-        self.c = self.mixed((n, NUM_C, 4))
+        self.c = np.concatenate([self.mixed((n, NUM_C, 4)), np.zeros((n, NUM_C_VS - NUM_C, 4))], 1)
         self.plausible = rng.random(n) < 0.5
         for name, (rset, reg, count) in (ctab or {}).items():
             if rset == "c" and name in PLAUSIBLE:
@@ -360,6 +365,7 @@ class Machine:
             else:
                 self.b[:, r] = bool(vals[0])
         self.v = {}
+        self.out_sem = {}  # vs_3_0: o# -> (usage, index)
         self.samplers = {}
         snames = sampler_names(self.ctab)
         for usage, dtok in dcls:
@@ -373,6 +379,8 @@ class Machine:
                 self.samplers[r] = (name, (usage >> 27) & 0xF, mock_params(name))
             elif rt == R_MISC:
                 pass
+            elif rt == R_OUTPUT and words[0] == VS_VERSION:
+                self.out_sem[r] = (usage & 0x1F, (usage >> 16) & 0xF)
             else:
                 raise EmuError("%s: dcl of register type %d" % (label, rt))
         self.r = {}
@@ -483,6 +491,13 @@ class Machine:
             if rt == R_DEPTHOUT:
                 comps = np.array([True, False, False, False])
                 m = m & comps[None, :]
+            old = self.out.get(key, np.zeros((self.n, 4)))
+            self.out[key] = np.where(m, val, old)
+            self.written[key] = self.written.get(key, 0) | int(sum(int(c) << k for k, c in enumerate(comps)))
+        elif rt == R_OUTPUT:
+            if r not in self.out_sem:
+                self.fail(ins, "write to undeclared o%d" % r)
+            key = (rt, self.out_sem[r])  # by semantic: the compilers allocate o# differently
             old = self.out.get(key, np.zeros((self.n, 4)))
             self.out[key] = np.where(m, val, old)
             self.written[key] = self.written.get(key, 0) | int(sum(int(c) << k for k, c in enumerate(comps)))
@@ -707,6 +722,8 @@ class Machine:
 # ---- comparison ----------------------------------------------------------
 def out_name(key, comp):
     rt, r = key
+    if rt == R_OUTPUT:
+        return "o(usage %d.%d).%s" % (r[0], r[1], "xyzw"[comp])
     return ("oDepth" if rt == R_DEPTHOUT else "oC%d.%s" % (r, "xyzw"[comp]))
 
 
@@ -1008,6 +1025,32 @@ def fix_output_saturate(words):
     return out, n
 
 
+# The stock depth comparers, reversed-Z (docs/depth_precision.md): the
+# originals are reversed in memory so everything else is still compared.
+#   Pg2DDepthFP: the farthest of its taps is the min (every max -> min);
+#   PgZPassWaterFP: keeps own >= stored (the texkill's cmp tests -(stored - own)).
+REVERSED_Z = {"Pg2DDepthFP", "PgZPassWaterFP"}
+OP_MIN = next(op for op, name in OPS.items() if name == "min")
+
+
+def fix_reversed_z(words, sym):
+    """The original in the reversed-Z sense. Returns (words, changes)."""
+    out = list(words)
+    n = 0
+    for ins in decode(words)[0]:
+        if sym == "Pg2DDepthFP" and ins.name == "max":
+            out[ins.pos] = (ins.raw & ~0xFFFF) | OP_MIN
+            n += 1
+        elif sym == "PgZPassWaterFP" and ins.name == "cmp":
+            if ins.srcs[0][1] is not None or ins.pred:
+                raise EmuError("reversed-Z: unexpected cmp operand form")
+            out[ins.pos + 2] = negate_src(ins.srcs[0][0])
+            n += 1
+    if n == 0:
+        raise EmuError("reversed-Z: nothing to reverse in " + sym)
+    return out, n
+
+
 # ---- perturbation (demonstrates that differences are caught) -------------
 def negate_src(tok):
     """Toggle a source operand's negation: none <-> neg, abs <-> absneg."""
@@ -1221,6 +1264,9 @@ def main():
             if sym in UNSATURATED_OUTPUT:
                 orig, _ = fix_output_saturate(orig)
                 note += "  [output unsaturated]"
+            if sym in REVERSED_Z:
+                orig, _ = fix_reversed_z(orig, sym)
+                note += "  [reversed-Z]"
             if self_test:
                 ours = list(orig)
             else:
@@ -1262,6 +1308,25 @@ def main():
             continue
         with np.errstate(all="ignore"):
             ok, worst, msgs = compare(ro, rn, trials, tol)
+        if orig[0] == VS_VERSION and not self_test and ok:
+            # The screen-space vertex shaders: compared above with the depth
+            # flag off (c255 = 0); with it on, the position's z must be w - z.
+            note += "  [depth flag off; on: z = w - z]"
+            try:
+                trials.c[:, VS_DEPTH_FLAG] = 1.0
+                ron = Machine(ours, trials, "ours " + sym + " (flag on)").run()
+                trials.c[:, VS_DEPTH_FLAG] = 0.0
+            except EmuError as e:
+                print("ERR %s %-26s %s" % (h, sym, e))
+                errors += 1
+                continue
+            pos = (R_OUTPUT, (USAGE_POSITION, 0))
+            expect = ({k: v.copy() for k, v in ro[0].items()}, ro[1], ro[2])
+            if pos in expect[0]:
+                expect[0][pos][:, 2] = expect[0][pos][:, 3] - expect[0][pos][:, 2]
+            with np.errstate(all="ignore"):
+                ok, worst_on, msgs = compare(expect, ron, trials, tol)
+            worst = max(worst, worst_on)
         print("%s %s %-26s max err %.2e%s" % ("ok " if ok else "BAD", h, sym, worst, note))
         for m in msgs:
             print("    " + m)

@@ -50,11 +50,16 @@ bool stretch_surfaces(IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSur
                       const RECT *dst_rect,
                       uint32_t filter);
 
-// ---- Debug-only slot hooks ---------------------------------------------------
-// Hooks device vtable `slot` on the current device's cloned vtable. For debug
-// tools' own census slots (census_hooks), called from hook_device;
-// never for a slot the core already hooks. Returns the leaked VmHook (call the original through it);
-// a failure is fatal, named by `what`.
+// SetVertexShaderConstantF through the ORIGINAL device method (no view rewrite,
+// no taps): reversed-Z's screen-space depth flag (vr/reversed_z.hpp).
+HRESULT set_vs_constant_direct(UINT start, const float *data, UINT count);
+
+// ---- Further slot hooks --------------------------------------------------------
+// Hooks device vtable `slot` on the current device's cloned vtable: reversed-Z's
+// depth-state slots (hooks/depth_state) and the debug tools' census slots
+// (census_hooks), called from hook_device. A slot hooked again chains: the
+// later hook runs first and calls the earlier one as its original. Returns the
+// leaked VmHook (call the original through it); a failure is fatal, named by `what`.
 safetyhook::VmHook *hook_method(size_t slot, void *destination, const char *what);
 
 } // namespace mc2vr::device

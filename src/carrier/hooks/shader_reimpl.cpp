@@ -357,6 +357,17 @@
 #include "shaders/PgDownSampleFP2_modern.h"
 #include "shaders/PgBloomCombinerFP_modern.h"
 #include "shaders/PgAdaptiveLuminanceFP.h"
+#include "shaders/Pg2DDepthFP.h"
+#include "shaders/PgZPassWaterFP.h"
+#include "shaders/Pg2DVP.h"
+#include "shaders/Pg2DDepthVP.h"
+#include "shaders/PgAtmosphereVP.h"
+#include "shaders/Pg2DDepthFilterVP.h"
+#include "shaders/PgRainVP.h"
+#include "shaders/PgScaleformGlyphVP.h"
+#include "shaders/PgScaleformStripVP.h"
+#include "shaders/PgWaterWakeVP.h"
+#include "shaders/PgWaterHeightMapVP.h"
 #include "shaders/PgBillboardTreeFP_modern.h"
 #include "shaders/PgDecal2FP_modern.h"
 #include "shaders/PgDecal2FP_pl_modern.h"
@@ -1120,9 +1131,31 @@ Entry g_entries[] = {
     {0xbdddc872u, "PgToneMappingFP (shader3.bin@0x24e990)", mc2vr::shaders::PgToneMappingFP, mc2vr::shaders::PgToneMappingFP_modern, false, kPostChain},
     // The eye adaptation without the original's clamp to 1 (docs/bloom.md).
     {0x655fbc85u, "PgAdaptiveLuminanceFP (shader3.bin@0x2ae0)", mc2vr::shaders::PgAdaptiveLuminanceFP, nullptr},
+    // The two stock depth comparers, reversed-Z (docs/depth_precision.md): the half-res depth
+    // fill's farthest tap is the min; the water's depth pass keeps own >= stored.
+    {0xf4d3e59cu, "Pg2DDepthFP (shader3.bin@0x2400)", mc2vr::shaders::Pg2DDepthFP, nullptr},
+    {0xf8187eb6u, "PgZPassWaterFP (shader3.bin@0x2721b0)", mc2vr::shaders::PgZPassWaterFP, nullptr},
+};
+
+// The vertex shaders: the screen-space ones, every original in shader3.bin
+// without the view's camera (viewContextData, LocalToProj, g_ViewProjMtx).
+// Ours write their depth under reversed-Z's screen-space convention
+// (reimpl/shaders/screen_depth.hlsli, docs/depth_precision.md); the same
+// interface plus mc2vrReversedDepth at c255. One build for both shadings.
+Entry g_vs_entries[] = {
+    {0xad61fa91u, "Pg2DVP (shader3.bin@0x2730)", mc2vr::shaders::Pg2DVP, nullptr},
+    {0x4cfbddc7u, "Pg2DDepthVP (shader3.bin@0x25a0)", mc2vr::shaders::Pg2DDepthVP, nullptr},
+    {0xe117f812u, "PgAtmosphereVP (shader3.bin@0x2e70)", mc2vr::shaders::PgAtmosphereVP, nullptr},
+    {0x21fedd2bu, "Pg2DDepthFilterVP (shader3.bin@0x22d0)", mc2vr::shaders::Pg2DDepthFilterVP, nullptr},
+    {0xff012543u, "PgRainVP (shader3.bin@0x1fe190)", mc2vr::shaders::PgRainVP, nullptr},
+    {0xf4005146u, "PgScaleformGlyphVP (shader3.bin@0x1fffa0)", mc2vr::shaders::PgScaleformGlyphVP, nullptr},
+    {0xd60b7ac0u, "PgScaleformStripVP (shader3.bin@0x200270)", mc2vr::shaders::PgScaleformStripVP, nullptr},
+    {0xa265db1du, "PgWaterWakeVP (shader3.bin@0x26f160)", mc2vr::shaders::PgWaterWakeVP, nullptr},
+    {0xe1705fc0u, "PgWaterHeightMapVP (shader3.bin@0x261140)", mc2vr::shaders::PgWaterHeightMapVP, nullptr},
 };
 
 uint32_t g_seen = 0, g_reported_seen = 0;  // CreatePixelShader calls
+uint32_t g_vs_seen = 0, g_vs_reported_seen = 0;  // CreateVertexShader calls
 bool g_modern = true;                       // shading=modern (the default)
 bool g_linear_logged = false;
 
@@ -1130,7 +1163,8 @@ bool g_linear_logged = false;
 // (comments skipped by their length), 0 if it doesn't look like SM2/3.
 uint32_t bytecode_size(const uint32_t *t)
 {
-    if ((t[0] & 0xffff0000u) != 0xffff0000u) return 0;
+    // The version token: 0xFFFF____ for pixel shaders, 0xFFFE____ for vertex shaders.
+    if ((t[0] & 0xffff0000u) != 0xffff0000u && (t[0] & 0xffff0000u) != 0xfffe0000u) return 0;
     constexpr uint32_t kMaxWords = 1u << 18;
     uint32_t i = 1;
     while (i < kMaxWords) {
@@ -1252,8 +1286,30 @@ bool set_shading(const char *value)
     return true;
 }
 
+// Once, at the first creation: our own builds must parse with the same
+// bytecode walker the substitution hashes originals with (vertex and pixel
+// version tokens alike), or no original could ever match.
+void verify_registry()
+{
+    static bool done = false;
+    if (done) return;
+    done = true;
+    for (const Entry &e : g_entries) {
+        if ((e.classic != nullptr && bytecode_size(e.classic) == 0) ||
+            (e.modern != nullptr && bytecode_size(e.modern) == 0)) {
+            fatal("shaders: our build of %s doesn't parse as shader bytecode", e.name);
+        }
+    }
+    for (const Entry &e : g_vs_entries) {
+        if (e.classic == nullptr || bytecode_size(e.classic) == 0) {
+            fatal("shaders: our build of %s doesn't parse as shader bytecode", e.name);
+        }
+    }
+}
+
 const uint32_t *substitute_pixel_shader(const uint32_t *original)
 {
+    verify_registry();
     g_seen++;
     if (original == nullptr) return original;
     const uint32_t size = bytecode_size(original);
@@ -1286,6 +1342,38 @@ const uint32_t *substitute_pixel_shader(const uint32_t *original)
     return texel_scaled(original);
 }
 
+const uint32_t *substitute_vertex_shader(const uint32_t *original)
+{
+    verify_registry();
+    g_vs_seen++;
+    if (original == nullptr) return original;
+    const uint32_t size = bytecode_size(original);
+    if (size == 0) return original;
+    const uint32_t hash = fnv1a(reinterpret_cast<const uint8_t *>(original), size);
+    for (Entry &e : g_vs_entries) {
+        if (e.original != hash) continue;
+        e.created++;
+        if (!e.classic_logged) {
+            e.classic_logged = true;
+            MC2VR_LOG("shaders: %08x %s -> reimplementation (%u bytes; later creations counted in the window line)",
+                      hash, e.name, bytecode_size(e.classic));
+        }
+        e.last_used = e.classic;
+        return e.last_used;
+    }
+    return original;
+}
+
+void on_vs_substitute_failed(const uint32_t *used, long hr)
+{
+    for (const Entry &e : g_vs_entries) {
+        if (e.last_used == used) {
+            fatal("shaders: the device refused our %08x %s (hr=0x%08lx)", e.original, e.name, (unsigned long)hr);
+        }
+    }
+    fatal("shaders: on_vs_substitute_failed for a vertex shader that is not ours");
+}
+
 void on_substitute_failed(const uint32_t *original, const uint32_t *used, long hr)
 {
     for (const Entry &e : g_entries) {
@@ -1313,6 +1401,7 @@ struct Record {
     const char *name;  // nullptr: the game's own shader
     bool linear;
     uint32_t serial;
+    bool screen_vs;    // one of our screen-space vertex shaders
 };
 std::unordered_map<const void *, Record> g_objects;
 SRWLOCK g_objects_lock = SRWLOCK_INIT;
@@ -1323,7 +1412,7 @@ uint32_t g_serial = 0;
 void on_created(const uint32_t *used, const void *object)
 {
     if (object == nullptr) return;
-    Record r{nullptr, false, 0};
+    Record r{nullptr, false, 0, false};
     if (used != nullptr) {
         for (const Entry &e : g_entries) {
             if (e.last_used == used) {
@@ -1337,6 +1426,35 @@ void on_created(const uint32_t *used, const void *object)
     r.serial = ++g_serial;
     g_objects[object] = r;
     ReleaseSRWLockExclusive(&g_objects_lock);
+}
+
+void on_vs_created(const uint32_t *used, const void *object)
+{
+    if (object == nullptr) return;
+    Record r{nullptr, false, 0, false};
+    if (used != nullptr) {
+        for (const Entry &e : g_vs_entries) {
+            if (e.last_used == used) {
+                r.name = e.name;
+                r.screen_vs = true;
+                break;
+            }
+        }
+    }
+    AcquireSRWLockExclusive(&g_objects_lock);
+    r.serial = ++g_serial;
+    g_objects[object] = r;
+    ReleaseSRWLockExclusive(&g_objects_lock);
+}
+
+bool is_screen_space_vs(const void *object)
+{
+    if (object == nullptr) return false;
+    AcquireSRWLockShared(&g_objects_lock);
+    const auto it = g_objects.find(object);
+    const bool out = it != g_objects.end() && it->second.screen_vs;
+    ReleaseSRWLockShared(&g_objects_lock);
+    return out;
 }
 
 ShaderInfo info_of(const void *object)
@@ -1369,16 +1487,26 @@ void report_window()
 {
     // Oracle: each reimplemented shader is substituted once per creation by
     // the game (on load); created=0 for a shader the game never created.
-    if (g_seen == g_reported_seen) return;
-    g_reported_seen = g_seen;
     char line[1024];  // 27+ entries of " xxxxxxxx=n"
     int n = 0;
-    for (const Entry &e : g_entries) {
-        n += std::snprintf(line + n, sizeof line - (size_t)n, " %08x=%u", e.original, e.created);
-        if (n >= (int)sizeof line) break;
+    if (g_seen != g_reported_seen) {
+        g_reported_seen = g_seen;
+        for (const Entry &e : g_entries) {
+            n += std::snprintf(line + n, sizeof line - (size_t)n, " %08x=%u", e.original, e.created);
+            if (n >= (int)sizeof line) break;
+        }
+        MC2VR_LOG("shaders: window: shading=%s CreatePixelShader calls=%u texelScaled=%u | substituted:%s",
+                  g_modern ? "modern" : "classic", g_seen, g_scaled_count, line);
     }
-    MC2VR_LOG("shaders: window: shading=%s CreatePixelShader calls=%u texelScaled=%u | substituted:%s",
-              g_modern ? "modern" : "classic", g_seen, g_scaled_count, line);
+    if (g_vs_seen != g_vs_reported_seen) {
+        g_vs_reported_seen = g_vs_seen;
+        n = 0;
+        for (const Entry &e : g_vs_entries) {
+            n += std::snprintf(line + n, sizeof line - (size_t)n, " %08x=%u", e.original, e.created);
+            if (n >= (int)sizeof line) break;
+        }
+        MC2VR_LOG("shaders: window: CreateVertexShader calls=%u | substituted:%s", g_vs_seen, line);
+    }
 }
 
 } // namespace mc2vr::hooks::shader_reimpl

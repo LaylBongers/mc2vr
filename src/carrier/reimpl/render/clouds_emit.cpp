@@ -15,6 +15,7 @@
 #include "game/render_shell.hpp"
 #include "game/view_context.hpp"
 #include "reimpl/render/scratch_stream.hpp"
+#include "vr/reversed_z_math.hpp"
 #include "vr/view_rewrite.hpp"
 
 namespace mc2vr::reimpl {
@@ -124,6 +125,10 @@ void build_constants(const PgClouds *obj, const float *inv, float *c)
 
 // The sky matrix (0x47e34e-0x47e553): transpose(inverse(camera rotation) * P),
 // P = the view's projection from the ctx tans with the sky's depth terms.
+// VR: the sky's depth terms reversed like the view's (reversed-Z,
+// docs/clouds.md): (1 - A', -B') puts the cloud plane at z/w ~ 0 instead of
+// ~1, the low end of the sky's depth window, which is the reversed far end;
+// the clip volume is the original's.
 void build_sky_matrix(const ViewContext *ctx, const float *camera, float *out)
 {
     const float zero = 0.0f;
@@ -131,9 +136,10 @@ void build_sky_matrix(const ViewContext *ctx, const float *camera, float *out)
     for (float &v : p) v = zero;
     p[0] = kNegZero - kOne / ctx->tanH;
     p[5] = kOne / ctx->tanV;
-    p[10] = kSkyDepthA;
+    const reversed_z::DepthRow depth = reversed_z::mirrored_row({kSkyDepthA, kSkyDepthB});
+    p[10] = depth.a;
     p[11] = kOne;
-    p[14] = kSkyDepthB;
+    p[14] = depth.b;
     float rot[16], inv[16], prod[16];
     std::memcpy(rot, camera, sizeof rot);
     rot[12] = zero;

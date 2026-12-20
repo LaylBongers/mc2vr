@@ -14,6 +14,7 @@
 #include "debug/ps_census.hpp"
 #include "game/addresses.h"
 #include "hooks/bloom_targets.hpp"
+#include "hooks/depth_state.hpp"
 #include "hooks/frame_tick.hpp"
 #include "hooks/linear_scene.hpp"
 #include "init.hpp"
@@ -26,6 +27,7 @@
 #include "vr/msaa.hpp"
 #include "vr/render_outputs.hpp"
 #include "vr/render_size.hpp"
+#include "vr/reversed_z.hpp"
 #include "vr/view_rewrite.hpp"
 
 namespace mc2vr::device {
@@ -64,6 +66,9 @@ constexpr size_t SLOT_SetTexture = 65;
 // (hooks/shader_reimpl.hpp; d3d9.h method order, SetPixelShader = 107).
 constexpr size_t SLOT_CreatePixelShader = 106;
 constexpr size_t SLOT_CreateTexture = 23;
+// Vertex-shader creation: the screen-space vertex shaders substituted (d3d9.h
+// method order: CreateVertexShader 91, SetVertexShader 92).
+constexpr size_t SLOT_CreateVertexShader = 91;
 constexpr size_t SLOT_SetPixelShader = 107;
 // IDirect3D9::CreateDevice (d3d9.h method order, cross-checked against the
 // game's observed use: RenderSystem_Init reads the adapter count through
@@ -85,6 +90,7 @@ safetyhook::VmHook *g_settex_hook = nullptr;
 safetyhook::VmHook *g_createps_hook = nullptr;
 safetyhook::VmHook *g_createtex_hook = nullptr;
 safetyhook::VmHook *g_setps_hook = nullptr;
+safetyhook::VmHook *g_createvs_hook = nullptr;
 IDirect3DDevice9 *g_device = nullptr;
 bool g_params_logged = false;
 
@@ -322,6 +328,7 @@ HRESULT __stdcall reset_hook(IDirect3DDevice9 *self, D3DPRESENT_PARAMETERS *pp)
     msaa::on_reset_done();
     if (SUCCEEDED(hr)) {
         adaptation::on_reset_done();
+        reversed_z::on_reset_done(self);  // D3D9 defaults: the physical depth state again
     }
     return hr;
 }
@@ -363,6 +370,7 @@ HRESULT __stdcall setrendertarget_hook(IDirect3DDevice9 *self, DWORD index,
     IDirect3DSurface9 *depth = nullptr;
     if (index == 0 && msaa::depth_after_rt0(&depth)) {
         g_setds_hook->stdcall<HRESULT>(self, depth);  // the depth that fits the new RT0
+        reversed_z::on_depth_bound(depth);
     }
     if (index == 0) {
         UINT w = 0, h = 0;
@@ -381,11 +389,17 @@ HRESULT __stdcall setrendertarget_hook(IDirect3DDevice9 *self, DWORD index,
 }
 
 // SetDepthStencilSurface / SetTexture: scene MSAA's depth mapping and
-// resolve-before-sampling (vr/msaa.hpp).
+// resolve-before-sampling (vr/msaa.hpp); the bound surface's depth mapping
+// (reversed-Z, vr/reversed_z.hpp).
 HRESULT __stdcall setds_hook(IDirect3DDevice9 *self, IDirect3DSurface9 *surface)
 {
     gui_census::on_set_depth(surface);
-    return g_setds_hook->stdcall<HRESULT>(self, msaa::map_depth(surface));
+    IDirect3DSurface9 *const physical = msaa::map_depth(surface);
+    const HRESULT hr = g_setds_hook->stdcall<HRESULT>(self, physical);
+    if (SUCCEEDED(hr)) {
+        reversed_z::on_depth_bound(physical);
+    }
+    return hr;
 }
 
 HRESULT __stdcall settex_hook(IDirect3DDevice9 *self, DWORD stage, IDirect3DBaseTexture9 *texture)
@@ -407,6 +421,22 @@ HRESULT __stdcall createps_hook(IDirect3DDevice9 *self, const DWORD *function, I
     }
     if (SUCCEEDED(hr) && shader != nullptr) {
         hooks::shader_reimpl::on_created(use, *shader);
+    }
+    return hr;
+}
+
+// The game's vertex-shader creation: ours for the reimplemented screen-space
+// vertex shaders (hooks/shader_reimpl.hpp); the device refusing ours is fatal.
+HRESULT __stdcall createvs_hook(IDirect3DDevice9 *self, const DWORD *function, IDirect3DVertexShader9 **shader)
+{
+    const auto *original = reinterpret_cast<const uint32_t *>(function);
+    const uint32_t *use = hooks::shader_reimpl::substitute_vertex_shader(original);
+    const HRESULT hr = g_createvs_hook->stdcall<HRESULT>(self, reinterpret_cast<const DWORD *>(use), shader);
+    if (FAILED(hr) && use != original) {
+        hooks::shader_reimpl::on_vs_substitute_failed(use, (long)hr);
+    }
+    if (SUCCEEDED(hr) && shader != nullptr) {
+        hooks::shader_reimpl::on_vs_created(use, *shader);
     }
     return hr;
 }
@@ -457,7 +487,9 @@ HRESULT __stdcall setvsconstf_hook(IDirect3DDevice9 *self, UINT start, const flo
     }
     const float *out = view_rewrite::on_set_vs_constant((uint32_t)start, data, (uint32_t)count);
     gui_census::on_shader_constants_out(data, out, count);
-    return g_setvsconstf_hook->stdcall<HRESULT>(self, start, out, count);
+    const HRESULT hr = g_setvsconstf_hook->stdcall<HRESULT>(self, start, out, count);
+    reversed_z::on_vs_constants((uint32_t)start, (uint32_t)count);  // the screen-space depth flag kept
+    return hr;
 }
 
 } // namespace
@@ -533,6 +565,7 @@ void hook_device(IDirect3DDevice9 *device)
         {SLOT_CreatePixelShader, (void *)&createps_hook, &g_createps_hook, "CreatePixelShader"},
         {SLOT_CreateTexture, (void *)&createtex_hook, &g_createtex_hook, "CreateTexture"},
         {SLOT_SetPixelShader, (void *)&setps_hook, &g_setps_hook, "SetPixelShader"},
+        {SLOT_CreateVertexShader, (void *)&createvs_hook, &g_createvs_hook, "CreateVertexShader"},
     };
 
     for (const SlotSpec &spec : slots) {
@@ -549,6 +582,9 @@ void hook_device(IDirect3DDevice9 *device)
     // with it which bloom passes are ours (hooks/bloom_targets.hpp).
     hooks::bloom_targets::on_device(g_device);
     hooks::linear_scene::on_device(&create_ps_direct, &set_ps_direct);
+    // Reversed-Z: SetRenderState / Clear translated at the device, ahead of the
+    // debug censuses' slots (they then see the game's logical values).
+    hooks::depth_state::install(g_device);
 
     // Debug-only slots (observe + forward; each a no-op unless its tool is on).
     census_hooks::install(g_device); // debug_ps_census / debug_gpu_census / debug_gui_census / debug_camera_census
@@ -559,6 +595,12 @@ void hook_device(IDirect3DDevice9 *device)
 }
 
 } // namespace
+
+HRESULT set_vs_constant_direct(UINT start, const float *data, UINT count)
+{
+    if (g_device == nullptr || g_setvsconstf_hook == nullptr) return D3DERR_INVALIDCALL;
+    return g_setvsconstf_hook->stdcall<HRESULT>(g_device, start, data, count);
+}
 
 safetyhook::VmHook *hook_method(size_t slot, void *destination, const char *what)
 {

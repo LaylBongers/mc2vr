@@ -21,6 +21,7 @@
 #include "vr/eye_replay.hpp"
 #include "vr/render_outputs.hpp"
 #include "vr/render_size.hpp"
+#include "vr/reversed_z.hpp"
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
 #include "build_census.hpp"
@@ -35,6 +36,7 @@
 #include "debug/gpu_census.hpp"
 #include "debug/gui_census.hpp"
 #include "debug/material_census.hpp"
+#include "debug/depth_census.hpp"
 #include "debug/light_census.hpp"
 #include "debug/occlusion_off.hpp"
 #include "vr/occlusion_queries.hpp"
@@ -246,6 +248,7 @@ void report_window()
     world_markers::report_window();
     gui_census::report_window();
     material_census::report_window();
+    depth_census::report_window();
     light_census::report_window();
     camera_table::report_window();
     cull_frustum::report_window();
@@ -264,6 +267,7 @@ void report_window()
     build_census::report_window();
     eye_replay::report_window();
     render_outputs::report_window();
+    reversed_z::report_window();
     render_size::report_window();
     watch::report_window();
     camera_census::report_window();

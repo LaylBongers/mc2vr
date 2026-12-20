@@ -17,6 +17,7 @@
 #include "log.hpp"
 #include "vr/vec_math.hpp"
 #include "vr/camera_table.hpp"
+#include "vr/reversed_z_math.hpp"
 #include "vr/vp_camera.hpp"
 #include "vr/xr_session.hpp"
 
@@ -113,6 +114,13 @@ uint32_t g_v2l_reg = REG_INVALID;
 bool g_v2l_resolved = false;
 double g_v2l_resid_max = 0.0;  // worst |ViewToLocal * LocalToView - I| (mono) this window
 uint64_t g_v2l_rows = 0, g_v2l_checks = 0, g_v2l_bad = 0, g_v2l_split = 0, g_v2l_no_reg = 0;
+// ProjectParams of the same PS (c3; .zw = the depth row its w / (d - z)
+// linearises the stored depth with). Reversed-Z: kept when it already is the
+// view's reversed row (from ctx->proj), mirrored when it is a stock-sense row
+// (computed from near/far by the VM-protected producer), counted otherwise.
+uint32_t g_pp_reg = REG_INVALID;
+uint64_t g_pp_reversed = 0, g_pp_mirrored = 0, g_pp_other = 0, g_pp_other_logged = 0;
+bool g_pp_mirrored_logged = false;
 double g_l2v_resid_max = 0.0;  // worst convention residual this window
 uint64_t g_l2v_rows = 0, g_l2v_checks = 0, g_l2v_bad = 0, g_l2v_no_l2p = 0;
 uint64_t g_mtx_rows = 0, g_mtx_no_delta = 0, g_mtx_split = 0;
@@ -533,7 +541,10 @@ namespace {
 
 // ---- sky matrices (the clouds emitters) ----------------------------------------
 // A camera-relative VP: rows 0, 1 and 3 have w = 0 (the camera at the origin
-// of its input space), its depth row is its own (A' = 1.0000019, B' = -A').
+// of its input space), its depth row is its own (the original's A' = 1.0000019,
+// B' = -A', reversed by the emitter to 1 - A', A': reversed-Z, docs/clouds.md).
+// The eye version reads them back from the matrix (decompose), so it carries
+// the reversed terms unchanged.
 // The emitters register each one with the view it was built for; its stream
 // upload is replaced by this pass's eye version: the view's union rotation
 // composed with this pass's eye delta (the late pose correction included) and
@@ -547,7 +558,7 @@ struct SkyEntry {
     std::atomic<uint32_t> seq{0};
     const float *block;      // the matrix in the scratch constant buffer
     float mono[16];          // its content (the upload layout)
-    vp_camera::Camera cam;   // decomposed: the view's rotation and tans at C = 0, A'/B'
+    vp_camera::Camera cam;   // decomposed: the view's rotation and tans at C = 0, the sky's depth terms
     math::Quat rot;          // the union pose of the view's HMD stamp
     math::Vec3 pos;
     bool hmd;                // the view has an HMD stamp
@@ -658,7 +669,7 @@ const float *matrix_rewrite(uint32_t start_register, const float *data, uint32_t
 
 void on_record_shader(IDirect3DVertexShader9 *vs)
 {
-    g_l2p_reg = g_vpm_reg = g_l2v_reg = g_v2l_reg = REG_INVALID;
+    g_l2p_reg = g_vpm_reg = g_l2v_reg = g_v2l_reg = g_pp_reg = REG_INVALID;
     g_rec_l2p_seen = g_rec_l2v_seen = g_v2l_resolved = false;
     const shader_constants::Table *t = shader_constants::of(vs);
     if (t == nullptr) {
@@ -677,9 +688,9 @@ void on_record_shader(IDirect3DVertexShader9 *vs)
 
 namespace {
 
-// The bound pixel shader's ViewToLocal register (the pass pick binds the PS
-// before the record's stream runs, so it is this record's).
-void resolve_v2l_reg()
+// The bound pixel shader's ViewToLocal and ProjectParams registers (the pass
+// pick binds the PS before the record's stream runs, so it is this record's).
+void resolve_ps_regs()
 {
     g_v2l_resolved = true;
     IDirect3DDevice9 *const dev = game::lti_device();
@@ -694,7 +705,50 @@ void resolve_v2l_reg()
     }
     if (const shader_constants::Named *c = t->find("ViewToLocal"); c != nullptr && c->count >= kV2lRows) {
         g_v2l_reg = c->reg;
+        if (const shader_constants::Named *pp = t->find("ProjectParams"); pp != nullptr && pp->count >= 1) {
+            g_pp_reg = pp->reg;  // the projected shadow box's PS (shader3.bin 0x68d0)
+        }
     }
+}
+
+// The shadow box's ProjectParams upload under reversed-Z (every pass, HMD or
+// not): its .zw must be the view's reversed depth row (a <= 0 < b). A
+// stock-sense row (a ~ 1) is mirrored to (1 - a, -b).
+const float *shadow_project_params(uint32_t start_register, const float *data, uint32_t vec4_count)
+{
+    if (g_pp_reg == REG_INVALID || g_pp_reg < start_register || g_pp_reg >= start_register + vec4_count) {
+        return data;
+    }
+    const float *const v = data + (g_pp_reg - start_register) * 4;
+    const reversed_z::DepthRow row{v[2], v[3]};
+    if (row.a <= 0.0f && row.b > 0.0f) {
+        g_pp_reversed++;  // from ctx->proj: follows the reversed projection
+        return data;
+    }
+    if (row.a > 0.5f) {
+        static float scratch[PS_ROWS * 4];
+        std::memcpy(scratch, data, vec4_count * 16);
+        const reversed_z::DepthRow r = reversed_z::mirrored_row(row);
+        float *const out = scratch + (g_pp_reg - start_register) * 4;
+        out[2] = r.a;
+        out[3] = r.b;
+        g_pp_mirrored++;
+        if (!g_pp_mirrored_logged) {
+            g_pp_mirrored_logged = true;
+            MC2VR_LOG("view: shadow boxes: ProjectParams.zw is a stock-sense depth row (%g, %g): mirrored to "
+                      "(%g, %g) for reversed-Z (its producer does not read ctx->proj)",
+                      (double)row.a, (double)row.b, (double)r.a, (double)r.b);
+        }
+        return scratch;
+    }
+    g_pp_other++;
+    if (g_pp_other_logged < 4) {
+        g_pp_other_logged++;
+        MC2VR_LOG("view: shadow boxes: ProjectParams.zw (%g, %g) is neither a reversed nor a stock-sense depth "
+                  "row: passed unchanged",
+                  (double)row.a, (double)row.b);
+    }
+    return data;
 }
 
 // Mono check: ViewToLocal must invert this record's LocalToView.
@@ -720,14 +774,18 @@ void check_v2l(const float *v2l_rows)
 
 const float *on_record_ps_constant(uint32_t start_register, const float *data, uint32_t vec4_count)
 {
-    if (g_l2v_reg == REG_INVALID || data == nullptr || vec4_count > PS_ROWS || !pass_is_main()) {
+    if (g_l2v_reg == REG_INVALID || data == nullptr || vec4_count > PS_ROWS) {
         return data;
     }
     if (!g_v2l_resolved) {
-        resolve_v2l_reg();
+        resolve_ps_regs();
         if (g_v2l_reg == REG_INVALID) {
             g_v2l_no_reg++;
         }
+    }
+    data = shadow_project_params(start_register, data, vec4_count);
+    if (!pass_is_main()) {
+        return data;
     }
     const uint32_t reg = g_v2l_reg, end = start_register + vec4_count;
     if (reg == REG_INVALID || !(start_register < reg + kV2lRows && end > reg)) {
@@ -976,6 +1034,10 @@ void report_window()
                   (unsigned long long)g_l2v_no_l2p, (unsigned long long)g_v2l_split,
                   (unsigned long long)g_v2l_no_reg);
         g_l2v_rows = g_l2v_checks = g_l2v_bad = g_l2v_no_l2p = 0;
+        MC2VR_LOG("view: shadow boxes: ProjectParams.zw (reversed-Z) reversed=%llu mirrored=%llu other=%llu",
+                  (unsigned long long)g_pp_reversed, (unsigned long long)g_pp_mirrored,
+                  (unsigned long long)g_pp_other);
+        g_pp_reversed = g_pp_mirrored = g_pp_other = 0;
         g_v2l_rows = g_v2l_checks = g_v2l_bad = g_v2l_split = g_v2l_no_reg = 0;
         g_l2v_resid_max = g_v2l_resid_max = 0.0;
         MC2VR_LOG("view/hmd: HMD views hit=%llu notHmd=%llu (main-pass view records with / without an HMD "

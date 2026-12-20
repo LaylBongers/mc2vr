@@ -2,7 +2,8 @@
 // the original (0x008591ac-0x00859920) block by block, in its float operation
 // order; deviations: the 16-float copies (Matrix_Copy3x4, fld/fstp) and the
 // record's fld/fstp copies are memcpy (bit-identical except that x87 would
-// quiet a signaling NaN).
+// quiet a signaling NaN). VR: the projection's depth terms are reversed-Z
+// (vr/reversed_z_math.hpp).
 
 #include "reimpl/render/build_camera_constants.hpp"
 
@@ -13,6 +14,7 @@
 #include "game/view_context.hpp"
 #include "reimpl/render/fit_shadow_cascades.hpp"
 #include "vr/cull_frustum.hpp"
+#include "vr/reversed_z_math.hpp"
 #include "vr/view_rewrite.hpp"
 
 namespace mc2vr::reimpl {
@@ -110,14 +112,18 @@ void ViewContext_BuildCameraConstants(game::ViewContext *ctx)
     const float c2[3] = {th, kNegZero - tv, kOne};
     const float c3[3] = {th, tv, kOne};
     const float inv_th = kOne / th, inv_tv = kOne / tv;
-    const float q = ctx->frustum.farZ / (ctx->frustum.farZ - ctx->frustum.nearZ);
     float *const p = ctx->proj;
     for (int k = 0; k < 16; k++) p[k] = 0.0f;
     p[0] = kNegZero - inv_th;
     p[5] = inv_tv;
-    p[10] = q;
+    // VR: reversed-Z (docs/depth_precision.md): near -> 1, far -> 0 on the float
+    // scene depth, for every view built here. The original's terms are
+    // q = f / (f - n), -n q; these are -n / (f - n), n q. Before the VP
+    // multiply, so the records, the HMD stamp and every ctx->proj reader follow.
+    const reversed_z::DepthRow depth = reversed_z::reversed_projection_row(ctx->frustum.nearZ, ctx->frustum.farZ);
+    p[10] = depth.a;
     p[11] = kOne;
-    p[14] = kNegZero - ctx->frustum.nearZ * q;
+    p[14] = depth.b;
     float vp[16];
     game::D3DXMatrixMultiply(vp, ctx->view, ctx->proj);
     copy16(ctx->viewProj, vp);

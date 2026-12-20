@@ -1,7 +1,7 @@
 // Retargeting the EgoPoser body (22 SMPL-H joints, STAGE) onto the game's
 // player skeleton (docs/full_body.md "Retargeting",
 // docs/reverse_engineering/skeleton.md). Plain math: no game, OpenXR or
-// Windows dependency, so tools/test/test_body_retarget.cpp runs it offline.
+// Windows dependency.
 //
 // Frames. SMPL's canonical joint frame (+x body left, +y up, +z forward) and
 // the game's model space (+X the character's left, +Y up, +Z forward, origin

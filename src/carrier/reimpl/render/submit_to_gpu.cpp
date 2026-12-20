@@ -28,6 +28,7 @@
 #include "vr/eye_share.hpp"
 #include "vr/hud.hpp"
 #include "vr/occlusion_queries.hpp"
+#include "vr/reversed_z.hpp"
 #include "vr/world_markers.hpp"
 #include "vr/view_rewrite.hpp"
 #include "vr/xr_session.hpp"
@@ -97,13 +98,11 @@ void build_material_matrix(float m[6][4], const PgMaterial *mat, const ViewEntry
     }
 }
 
-// Frame end for the last view type (0x8563c5-0x85646b; jump table 0x856480).
-void end_view_type()
+// Leaving view type vt: the teardown of its pass. RenderShell_SetViewType's
+// exit switch (0x856836-0x856897; jump table 0x856984), duplicated inline by
+// the frame end (0x8563c5-0x85641c; jump table 0x856480).
+void exit_view_type(uint8_t vt)
 {
-    const uint8_t vt = g_CurViewType::get();
-    if (vt == 0x0c) {
-        return;  // no view type active
-    }
     switch (vt) {
     case 7:
         Dx9_SetRenderTarget(0, g_RenderShellPtr::get()->rt0Surface);
@@ -124,13 +123,35 @@ void end_view_type()
     default:
         break;
     }
+}
+
+// The draw-state cache after a view-type change (0x856940-0x85697d / 0x856421-0x85646b).
+void reset_after_view_type(uint8_t vt)
+{
     g_CurRTWriteMask::set(4);
-    g_CurViewType::set(0x0c);
+    g_CurViewType::set(vt);
     g_LastMaterialIdx::set(0xffff);
     g_LastPass::set(nullptr);
     g_LastRecViewFlags::set(0xff);
     DAT_00ce7d24::set(0xff);
     g_CurPassObject::set(0);
+}
+
+// DepthBufferCopy's clear on entering view type 1 (D3DCOLOR, ARGB). The
+// original clears to 0xffffffff: R = 1 = z/w at the far plane, G = 1 = the
+// blur mask. VR: reversed-Z (docs/depth_precision.md): far is z/w = 0, so
+// R = 0 with G = 1.
+constexpr D3DCOLOR kDepthCopyClear = 0xff00ff00u;
+
+// Frame end for the last view type (0x8563c5-0x85646b).
+void end_view_type()
+{
+    const uint8_t vt = g_CurViewType::get();
+    if (vt == 0x0c) {
+        return;  // no view type active
+    }
+    exit_view_type(vt);
+    reset_after_view_type(0x0c);
 }
 
 // Returns false when the frame is skipped (the original's early exits).
@@ -193,7 +214,7 @@ void submit_record(PgPrimitive *rec, bool draw = true)
         DAT_00ce7d24::set(0xff);
         g_CurPassObject::set(0);
     }
-    RenderShell_SetViewType(rec->viewType);
+    reimpl::RenderShell_SetViewType(rec->viewType);  // reimplemented (the depth copy's clear)
     // VR: the view record every copy of it is uploaded from (VS and PS
     // viewContextData, PS cameraPos): this pass's per-eye record on the main
     // pass, the game's elsewhere. After SetViewType: it binds the targets the
@@ -375,6 +396,7 @@ void submit_record(PgPrimitive *rec, bool draw = true)
             }
             g_LastGeometry::set(rec->geometryObj);
         }
+        reversed_z::on_record_draw(g_CurViewType::get());  // counters, misses (and the depth census tap)
         if (g_CurViewType::get() == 4) {
             // Occlusion pass: drawn only inside a query, and not at all when
             // queries are off. (No NULL check on g_LtiRenderer, as in the original.)
@@ -409,6 +431,43 @@ void submit_record(PgPrimitive *rec, bool draw = true)
 }
 
 } // namespace
+
+void RenderShell_SetViewType(uint32_t view_type)
+{
+    const uint8_t cur = g_CurViewType::get();
+    if (cur == view_type) {
+        return;
+    }
+    exit_view_type(cur);
+    switch (view_type) {
+    case 1:  // the depth prepass into DepthBufferCopy
+        Dx9_SetRenderState(D3DRS_ALPHABLENDENABLE, 0);
+        Dx9_SetRenderTarget(0, render_shell()->depthCopySurface);
+        Dx9_SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
+        thunk_Dx9_Clear_Direct(0, nullptr, D3DCLEAR_TARGET, kDepthCopyClear, 1.0f, 0);
+        break;
+    case 5:
+    case 6:
+        Dx9_SetRenderState(D3DRS_ALPHABLENDENABLE, 0);
+        break;
+    case 7:
+        Dx9_SetRenderTarget(1, nullptr);
+        break;
+    case 8:
+        Dx9_SetRenderState(D3DRS_ALPHABLENDENABLE, 1);
+        if (g_HalfResPassAllowed::get() != 0 && g_HalfResPassActive::get() == 0) {
+            RenderShell_BeginHalfResPass();
+            g_HalfResPassActive::set(1);
+        }
+        break;
+    case 9:
+        RenderShell_ViewType9_StretchBlit();
+        break;
+    default:
+        break;
+    }
+    reset_after_view_type((uint8_t)view_type);
+}
 
 namespace {
 

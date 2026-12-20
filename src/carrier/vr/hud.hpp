@@ -94,6 +94,9 @@ void composite(uint32_t pass);
 // ---- lifecycle (vr/render_outputs) ----
 void ensure(IDirect3DDevice9 *device);
 void on_reset_before();
+// The HUD target's depth-stencil (standard depth: 2D, its own Clear), or
+// nullptr before it exists (vr/reversed_z.hpp).
+IDirect3DSurface9 *depth_surface();
 
 // 10 s window report (render_dump.cpp poller); resets counters.
 void report_window();

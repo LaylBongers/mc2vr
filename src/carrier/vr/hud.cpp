@@ -18,6 +18,7 @@
 #include "log.hpp"
 #include "vr/render_outputs.hpp"
 #include "vr/render_size.hpp"
+#include "vr/reversed_z.hpp"
 #include "vr/view_rewrite.hpp"
 
 namespace mc2vr::hud {
@@ -462,6 +463,7 @@ void composite(uint32_t pass)
     dev->SetDepthStencilSurface(engine_ds);
     state->Apply();
     state->Release();
+    reversed_z::reassert();  // Apply restored device state past the vtable
     if (SUCCEEDED(hr)) g_composites++;
     else g_failures++;
 }
@@ -490,6 +492,11 @@ void ensure(IDirect3DDevice9 *device)
 void on_reset_before()
 {
     release_target();
+}
+
+IDirect3DSurface9 *depth_surface()
+{
+    return g_depth;
 }
 
 void report_window()

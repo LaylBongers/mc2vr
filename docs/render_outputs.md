@@ -4,7 +4,7 @@
 
 ## Takeover
 
-- **Surfaces:** a front (render target, swapchain format) and a depth surface at the engine's render size ([render_resolution.md](render_resolution.md)), both with scene MSAA's sample count ([msaa.md](msaa.md)), plus a non-MSAA mirror and a resolve scratch surface.
+- **Surfaces:** a front (render target, swapchain format) and a depth surface at the engine's render size ([render_resolution.md](render_resolution.md)), both with scene MSAA's sample count ([msaa.md](msaa.md)), plus a non-MSAA mirror and a resolve scratch surface. The depth is reversed-Z on a float `D32S8` (`VK_FORMAT_D32_SFLOAT_S8_UINT`): its Vulkan format is checked through DXVK's interop when it is created, anything else is fatal ([depth_precision.md](depth_precision.md)).
 - **Holders replaced:** table `+0x3ea4` / `+0x3e98` (front), `+0x3e94` (auto depth, plus `+0x3ea0` when it is the alias), and `g_Dx9AutoDepthRef`.
   - Each owning holder is transferred: Release the displaced surface and AddRef ours, mirroring the engine's own release accounting.
   - The Dx9 bind caches are left alone. They mirror device state, so our surfaces just miss once.

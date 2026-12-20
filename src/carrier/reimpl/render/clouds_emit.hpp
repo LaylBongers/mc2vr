@@ -43,6 +43,8 @@
 // registered with the per-eye channel (view_rewrite::on_sky_matrix_built)
 // together with the view it was built for; SubmitToGPU's stream uploads then
 // carry this pass's eye version. The records themselves are unchanged.
+// Reversed-Z (docs/clouds.md, docs/depth_precision.md): the sky matrix's depth
+// terms are the original's mirrored, (1 - A', -B').
 #pragma once
 
 #include <cstdint>

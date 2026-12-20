@@ -35,7 +35,6 @@ HMD and controller poses (60 Hz samples exist: [xr_session.md](xr_session.md#tra
 - **Locals** written: `q = G_parent⁻¹ · G`, scale 1, the Root's subtree model-dirty, `modelInSync = 0`.
 - **Arms:** after the spine fit (Placement), an analytic two-bone IK per arm (bicep → forearm → hand) puts the hand on the grip target; the pole is the FK elbow, which follows EgoPoser's; the hand keeps its target rotation; the twist bone and fingers follow.
 - **Grip dropouts:** the server relaxes a lost hand toward a hanging pose and publishes a per-hand weight ([poser_server.md](poser_server.md#feature-builder-srcposerfeaturescpp)); the wrist rotation and the arm IK blend by it, toward the last valid grip, so the hand fades out of and back into its pin instead of freezing or snapping.
-- Tested offline (`mc2vr_body_retarget_test` with the live skeleton dump and `rest_joints.bin`): a T-pose body puts every direction-aligned segment along SMPL's (0.03°) and every rest-relative one at the character's reference (0.04°); a body hanging like the game's reference gives back the reference locals (0.0000°); the two-bone IK keeps both lengths and the bend side. Placement results: below.
 
 ## Placement (slice — temporary)
 
@@ -51,18 +50,6 @@ HMD and controller poses (60 Hz samples exist: [xr_session.md](xr_session.md#tra
   7. **Locals.** The Root's translation is locked in the skeleton, so the displacement is written into its children (`Bone_Hips`, `Bone_Spine1`) ([skeleton.md](reverse_engineering/skeleton.md#writing-a-full-body-pose-static-contract)).
 - **Out-of-reach policy.** The head is absolute and the drop is capped at a straight spine. A foot that is still out of reach (eyes above what the straight character can span: a jump, tiptoes past the character's height, or a body lagging the HMD) gets a straight leg pointed at its target, and the remaining gap is reported (`foot-target err`, `unreachable`). The alternative, stretching bones or moving the head, would break the fixed bone lengths or the camera.
 - **Why the pelvis can drop.** The posture seed needn't fit the character's leg length exactly (the spine and leg shapes come from EgoPoser's body, the lengths from the character's): when the seeded torso puts the hips higher than the legs reach, the drop keeps the feet on the ground rather than leaving them short.
-- **Offline** (`mc2vr_body_retarget_test`, live skeleton dump):
-  - A body in the character's own proportions comes back unchanged: rotations within 1e-4°, feet within 3e-7 m.
-  - The SMPL template's body (standing, leaning, crouching, arms raised, shrug; k 0.9–1.15; the ground −10…+5 cm):
-    - eyes within 2e-6 m, head and hand rotations exact;
-    - every planted foot reachable and on its target within 3e-7 m;
-    - reachable hands within 4e-7 m;
-    - all bone lengths kept, and the Root translation at its reference;
-    - the pelvis 1.6–3.7 cm off EgoPoser's scaled pelvis;
-    - the spine bend small (at most about 3° on any joint; the upper arms 24 cm below the eyes standing, rest 25.5);
-    - the spine change at most 43% on any one joint (S-shaped; the largest at Spine1 or the head/neck);
-    - the knees flexed to EgoPoser's side.
-  - Eyes 6 cm above the reachable: eye within 0.23 mm (the straight-chain end of the damped solve), straight legs, gaps of 4.5 cm reported.
 - History (2026-12-20 live):
   - The Root on its reference spot with the eye height pinned floated the eyes 7–10 cm.
   - Pinning the eyes by moving the whole body slid the feet.
@@ -80,7 +67,7 @@ HMD and controller poses (60 Hz samples exist: [xr_session.md](xr_session.md#tra
   - every 10 s, the timing ([Temporal handling](#temporal-handling)): `body: timing | hand-target age avg … max … ms | body at display time: past the newest body avg … min … max … ms, carried past it N frames (max … ms, cap 16.7; asked beyond the cap max … ms), history restarts N | filter: pelvis rotation change per sample raw avg … filtered avg … deg (n)`. The hand-target age is the display time minus the time of the poses the latched grips came from: 0 while the grips are tracked, growing while one is lost. "Past the newest body" is the frame's display time minus the newest body's sample time; "carried" counts the frames evaluated beyond the newest body (the bounded extrapolation) and "asked beyond the cap" how far past the 16.7 ms cap the display time was. The filter's numbers are the server's ([poser_server.md](poser_server.md#temporal-filter)), read from the served bodies: the pelvis rotation's change between consecutive bodies of a run per 60 Hz step, before and after the filter (motion plus jitter; standing still, the jitter);
   - every 10 s: `body: window attached=… | posed=… camera=… | skipped: … | eye err max … mm | foot-target err L avg … max … (unreachable n) R … cm | pelvis off EgoPoser's avg … max … cm, spine bend max … deg | hand-grip err after IK L … R … | last eye y … hmd y … facing …`. The foot error of a planted foot is its error against the ground. The pelvis offset is how far the character's proportions moved the pelvis from EgoPoser's. The spine bend is the largest single joint's change from the seed. The hand error is what the arm IK couldn't reach.
 
-## Temporal handling (2026-12-20; the jitter buffer not yet run live)
+## Temporal handling (2026-12-20)
 
 Every game frame (90 Hz, locked to the HMD) is posed for its own display time: the frame's predicted display time whose views the camera renders. EgoPoser's bodies arrive on the 60 Hz sample grid, so they are resampled to it. `vr/body_timing.cpp` (plain math), driven by `vr/full_body.cpp`.
 
@@ -94,10 +81,8 @@ Every game frame (90 Hz, locked to the HMD) is posed for its own display time: t
   - A body that doesn't continue the run clears the history first: one whose window didn't grow by exactly its grid step (or stay full at 80), such as a gap restarting the window, an earlier grid or a server restart. Nothing is interpolated across a discontinuity. An inference that skipped a sample is not one.
   - **Played back behind the display time (a jitter buffer, `PlaybackDelay`).** Live (2026-12-20) the display time was 11–28 ms past the newest body (a grid sample exists only once a later frame was located, plus about 4 ms of inference), so evaluating at the display time itself extrapolated nearly every frame. Extrapolating a standing body's noisy velocity made it jitter while still (smooth in motion, where the real velocity dominates). The body is now evaluated at display time − delay: the delay is the largest lag over the last 90 frames plus 2 ms, rising at once and falling at most 5% of real time, so frames interpolate between real bodies. The extrapolation remains only for lag spikes beyond the buffer. The delay (about 25–30 ms) reaches only the inner body: the eyes, hands and planted feet are pinned to the frame's own tracking.
 - **The stance reads the served bodies** (`Inputs::stance_ankle`, the newest body's ankles, and `body_grid`), not the per-frame resample: its signals are measured between bodies on the 60 Hz grid, as before. They are the filtered bodies ([poser_server.md](poser_server.md#temporal-filter)). The filter's lag at a step's speed (its cutoff rises with the speed) is far below the stance's own 0.1 s speed smoothing, and its jitter reduction only lowers the drift the release thresholds were measured against (raw).
+- **Live (2026-12-21):** motion clearly smoother; the jitter buffer keeps every frame inside the bodies (`carried past it 0 frames`, playback delay about 28 ms). A small jitter remains when standing still, in the hands and especially the body. The server's filter changes the live standstill pelvis rotation little (about 0.046 → 0.039° per sample, against 5.5× offline): the live standstill motion is lower in frequency than the published tracker noise the filter was fitted to (OPEN: refit on a recorded live standing window, `tools/egoposer_filter_fit.py`).
 - **Smoothing** is the server's one-euro filter on the bodies ([poser_server.md](poser_server.md#temporal-filter)); the carrier doesn't filter again. Its lag (17–18 ms in motion) reaches only the inner body: the eyes, the hands and the planted feet are pinned to this frame's data.
-- **Offline:**
-  - `mc2vr_body_timing_test`: the jitter buffer leaves no frame past the newest body at the live lag pattern, covers a 49 ms spike at once and falls at most 5% of real time; exact at the bodies' times (6e-8 rad); monotonic between them and on the bodies' line (2e-7); past the newest body the ramped velocity within 2e-7 and never past `v H / 2` (9.17 mm at 1.1 m/s); a gap, an earlier grid and a server restart clear the history, a skipped inference and a full window don't.
-  - `mc2vr_body_retarget_test` (hand timing): the frame's located grips 6 cm and 12° away from the 60 Hz sample's; the hands land on the located ones within 1.5e-6 m and 0.000°, and stay there through a following frame whose grips are invalid.
 
 ## Foot planting (built 2026-12-20, not yet run live)
 
@@ -120,12 +105,6 @@ Every game frame (90 Hz, locked to the HMD) is posed for its own display time: t
   - The step must end in reach. When the eyes are above what the straight body spans, the foot stays and the gap is reported.
   - A step for the stride waits until the other foot is planted. A step for reach doesn't wait, because the leg would drag the foot.
 - **Reset:** a new character, or more than 0.5 s without a solve. A fresh state plants the feet that EgoPoser has on its floor where they are.
-- **Offline** (`mc2vr_body_retarget_test`, the template body at k 1.078 on the engine's ground):
-  - EgoPoser's feet biased +5, +7.5 and +10 cm: planted, the ankles on the ground within 1.5e-7 m (the lift mapping put them 5.4–10.8 cm up);
-  - EgoPoser's pelvis swaying 4 cm: the feet stay planted and don't move in the world (2e-7 m);
-  - a step, with the left foot lifted 10 cm and set down 30 cm forward over 0.5 s: it releases, swings and re-plants 4 mm (horizontally) from EgoPoser's landing, and the other foot doesn't move. With the head at standing height that step is out of the straight leg's reach, so the front ankle ends 1.4 cm up, reported as the foot error;
-  - the character moving through the world at 0.3 and 0.6 m/s with EgoPoser standing: the feet hold their places for 0.48 s and 0.25 s (the straight standing leg loses its reach after about 15 cm), then step (5 and 7 steps per foot in 4 s) and keep up (lag at the end ≤ 0.16 m). Both feet can step at once, because they reach their limits together. A planted foot never slides (3e-7 m).
-  - The static checks plant a foot under the threshold on the ground: the consistency body's crouch, whose legs differ by 9 mm, re-solves that leg, and the rest is unchanged within 1e-4°.
 
 ## No-HMD emulation (OPEN — to try)
 

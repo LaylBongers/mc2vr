@@ -1,7 +1,7 @@
 // Timing of the tracked body's inputs (docs/full_body.md "Temporal handling"):
 // every game frame is posed for its own display time, while EgoPoser's bodies
 // arrive on the 60 Hz sample grid. Plain math (no game, OpenXR or Windows
-// dependency), so tools/test/test_body_timing.cpp runs it offline.
+// dependency).
 //
 //   - BodyHistory: the last few served bodies of one run, evaluated at a
 //     frame's display time. Between two bodies the joints' global rotations
