@@ -8,6 +8,7 @@
 #include "vr/world_markers.hpp"
 #include "vr/cull_frustum.hpp"
 #include "vr/first_person.hpp"
+#include "vr/full_body.hpp"
 #include "hooks/frame_tick.hpp"
 #include "hooks/install.hpp"
 #include "hooks/shader_reimpl.hpp"
@@ -26,6 +27,7 @@
 #include "debug/cull_probe.hpp"
 #include "debug/camera_census.hpp"
 #include "debug/gameplay_census.hpp"
+#include "debug/skeleton_dump.hpp"
 #include "debug/watch.hpp"
 #include "vr/view_rewrite.hpp"
 #include "vr/camera_table.hpp"
@@ -38,6 +40,7 @@
 #include "debug/ps_census.hpp"
 #include "debug/wait_census.hpp"
 #include "vr/pacing.hpp"
+#include "vr/poser_link.hpp"
 #include "vr/xr_session.hpp"
 #include "reimpl/render/sampler_states.hpp"
 #include "reimpl/render/shadow_surfaces.hpp"
@@ -76,7 +79,8 @@ static bool parse_count(const char *key, const char *value, uint32_t *out)
 
 // Read <deploy dir>/mc2vr.conf (next to this DLL). Simple
 // key=value lines, '#' comments, whitespace-tolerant. Unknown keys are
-// logged and ignored; unknown values leave the default (off).
+// logged and ignored; unknown values leave the default (off). The file is
+// deployed with the DLL (launch.sh): missing is fatal.
 static void load_conf()
 {
     HMODULE self = nullptr;
@@ -84,24 +88,21 @@ static void load_conf()
                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                           (LPCWSTR)&load_conf, &self) == 0 ||
         self == nullptr) {
-        MC2VR_LOG("conf: cannot locate own module — defaults apply");
-        return;
+        fatal("conf: cannot locate own module (%lu)", GetLastError());
     }
     wchar_t wpath[MAX_PATH];
     if (GetModuleFileNameW(self, wpath, MAX_PATH) == 0) {
-        MC2VR_LOG("conf: GetModuleFileNameW failed — defaults apply");
-        return;
+        fatal("conf: GetModuleFileNameW failed (%lu)", GetLastError());
     }
     wchar_t *slash = wcsrchr(wpath, L'\\');
     if (slash == nullptr) {
-        return;
+        fatal("conf: the DLL path %ls has no directory", wpath);
     }
     wcscpy(slash + 1, L"mc2vr.conf");
 
     FILE *f = _wfopen(wpath, L"rb");
     if (f == nullptr) {
-        MC2VR_LOG("conf: no mc2vr.conf next to the DLL — defaults apply");
-        return;
+        fatal("conf: %ls missing (launch.sh deploys it)", wpath);
     }
     char line[512];
     while (fgets(line, sizeof(line), f) != nullptr) {
@@ -243,11 +244,25 @@ static void load_conf()
             if (!first_person::set_eye_forward(value)) {
                 MC2VR_LOG("conf: first_person_eye_forward=%s not recognized (metres, -0.5..1.0)", value);
             }
+        } else if (strcmp(key, "body_preview") == 0) {
+            // The tracked body seen from the orbit camera (vr/full_body.hpp).
+            if (!full_body::set_preview(value)) {
+                MC2VR_LOG("conf: body_preview=%s not recognized (use off|orbit)", value);
+            }
+        } else if (strcmp(key, "poser_eye_height") == 0) {
+            if (!poser_link::set_eye_height(value)) {
+                MC2VR_LOG("conf: poser_eye_height=%s not recognized (metres, 1.0..2.3)", value);
+            }
         } else if (strcmp(key, "debug_gameplay_census") == 0) {
             // First-person runtime facts: frame phases, bone-controller callers,
             // camera classes, player modes, look input (debug/gameplay_census.hpp).
             if (!gameplay_census::set_enabled(value)) {
                 MC2VR_LOG("conf: debug_gameplay_census=%s not recognized (use on|off)", value);
+            }
+        } else if (strcmp(key, "debug_skeleton_dump") == 0) {
+            // The player's skeleton, logged once in gameplay (debug/skeleton_dump.hpp).
+            if (!skeleton_dump::set_enabled(value)) {
+                MC2VR_LOG("conf: debug_skeleton_dump=%s not recognized (use on|off)", value);
             }
         } else if (strcmp(key, "debug_camera_census_skip_phase_ms") == 0) {
             if (!camera_census::set_skip_phase(value)) {
@@ -319,47 +334,39 @@ static void load_conf()
     fclose(f);
 }
 
-static bool verify_image_base()
+static void verify_image_base()
 {
     uintptr_t base = (uintptr_t)GetModuleHandleW(nullptr);
     if (base != MC2_GAME_BASE_EXPECTED) {
-        MC2VR_LOG("FATAL: host exe base is %p, expected %p — all recorded "
-                  "VAs are invalid; refusing to hook",
-                  (void *)base, (void *)MC2_GAME_BASE_EXPECTED);
-        return false;
+        fatal("host exe base is %p, expected %p — all recorded VAs are invalid", (void *)base,
+              (void *)MC2_GAME_BASE_EXPECTED);
     }
     MC2VR_LOG("image base verified: %p", (void *)base);
-    return true;
 }
 
 // SHA-256 the host exe on disk. The on-disk image is the plaintext build
 // (verified in docs/reverse_engineering/target_binary.md); the in-memory image differs once
 // the SecuROM stub decrypts its sections, so the file is the stable identity.
-static bool verify_build_lock()
+static void verify_build_lock()
 {
     wchar_t exe_path[MAX_PATH];
     if (GetModuleFileNameW(nullptr, exe_path, MAX_PATH) == 0) {
-        MC2VR_LOG("FATAL: GetModuleFileNameW failed (%lu)", GetLastError());
-        return false;
+        fatal("GetModuleFileNameW failed (%lu)", GetLastError());
     }
     MC2VR_LOG("host exe: %ls", exe_path);
 
     HANDLE file = CreateFileW(exe_path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
-        MC2VR_LOG("FATAL: cannot open host exe for hashing (%lu)", GetLastError());
-        return false;
+        fatal("cannot open host exe for hashing (%lu)", GetLastError());
     }
 
     // Size check first — cheap and catches the obvious mismatch.
     LARGE_INTEGER size;
     if (!GetFileSizeEx(file, &size) ||
         size.QuadPart != (LONGLONG)MC2_EXPECTED_EXE_SIZE_BYTES) {
-        MC2VR_LOG("FATAL: host exe size is %lld bytes, expected %lld — "
-                  "build lock mismatch",
-                  size.QuadPart, (LONGLONG)MC2_EXPECTED_EXE_SIZE_BYTES);
-        CloseHandle(file);
-        return false;
+        fatal("host exe size is %lld bytes, expected %lld — build lock mismatch", size.QuadPart,
+              (LONGLONG)MC2_EXPECTED_EXE_SIZE_BYTES);
     }
 
     sha256_ctx ctx;
@@ -369,9 +376,7 @@ static bool verify_build_lock()
     for (;;) {
         DWORD read_bytes = 0;
         if (!ReadFile(file, buffer, sizeof(buffer), &read_bytes, nullptr)) {
-            MC2VR_LOG("FATAL: ReadFile failed during hashing (%lu)", GetLastError());
-            CloseHandle(file);
-            return false;
+            fatal("ReadFile failed during hashing (%lu)", GetLastError());
         }
         if (read_bytes == 0) {
             break;
@@ -386,13 +391,10 @@ static bool verify_build_lock()
     sha256_hex(hash, hex);
 
     if (strcmp(hex, MC2_EXPECTED_EXE_SHA256_HEX) != 0) {
-        MC2VR_LOG("FATAL: host exe sha256 %s != expected %s — build lock "
-                  "mismatch; refusing to hook", hex, MC2_EXPECTED_EXE_SHA256_HEX);
-        return false;
+        fatal("host exe sha256 %s != expected %s — build lock mismatch", hex, MC2_EXPECTED_EXE_SHA256_HEX);
     }
 
     MC2VR_LOG("build lock verified: sha256 %s", hex);
-    return true;
 }
 
 void init()
@@ -401,8 +403,8 @@ void init()
 
     MC2VR_LOG("=== mc2vr carrier attached (pid=%lu) ===", GetCurrentProcessId());
 
-    // Always on, even when the build lock fails below: crashes are sporadic,
-    // and the report is the only trace they leave (crash_log.hpp).
+    // Always on: crashes are sporadic, and the report is the only trace they
+    // leave (crash_log.hpp).
     crash_log::install();
 
     // Config (mc2vr.conf next to the DLL) — before any hook so the mode is
@@ -410,15 +412,9 @@ void init()
     load_conf();
 
     // Gate: no hooks unless this is exactly the RE'd binary at the expected
-    // base. Log everything either way — this log is the deliverable.
-    const bool base_ok = verify_image_base();
-    const bool lock_ok = base_ok && verify_build_lock();
-
-    if (!lock_ok) {
-        MC2VR_LOG("init complete — build lock FAILED, staying resident but idle");
-        MC2VR_LOG("early init done (idle)"); // launcher's resume marker
-        return;
-    }
+    // base (fatal otherwise).
+    verify_image_base();
+    verify_build_lock();
 
     // ---- Attach: runs before the game's first instruction (the launcher
     // starts it suspended and resumes on the marker below). Everything is
@@ -448,9 +444,13 @@ void on_engine_running()
     wait_census::install();
 
     // The OpenXR session on the game's (DXVK) device: set up at the next
-    // stereo frame, on the render thread (vr/xr_session.hpp). No runtime =
-    // camera pass-through, logged once.
+    // stereo frame, on the render thread (vr/xr_session.hpp). No HMD =
+    // camera pass-through, logged once; any other setup failure is fatal.
     xr_session::start(render_outputs::device());
+
+    // The poser server link (vr/poser_link.hpp): before the first tracking
+    // sample, which needs the session above.
+    poser_link::init();
 
     MC2VR_LOG("init complete"); // launcher waits for this before dumping the log
 }

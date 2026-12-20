@@ -112,8 +112,8 @@ bool render_dims(uint32_t *w, uint32_t *h)
 }
 
 // depth=false: CreateRenderTarget (non-lockable); depth=true:
-// CreateDepthStencilSurface (no discard).
-bool create_surface(IDirect3DDevice9 *device, bool depth, D3DSURFACE_DESC d, IDirect3DSurface9 **out,
+// CreateDepthStencilSurface (no discard). Fatal on failure.
+void create_surface(IDirect3DDevice9 *device, bool depth, D3DSURFACE_DESC d, IDirect3DSurface9 **out,
                     const char *what)
 {
     uint32_t rw = 0, rh = 0;
@@ -130,15 +130,12 @@ bool create_surface(IDirect3DDevice9 *device, bool depth, D3DSURFACE_DESC d, IDi
               : device->CreateRenderTarget(d.Width, d.Height, d.Format, ms, msq, FALSE, &s,
                                            nullptr);
     if (FAILED(hr) || !s) {
-        g_failures++;
-        MC2VR_LOG("outputs: create %s %ux%u fmt=%u ms=%u FAILED hr=%08lx", what, d.Width,
-                  d.Height, (unsigned)d.Format, (unsigned)ms, (unsigned long)hr);
-        return false;
+        fatal("outputs: create %s %ux%u fmt=%u ms=%u failed hr=%08lx", what, d.Width, d.Height, (unsigned)d.Format,
+              (unsigned)ms, (unsigned long)hr);
     }
     *out = s;
     MC2VR_LOG("outputs: created %s %p %ux%u fmt=%u ms=%u/%lu", what, s, d.Width, d.Height,
               (unsigned)d.Format, (unsigned)ms, (unsigned long)msq);
-    return true;
 }
 
 bool table_owned()
@@ -183,12 +180,8 @@ void take_over(const char *reason)
         g_msaa = msaa::outputs_type(device, front_desc.Format, depth_desc.Format);
         g_msaa_decided = true;
     }
-    if (need_front && !create_surface(device, false, front_desc, &g_front, "front")) {
-        return;
-    }
-    if (need_depth && !create_surface(device, true, depth_desc, &g_depth, "depth")) {
-        return;
-    }
+    if (need_front) create_surface(device, false, front_desc, &g_front, "front");
+    if (need_depth) create_surface(device, true, depth_desc, &g_depth, "depth");
     if (!g_front || !g_depth) {
         return;
     }
@@ -247,27 +240,25 @@ IDirect3DSurface9 *real_backbuffer(IDirect3DDevice9 *device)
     return g_real_bb;
 }
 
-bool create_resolved(IDirect3DDevice9 *device, IDirect3DSurface9 **out, const char *what)
+// A non-MSAA RT at the front's size (fatal on failure); the front exists.
+void create_resolved(IDirect3DDevice9 *device, IDirect3DSurface9 **out, const char *what)
 {
     if (*out) {
-        return true;
+        return;
     }
     D3DSURFACE_DESC d = {};
     if (!get_desc(g_front, &d)) {
-        return false;
+        fatal("outputs: create %s: the front's GetDesc failed", what);
     }
     IDirect3DSurface9 *s = nullptr;
     const HRESULT hr = device->CreateRenderTarget(d.Width, d.Height, d.Format,
                                                   D3DMULTISAMPLE_NONE, 0, FALSE, &s, nullptr);
     if (FAILED(hr) || !s) {
-        g_failures++;
-        MC2VR_LOG("outputs: create %s FAILED hr=%08lx", what, (unsigned long)hr);
-        return false;
+        fatal("outputs: create %s failed hr=%08lx", what, (unsigned long)hr);
     }
     *out = s;
     MC2VR_LOG("outputs: created %s %p %ux%u fmt=%u", what, s, d.Width, d.Height,
               (unsigned)d.Format);
-    return true;
 }
 
 // Aspect-fit `src` into `dst` (centered); returns false when it fills dst.
@@ -335,9 +326,10 @@ IDirect3DSurface9 *mirror()
 IDirect3DSurface9 *resolve_front()
 {
     IDirect3DDevice9 *dev = engine_device();
-    if (!active() || !dev || !create_resolved(dev, &g_scratch, "resolve scratch")) {
+    if (!active() || !dev) {
         return nullptr;
     }
+    create_resolved(dev, &g_scratch, "resolve scratch");
     return device::blit_surfaces(g_front, g_scratch) ? g_scratch : nullptr;
 }
 
@@ -409,9 +401,10 @@ void on_pass_boundary(uint32_t next_pass)
         return;
     }
     IDirect3DDevice9 *device = engine_device();
-    if (!device || !create_resolved(device, &g_mirror, "mirror")) {
+    if (!device) {
         return;
     }
+    create_resolved(device, &g_mirror, "mirror");
     gpu_census::carrier_begin();
     const bool mirrored = device::blit_surfaces(g_front, g_mirror);
     gpu_census::carrier_end();

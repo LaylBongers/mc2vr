@@ -19,9 +19,9 @@ namespace mc2vr::hooks {
 void install_post_update();
 uint64_t post_update_calls();  // since install (diagnostics)
 
-// Installs the attach-time hooks. Returns true on success.
+// Installs the GameShell_FrameTick hook (fatal on failure).
 // Caller must have verified the build lock (init.cpp gates on it).
-bool install();
+void install();
 
 // Total GameShell_FrameTick invocations since install. Written on the main
 // thread; readers on other threads get approximate values (fine for

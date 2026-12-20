@@ -337,11 +337,10 @@ void install()
         {&g_mid_onpose, MC2_BODYBONES_ON_POSE, onpose_mid, "gameplay: BodyBoneTracker_OnPose entry"},
         {&g_mid_slot2, MC2_BODYBONES_SLOT2, slot2_mid, "gameplay: BodyBoneTracker slot-2 entry"},
     };
-    int ok = 0;
     for (const Site &s : sites) {
-        ok += hooks::create_mid(*s.hook, s.va, s.fn, s.what) ? 1 : 0;
+        hooks::create_mid(*s.hook, s.va, s.fn, s.what);
     }
-    MC2VR_LOG("gameplay: census installed %d/%d MidHooks", ok, (int)(sizeof(sites) / sizeof(sites[0])));
+    MC2VR_LOG("gameplay: census installed %d MidHooks", (int)(sizeof(sites) / sizeof(sites[0])));
 }
 
 void report_window()

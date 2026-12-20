@@ -9,6 +9,9 @@
 
 #include "vr/cull_frustum.hpp"
 #include "vr/first_person.hpp"
+#include "vr/full_body.hpp"
+#include "vr/tracking.hpp"
+#include "vr/poser_link.hpp"
 #include "game/addresses.h"
 #include "hooks/site.hpp"
 #include "vr/hud.hpp"
@@ -254,6 +257,9 @@ void report_window()
     hooks::linear_scene::report_window();
     cull_probe::report_window();
     first_person::report_window();
+    full_body::report_window();
+    tracking::report_window();
+    poser_link::report_window();
     occlusion_queries::report_window();
     build_census::report_window();
     eye_replay::report_window();
@@ -305,14 +311,11 @@ DWORD WINAPI poller_thread(LPVOID)
 
 // ---- install ----------------------------------------------------------------
 
-bool install_mid(SafetyHookMid &storage, uintptr_t target, safetyhook::MidHookFn fn,
+void install_mid(SafetyHookMid &storage, uintptr_t target, safetyhook::MidHookFn fn,
                  const char *name)
 {
-    if (!hooks::create_mid(storage, target, fn, name)) {
-        return false;
-    }
+    hooks::create_mid(storage, target, fn, name);
     MC2VR_LOG("installed %s MidHook @ %p", name, (void *)target);
-    return true;
 }
 
 } // namespace
@@ -354,7 +357,7 @@ void install_late()
     InterlockedExchange(&g_poller_run, 1);
     g_poller_thread = CreateThread(nullptr, 0, poller_thread, nullptr, 0, nullptr);
     if (!g_poller_thread) {
-        MC2VR_LOG("FATAL — queue poller thread creation failed (%lu)", GetLastError());
+        fatal("queue poller thread creation failed (%lu)", GetLastError());
     }
 }
 

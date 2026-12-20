@@ -108,7 +108,7 @@ VkImageMemoryBarrier barrier(VkImage image, VkImageLayout from, VkImageLayout to
 
 } // namespace
 
-bool init(dxvk::ID3D9VkInteropDevice *interop, VkInstance instance, VkDevice device, VkQueue queue,
+void init(dxvk::ID3D9VkInteropDevice *interop, VkInstance instance, VkDevice device, VkQueue queue,
           uint32_t queue_family)
 {
     InitializeCriticalSection(&g_fence_lock);
@@ -118,15 +118,12 @@ bool init(dxvk::ID3D9VkInteropDevice *interop, VkInstance instance, VkDevice dev
     const PFN_vkGetInstanceProcAddr gipa = find_gipa();
     auto gdpa = gipa ? reinterpret_cast<PFN_vkGetDeviceProcAddr>(gipa(instance, "vkGetDeviceProcAddr")) : nullptr;
     if (gdpa == nullptr) {
-        MC2VR_LOG("xr: present: no vkGetInstanceProcAddr/vkGetDeviceProcAddr in the process — off");
-        return false;
+        fatal("xr: present: no vkGetInstanceProcAddr/vkGetDeviceProcAddr in the process");
     }
-    bool ok = true;
     auto load = [&](auto &fn, const char *name) {
         fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(gdpa(device, name));
         if (fn == nullptr) {
-            MC2VR_LOG("xr: present: %s missing", name);
-            ok = false;
+            fatal("xr: present: %s missing", name);
         }
     };
     load(vk.CreateCommandPool, "vkCreateCommandPool");
@@ -140,17 +137,13 @@ bool init(dxvk::ID3D9VkInteropDevice *interop, VkInstance instance, VkDevice dev
     load(vk.CreateFence, "vkCreateFence");
     load(vk.WaitForFences, "vkWaitForFences");
     load(vk.ResetFences, "vkResetFences");
-    if (!ok) {
-        return false;
-    }
 
     VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     pci.queueFamilyIndex = queue_family;
     VkResult r = vk.CreateCommandPool(device, &pci, nullptr, &g_pool);
     if (r != VK_SUCCESS) {
-        fail("vkCreateCommandPool", r);
-        return false;
+        fatal("xr: present: vkCreateCommandPool failed (VkResult %d)", (int)r);
     }
     for (Slot &s : g_slots) {
         VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
@@ -160,8 +153,7 @@ bool init(dxvk::ID3D9VkInteropDevice *interop, VkInstance instance, VkDevice dev
         VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         if ((r = vk.AllocateCommandBuffers(device, &ai, &s.cmd)) != VK_SUCCESS ||
             (r = vk.CreateFence(device, &fci, nullptr, &s.fence)) != VK_SUCCESS) {
-            fail("command buffer / fence creation", r);
-            return false;
+            fatal("xr: present: command buffer / fence creation failed (VkResult %d)", (int)r);
         }
     }
     MC2VR_LOG("xr: present: command pool on DXVK's device (queue family %u), %u copy slots", queue_family,
@@ -171,7 +163,6 @@ bool init(dxvk::ID3D9VkInteropDevice *interop, VkInstance instance, VkDevice dev
     MC2VR_LOG("xr: present: handles: VkCommandPool 0x%llx, VkFence 0x%llx 0x%llx 0x%llx",
               (unsigned long long)g_pool, (unsigned long long)g_slots[0].fence,
               (unsigned long long)g_slots[1].fence, (unsigned long long)g_slots[2].fence);
-    return true;
 }
 
 bool copy_pair(const CopyImage src[2], const VkImage dst[2], uint32_t w, uint32_t h)

@@ -4,7 +4,7 @@ The game never uses anisotropic filtering ([reverse_engineering/texture_filterin
 
 - **Who gets it:** a linear-filtered bind of a 2D asset texture (`TextureView.type` 1) with more than one resident mip level, on a pixel sampler. MINFILTER becomes ANISOTROPIC and MAXANISOTROPY the configured level; MAG stays LINEAR and the mip filter stays the stock choice.
 - **Who doesn't:** render targets and post-chain inputs (type 4), CPU-made lookup textures (type 0), cube maps (type 2, reflections), vertex samplers (257–260), point-filtered and single-level textures. They get exactly the stock states.
-- **Setting:** `anisotropic_filtering = off | 2 | 4 | 8 | 16` (default 16), clamped once to `D3DCAPS9.MaxAnisotropy` and requiring `D3DPTFILTERCAPS_MINFANISOTROPIC`. `off` sends the device the stock call sequence.
+- **Setting:** `anisotropic_filtering = off | 2 | 4 | 8 | 16` (default 16), clamped once to `D3DCAPS9.MaxAnisotropy` and requiring `D3DPTFILTERCAPS_MINFANISOTROPIC` (fatal without it). `off` sends the device the stock call sequence.
 - **Caches:** everything goes through `Dx9_SetSamplerState`, so `g_SamplerStateCache` stays in sync; a device Reset re-seeds device and cache to level 1 together.
 
 ## Verification

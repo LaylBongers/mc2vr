@@ -58,6 +58,18 @@ bool get_fov_union(float *half_h, float *half_v);
 bool rewritten_entry(uintptr_t rows, UnionSample *sample = nullptr, math::Quat *rot = nullptr,
                      math::Vec3 *pos = nullptr);
 
+// Update thread, in the frame before the fill (the camera updates, the
+// animation): the HMD union pose (LOCAL) this frame's fill will compose,
+// sampled now if it isn't yet (the fill reuses it). False when the fill
+// won't rewrite (row signs not measured yet, or no pose).
+bool frame_union(math::Quat *rot, math::Vec3 *pos);
+
+// The world offset the fill adds to a camera whose matrix is mtx (4x4, rows =
+// axes) for a union position local_pos: the head's LOCAL offset along the
+// camera's own axes (measured row signs, view_world_scale). Rendered eye =
+// the camera's position + this.
+math::Vec3 union_offset(const float *mtx, math::Vec3 local_pos);
+
 // The fill site (hooks/camera_table.cpp), once per filled slot: rot = the
 // just-filled entry+0x10 (3x3 rotation rows + position at +0x30, rewritten in
 // place), slot = its 0x620 slot base.

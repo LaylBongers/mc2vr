@@ -113,18 +113,13 @@ void frame_tick_hook()
 
 } // namespace
 
-bool install()
+void install()
 {
-    if (g_frame_tick_hook) {
-        return true; // already installed
-    }
-
     // QPC frequency before the hook can possibly fire (create() activates
     // the jmp as its last step — a frame can tick between activation and
     // the assignments below).
     if (!QueryPerformanceFrequency(&g_qpc_freq) || g_qpc_freq.QuadPart == 0) {
-        MC2VR_LOG("FATAL: QueryPerformanceFrequency failed — cannot install FrameTick hook");
-        return false;
+        fatal("QueryPerformanceFrequency failed — cannot install FrameTick hook");
     }
 
     // Install WITHOUT suspending other threads: SafetyHook v0.7.0's install
@@ -138,16 +133,13 @@ bool install()
     auto result = SafetyHookInline::create(reinterpret_cast<uint8_t *>(MC2_GAMESHELL_FRAMETICK),
                                            reinterpret_cast<uint8_t *>(frame_tick_hook));
     if (!result) {
-        MC2VR_LOG("FATAL: FrameTick hook install failed @ %p (error %u)",
-                  (void *)MC2_GAMESHELL_FRAMETICK, (unsigned)result.error().type);
-        return false;
+        fatal("FrameTick hook install failed @ %p (error %u)", (void *)MC2_GAMESHELL_FRAMETICK,
+              (unsigned)result.error().type);
     }
 
     g_frame_tick_hook = std::move(*result);
     MC2VR_LOG("hooks: installed FrameTick @ %p (trap-based install, no external suspension)",
               (void *)MC2_GAMESHELL_FRAMETICK);
-
-    return true;
 }
 
 uint64_t frame_count()
@@ -181,12 +173,9 @@ void post_update_midhook(safetyhook::Context &)
 
 void install_post_update()
 {
-    if (create_mid(g_post_update_mid, MC2_FRAMETICK_POSTUPDATE_SITE, post_update_midhook,
-                   "FrameTick PostUpdateHook call site")) {
-        MC2VR_LOG("installed FrameTick PostUpdateHook call site MidHook @ %p", (void *)MC2_FRAMETICK_POSTUPDATE_SITE);
-    } else {
-        MC2VR_LOG("FATAL — no host-event drain: HMD session events are not applied");
-    }
+    create_mid(g_post_update_mid, MC2_FRAMETICK_POSTUPDATE_SITE, post_update_midhook,
+               "FrameTick PostUpdateHook call site");
+    MC2VR_LOG("installed FrameTick PostUpdateHook call site MidHook @ %p", (void *)MC2_FRAMETICK_POSTUPDATE_SITE);
 }
 
 uint64_t post_update_calls() { return g_post_update_calls; }

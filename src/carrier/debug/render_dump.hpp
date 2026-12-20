@@ -18,8 +18,7 @@
 
 namespace mc2vr::render {
 
-// Best-effort per component: failures are logged and don't stop the rest
-// (game keeps running).
+// A failed install is fatal (log.hpp).
 //
 // Early: plaintext .text hooks only (opcode/view MidHooks, upload gate,
 // stub tracer, SubmitToGPU). Safe before the game's first instruction.

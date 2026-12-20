@@ -349,9 +349,7 @@ void sweep_threads(uint32_t dr7)
 {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     if (snap == INVALID_HANDLE_VALUE) {
-        MC2VR_LOG("watch: CreateToolhelp32Snapshot failed (%lu) — arm aborted",
-                  GetLastError());
-        return;
+        fatal("watch: CreateToolhelp32Snapshot failed (%lu)", GetLastError());
     }
 
     const DWORD self_tid = GetCurrentThreadId();
@@ -800,10 +798,7 @@ void poll()
     if (g_veh == nullptr) {
         g_veh = AddVectoredExceptionHandler(1, veh);
         if (!g_veh) {
-            MC2VR_LOG("watch: AddVectoredExceptionHandler failed (%lu) — feature "
-                      "disabled", GetLastError());
-            InterlockedExchange(&g_armed, 2);
-            return;
+            fatal("watch: AddVectoredExceptionHandler failed (%lu)", GetLastError());
         }
     }
 

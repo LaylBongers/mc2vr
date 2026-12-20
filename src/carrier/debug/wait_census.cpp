@@ -127,24 +127,20 @@ DWORD WINAPI w_tgt()
 }
 
 template <typename T>
-bool patch(uintptr_t slot, T wrapper, T *orig, const char *name)
+void patch(uintptr_t slot, T wrapper, T *orig, const char *name)
 {
     void **p = (void **)slot;
     DWORD old;
     if (!VirtualProtect(p, sizeof(void *), PAGE_READWRITE, &old)) {
-        MC2VR_LOG("waits: VirtualProtect failed on %s slot %p", name, (void *)slot);
-        return false;
+        fatal("waits: VirtualProtect failed on %s slot %p (%lu)", name, (void *)slot, GetLastError());
     }
     *orig = (T)*p;
     if (*orig == nullptr) {
-        VirtualProtect(p, sizeof(void *), old, &old);
-        MC2VR_LOG("waits: %s slot %p is empty — not patched", name, (void *)slot);
-        return false;
+        fatal("waits: %s slot %p is empty", name, (void *)slot);
     }
     *p = (void *)wrapper;
     VirtualProtect(p, sizeof(void *), old, &old);
     MC2VR_LOG("waits: %s slot %p -> wrapper (was %p)", name, (void *)slot, (void *)*orig);
-    return true;
 }
 
 // ---- phase split ------------------------------------------------------------

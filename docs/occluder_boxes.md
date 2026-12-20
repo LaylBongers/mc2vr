@@ -33,7 +33,7 @@ Per box, the emitter frustum-tests the object's padded AABB, appends its matrix 
 
 HMD, gameplay, per 10 s `occlusion: window:`:
 - Boot: `occlusion: carrier ring installed (4096 slots, per-eye queries)`.
-- `created=1` after boot and after each render-target setup (with `released=1` before it on a render-size switch), then 0; `createFailed=0`.
+- `created=1` after boot and after each render-target setup (with `released=1` before it on a render-size switch), then 0. A failed query creation is fatal.
 - `pairDrift` (cumulative `issuedL` − `issuedR`) at 0; `boxesNoVcd=0` (else boxes are drawn with the mono camera). Per window `issuedL`/`issuedR` can differ by a frame that straddles the report; only a lasting `pairDrift` is a desync.
 - `ringFull=0` (else raise the ring size) and `aliasedReads=0` (else objects read other objects' boxes: wrong hides, smears).
 - `polls hidden > 0` (culling works; `hidden=0` with `visible > 0` = the boxes always pass, e.g. drawn without depth); `leftOnly` = objects only the left eye saw.

@@ -16,7 +16,7 @@
 // stays the same for its lifetime.
 //
 // Render thread only (the stereo frame in reimpl/render/submit_to_gpu.cpp).
-// Everything degrades silently: creation failure -> off until the next Reset.
+// A creation failure is fatal.
 #pragma once
 
 #include <cstdint>

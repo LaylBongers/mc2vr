@@ -31,36 +31,32 @@ enum Last { L_NONE, L_B1, L_B2, L_B0, L_P };
 
 Last g_last = L_NONE;
 bool g_inited = false;
-bool g_enabled = true;
 bool g_first_window_done = false;
 bool g_burst_done = false;
 uint32_t g_win_frames = 0;
 constexpr uint32_t BURST_FRAMES = 3;
 ULONGLONG g_window_start = 0;
 
-void init_once()
+// Once the queue exists (its buffer is allocated during boot; before that
+// there is nothing to sample): its layout must be the one we mapped.
+bool init_once()
 {
-    g_inited = true;
-    g_window_start = GetTickCount64();
-
+    const uintptr_t buf = *(volatile uintptr_t *)MC2_QUEUE2_BUFFER;
+    if (buf == 0) return false;  // not created yet
     const uint32_t elem = *(volatile uint32_t *)MC2_QUEUE2_ELEM_SIZE;
     const uint32_t cap = *(volatile uint32_t *)MC2_QUEUE2_CAPACITY;
-    const uintptr_t buf = *(volatile uintptr_t *)MC2_QUEUE2_BUFFER;
-
-    MC2VR_LOG("hud2: queue2 elem=%u cap=%u buffer=%p",
-              elem, cap, (void *)buf);
-
-    if (elem == 0 || cap == 0 || (cap & (cap - 1)) != 0 || buf == 0) {
-        MC2VR_LOG("hud2: queue2 struct implausible — diagnostic disabled");
-        g_enabled = false;
+    MC2VR_LOG("hud2: queue2 elem=%u cap=%u buffer=%p", elem, cap, (void *)buf);
+    if (elem == 0 || cap == 0 || (cap & (cap - 1)) != 0) {
+        fatal("hud2: queue2 struct doesn't match the mapped layout (elem=%u cap=%u)", elem, cap);
     }
+    g_inited = true;
+    g_window_start = GetTickCount64();
+    return true;
 }
 
 void sample(bool is_present, uint32_t boundary_pass)
 {
-    if (!g_enabled) return;
-    if (!g_inited) init_once();
-    if (!g_enabled) return;
+    if (!g_inited && !init_once()) return;
 
     if (!is_present && boundary_pass == 1) {
         g_win_frames++;

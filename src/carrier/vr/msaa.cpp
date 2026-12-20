@@ -20,7 +20,7 @@ namespace {
 
 uint32_t g_samples = 4;  // 0 = off
 bool g_checked = false;
-bool g_supported = false;
+bool g_supported = false;  // checked (at the first takeover); unsupported is fatal
 
 // Sampler stages as the device numbers them: 0..15, then the vertex samplers
 // D3DVERTEXTEXTURESAMPLER0..3 (257..260) as bits 16..19.
@@ -75,17 +75,15 @@ T shell_field(uintptr_t offset)
 
 D3DMULTISAMPLE_TYPE configured_type() { return (D3DMULTISAMPLE_TYPE)g_samples; }
 
-bool format_supported(IDirect3D9 *d3d, const D3DDEVICE_CREATION_PARAMETERS &cp, D3DFORMAT format)
+void require_format(IDirect3D9 *d3d, const D3DDEVICE_CREATION_PARAMETERS &cp, D3DFORMAT format)
 {
     DWORD quality = 0;
     const HRESULT hr =
         d3d->CheckDeviceMultiSampleType(cp.AdapterOrdinal, cp.DeviceType, format, TRUE, configured_type(), &quality);
     if (FAILED(hr)) {
-        MC2VR_LOG("msaa: %ux not supported for format %u (hr %08lx)", g_samples, (unsigned)format,
-                  (unsigned long)hr);
-        return false;
+        fatal("msaa: msaa=%u, but %ux is not supported for format %u (hr %08lx)", g_samples, g_samples,
+              (unsigned)format, (unsigned long)hr);
     }
-    return true;
 }
 
 StandIn *standin_for_real(IDirect3DSurface9 *s)
@@ -171,15 +169,17 @@ D3DMULTISAMPLE_TYPE outputs_type(IDirect3DDevice9 *device, D3DFORMAT front_forma
         g_checked = true;
         IDirect3D9 *d3d = nullptr;
         D3DDEVICE_CREATION_PARAMETERS cp = {};
-        if (SUCCEEDED(device->GetDirect3D(&d3d)) && d3d != nullptr && SUCCEEDED(device->GetCreationParameters(&cp))) {
-            const D3DFORMAT main_format = D3DFMT_A16B16G16R16F, depth_copy_format = D3DFMT_G32R32F;
-            g_supported = format_supported(d3d, cp, front_format) && format_supported(d3d, cp, depth_format) &&
-                          format_supported(d3d, cp, main_format) && format_supported(d3d, cp, depth_copy_format);
+        if (FAILED(device->GetDirect3D(&d3d)) || d3d == nullptr || FAILED(device->GetCreationParameters(&cp))) {
+            fatal("msaa: GetDirect3D / GetCreationParameters failed");
         }
-        if (d3d != nullptr) {
-            d3d->Release();
-        }
-        MC2VR_LOG("msaa: scene MSAA %ux %s", g_samples, g_supported ? "on" : "OFF (not supported, see above)");
+        const D3DFORMAT main_format = D3DFMT_A16B16G16R16F, depth_copy_format = D3DFMT_G32R32F;
+        require_format(d3d, cp, front_format);
+        require_format(d3d, cp, depth_format);
+        require_format(d3d, cp, main_format);
+        require_format(d3d, cp, depth_copy_format);
+        d3d->Release();
+        g_supported = true;
+        MC2VR_LOG("msaa: scene MSAA %ux on", g_samples);
     }
     return g_supported ? configured_type() : D3DMULTISAMPLE_NONE;
 }
@@ -209,10 +209,8 @@ void ensure(IDirect3DDevice9 *device)
         const HRESULT hr =
             device->CreateRenderTarget(d.Width, d.Height, d.Format, configured_type(), 0, FALSE, &s, nullptr);
         if (FAILED(hr) || s == nullptr) {
-            g_failures++;
-            MC2VR_LOG("msaa: create %s stand-in %ux%u fmt=%u FAILED hr=%08lx", si.name, d.Width, d.Height,
-                      (unsigned)d.Format, (unsigned long)hr);
-            continue;
+            fatal("msaa: create %s stand-in %ux%u fmt=%u failed hr=%08lx", si.name, d.Width, d.Height,
+                  (unsigned)d.Format, (unsigned long)hr);
         }
         si.real = real;
         si.texture = shell_field<IDirect3DBaseTexture9 *>(si.texture_off);

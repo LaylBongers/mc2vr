@@ -35,9 +35,9 @@ namespace mc2vr::device {
 // (MC2_D3DCREATE9_THUNK) and VmtHook the returned IDirect3D9. Its CreateDevice
 // hook applies the creation-param policy (vr/device_params.hpp) and installs the device
 // VmtHook before the engine sees the device. Must run before the game's
-// first instruction (the game is suspended then). Failure = no device hooks
-// this run (logged; the game runs unmodified).
-bool install_d3d9_gate();
+// first instruction (the game is suspended then). Every failure along the
+// chain is fatal (log.hpp).
+void install_d3d9_gate();
 
 // Full-surface StretchRect through the ORIGINAL device method (bypasses the
 // hook chain entirely — the carrier's own captures/resolves; render thread
@@ -53,8 +53,8 @@ bool stretch_surfaces(IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSur
 // ---- Debug-only slot hooks ---------------------------------------------------
 // Hooks device vtable `slot` on the current device's cloned vtable. For debug
 // tools' own census slots (census_hooks), called from hook_device;
-// never for a slot the core already hooks. Returns the leaked VmHook (call the original through it),
-// or nullptr with `*error` = the SafetyHook error type.
-safetyhook::VmHook *hook_method(size_t slot, void *destination, unsigned *error = nullptr);
+// never for a slot the core already hooks. Returns the leaked VmHook (call the original through it);
+// a failure is fatal, named by `what`.
+safetyhook::VmHook *hook_method(size_t slot, void *destination, const char *what);
 
 } // namespace mc2vr::device

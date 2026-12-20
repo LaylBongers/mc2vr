@@ -172,10 +172,9 @@ bool set_enabled(const char *value)
 void install()
 {
     if (!g_enabled) return;
-    if (hooks::create_inline(g_hook, kFrustumTestPoints, reinterpret_cast<void *>(&test_points),
-                             "cullprobe Frustum_TestPoints")) {
-        MC2VR_LOG("cullprobe: wrapped Frustum_TestPoints @ %p", (void *)kFrustumTestPoints);
-    }
+    hooks::create_inline(g_hook, kFrustumTestPoints, reinterpret_cast<void *>(&test_points),
+                         "cullprobe Frustum_TestPoints");
+    MC2VR_LOG("cullprobe: wrapped Frustum_TestPoints @ %p", (void *)kFrustumTestPoints);
 }
 
 void report_window()

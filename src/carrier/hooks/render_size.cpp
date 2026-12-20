@@ -67,10 +67,7 @@ void chain_desc_midhook(safetyhook::Context &ctx)
 void install_one(SafetyHookMid &storage, uintptr_t target, safetyhook::MidHookFn fn,
                  const char *name)
 {
-    if (!create_mid(storage, target, fn, name)) {
-        MC2VR_LOG("rsize: FATAL — %s MidHook missing", name);
-        return;
-    }
+    create_mid(storage, target, fn, name);
     MC2VR_LOG("rsize: installed %s MidHook @ %p", name, (void *)target);
 }
 
@@ -78,19 +75,13 @@ void install_one(SafetyHookMid &storage, uintptr_t target, safetyhook::MidHookFn
 
 void install_render_size()
 {
-    const bool configured = render_size::configured();
-    if (!configured) {
+    if (!render_size::configured()) {
         return;
     }
     install_one(g_osr_entry, MC2_ONSCREENRESIZE, osr_entry_midhook, "OnScreenResize entry");
-    if (configured) {
-        install_one(g_osr_exit, MC2_ONSCREENRESIZE_EPILOGUE, osr_exit_midhook,
-                    "OnScreenResize epilogue");
-        install_one(g_setup_store, MC2_SETUP_FIELD_STORE, setup_store_midhook,
-                    "SetupRenderTargets field store");
-        install_one(g_chain_desc, MC2_SETUP_CHAIN_DESC, chain_desc_midhook,
-                    "SetupRenderTargets chain desc");
-    }
+    install_one(g_osr_exit, MC2_ONSCREENRESIZE_EPILOGUE, osr_exit_midhook, "OnScreenResize epilogue");
+    install_one(g_setup_store, MC2_SETUP_FIELD_STORE, setup_store_midhook, "SetupRenderTargets field store");
+    install_one(g_chain_desc, MC2_SETUP_CHAIN_DESC, chain_desc_midhook, "SetupRenderTargets chain desc");
 }
 
 } // namespace mc2vr::hooks

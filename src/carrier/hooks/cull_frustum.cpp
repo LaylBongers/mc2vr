@@ -36,19 +36,10 @@ void install_cull_frustum()
 {
     // The frustum widening itself is a direct call in the reimplemented
     // ViewContext_BuildCameraConstants (reimpl/render/build_camera_constants.hpp).
-    if (!create_mid(g_copy_mid, MC2_VIEW_CAMERA_COPIED, view_copy_midhook, "cullfov view-camera-copy MidHook")) {
-        MC2VR_LOG("cullfov: view-camera-copy MidHook missing — FUN_00480640's view keeps the game frustum");
-    } else {
-        MC2VR_LOG("cullfov: installed view-camera-copy MidHook @ %p", (void *)MC2_VIEW_CAMERA_COPIED);
-    }
-    if (!create_mid(g_clear_mid, MC2_CAMCLEAR_FRUSTUM_COPIED, camclear_midhook,
-                    "cullfov camera-clearance MidHook")) {
-        MC2VR_LOG("cullfov: camera-clearance MidHook missing — the camera sees the HMD near "
-                  "plane (pull-in)");
-        return;
-    }
-    MC2VR_LOG("cullfov: installed camera-clearance MidHook @ %p",
-              (void *)MC2_CAMCLEAR_FRUSTUM_COPIED);
+    create_mid(g_copy_mid, MC2_VIEW_CAMERA_COPIED, view_copy_midhook, "cullfov view-camera-copy MidHook");
+    MC2VR_LOG("cullfov: installed view-camera-copy MidHook @ %p", (void *)MC2_VIEW_CAMERA_COPIED);
+    create_mid(g_clear_mid, MC2_CAMCLEAR_FRUSTUM_COPIED, camclear_midhook, "cullfov camera-clearance MidHook");
+    MC2VR_LOG("cullfov: installed camera-clearance MidHook @ %p", (void *)MC2_CAMCLEAR_FRUSTUM_COPIED);
 }
 
 } // namespace mc2vr::hooks

@@ -9,9 +9,8 @@
 // (reimpl/shaders/bloom.hlsli) store their values linearly.
 //
 // The two go together: a linear pass writing a 16-bit integer target would
-// clamp the bloom at 1. So both follow linear(), decided once per device
-// from its support for filtered fp16 render targets; without it, the game's
-// own formats and passes stay.
+// clamp the bloom at 1. Filtered fp16 render targets are required (fatal
+// without them).
 #pragma once
 
 #include <windows.h>
@@ -20,15 +19,12 @@
 namespace mc2vr::hooks::bloom_targets {
 
 // At device creation (hooks/device.cpp), before the game creates anything:
-// checks filtered A16B16G16R16F render-target support.
+// checks filtered A16B16G16R16F render-target support (fatal without).
 void on_device(IDirect3DDevice9 *device);
 
-// The bloom chain is linear: its targets fp16, its passes ours.
-bool linear();
-
 // CreateTexture's format: A16B16G16R16F for an A16B16G16R16 render target
-// created by PgLtiBloom_CreateSurfaces (`caller`: the call's return address)
-// while linear(), else `format` unchanged.
+// created by PgLtiBloom_CreateSurfaces (`caller`: the call's return address),
+// else `format` unchanged.
 D3DFORMAT texture_format(D3DFORMAT format, DWORD usage, UINT width, UINT height, const void *caller);
 
 } // namespace mc2vr::hooks::bloom_targets

@@ -18,7 +18,7 @@
 // The game's state caches see only its own objects: the twin is bound
 // underneath, at the device, and rebound when RT0 moves on or off the scene
 // buffer. ps_3_0 only; a shader the patch can't take (no free temp or
-// constant) keeps its original, logged once.
+// constant), or a twin the device refuses, is fatal.
 //
 // The scene buffer holds linear light in every frame, the post chain or not
 // (the receivers' builds are fixed at creation). The composite encodes it for
@@ -58,7 +58,7 @@ IDirect3DPixelShader9 *bound();
 bool on_stretch_rect(IDirect3DDevice9 *device, IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSurface9 *dst,
                      const RECT *dst_rect);
 
-// 10 s window report: twins created, binds, refusals, present copies encoded.
+// 10 s window report: twins created, binds, present copies encoded.
 void report_window();
 
 } // namespace mc2vr::hooks::linear_scene

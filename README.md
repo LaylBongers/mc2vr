@@ -63,6 +63,37 @@ SteamVR as the OpenXR runtime.
 
 To play without VR, run `./launch_novr.sh`: the same Proton setup, without the mod.
 
+### Full-body pose models (first person)
+
+First person poses the player's body from the headset and controllers with
+[EgoPoser](https://github.com/eth-siplab/EgoPoser). It needs two third-party files that this
+project can't redistribute. Both are licensed for non-commercial research, education and artistic
+use only. Put them in the project's `data/` directory, which git ignores:
+
+```
+data/
+  egoposer/egoposer.pth     the EgoPoser checkpoint
+  smplh/male/model.npz      the SMPL+H male body model (AMASS version)
+```
+
+1. **EgoPoser checkpoint.** Open the pretrained models folder linked from the EgoPoser README
+   ([Google Drive](https://drive.google.com/drive/folders/1b0tc4T8z6vasy7AksYlfw--6dWfzH8wT)),
+   download `egoposer.pth` (not `egoposer_handtracking.pth`), and save it as
+   `data/egoposer/egoposer.pth`.
+2. **SMPL+H body model.** Register at [mano.is.tue.mpg.de](https://mano.is.tue.mpg.de/) and accept
+   the licence. Under Downloads, get **"Extended SMPL+H model (used in AMASS project)"**
+   (`smplh.tar.xz`). Extract the directory to `data/smplh`.
+3. **Export them for the poser server.** With Python 3, `torch` and `numpy` installed:
+
+   ```sh
+   python3 tools/egoposer_export.py
+   ```
+
+   This writes `egoposer.weights`, `rest_joints.bin` and `reference.bin` to `data/egoposer/`.
+   They are derived from the licensed files, so they stay in `data/` too. `./launch.sh` runs the
+   export itself when the outputs are missing, and deploys them next to the 64-bit poser server
+   it builds.
+
 ## Ghidra
 
 The majority of the reverse engineering effort in this project is done through ghidra.

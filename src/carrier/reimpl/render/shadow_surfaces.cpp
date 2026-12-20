@@ -35,10 +35,10 @@ T &field(uint8_t *base, uintptr_t off)
     return *reinterpret_cast<T *>(base + off);
 }
 
-void log_failure(const char *what, HRESULT hr, uint32_t w, uint32_t h)
+[[noreturn]] void creation_failed(const char *what, HRESULT hr, uint32_t w, uint32_t h)
 {
-    MC2VR_LOG("shadow: ERROR — %s %ux%u failed (hr=0x%08lx)%s", what, w, h, (unsigned long)hr,
-              g_cascade != kStockCascade ? " — lower shadow_resolution" : "");
+    fatal("shadow: %s %ux%u failed (hr=0x%08lx)%s", what, w, h, (unsigned long)hr,
+          g_cascade != kStockCascade ? " — lower shadow_resolution" : "");
 }
 
 void register_surface(void *registry, const char *name, void *object)
@@ -90,18 +90,17 @@ void PgLtiShadow_CreateSurfaces(uint8_t *shell)
     auto &combined = field<IDirect3DSurface9 *>(shell, kRenderShellShadowCombined);
     HRESULT hr = dev->CreateRenderTarget(kStockCascade, kStockCascade * 4, colour, D3DMULTISAMPLE_NONE, 0, FALSE,
                                          &combined, nullptr);
-    if (FAILED(hr)) log_failure("ShadowMapCombined", hr, kStockCascade, kStockCascade * 4);
+    if (FAILED(hr)) creation_failed("ShadowMapCombined", hr, kStockCascade, kStockCascade * 4);
     register_surface(surfaces, "ShadowMapCombined", combined);
 
     // ---- the dummy colour RT0 (must cover the cascade viewports) ----
     auto &colourTex = field<IDirect3DTexture9 *>(shell, kRenderShellShadowColorTexture);
     auto &colourSurf = field<IDirect3DSurface9 *>(shell, kRenderShellShadowColorSurface);
     hr = dev->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, colour, D3DPOOL_DEFAULT, &colourTex, nullptr);
-    if (FAILED(hr)) log_failure("ShadowMapColorTex", hr, w, h);
+    if (FAILED(hr)) creation_failed("ShadowMapColorTex", hr, w, h);
     register_surface(g_SurfaceRegistryPtrA::get(), "ShadowMapColorTex", colourTex);
-    // (The original calls GetSurfaceLevel on a failed texture too and crashes.)
-    hr = colourTex != nullptr ? colourTex->GetSurfaceLevel(0, &colourSurf) : E_FAIL;
-    if (FAILED(hr)) log_failure("ShadowMapColorSurf", hr, w, h);
+    hr = colourTex->GetSurfaceLevel(0, &colourSurf);
+    if (FAILED(hr)) creation_failed("ShadowMapColorSurf", hr, w, h);
     register_surface(surfaces, "ShadowMapColorSurf", colourSurf);
 
     // ---- the depth atlas ----
@@ -109,10 +108,10 @@ void PgLtiShadow_CreateSurfaces(uint8_t *shell)
     auto &depthSurf = field<IDirect3DSurface9 *>(shell, kRenderShellShadowSurface);
     if (field<uint8_t>(g_LtiRenderer::get(), kLtiDepthTextureD24) != 0) {
         hr = dev->CreateTexture(w, h, 1, D3DUSAGE_DEPTHSTENCIL, D3DFMT_D24S8, D3DPOOL_DEFAULT, &depthTex, nullptr);
-        if (FAILED(hr)) log_failure("ShadowMapTex (D24S8)", hr, w, h);
+        if (FAILED(hr)) creation_failed("ShadowMapTex (D24S8)", hr, w, h);
         register_surface(g_SurfaceRegistryPtrA::get(), "ShadowMapTex", depthTex);
-        hr = depthTex != nullptr ? depthTex->GetSurfaceLevel(0, &depthSurf) : E_FAIL;
-        if (FAILED(hr)) log_failure("ShadowMapSurf", hr, w, h);
+        hr = depthTex->GetSurfaceLevel(0, &depthSurf);
+        if (FAILED(hr)) creation_failed("ShadowMapSurf", hr, w, h);
     } else {
         hr = dev->CreateTexture(w, h, 1, D3DUSAGE_DEPTHSTENCIL, static_cast<D3DFORMAT>(MAKEFOURCC('D', 'F', '2', '4')),
                                 D3DPOOL_DEFAULT, &depthTex, nullptr);
@@ -122,7 +121,7 @@ void PgLtiShadow_CreateSurfaces(uint8_t *shell)
         } else {
             hr = depthTex->GetSurfaceLevel(0, &depthSurf);
         }
-        if (FAILED(hr)) log_failure("ShadowMapSurf", hr, w, h);
+        if (FAILED(hr)) creation_failed("ShadowMapSurf", hr, w, h);
     }
     register_surface(surfaces, "ShadowMapSurf", depthSurf);
     MC2VR_LOG("shadow: atlas %ux%u: depth %s %p (surface %p), colour %s %p", w, h,

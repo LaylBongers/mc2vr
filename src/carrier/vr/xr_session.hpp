@@ -16,8 +16,9 @@
 // one, so the runtime sees the game's real cadence. Both run on DXVK's own
 // Vulkan device and queue (dxvk_interop.hpp).
 //
-// No runtime / no DXVK / any setup failure: logged once, the game runs on
-// with camera pass-through (no views).
+// No HMD connected at setup (XR_ERROR_FORM_FACTOR_UNAVAILABLE): logged once,
+// the game runs on with camera pass-through (no views). Any other setup
+// failure (no runtime, no DXVK, ...) is fatal (log.hpp).
 #pragma once
 
 #include <cstdint>

@@ -78,15 +78,16 @@ void install_reimpl()
         const Replacement &r = kReplacements[i];
         void *const entry = make_entry(r.entry);
         if (entry == nullptr) {
-            MC2VR_LOG("reimpl: %s @ %08x: entry stub FAILED — original runs", r.name, (unsigned)r.lo);
-            continue;
+            fatal("reimpl: %s @ %08x: entry stub failed", r.name, (unsigned)r.lo);
         }
         // Created directly: the guard in site.hpp would refuse our own range.
         auto hook = SafetyHookInline::create(reinterpret_cast<uint8_t *>(r.lo), reinterpret_cast<uint8_t *>(entry));
-        if (hook) {
-            g_hooks[i] = std::move(*hook);
+        if (!hook) {
+            fatal("reimpl: %s @ %08x: replacement hook failed (error %u)", r.name, (unsigned)r.lo,
+                  (unsigned)hook.error().type);
         }
-        MC2VR_LOG("reimpl: %s @ %08x %s", r.name, (unsigned)r.lo, hook ? "replaced" : "FAILED — original runs");
+        g_hooks[i] = std::move(*hook);
+        MC2VR_LOG("reimpl: %s @ %08x replaced", r.name, (unsigned)r.lo);
     }
 }
 

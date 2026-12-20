@@ -17,8 +17,8 @@
 namespace mc2vr::xr_present {
 
 // Resolves the Vulkan entry points (from the Vulkan library DXVK loaded) and
-// creates the command pool on DXVK's device. False (logged) on failure.
-bool init(dxvk::ID3D9VkInteropDevice *interop, VkInstance instance, VkDevice device, VkQueue queue,
+// creates the command pool on DXVK's device. Fatal on failure.
+void init(dxvk::ID3D9VkInteropDevice *interop, VkInstance instance, VkDevice device, VkQueue queue,
           uint32_t queue_family);
 
 struct CopyImage {

@@ -38,14 +38,11 @@ void install()
         int32_t rel;
         memcpy(&rel, p + 1, 4);
         if (p[0] != 0xE8 || (uintptr_t)(site + 5 + rel) != MC2_OCCLUSION_BOX_EMIT) {
-            MC2VR_LOG("occlusion: site %p does not hold `call OcclusionBox_EmitPrimRecord` — "
-                      "NOT patched", (void *)site);
-            continue;
+            fatal("occlusion: site %p does not hold `call OcclusionBox_EmitPrimRecord`", (void *)site);
         }
         DWORD old;
         if (!VirtualProtect(p, 5, PAGE_EXECUTE_READWRITE, &old)) {
-            MC2VR_LOG("occlusion: VirtualProtect failed @ %p", (void *)site);
-            continue;
+            fatal("occlusion: VirtualProtect failed @ %p (%lu)", (void *)site, GetLastError());
         }
         memset(p, 0x90, 5);
         VirtualProtect(p, 5, old, &old);

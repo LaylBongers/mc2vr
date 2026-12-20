@@ -32,10 +32,7 @@ void install_adaptation()
         {&g_prev_mid, MC2_BLOOM_PREV_ADAPTIVE_LOG, prev_midhook, "bloom prev-adaptive slot"},
     };
     for (const Site &s : sites) {
-        if (!create_mid(*s.storage, s.va, s.fn, s.name)) {
-            MC2VR_LOG("adapt: %s missing — exposure resets on render-size switches", s.name);
-            continue;
-        }
+        create_mid(*s.storage, s.va, s.fn, s.name);
         MC2VR_LOG("adapt: installed %s MidHook @ %p", s.name, (void *)s.va);
     }
 }

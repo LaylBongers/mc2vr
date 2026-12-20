@@ -17,6 +17,7 @@
 #include "vr/eye_share.hpp"
 #include "vr/fpu_precision.hpp"
 #include "vr/render_size.hpp"
+#include "vr/tracking.hpp"
 #include "vr/xr_api.hpp"
 #include "vr/xr_present.hpp"
 #include "vr/xr_runtime.hpp"
@@ -46,18 +47,15 @@ Xr xr;
 PFN_xrGetInstanceProcAddr g_gipa = nullptr;
 PFN_xrConvertWin32PerformanceCounterToTimeKHR g_qpc_to_xr = nullptr;  // optional
 
-bool resolve(XrInstance inst)
+void resolve(XrInstance inst)
 {
-    bool ok = true;
 #define X(name)                                                                                     \
     if (XR_FAILED(g_gipa(inst, #name, reinterpret_cast<PFN_xrVoidFunction *>(&xr.name))) ||         \
         xr.name == nullptr) {                                                                       \
-        MC2VR_LOG("xr: runtime lacks %s", #name);                                                   \
-        ok = false;                                                                                 \
+        fatal("xr: runtime lacks %s", #name);                                                       \
     }
     MC2VR_XR_FUNCS(X)
 #undef X
-    return ok;
 }
 
 // ---- published state (any thread) ----------------------------------------------
@@ -69,7 +67,7 @@ std::atomic<uint32_t> g_view_size{0};  // recommended per-eye size, w << 16 | h 
 std::atomic<IDirect3DDevice9 *> g_d3d{nullptr};  // start(): the game's device
 
 // ---- session objects (created on the render thread at setup) ------------------
-enum class Setup { NotYet, Ready, Off };
+enum class Setup { NotYet, Ready, Off };  // Off: no HMD at setup, or the runtime ended the session
 Setup g_setup = Setup::NotYet;  // render thread
 dxvk::ID3D9VkInteropDevice *g_interop = nullptr;
 XrInstance g_inst = XR_NULL_HANDLE;
@@ -97,7 +95,7 @@ struct Handoff {
     bool available = false;  // a begun frame (frame thread → render thread)
     bool claimed = false;    // the render thread works on it
     bool end_ready = false;  // its layer is handed back (render thread → frame thread)
-    bool stopped = false;    // the frame thread has ended (exit, errors): VR off
+    bool stopped = false;    // the frame thread has ended (the runtime ended the session)
     bool presenting = false; // the render thread is acquiring/copying/releasing for it: not withdrawn
     uint32_t serial = 0;     // the begun frame's number
     uint32_t end_serial = 0; // which frame end_ready belongs to
@@ -122,8 +120,6 @@ struct Eye {
 Eye g_eye[2];
 uint32_t g_sc_w = 0, g_sc_h = 0;
 VkFormat g_sc_src_format = VK_FORMAT_UNDEFINED;  // eye image format the swapchains were made for
-bool g_sc_failed = false;                          // creation failed for this size/format (logged once)
-bool g_wrong_device_logged = false;
 
 // 10 s window. Frame counts and the pose latency: render thread (it reports);
 // the per-call stats and the end margin: either thread, under g_stat_lock.
@@ -245,6 +241,12 @@ const char *result_name(XrResult r)
     return buf;
 }
 
+// A setup call that must succeed (fatal otherwise).
+void require(XrResult r, const char *what)
+{
+    if (XR_FAILED(r)) fatal("xr: %s failed: %s", what, result_name(r));
+}
+
 // Logs a failed call (first few of each site only for per-frame calls).
 bool ok(XrResult r, const char *what)
 {
@@ -316,13 +318,13 @@ void request_game_exit(const char *why)
 
 // ---- setup ----------------------------------------------------------------------------
 
+// False only when no HMD is connected (XR_ERROR_FORM_FACTOR_UNAVAILABLE): the
+// game runs without VR (camera pass-through). Every other failure is fatal.
 bool setup()
 {
     if (FAILED(g_d3d.load()->QueryInterface(dxvk::kIID_InteropDevice, reinterpret_cast<void **>(&g_interop))) ||
         g_interop == nullptr) {
-        MC2VR_LOG("xr: the D3D9 device has no ID3D9VkInteropDevice — mc2vr needs DXVK's d3d9.dll "
-                  "(docs/platforms.md)");
-        return false;
+        fatal("xr: the D3D9 device has no ID3D9VkInteropDevice — mc2vr needs DXVK's d3d9.dll (docs/platforms.md)");
     }
     VkInstance vk_inst = VK_NULL_HANDLE;
     VkPhysicalDevice vk_phys = VK_NULL_HANDLE;
@@ -335,14 +337,10 @@ bool setup()
               (void *)vk_inst, (void *)vk_phys, (void *)vk_dev, (void *)vk_queue, q_family, q_index);
 
     g_gipa = xr_runtime::load();
-    if (g_gipa == nullptr) {
-        return false;
-    }
     if (XR_FAILED(g_gipa(XR_NULL_HANDLE, "xrEnumerateInstanceExtensionProperties",
                          reinterpret_cast<PFN_xrVoidFunction *>(&xr.xrEnumerateInstanceExtensionProperties))) ||
         XR_FAILED(g_gipa(XR_NULL_HANDLE, "xrCreateInstance", reinterpret_cast<PFN_xrVoidFunction *>(&xr.xrCreateInstance)))) {
-        MC2VR_LOG("xr: runtime lacks the global functions");
-        return false;
+        fatal("xr: runtime lacks the global functions");
     }
     uint32_t n = 0;
     bool has_vk = false, has_qpc = false;
@@ -356,8 +354,7 @@ bool setup()
         }
     }
     if (!has_vk) {
-        MC2VR_LOG("xr: runtime lacks " XR_KHR_VULKAN_ENABLE_EXTENSION_NAME);
-        return false;
+        fatal("xr: runtime lacks " XR_KHR_VULKAN_ENABLE_EXTENSION_NAME);
     }
 
     // The QPC -> XrTime conversion only feeds the latency log (optional).
@@ -370,12 +367,8 @@ bool setup()
     ici.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 0);
     ici.enabledExtensionCount = has_qpc ? 2 : 1;
     ici.enabledExtensionNames = exts;
-    if (!ok(xr.xrCreateInstance(&ici, &g_inst), "xrCreateInstance")) {
-        return false;
-    }
-    if (!resolve(g_inst)) {
-        return false;
-    }
+    require(xr.xrCreateInstance(&ici, &g_inst), "xrCreateInstance");
+    resolve(g_inst);
     if (has_qpc) {
         g_gipa(g_inst, "xrConvertWin32PerformanceCounterToTimeKHR",
                reinterpret_cast<PFN_xrVoidFunction *>(&g_qpc_to_xr));
@@ -390,21 +383,21 @@ bool setup()
 
     XrSystemGetInfo sgi{XR_TYPE_SYSTEM_GET_INFO};
     sgi.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
-    if (!ok(xr.xrGetSystem(g_inst, &sgi, &g_system), "xrGetSystem(HMD) (headset connected? SteamVR up?)")) {
+    const XrResult sys = xr.xrGetSystem(g_inst, &sgi, &g_system);
+    if (sys == XR_ERROR_FORM_FACTOR_UNAVAILABLE) {
+        MC2VR_LOG("xr: no HMD connected — running without VR (camera pass-through)");
         return false;
     }
+    require(sys, "xrGetSystem(HMD)");
     XrSystemProperties sp{XR_TYPE_SYSTEM_PROPERTIES};
-    if (ok(xr.xrGetSystemProperties(g_inst, g_system, &sp), "xrGetSystemProperties")) {
-        g_max_w = sp.graphicsProperties.maxSwapchainImageWidth;
-        g_max_h = sp.graphicsProperties.maxSwapchainImageHeight;
-        MC2VR_LOG("xr: system '%s' maxSwapchain %ux%u", sp.systemName, g_max_w, g_max_h);
-    }
+    require(xr.xrGetSystemProperties(g_inst, g_system, &sp), "xrGetSystemProperties");
+    g_max_w = sp.graphicsProperties.maxSwapchainImageWidth;
+    g_max_h = sp.graphicsProperties.maxSwapchainImageHeight;
+    MC2VR_LOG("xr: system '%s' maxSwapchain %ux%u", sp.systemName, g_max_w, g_max_h);
 
     // Required before xrCreateSession (XR_KHR_vulkan_enable).
     XrGraphicsRequirementsVulkanKHR req{XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN_KHR};
-    if (!ok(xr.xrGetVulkanGraphicsRequirementsKHR(g_inst, g_system, &req), "xrGetVulkanGraphicsRequirementsKHR")) {
-        return false;
-    }
+    require(xr.xrGetVulkanGraphicsRequirementsKHR(g_inst, g_system, &req), "xrGetVulkanGraphicsRequirementsKHR");
     // What the runtime needs DXVK's instance and device to have enabled.
     // Under Proton DXVK enables these itself (the Wine VR registry,
     // docs/openxr_proton.md item 2); logged so a session failure is explainable.
@@ -438,43 +431,37 @@ bool setup()
         QLock lock;
         r = xr.xrCreateSession(g_inst, &sci, &g_session);
     }
-    if (!ok(r, "xrCreateSession (DXVK device + queue)")) {
-        return false;
-    }
+    require(r, "xrCreateSession (DXVK device + queue)");
     XrReferenceSpaceCreateInfo rsi{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
     rsi.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
     rsi.poseInReferenceSpace.orientation.w = 1.0f;
-    if (!ok(xr.xrCreateReferenceSpace(g_session, &rsi, &g_space), "xrCreateReferenceSpace(LOCAL)")) {
-        return false;
-    }
+    require(xr.xrCreateReferenceSpace(g_session, &rsi, &g_space), "xrCreateReferenceSpace(LOCAL)");
+    // Controllers and the tracking space (docs/xr_session.md "Tracking"); the
+    // action set is attached here, once per session, before xrBeginSession.
+    tracking::on_session_created(g_gipa, g_inst, g_session);
 
     XrViewConfigurationView vcv[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
     uint32_t nv = 0;
-    if (!ok(xr.xrEnumerateViewConfigurationViews(g_inst, g_system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2,
+    require(xr.xrEnumerateViewConfigurationViews(g_inst, g_system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2,
                                                  &nv, vcv),
-            "xrEnumerateViewConfigurationViews") ||
-        nv != 2) {
-        return false;
-    }
+            "xrEnumerateViewConfigurationViews");
+    if (nv != 2) fatal("xr: the stereo view configuration has %u views", nv);
     MC2VR_LOG("xr: recommended per-eye size %ux%u", vcv[0].recommendedImageRectWidth,
               vcv[0].recommendedImageRectHeight);
     g_view_size.store((vcv[0].recommendedImageRectWidth << 16) | (vcv[0].recommendedImageRectHeight & 0xffff));
 
     uint32_t nf = 0;
-    if (ok(xr.xrEnumerateSwapchainFormats(g_session, 0, &nf, nullptr), "xrEnumerateSwapchainFormats") && nf > 0) {
-        g_formats.resize(nf);
-        xr.xrEnumerateSwapchainFormats(g_session, nf, &nf, g_formats.data());
-        char list[512] = "";
-        for (uint32_t i = 0; i < nf; i++) {
-            const size_t len = strlen(list);
-            snprintf(list + len, sizeof(list) - len, "%s%lld", i ? " " : "", (long long)g_formats[i]);
-        }
-        MC2VR_LOG("xr: swapchain formats (VkFormat): %s", list);
+    require(xr.xrEnumerateSwapchainFormats(g_session, 0, &nf, nullptr), "xrEnumerateSwapchainFormats");
+    g_formats.resize(nf);
+    require(xr.xrEnumerateSwapchainFormats(g_session, nf, &nf, g_formats.data()), "xrEnumerateSwapchainFormats");
+    char list[512] = "";
+    for (uint32_t i = 0; i < nf; i++) {
+        const size_t len = strlen(list);
+        snprintf(list + len, sizeof(list) - len, "%s%lld", i ? " " : "", (long long)g_formats[i]);
     }
+    MC2VR_LOG("xr: swapchain formats (VkFormat): %s", list);
 
-    if (!xr_present::init(g_interop, vk_inst, vk_dev, vk_queue, q_family)) {
-        return false;
-    }
+    xr_present::init(g_interop, vk_inst, vk_dev, vk_queue, q_family);
 
     AcquireSRWLockExclusive(&g_state_lock);
     g_active = true;
@@ -498,60 +485,35 @@ void destroy_swapchains()
 
 // The swapchain format for eye images of `src`: its sRGB sibling, so the raw
 // copy hands the compositor sRGB-encoded bytes it decodes (docs/xr_session.md).
-int64_t pick_format(VkFormat src, bool *exact)
+// Fatal when the runtime doesn't offer it.
+int64_t pick_format(VkFormat src)
 {
     const int64_t srgb = src == VK_FORMAT_B8G8R8A8_UNORM   ? VK_FORMAT_B8G8R8A8_SRGB
                          : src == VK_FORMAT_R8G8B8A8_UNORM ? VK_FORMAT_R8G8B8A8_SRGB
                                                            : 0;
     for (int64_t f : g_formats) {
-        if (srgb != 0 && f == srgb) {
-            *exact = true;
-            return f;
-        }
+        if (srgb != 0 && f == srgb) return f;
     }
-    for (int64_t f : g_formats) {
-        if (f == src) {
-            *exact = false;
-            return f;
-        }
-    }
-    return 0;
+    fatal("xr: no sRGB swapchain format for the eye images (VkFormat %d)", (int)src);
 }
 
-bool create_swapchains(uint32_t w, uint32_t h, int64_t fmt);
+void create_swapchains(uint32_t w, uint32_t h, int64_t fmt);
 
-// Swapchains at the eye images' own size and format. False when they can't be.
-bool ensure_swapchains(uint32_t w, uint32_t h, VkFormat src)
+// Swapchains at the eye images' own size and format.
+void ensure_swapchains(uint32_t w, uint32_t h, VkFormat src)
 {
     if (w == g_sc_w && h == g_sc_h && src == g_sc_src_format) {
-        return !g_sc_failed;  // made (both complete) or already failed for this size/format
+        return;
     }
     destroy_swapchains();
+    if ((g_max_w && w > g_max_w) || (g_max_h && h > g_max_h)) {
+        fatal("xr: eye images %ux%u exceed the runtime's max swapchain %ux%u", w, h, g_max_w, g_max_h);
+    }
+    const int64_t fmt = pick_format(src);
+    create_swapchains(w, h, fmt);
     g_sc_w = w;
     g_sc_h = h;
     g_sc_src_format = src;
-    g_sc_failed = true;
-    if ((g_max_w && w > g_max_w) || (g_max_h && h > g_max_h)) {
-        MC2VR_LOG("xr: eye images %ux%u exceed the runtime's max swapchain %ux%u — not shown", w, h, g_max_w,
-                  g_max_h);
-        return false;
-    }
-    bool exact = false;
-    const int64_t fmt = pick_format(src, &exact);
-    if (fmt == 0) {
-        MC2VR_LOG("xr: no swapchain format byte-compatible with the eye images (VkFormat %d) — not shown",
-                  (int)src);
-        return false;
-    }
-    if (!exact) {
-        MC2VR_LOG("xr: WARNING no sRGB swapchain format for VkFormat %d; using it as-is (gamma will be off)",
-                  (int)src);
-    }
-    if (!create_swapchains(w, h, fmt)) {
-        destroy_swapchains();  // never leave a half-made pair
-        return false;
-    }
-    g_sc_failed = false;
     MC2VR_LOG("xr: swapchains %ux%u format %lld, %u/%u images", w, h, (long long)fmt,
               (unsigned)g_eye[0].images.size(), (unsigned)g_eye[1].images.size());
     for (int e = 0; e < 2; e++) {
@@ -562,7 +524,6 @@ bool ensure_swapchains(uint32_t w, uint32_t h, VkFormat src)
         }
         MC2VR_LOG("xr: swapchain %s VkImage:%s", e ? "R" : "L", list);
     }
-    return true;
 }
 
 // Acquire with a successful wait (the only state an image may be released
@@ -630,8 +591,8 @@ bool present_pair(const eye_share::Pair &p)
     return good;
 }
 
-// Both eyes' swapchains (caller cleans up on failure).
-bool create_swapchains(uint32_t w, uint32_t h, int64_t fmt)
+// Both eyes' swapchains.
+void create_swapchains(uint32_t w, uint32_t h, int64_t fmt)
 {
     QLock lock;
     for (int e = 0; e < 2; e++) {
@@ -646,23 +607,14 @@ bool create_swapchains(uint32_t w, uint32_t h, int64_t fmt)
         sc.mipCount = 1;
         Eye &ey = g_eye[e];
         uint32_t ni = 0;
-        if (!ok(xr.xrCreateSwapchain(g_session, &sc, &ey.swapchain), "xrCreateSwapchain")) {
-            ey.swapchain = XR_NULL_HANDLE;
-            return false;
-        }
-        if (
-            !ok(xr.xrEnumerateSwapchainImages(ey.swapchain, 0, &ni, nullptr), "xrEnumerateSwapchainImages")) {
-            return false;
-        }
+        require(xr.xrCreateSwapchain(g_session, &sc, &ey.swapchain), "xrCreateSwapchain");
+        require(xr.xrEnumerateSwapchainImages(ey.swapchain, 0, &ni, nullptr), "xrEnumerateSwapchainImages");
         ey.images.assign(ni, {XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR});
-        if (!ok(xr.xrEnumerateSwapchainImages(ey.swapchain, ni, &ni,
+        require(xr.xrEnumerateSwapchainImages(ey.swapchain, ni, &ni,
                                               reinterpret_cast<XrSwapchainImageBaseHeader *>(ey.images.data())),
-                "xrEnumerateSwapchainImages") ||
-            ni == 0) {
-            return false;
-        }
+                "xrEnumerateSwapchainImages");
+        if (ni == 0) fatal("xr: swapchain without images");
     }
-    return true;
 }
 
 // ---- events ---------------------------------------------------------------------------
@@ -695,10 +647,17 @@ void handle_events()
             request_game_exit("the runtime is going away (instance loss pending)");
             g_exiting = true;
             break;
-        case XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING:
-            // Nothing to apply: the camera follows each frame's views, so a
-            // recenter shows at the next frame.
-            MC2VR_LOG("xr: reference space change pending (recenter)");
+        case XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING: {
+            // Nothing to apply for rendering: the camera follows each frame's
+            // views, so a recenter shows at the next frame. Tracking marks a
+            // gap in its samples.
+            const auto &rc = *reinterpret_cast<const XrEventDataReferenceSpaceChangePending *>(&ev);
+            MC2VR_LOG("xr: reference space change pending (type %d)", (int)rc.referenceSpaceType);
+            tracking::on_reference_space_change(rc.referenceSpaceType);
+            break;
+        }
+        case XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED:
+            tracking::on_interaction_profile_changed();
             break;
         default:
             break;
@@ -769,6 +728,7 @@ void teardown()
     AcquireSRWLockExclusive(&g_state_lock);
     g_active = false;
     ReleaseSRWLockExclusive(&g_state_lock);
+    tracking::on_session_end();
     if (g_session != XR_NULL_HANDLE && g_interop != nullptr) {
         if (xr.xrDestroySwapchain) destroy_swapchains();
         if (g_space != XR_NULL_HANDLE && xr.xrDestroySpace) xr.xrDestroySpace(g_space);
@@ -782,7 +742,7 @@ void teardown()
     g_inst = XR_NULL_HANDLE;
     g_running = false;
     g_setup = Setup::Off;
-    MC2VR_LOG("xr: session ended — VR off for the rest of the run");
+    MC2VR_LOG("xr: session ended");
 }
 
 // Frame thread: ends the open frame with the render thread's layer (or none).
@@ -857,9 +817,11 @@ DWORD WINAPI frame_thread(void *)
     for (;;) {
         handle_events();
         end_session_if_stopping();
-        if (g_exiting || g_frame_errors > 100) {
-            if (!g_exiting) MC2VR_LOG("xr: frame calls keep failing — ending the session");
+        if (g_exiting) {
             break;
+        }
+        if (g_frame_errors > 100) {
+            fatal("xr: over 100 consecutive frame-call failures");
         }
         if (!g_running) {
             Sleep(10);
@@ -900,6 +862,10 @@ DWORD WINAPI frame_thread(void *)
         g_hand.end_ready = false;
         LeaveCriticalSection(&g_hand_lock);
         WakeAllConditionVariable(&g_hand_cv);
+
+        // Controllers: xrSyncActions and the 60 Hz tracking samples, while
+        // the render thread works on the frame (nothing waits on this).
+        tracking::on_frame_begun(fs.predictedDisplayTime);
 
         bool has_layer = false;
         XrCompositionLayerProjectionView pv[2];
@@ -965,17 +931,14 @@ Frame begin_frame()
             return f;  // before the first Present
         }
         InitializeCriticalSection(&g_hand_lock);
-        g_setup = setup() ? Setup::Ready : Setup::Off;
-        if (g_setup == Setup::Ready) {
+        if (setup()) {
+            g_setup = Setup::Ready;
             g_frame_thread = CreateThread(nullptr, 0, frame_thread, nullptr, 0, nullptr);
             if (g_frame_thread == nullptr) {
-                MC2VR_LOG("xr: CreateThread(frame thread) failed (%lu)", GetLastError());
-                g_setup = Setup::Off;
+                fatal("xr: CreateThread(frame thread) failed (%lu)", GetLastError());
             }
-        }
-        if (g_setup == Setup::Off) {
-            MC2VR_LOG("xr: no OpenXR session — VR off for this run (camera pass-through)");
-            teardown();
+        } else {
+            teardown();  // no HMD: the instance goes
         }
     }
     if (g_setup != Setup::Ready) {
@@ -1093,13 +1056,11 @@ void end_frame(const Frame &frame, const ViewState *rendered, const eye_share::P
         w_no_pair++;  // no eye images this frame (transition frame after a Reset)
     } else if (views == nullptr) {
         w_no_pose++;
-    } else if (pair->device != g_d3d.load()) {
-        if (!g_wrong_device_logged) {
-            g_wrong_device_logged = true;
-            MC2VR_LOG("xr: the game re-created its D3D9 device — the session is bound to the old one; "
-                      "nothing more is shown");
+    } else {
+        if (pair->device != g_d3d.load()) {
+            fatal("xr: the game re-created its D3D9 device — the session is bound to the old one");
         }
-    } else if (ensure_swapchains(pair->w, pair->h, pair->format)) {
+        ensure_swapchains(pair->w, pair->h, pair->format);
         // Only while the frame is still ours (a stopping session withdraws a
         // frame that took too long), and not withdrawable meanwhile.
         EnterCriticalSection(&g_hand_lock);

@@ -42,7 +42,7 @@ The main texture is never bound to a sampler; DepthBufferCopy's texture is. Wher
 - **Multisample rasterization:** the engine sets `D3DRS_MULTISAMPLEANTIALIAS` to its own AA setting (FALSE with the in-game option off) at device setup and restore, which makes every sample of a pixel identical. Our `BeginSubmit` sets it TRUE each pass through `Dx9_SetRenderState`, so the engine's render-state cache agrees.
 - **Depth follows RT0:** the MSAA depth is bound only with an MSAA RT0; a 1× RT0 gets no depth.
 - **Where:** the core device hooks (`SetRenderTarget`, `SetDepthStencilSurface`, `StretchRect`, `SetTexture`, [hooks.md](hooks.md)). The engine only ever sees its own surfaces, and its bind caches stay valid because the mapping is the same for every bind.
-- The supported sample count is checked for all four formats at the first takeover; unsupported = off, logged.
+- The supported sample count is checked for all four formats at the first takeover; unsupported is fatal (pick another `msaa=`). A failed stand-in creation is fatal too.
 - Log: `msaa: Nx resolves=… staleBinds=… failures=…` every 10 s. `staleBinds` counts binds after the real surface was written directly (a StretchRect destination), which the stand-in doesn't see; not expected.
 
 Live (2026-11-09, full HMD size 2016×2240, Index at 90 Hz):

@@ -10,10 +10,13 @@
 #include <cmath>
 #include <cstring>
 
+#include "debug/skeleton_dump.hpp"
 #include "game/camera.hpp"
 #include "game/global.hpp"
 #include "game/view_context.hpp"
 #include "vr/first_person.hpp"
+#include "vr/full_body.hpp"
+#include "vr/render_size.hpp"
 
 namespace mc2vr::reimpl {
 
@@ -36,6 +39,9 @@ constexpr float kActorTimerReset = std::bit_cast<float>(0x4039999au); // [0x00be
 constexpr float kHalf = 0.5f;                                  // [0x00bbb98c]
 constexpr float kStickThreshold = std::bit_cast<float>(0x3dcccccdu); // [0x00b92b58] 0.1
 constexpr float kQuarter = 0.25f;                              // [0x00bbc7dc]
+
+// VR: the normalized pitch at rest (level look input), held while the HMD is in use.
+constexpr float kPitchRest = 0.5f;
 
 // The original's .data values (statically initialized or set at startup; read
 // where the original reads them).
@@ -83,6 +89,7 @@ struct Inputs {
     float yaw_delta;        // [S+0x18]
     float pitch_delta;      // [S+0x1c]
     float blend;            // [S+0x20]: the actor mode's ramp, [0, 1] over 3 s
+    bool level;             // VR: the HMD is in use, so the camera doesn't pitch (the head does)
 };
 
 // Yaw from the look input, past its dead zone.
@@ -171,6 +178,9 @@ void orbit_view(uint8_t *self, float dt, const Inputs &in, float *mtx)
         }
         pitch = FUN_0071bc30(lo, lo, cur, dt);
     }
+    if (in.level) {
+        pitch = kPitchRest;  // VR: no pitch from input or the camera's own turns
+    }
     at<float>(self, ch::kPitch) = pitch;
     wrap_yaw(self);
 
@@ -202,7 +212,9 @@ void orbit_view(uint8_t *self, float dt, const Inputs &in, float *mtx)
 
     // The view pitch, in the actor's mode blended toward the aim target.
     float view_pitch = curve_view_pitch(pivot, look);  // [S+0x18]
-    if (in.actor_mode) {
+    if (in.level) {
+        view_pitch = 0.0f;  // VR: a level camera; the HMD adds the head's pitch
+    } else if (in.actor_mode) {
         const float *const to = floats(actor, pa::kAimTarget);  // [S+0x34]
         const float *const up = g_Vec3_UnitY::data();
         const float dx = to[0] - cam[0];  // [S+0x50]
@@ -257,7 +269,7 @@ void orbit_view(uint8_t *self, float dt, const Inputs &in, float *mtx)
 void first_person_view(uint8_t *self, float dt, const Inputs &in, float *mtx)
 {
     apply_yaw_input(self, in.yaw_delta);
-    at<float>(self, ch::kPitch) = clamp01(at<float>(self, ch::kPitch) + in.pitch_delta);
+    at<float>(self, ch::kPitch) = in.level ? kPitchRest : clamp01(at<float>(self, ch::kPitch) + in.pitch_delta);
     wrap_yaw(self);
 
     // Orientation from the camera's own tuning: the pitch range of its curves
@@ -271,11 +283,16 @@ void first_person_view(uint8_t *self, float dt, const Inputs &in, float *mtx)
     float dir[3];
     D3DXVec3TransformNormal(dir, behind, yaw_mtx);
     const float heading = (dir[0] != 0.0f || dir[2] != 0.0f) ? atan2f_d(dir[0], dir[2]) : at<float>(self, ch::kYaw);
-    view_rotation(mtx, curve_view_pitch(pivot, look), heading);
+    view_rotation(mtx, in.level ? 0.0f : curve_view_pitch(pivot, look), heading);
 
     step_actor_timer(self, in.actor, dt);
 
-    first_person::eye_position(in.pose.pos, mtx, &mtx[12]);
+    // VR: the eye. With the tracked body posed this frame, the camera base goes
+    // where base + the HMD's render-side offset = the posed eyes (full_body);
+    // otherwise the stock first-person eye point.
+    if (!full_body::on_view(in.pose, mtx, true)) {
+        first_person::eye_position(in.pose.pos, mtx, &mtx[12]);
+    }
     mtx[15] = kOne;
 }
 
@@ -287,6 +304,7 @@ void CamHuman_Update(uint8_t *self, float dt)
     if (!PoseStore_GetPoseByHandle(at<uint32_t>(self, ch::kTargetHandle), &in.pose)) {
         return;
     }
+    skeleton_dump::observe_target(at<uint32_t>(self, ch::kTargetHandle));  // debug tap (off by default)
 
     in.actor = nullptr;
     if (uint8_t **rec = ComponentStore_Find(reinterpret_cast<void *>(g_CompType_PhysicsActor),
@@ -296,6 +314,7 @@ void CamHuman_Update(uint8_t *self, float dt)
             in.actor = a;
         }
     }
+    full_body::on_camera_target(at<uint32_t>(self, ch::kTargetHandle), in.actor != nullptr);  // VR: the body's writer
     in.actor_mode = in.actor != nullptr && at<uint8_t>(in.actor, pa::kAimMode) != 0;
     const uint32_t state4 = in.actor != nullptr && at<uint32_t>(in.actor, pa::kState) == 4;  // [S+0x20] (byte)
 
@@ -324,17 +343,22 @@ void CamHuman_Update(uint8_t *self, float dt)
         at<float>(self, ch::kActorModeTime) = 0.0f;
     }
     in.blend = clamp01(at<float>(self, ch::kActorModeTime) * kOneThird);
+    in.level = render_size::hmd_in_use();
 
     // The view: the stock orbit, or (VR) first person. Like CamCar_Update's
     // in-car view, first person turns the obstruction pass off (Cam_Update
     // slot 15, the pull-in and near-plane clearance); CamHuman's constructor
     // sets it on and nothing else writes it, so the orbit leaves it alone.
     float mtx[16];  // [S+0xa0]: the camera matrix (rows = axes, translation +0x30)
-    if (first_person::enabled()) {
+    // VR: body_preview=orbit keeps the orbit while the body is posed from the trackers.
+    const float near_before = at<float>(self, ch::kNear);  // TEMPORARY near-plane probe
+    if (first_person::enabled() && !full_body::preview()) {
         at<uint8_t>(self, ch::kObstruction) = 0;
+        at<float>(self, ch::kNear) = first_person::kNearPlane;  // the own body must not be clipped
         first_person_view(self, dt, in, mtx);
     } else {
         orbit_view(self, dt, in, mtx);
+        full_body::on_view(in.pose, mtx, false);  // VR: the facing base for the orbit preview
     }
 
     if (at<uint8_t>(self, ch::kStickUsed) == 0) {
@@ -361,6 +385,7 @@ void CamHuman_Update(uint8_t *self, float dt)
     at<float>(self, ch::kPairOut) = at<float>(self, ch::kPair) * scale;
     at<float>(self, ch::kPairOut + 4) = at<float>(self, ch::kPair + 4) * scale;
     Cam_Update(self, dt);
+    first_person::note_near(self, near_before, at<float>(self, ch::kNear));  // TEMPORARY near-plane probe
 
     at<uint8_t>(self, ch::kAimModePrev) = at<uint8_t>(self, ch::kAimMode);
     at<uint8_t>(self, ch::kAimFlag) = 0;

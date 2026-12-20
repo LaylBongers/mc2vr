@@ -11,14 +11,12 @@ namespace mc2vr::hooks::bloom_targets {
 
 namespace {
 
-bool g_linear = false;
 unsigned g_swapped = 0;  // targets created as fp16 so far (logged individually: init and each Reset)
 
 } // namespace
 
 void on_device(IDirect3DDevice9 *device)
 {
-    g_linear = false;
     IDirect3D9 *d3d = nullptr;
     D3DDEVICE_CREATION_PARAMETERS cp{};
     D3DDISPLAYMODE mode{};
@@ -32,20 +30,16 @@ void on_device(IDirect3DDevice9 *device)
         }
         d3d->Release();
     }
-    g_linear = hr == D3D_OK;
-    MC2VR_LOG("bloom: %s (filtered A16B16G16R16F render targets: hr=0x%08lx)",
-              g_linear ? "linear, in fp16 targets" : "the game's packed 16-bit integer targets", (unsigned long)hr);
-}
-
-bool linear()
-{
-    return g_linear;
+    if (hr != D3D_OK) {
+        fatal("bloom: the device has no filtered A16B16G16R16F render targets (hr=0x%08lx)", (unsigned long)hr);
+    }
+    MC2VR_LOG("bloom: linear, in fp16 targets");
 }
 
 D3DFORMAT texture_format(D3DFORMAT format, DWORD usage, UINT width, UINT height, const void *caller)
 {
     const auto at = reinterpret_cast<uintptr_t>(caller);
-    if (!g_linear || format != D3DFMT_A16B16G16R16 || !(usage & D3DUSAGE_RENDERTARGET) ||
+    if (format != D3DFMT_A16B16G16R16 || !(usage & D3DUSAGE_RENDERTARGET) ||
         at < game::kBloomCreateSurfacesBegin || at >= game::kBloomCreateSurfacesEnd) {
         return format;
     }

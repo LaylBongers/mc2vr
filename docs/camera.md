@@ -42,6 +42,10 @@ Units are METRES: Havok world gravity is 9.8–9.81 game units/s², zero feet-co
 
 Full chain (plates in Ghidra; narrative: [draw_camera_chain.md](reverse_engineering/draw_camera_chain.md)): camera entity pose (heap record) → `CameraTable_FillFromPose` → `g_CameraTable` → per-builder stack entry (clear from `g_CameraPoseClearBlock` `0x00DFBBD0`, live copy from the table, fov from static `0x00B9B688`) → VM thunk `0x00506a26` → `ViewContext_BuildCameraConstants` (`0x008591ac`, plaintext VP build) → VP → record fill (`0x018c45e0 + (bufIdx*32 + viewIdx)*0x70`, bufIdx = `[0x00ff364c]`) → upload gate → device slot 94 → GPU; the same table feeds the culling/fov consumers.
 
+## Reading the injection ahead of the fill
+
+`camera_table::frame_union` samples (or returns) this frame's union pose before the fill, and `union_offset` gives the position term the fill will add to a camera matrix. The tracked body uses both to put the camera base where base + offset = the posed eye ([first_person.md](first_person.md#camera-at-the-posed-eyes)).
+
 ## Pose-hold (2026-10-09)
 
 `camera_table::sample_pose` / `view_rewrite::set_pass_eye` hold the last good HMD pose for 250 ms on a failed sample (instead of dropping that frame to the head-less mono camera, which would also cull from the wrong view). `camtable: window` ends with `poseMiss read=… untracked=… insane=… held=…` (why samples failed / how many the hold bridged). ~17–20% of fills had `noPose` before the hold; the cause was never separated.

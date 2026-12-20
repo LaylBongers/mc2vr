@@ -107,7 +107,7 @@ SafetyHookInline g_d3dcreate9_hook;          // game's IAT thunk, installed at a
 safetyhook::VmtHook *g_d3d9_vmt_hook = nullptr;  // IDirect3D9, leaked by design
 safetyhook::VmHook *g_createdevice_hook = nullptr; // leaked by design
 
-bool hook_device(IDirect3DDevice9 *device);
+void hook_device(IDirect3DDevice9 *device);
 
 // IDirect3D9::CreateDevice — the device's birth. Runs on the engine's main
 // thread inside RenderSystem_CreateDevice (itself inside the first
@@ -132,11 +132,10 @@ HRESULT __stdcall createdevice_hook(IDirect3D9 *self, UINT adapter, D3DDEVTYPE d
     if (pp != nullptr) {
         device_params::copy_back_params(pp, used);
     }
-    if (SUCCEEDED(hr) && out_device != nullptr && *out_device != nullptr) {
-        hook_device(*out_device);
-    } else {
-        MC2VR_LOG("D3D: CreateDevice failed hr=%08lx — no device hooks", (unsigned long)hr);
+    if (FAILED(hr) || out_device == nullptr || *out_device == nullptr) {
+        fatal("D3D: CreateDevice failed hr=%08lx", (unsigned long)hr);
     }
+    hook_device(*out_device);
     return hr;
 }
 
@@ -148,26 +147,24 @@ HRESULT __stdcall createdevice_hook(IDirect3D9 *self, UINT adapter, D3DDEVTYPE d
 IDirect3D9 *__stdcall d3dcreate9_hook(UINT sdk_version)
 {
     IDirect3D9 *d3d = g_d3dcreate9_hook.stdcall<IDirect3D9 *>(sdk_version);
-    if (d3d == nullptr || g_d3d9_vmt_hook != nullptr) {
+    if (d3d == nullptr) {
+        fatal("D3D: Direct3DCreate9(%u) returned NULL", sdk_version);
+    }
+    if (g_d3d9_vmt_hook != nullptr) {
         return d3d;
     }
 
     auto vmt = safetyhook::VmtHook::create(d3d);
     if (!vmt) {
-        MC2VR_LOG("D3D: FATAL — IDirect3D9 VmtHook create failed (error %u) — "
-                  "no device hooks this run",
-                  (unsigned)vmt.error().type);
-        return d3d;
+        fatal("D3D: IDirect3D9 VmtHook create failed (error %u)", (unsigned)vmt.error().type);
     }
     g_d3d9_vmt_hook = new safetyhook::VmtHook(std::move(*vmt)); // leaked by design
 
     auto hook = g_d3d9_vmt_hook->hook_method(SLOT_D3D9_CreateDevice,
                                              (void *)&createdevice_hook);
     if (!hook) {
-        MC2VR_LOG("D3D: FATAL — hook_method(CreateDevice, slot %u) failed (error %u) — "
-                  "no device hooks this run",
-                  (unsigned)SLOT_D3D9_CreateDevice, (unsigned)hook.error().type);
-        return d3d;
+        fatal("D3D: hook_method(CreateDevice, slot %u) failed (error %u)", (unsigned)SLOT_D3D9_CreateDevice,
+              (unsigned)hook.error().type);
     }
     g_createdevice_hook = new safetyhook::VmHook(std::move(*hook)); // leaked by design
     MC2VR_LOG("D3D: IDirect3D9 captured @ %p, CreateDevice hooked (slot %u)",
@@ -398,19 +395,15 @@ HRESULT __stdcall settex_hook(IDirect3DDevice9 *self, DWORD stage, IDirect3DBase
 }
 
 // The game's shader creation: ours instead of a reimplemented original. The
-// game keeps the object it gets back (no cache desync). If the device refuses
-// ours, the entry steps down (modern -> classic -> original) until one is
-// created; the object is recorded with what it was created from.
+// game keeps the object it gets back (no cache desync); the object is recorded
+// with what it was created from. The device refusing ours is fatal.
 HRESULT __stdcall createps_hook(IDirect3DDevice9 *self, const DWORD *function, IDirect3DPixelShader9 **shader)
 {
     const auto *original = reinterpret_cast<const uint32_t *>(function);
     const uint32_t *use = hooks::shader_reimpl::substitute_pixel_shader(original);
-    HRESULT hr = g_createps_hook->stdcall<HRESULT>(self, reinterpret_cast<const DWORD *>(use), shader);
-    for (int retries = 0; FAILED(hr) && retries < 4; retries++) {
-        const uint32_t *next = hooks::shader_reimpl::on_substitute_failed(original, use, (long)hr);
-        if (next == nullptr) break;
-        use = next;
-        hr = g_createps_hook->stdcall<HRESULT>(self, reinterpret_cast<const DWORD *>(use), shader);
+    const HRESULT hr = g_createps_hook->stdcall<HRESULT>(self, reinterpret_cast<const DWORD *>(use), shader);
+    if (FAILED(hr) && use != original) {
+        hooks::shader_reimpl::on_substitute_failed(original, use, (long)hr);
     }
     if (SUCCEEDED(hr) && shader != nullptr) {
         hooks::shader_reimpl::on_created(use, *shader);
@@ -441,17 +434,6 @@ HRESULT set_ps_direct(IDirect3DPixelShader9 *ps)
     return g_setps_hook->stdcall<HRESULT>(g_device, ps);
 }
 
-// A test creation (created and released): the bloom and post chains' preflight
-// (hooks/shader_reimpl.hpp).
-long try_create_ps(const uint32_t *code)
-{
-    IDirect3DPixelShader9 *ps = nullptr;
-    if (g_device == nullptr) return (long)D3DERR_INVALIDCALL;
-    const HRESULT hr = g_createps_hook->stdcall<HRESULT>(g_device, reinterpret_cast<const DWORD *>(code), &ps);
-    if (SUCCEEDED(hr) && ps != nullptr) ps->Release();
-    return (long)hr;
-}
-
 // The game's texture creation: the bloom chain's targets as fp16
 // (hooks/bloom_targets.hpp). The return address is the game's call site.
 HRESULT __stdcall createtex_hook(IDirect3DDevice9 *self, UINT width, UINT height, UINT levels, DWORD usage,
@@ -480,30 +462,22 @@ HRESULT __stdcall setvsconstf_hook(IDirect3DDevice9 *self, UINT start, const flo
 
 } // namespace
 
-bool install_d3d9_gate()
+void install_d3d9_gate()
 {
-    if (g_d3dcreate9_hook) {
-        return true; // already installed
-    }
-
     // Trap-based install while the game is still suspended (attach); the
     // 6-byte `jmp dword ptr [IAT]` thunk is plaintext .text well below the
     // SecuROM region. Root of the device-hook chain (Direct3DCreate9 ->
-    // CreateDevice -> device VmtHook): failing it means no device hooks this
-    // run — the game still runs unmodified.
+    // CreateDevice -> device VmtHook).
     auto result = SafetyHookInline::create(
         reinterpret_cast<uint8_t *>(MC2_D3DCREATE9_THUNK),
         reinterpret_cast<uint8_t *>(&d3dcreate9_hook));
     if (!result) {
-        MC2VR_LOG("D3D: FATAL — Direct3DCreate9 thunk hook install failed @ %p "
-                  "(error %u) — no device hooks this run",
-                  (void *)MC2_D3DCREATE9_THUNK, (unsigned)result.error().type);
-        return false;
+        fatal("D3D: Direct3DCreate9 thunk hook install failed @ %p (error %u)", (void *)MC2_D3DCREATE9_THUNK,
+              (unsigned)result.error().type);
     }
     g_d3dcreate9_hook = std::move(*result);
     MC2VR_LOG("D3D: installed Direct3DCreate9 thunk hook @ %p",
               (void *)MC2_D3DCREATE9_THUNK);
-    return true;
 }
 
 namespace {
@@ -511,7 +485,7 @@ namespace {
 // Called from createdevice_hook (main thread; the engine has not seen the
 // device yet). A second CreateDevice (device re-creation) re-hooks the new
 // object; the trampolines stay valid — every device shares DXVK's vtable.
-bool hook_device(IDirect3DDevice9 *device)
+void hook_device(IDirect3DDevice9 *device)
 {
     QueryPerformanceFrequency(&g_qpc_freq);
 
@@ -531,8 +505,7 @@ bool hook_device(IDirect3DDevice9 *device)
     // plain aligned pointer store), so this is safe from the init thread.
     auto vmt = safetyhook::VmtHook::create(g_device);
     if (!vmt) {
-        MC2VR_LOG("D3D: FATAL — VmtHook create failed (error %u)", (unsigned)vmt.error().type);
-        return false;
+        fatal("D3D: device VmtHook create failed (error %u)", (unsigned)vmt.error().type);
     }
     g_vmt_hook = new safetyhook::VmtHook(std::move(*vmt)); // leaked by design
 
@@ -565,9 +538,8 @@ bool hook_device(IDirect3DDevice9 *device)
     for (const SlotSpec &spec : slots) {
         auto hook = g_vmt_hook->hook_method(spec.slot, spec.destination);
         if (!hook) {
-            MC2VR_LOG("D3D: FATAL — hook_method(%s, slot %u) failed (error %u)",
-                      spec.name, (unsigned)spec.slot, (unsigned)hook.error().type);
-            return false;
+            fatal("D3D: hook_method(%s, slot %u) failed (error %u)", spec.name, (unsigned)spec.slot,
+                  (unsigned)hook.error().type);
         }
         *spec.storage = new safetyhook::VmHook(std::move(*hook)); // leaked by design
         MC2VR_LOG("D3D: hooked %s (slot %u) via cloned vtable", spec.name, (unsigned)spec.slot);
@@ -577,7 +549,6 @@ bool hook_device(IDirect3DDevice9 *device)
     // with it which bloom passes are ours (hooks/bloom_targets.hpp).
     hooks::bloom_targets::on_device(g_device);
     hooks::linear_scene::on_device(&create_ps_direct, &set_ps_direct);
-    hooks::shader_reimpl::on_device(&try_create_ps);
 
     // Debug-only slots (observe + forward; each a no-op unless its tool is on).
     census_hooks::install(g_device); // debug_ps_census / debug_gpu_census / debug_gui_census / debug_camera_census
@@ -585,21 +556,15 @@ bool hook_device(IDirect3DDevice9 *device)
     MC2VR_LOG("D3D: VmtHook installed at device creation — Present/BeginScene/EndScene/"
               "Reset pinned + SetVertexShaderConstantF slot %u (the GPU-boundary channel)",
               (unsigned)SLOT_SetVertexShaderConstantF);
-    return true;
 }
 
 } // namespace
 
-safetyhook::VmHook *hook_method(size_t slot, void *destination, unsigned *error)
+safetyhook::VmHook *hook_method(size_t slot, void *destination, const char *what)
 {
-    if (g_vmt_hook == nullptr) {
-        if (error) *error = 0;
-        return nullptr;
-    }
     auto hook = g_vmt_hook->hook_method(slot, destination);
     if (!hook) {
-        if (error) *error = (unsigned)hook.error().type;
-        return nullptr;
+        fatal("D3D: hook_method(%s, slot %u) failed (error %u)", what, (unsigned)slot, (unsigned)hook.error().type);
     }
     return new safetyhook::VmHook(std::move(*hook)); // leaked by design
 }

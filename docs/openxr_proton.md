@@ -12,4 +12,4 @@ The launcher handles item 2 and checks item 4 before starting the game (`src/lau
    - Why not per process: Wine gives a child process its parent's Unix environment, not the environment block passed to `CreateProcess` (checked with a test program reading the child's `/proc/<pid>/environ`), so a Windows launcher can't hand only the game an `XR_RUNTIME_JSON`. A session-wide `XR_RUNTIME_JSON` would break any 64-bit OpenXR process in the session.
    - Not related to item 2: that one replaces what a Steam VR launch publishes.
 
-Session: LOCAL space, per-eye swapchains at the eye images' size. Swapchain format choice and the sRGB copy: [xr_session.md](xr_session.md#presentation).
+Session: LOCAL space for rendering (STAGE for tracking), per-eye swapchains at the eye images' size. Swapchain format choice and the sRGB copy: [xr_session.md](xr_session.md#presentation).

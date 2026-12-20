@@ -10,6 +10,7 @@ Mod-side hooking rules + inventory. SecuROM background: [securom_vm.md](reverse_
 - Hook handlers must match the original convention; zero-arg void functions are convention-agnostic on i386.
 - Function replacement is sanctioned: a plaintext engine function may be reimplemented in the carrier (InlineHook to our implementation, calling back into game functions), within reason and gradually — RE the callees' conventions first, and prefer replacing the smallest function that owns the decision. Example: the render-size policy at `OnScreenResize`'s boundary ([render_resolution.md](render_resolution.md)) — which also shows the limit: a callee with opaque (VM) register inputs rules out reimplementation, so the inputs are set instead.
 - Hook objects are leaked by design: destructors would restore vptrs/bytes during process teardown after the target objects may be freed.
+- No degraded modes: a failed hook/VMT install, a refused site, a missing deployed file, a required object or layout that isn't there, a failed required shader or resource is fatal — `mc2vr::fatal` (`src/carrier/log.hpp`) logs `FATAL: …` and terminates the game; the launcher logs `fatal:` and kills it. No fallback paths. Not invariants: runtime states (HMD off/not connected, focus loss, device Reset, loads, other cameras) and conf choices; a debug tool's hooks are required only while it is on.
 
 ## SafetyHook facts
 
@@ -19,7 +20,7 @@ Mod-side hooking rules + inventory. SecuROM background: [securom_vm.md](reverse_
 
 ## Inventory
 
-Code: one file per group in `src/carrier/hooks/`, installed in the order of `hooks/install.cpp`. Debug-only sites live in their tool under `src/carrier/debug/`. Every hook is created through `hooks/site.hpp`, which refuses sites inside an original replaced by a reimplementation (`hooks/reimpl.cpp`, [reimpl.md](reimpl.md)). Layout rules: [code_structure.md](code_structure.md).
+Code: one file per group in `src/carrier/hooks/`, installed in the order of `hooks/install.cpp`. Debug-only sites live in their tool under `src/carrier/debug/`. Every hook is created through `hooks/site.hpp`, which refuses (fatally) sites inside an original replaced by a reimplementation (`hooks/reimpl.cpp`, [reimpl.md](reimpl.md)). Layout rules: [code_structure.md](code_structure.md).
 
 | Site | VA | Type | Purpose |
 |---|---|---|---|

@@ -17,8 +17,8 @@
 //
 // STATUS: new (2026-11-14), not yet live-verified; transcribed from the
 // disassembly. Deviations: the engine's debug prints and DXGetErrorString
-// become our log; the sizes come from shadow_cascade_size(); a failed texture
-// creation is not followed by GetSurfaceLevel on NULL (the original crashes).
+// become our log; the sizes come from shadow_cascade_size(); a failed creation
+// is fatal (the original goes on to GetSurfaceLevel on NULL and crashes).
 //
 // conf shadow_resolution = 1024 (stock) | 2048 (default) | 4096: the edge of
 // each of the four cascades. The 9-tap receivers' texel constants follow

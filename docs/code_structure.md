@@ -10,19 +10,21 @@ How the source is organized, and the reasoning behind the split. It describes th
   - Original functions as typed callables (`function.hpp`): parameter locations and callee pops. The call shim that makes them callable lives here too.
   - `addresses.h` holds hook/probe sites and older offset macros; the typed headers are the newer form.
 - **`src/carrier/`**: the injected DLL; layout below.
-- **`tools/`**: offline tools (`securom_trace.py`, `analyze_dumps.py`) and the tests in `tools/test/` ([reimpl.md](reimpl.md#tests)).
+- **`src/poser/`** (64-bit, build/win64): the poser server, EgoPoser on the CPU ([poser_server.md](poser_server.md)). `mc2vr_poser_core` (files, feature builder, forward pass, FK; no Windows process code) plus `main.cpp` (the process, the shared memory, the log).
+- **`src/common/`**: headers compiled by both architectures — today the carrier ↔ server shared-memory protocol (`poser_shm.hpp`). Fixed-width POD, layout `static_assert`ed, no dependencies.
+- **`tools/`**: offline tools (`securom_trace.py`, `analyze_dumps.py`, `egoposer_export.py`) and the tests in `tools/test/` ([reimpl.md](reimpl.md#tests)).
 
 ## `src/carrier/`
 
 - **(root):** infrastructure: `dllmain`, `init` (conf parsing, install order), `log`, `crash_log` (the always-on crash report, [debugging.md](debugging.md#crash-reports)), `build_lock`.
-- **`hooks/`:** the attachments to game code: hook objects, the callbacks that decode registers and stack, code patches, and the D3D9 vtable hooks.
+- **`hooks/`:** the attachments to game code: hook objects, the callbacks that decode registers and stack, code patches, the D3D9 vtable hooks, and engine objects we register with the game (`body_controller`: a bone controller with a hand-built vtable; it decodes the engine's pose and hands it to `vr/full_body`). `vr/` may call such a registration as a hook service.
   - `install.cpp` lists them in install order.
   - `site.hpp` creates hooks and refuses sites inside replaced originals, where a hook would silently never fire.
   - `reimpl.cpp` lists the reimplementations that replace originals; `entry.hpp` generates the entry each one is reached through from the original's `game/` declaration.
   - `shader_reimpl.cpp` is the same for shaders: the list of reimplemented shaders (`reimpl/shaders/`) and their substitution at `CreatePixelShader`.
   - Keeping this in one place makes the full set of patches to the game visible, and keeps VR code free of register-level detail.
 - **`reimpl/`:** reimplemented game systems ([reimpl.md](reimpl.md)) and shaders (`reimpl/shaders/`, HLSL; [shaders.md](shaders.md)), written to read like the original through `game::` types and functions. They call `vr/` directly where they implement VR behavior, which is the reason for reimplementing something at all.
-- **`vr/`:** the VR implementation as plain C++: the OpenXR session and its presentation ([xr_session.md](xr_session.md)), camera, view rewrite, eye images, render outputs and sizing, pacing, device parameters, shader constant tables.
+- **`vr/`:** the VR implementation as plain C++: the OpenXR session and its presentation ([xr_session.md](xr_session.md)), controller tracking (`tracking`), the poser server link (`poser_link`), the tracked body (`full_body`: policy, placement, camera; `body_retarget`: the retarget and IK math, no dependencies, tested offline), camera, view rewrite, eye images, render outputs and sizing, pacing, device parameters, shader constant tables.
   - Vector, quaternion and 4×4 matrix math lives in `vec_math.hpp` (header-only); camera matrices (view, projection, deltas) in `vp_camera`.
   - Entry points are named for the game event they handle (`on_<event>`).
   - It uses a few services the hooks provide (`hooks::frame_count()`, `device::blit_surfaces`).
@@ -33,6 +35,7 @@ How the source is organized, and the reasoning behind the split. It describes th
 ## Dependencies as they stand
 
 - `game/` depends on nothing in the carrier.
+- `common/` depends on nothing. The carrier (`vr/poser_link`) and `poser/` include it; `poser/` uses nothing else of the project and the carrier nothing of `poser/` — they meet only through `common/`.
 - `hooks/` uses `vr/`, `reimpl/`, `game/` and the root.
 - `reimpl/` uses `vr/`, `game/` and the root.
 - `vr/` uses `game/`, the root and those hook services.
@@ -40,4 +43,4 @@ How the source is organized, and the reasoning behind the split. It describes th
 - Only `hooks/` and `debug/` use SafetyHook. `grep -rl 'safetyhook\|SafetyHook' src/carrier | grep -v 'hooks/\|debug/'` lists only `CMakeLists.txt`.
 - Debug taps appear in `hooks/`, `reimpl/` and `vr/`.
 
-A new VR feature usually has its logic in `vr/`, its hook in `hooks/<feature>.cpp` and an entry in `hooks/install.cpp`. A reimplementation goes in `reimpl/<subsystem>/` with an entry in `hooks/reimpl.cpp`; a reimplemented shader goes in `reimpl/shaders/` with an entry in `hooks/shader_reimpl.cpp` and its compile line in `src/carrier/CMakeLists.txt`. Hooks that sat inside the replaced original become direct calls in it; the guard logs a REFUSED line for any left over.
+A new VR feature usually has its logic in `vr/`, its hook in `hooks/<feature>.cpp` and an entry in `hooks/install.cpp`. A reimplementation goes in `reimpl/<subsystem>/` with an entry in `hooks/reimpl.cpp`; a reimplemented shader goes in `reimpl/shaders/` with an entry in `hooks/shader_reimpl.cpp` and its compile line in `src/carrier/CMakeLists.txt`. Hooks that sat inside the replaced original become direct calls in it; the guard stops the game with a REFUSED line for any left over.

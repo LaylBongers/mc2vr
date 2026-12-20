@@ -35,6 +35,8 @@ inline constexpr uintptr_t kWorkingSerial = 0x30; // u32
 inline constexpr uintptr_t kWorkingQuat = 0x34;   // float[4]
 inline constexpr uintptr_t kPairOut = 0x414;      // float[2]: kPair times 0.25 (aim mode) or 1, read by Cam_Update
 inline constexpr uintptr_t kObstruction = 0x4fc;  // u8: Cam_Update runs slot 15 (pull-in + near-plane clearance)
+inline constexpr uintptr_t kNear = 0x5e0;         // float: near plane, m (base camera settings block +0x5a0; default 0.2;
+                                                  // FUN_007141d0 copies it to the camera-table entry +0x50)
 inline constexpr uintptr_t kLookStick = 0x610;    // float[2]: look stick x, y
 inline constexpr uintptr_t kYaw = 0x618;          // float: orbit yaw, radians, wrapped to [-pi, pi)
 inline constexpr uintptr_t kPitch = 0x61c;        // float: normalized pitch [0, 1], 0.5 at rest

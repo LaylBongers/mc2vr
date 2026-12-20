@@ -37,15 +37,16 @@ uint32_t max_anisotropy()
     }
     IDirect3DDevice9 *const dev = lti_device();
     D3DCAPS9 caps{};
-    if (dev == nullptr || FAILED(dev->GetDeviceCaps(&caps))) {
-        g_resolved = dev != nullptr;  // no device yet: ask again on the next bind
-        MC2VR_LOG("aniso: device caps unavailable — anisotropic filtering off");
+    if (dev == nullptr) {
+        g_resolved = false;  // no device yet: ask again on the next bind
         return 0;
     }
+    if (FAILED(dev->GetDeviceCaps(&caps))) {
+        fatal("aniso: GetDeviceCaps failed");
+    }
     if ((caps.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC) == 0 || caps.MaxAnisotropy < 2) {
-        MC2VR_LOG("aniso: device reports no anisotropic minification (MaxAnisotropy %lu) — off",
-                  (unsigned long)caps.MaxAnisotropy);
-        return g_level = 0;
+        fatal("aniso: anisotropic_filtering=%u, but the device has no anisotropic minification (MaxAnisotropy %lu)",
+              g_requested, (unsigned long)caps.MaxAnisotropy);
     }
     g_level = g_requested < caps.MaxAnisotropy ? g_requested : (uint32_t)caps.MaxAnisotropy;
     MC2VR_LOG("aniso: anisotropic filtering %ux (requested %u, device max %lu)", g_level, g_requested,

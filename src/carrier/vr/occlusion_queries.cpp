@@ -25,7 +25,7 @@ std::atomic<uint32_t> g_poll_visible{0}, g_poll_hidden{0}, g_poll_pending{0};
 std::atomic<uint32_t> g_poll_left_only{0};  // hidden for the right eye, seen by the left
 uint32_t g_issued[2] = {};                  // query END per eye (LEFT, RIGHT)
 uint32_t g_boxes = 0, g_boxes_no_vcd = 0;
-uint32_t g_created = 0, g_released = 0, g_create_failed = 0;
+uint32_t g_created = 0, g_released = 0;
 uint32_t g_ring_full = 0;                     // boxes given no id: the ring was full
 std::atomic<uint32_t> g_aliased_reads{0};     // reads of a slot reissued since its owner's issue
 
@@ -139,16 +139,15 @@ public:
         return S_OK;
     }
 
-    bool create(IDirect3DDevice9 *dev)
+    void create(IDirect3DDevice9 *dev)
     {
         for (int e = 0; e < 2; e++) {
             if (eye_[e] != nullptr) continue;
-            if (FAILED(dev->CreateQuery(D3DQUERYTYPE_OCCLUSION, &eye_[e])) || eye_[e] == nullptr) {
-                eye_[e] = nullptr;
-                return false;
+            const HRESULT hr = dev->CreateQuery(D3DQUERYTYPE_OCCLUSION, &eye_[e]);
+            if (FAILED(hr) || eye_[e] == nullptr) {
+                fatal("occlusion: CreateQuery(OCCLUSION) failed (hr=0x%08lx)", (unsigned long)hr);
             }
         }
-        return true;
     }
     void release()
     {
@@ -223,9 +222,7 @@ void on_submit_begin()
         return;
     }
     for (Slot &s : g_slots) {
-        if (!s.create(dev)) {
-            g_create_failed++;
-        }
+        s.create(dev);
     }
     g_have_queries = true;
     g_created++;
@@ -242,7 +239,7 @@ void on_box_draw(uint32_t vcd_regs)
 void report_window()
 {
     // Oracles: created = 1 once after boot / each render-target setup (0 per
-    // window after that), createFailed = 0; every box is drawn in both
+    // window after that); every box is drawn in both
     // passes, so issued left == right — checked as pairDrift (left − right
     // since start): per window the two can differ by one frame that straddles
     // the report, so only a lasting pairDrift != 0 is a real desync;
@@ -254,13 +251,13 @@ void report_window()
     // (else some object reads another object's box: wrong hides).
     static int64_t s_drift = 0;
     s_drift += (int64_t)g_issued[0] - (int64_t)g_issued[1];
-    MC2VR_LOG("occlusion: window: ring=%u created=%u released=%u createFailed=%u issuedL=%u issuedR=%u "
+    MC2VR_LOG("occlusion: window: ring=%u created=%u released=%u issuedL=%u issuedR=%u "
               "pairDrift=%lld boxes=%u boxesNoVcd=%u ringFull=%u | polls visible=%u hidden=%u pending=%u "
               "leftOnly=%u aliasedReads=%u",
-              kRingSize, g_created, g_released, g_create_failed, g_issued[0], g_issued[1], (long long)s_drift,
+              kRingSize, g_created, g_released, g_issued[0], g_issued[1], (long long)s_drift,
               g_boxes, g_boxes_no_vcd, g_ring_full, g_poll_visible.exchange(0), g_poll_hidden.exchange(0),
               g_poll_pending.exchange(0), g_poll_left_only.exchange(0), g_aliased_reads.exchange(0));
-    g_created = g_released = g_create_failed = g_ring_full = 0;
+    g_created = g_released = g_ring_full = 0;
     g_issued[0] = g_issued[1] = 0;
     g_boxes = g_boxes_no_vcd = 0;
 }

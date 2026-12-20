@@ -39,21 +39,10 @@ void restore_midhook(safetyhook::Context &)
 
 void install_render_outputs()
 {
-    if (!create_inline(g_setup_hook, MC2_SETUPRENDERTARGETS, (void *)&setup_hook,
-                       "SetupRenderTargets wrap")) {
-        MC2VR_LOG("outputs: FATAL — SetupRenderTargets wrap missing — takeover falls back to "
-                  "the per-Present check");
-    } else {
-        MC2VR_LOG("outputs: wrapped SetupRenderTargets @ %p", (void *)MC2_SETUPRENDERTARGETS);
-    }
-
-    if (!create_mid(g_restore_mid, MC2_CHECKDEVICE_RESTORED, restore_midhook,
-                    "device-restore MidHook")) {
-        MC2VR_LOG("outputs: device-restore MidHook missing — retake falls back to the next "
-                  "Present");
-    } else {
-        MC2VR_LOG("outputs: device-restore MidHook @ %p", (void *)MC2_CHECKDEVICE_RESTORED);
-    }
+    create_inline(g_setup_hook, MC2_SETUPRENDERTARGETS, (void *)&setup_hook, "SetupRenderTargets wrap");
+    MC2VR_LOG("outputs: wrapped SetupRenderTargets @ %p", (void *)MC2_SETUPRENDERTARGETS);
+    create_mid(g_restore_mid, MC2_CHECKDEVICE_RESTORED, restore_midhook, "device-restore MidHook");
+    MC2VR_LOG("outputs: device-restore MidHook @ %p", (void *)MC2_CHECKDEVICE_RESTORED);
 }
 
 } // namespace mc2vr::hooks

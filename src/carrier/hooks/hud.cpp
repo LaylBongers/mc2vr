@@ -117,33 +117,19 @@ void publish_return(safetyhook::Context &)
 
 void install_hud()
 {
-    if (!create_mid(g_publish_mid, MC2_PUBLISH_RETURN, publish_return, "PublishFrame return (HUD ranges)")) {
-        MC2VR_LOG("hud: PublishFrame-return hook missing — the HUD stays in the eye images");
-    }
-    if (!create_mid(g_quad_mid, MC2_HUD_DRAWQUAD_EMIT, quad_emit, "Hud_DrawQuad emit (world markers)")) {
-        MC2VR_LOG("markers: Hud_DrawQuad hook missing — world markers stay mono");
-    }
-    if (!create_mid(g_layout_mid, MC2_WIDGET_LAYOUT_SIZE, layout_size, "Widget_CorrectForResolution (HUD layout)")) {
-        MC2VR_LOG("hud: widget-layout hook missing — the HUD layer keeps the eye-image layout");
-    }
-    if (!create_mid(g_gui_w_mid, MC2_GUI_RESIZE_W, gui_resize_w, "GuiMgr_OnScreenResize W (HUD layout)") ||
-        !create_mid(g_gui_h_mid, MC2_GUI_RESIZE_H, gui_resize_h, "GuiMgr_OnScreenResize H (HUD layout)")) {
-        MC2VR_LOG("hud: GUI screen-info hooks missing — the GUI screen info and the scripts see the eye-image size");
-    }
+    create_mid(g_publish_mid, MC2_PUBLISH_RETURN, publish_return, "PublishFrame return (HUD ranges)");
+    create_mid(g_quad_mid, MC2_HUD_DRAWQUAD_EMIT, quad_emit, "Hud_DrawQuad emit (world markers)");
+    create_mid(g_layout_mid, MC2_WIDGET_LAYOUT_SIZE, layout_size, "Widget_CorrectForResolution (HUD layout)");
+    create_mid(g_gui_w_mid, MC2_GUI_RESIZE_W, gui_resize_w, "GuiMgr_OnScreenResize W (HUD layout)");
+    create_mid(g_gui_h_mid, MC2_GUI_RESIZE_H, gui_resize_h, "GuiMgr_OnScreenResize H (HUD layout)");
     // The UI scale is set by our RenderShell_SetupViewports (reimpl); these
     // give the two eye-image readers the stock scale back.
-    if (!create_mid(g_world_scale_mid, MC2_WORLDMARKERS_SCALE, world_markers_scale, "Hud_DrawWorldMarkers scale (HUD layout)") ||
-        !create_mid(g_pinned_scale_mid, MC2_PINNEDMARKERS_SCALE, pinned_markers_scale, "Hud_DrawPinnedMarkers scale (HUD layout)")) {
-        MC2VR_LOG("hud: marker UI-scale hooks missing — world / pinned markers draw at the HUD layer's scale");
-    }
-    if (!create_mid(g_offscreen_wh_mid, MC2_OFFSCREEN_IND_WH, offscreen_wh, "Hud_DrawOffscreenIndicators W/H (HUD layout)") ||
-        !create_mid(g_ind_wh_a_mid, MC2_IND_NDC_WH_A, ind_wh_a, "Hud_IndicatorNdcToPixels W/H A (HUD layout)") ||
-        !create_mid(g_ind_wh_b_mid, MC2_IND_NDC_WH_B, ind_wh_b, "Hud_IndicatorNdcToPixels W/H B (HUD layout)")) {
-        MC2VR_LOG("hud: off-screen indicator hooks missing — they keep the eye-image screen");
-    }
-    if (!create_mid(g_display_rect_mid, MC2_BEGINDISPLAY_VIEWRECT, display_rect, "GuiRenderer_BeginDisplay view rect (HUD layout)")) {
-        MC2VR_LOG("hud: BeginDisplay view-rect hook missing — Scaleform keeps the eye-image view rect");
-    }
+    create_mid(g_world_scale_mid, MC2_WORLDMARKERS_SCALE, world_markers_scale, "Hud_DrawWorldMarkers scale (HUD layout)");
+    create_mid(g_pinned_scale_mid, MC2_PINNEDMARKERS_SCALE, pinned_markers_scale, "Hud_DrawPinnedMarkers scale (HUD layout)");
+    create_mid(g_offscreen_wh_mid, MC2_OFFSCREEN_IND_WH, offscreen_wh, "Hud_DrawOffscreenIndicators W/H (HUD layout)");
+    create_mid(g_ind_wh_a_mid, MC2_IND_NDC_WH_A, ind_wh_a, "Hud_IndicatorNdcToPixels W/H A (HUD layout)");
+    create_mid(g_ind_wh_b_mid, MC2_IND_NDC_WH_B, ind_wh_b, "Hud_IndicatorNdcToPixels W/H B (HUD layout)");
+    create_mid(g_display_rect_mid, MC2_BEGINDISPLAY_VIEWRECT, display_rect, "GuiRenderer_BeginDisplay view rect (HUD layout)");
 }
 
 } // namespace mc2vr::hooks

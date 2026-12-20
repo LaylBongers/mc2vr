@@ -15,16 +15,24 @@ set(CMAKE_CXX_USE_RESPONSE_FILE_FOR_INCLUDES OFF)
 # Single output dir: launch.sh deploys from build/win32/bin/.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
-# Everything is 32-bit (the game is i386); a 64-bit carrier silently fails
-# to inject. The toolchain file selects the compilers — refuse a native build
-# so the mistake is loud instead of silent.
+# Two configures (docs/build.md): build/win32 (i386: the launcher, the
+# carrier and their tests; the game is i386, and a 64-bit carrier silently
+# fails to inject) and build/win64 (x86_64: only the poser server and its
+# test, docs/poser_server.md). The toolchain file selects the compilers —
+# refuse a native build so the mistake is loud instead of silent.
 if(NOT CMAKE_C_COMPILER_TARGET AND NOT CMAKE_TOOLCHAIN_FILE AND NOT WIN32)
     message(FATAL_ERROR
-        "Use the MinGW cross toolchain: "
-        "cmake -B build/win32 -DCMAKE_TOOLCHAIN_FILE=cmake/i686-w64-mingw32.cmake")
+        "Use the MinGW cross toolchains: "
+        "cmake -B build/win32 -DCMAKE_TOOLCHAIN_FILE=cmake/i686-w64-mingw32.cmake, "
+        "cmake -B build/win64 -DCMAKE_TOOLCHAIN_FILE=cmake/x86_64-w64-mingw32.cmake")
+endif()
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    add_subdirectory(src/poser)
+    add_subdirectory(tools/test)
+    return()
 endif()
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
-    message(FATAL_ERROR "mc2vr is 32-bit only: use cmake/i686-w64-mingw32.cmake")
+    message(FATAL_ERROR "unexpected pointer size: use cmake/i686-w64-mingw32.cmake or cmake/x86_64-w64-mingw32.cmake")
 endif()
 
 include(cmake/hlsl.cmake)

@@ -15,7 +15,7 @@
 
 namespace mc2vr::xr_runtime {
 
-// Loads and negotiates once; logs the outcome. Null when no runtime.
+// Loads and negotiates (called once, at setup); fatal when there is no usable runtime.
 PFN_xrGetInstanceProcAddr load();
 
 } // namespace mc2vr::xr_runtime

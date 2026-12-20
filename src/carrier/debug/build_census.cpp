@@ -565,17 +565,12 @@ void install()
     LARGE_INTEGER f;
     QueryPerformanceFrequency(&f);
     g_qpc_to_ms = 1000.0 / (double)f.QuadPart;
-    unsigned ok = 0;
     for (size_t i = 0; i < SITE_COUNT; i++) {
-        if (!hooks::create_mid(g_mid[i], SITES[i].addr, SITES[i].fn, SITES[i].name)) {
-            MC2VR_LOG("build: hook %s skipped", SITES[i].name);
-            continue;
-        }
-        ok++;
+        hooks::create_mid(g_mid[i], SITES[i].addr, SITES[i].fn, SITES[i].name);
     }
     g_window_frame0 = hooks::frame_count();
     g_installed = true;
-    MC2VR_LOG("build: %u/%u census hooks installed (+ the PublishFrame-return tap, hooks/hud.cpp)", ok,
+    MC2VR_LOG("build: %u census hooks installed (+ the PublishFrame-return tap, hooks/hud.cpp)",
               (unsigned)SITE_COUNT);
 }
 

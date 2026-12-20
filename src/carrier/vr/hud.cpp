@@ -480,10 +480,7 @@ void ensure(IDirect3DDevice9 *device)
                                                &g_depth, nullptr);
     }
     if (FAILED(hr)) {
-        g_failures++;
-        MC2VR_LOG("hud: create HUD target %ux%u FAILED hr=%08lx — the HUD stays in the eye images", w, h, (unsigned long)hr);
-        release_target();
-        return;
+        fatal("hud: create HUD target %ux%u failed hr=%08lx", w, h, (unsigned long)hr);
     }
     g_target_ready.store(true, std::memory_order_release);
     MC2VR_LOG("hud: created HUD target %ux%u (distance %.2f m, %.1f deg wide)", w, h, g_distance,

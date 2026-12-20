@@ -10,6 +10,7 @@ add_library(mc2vr_carrier SHARED
     sha256.c
     # hooks/: every attachment to game code (docs/code_structure.md).
     hooks/adaptation.cpp
+    hooks/body_controller.cpp
     hooks/camera_table.cpp
     hooks/cull_frustum.cpp
     hooks/device.cpp
@@ -45,7 +46,9 @@ add_library(mc2vr_carrier SHARED
     vr/adaptation.cpp
     vr/camera_table.cpp
     vr/cull_frustum.cpp
+    vr/body_retarget.cpp
     vr/first_person.cpp
+    vr/full_body.cpp
     vr/device_params.cpp
     vr/eye_replay.cpp
     vr/eye_share.cpp
@@ -54,8 +57,10 @@ add_library(mc2vr_carrier SHARED
     vr/msaa.cpp
     vr/occlusion_queries.cpp
     vr/pacing.cpp
+    vr/poser_link.cpp
     vr/render_outputs.cpp
     vr/render_size.cpp
+    vr/tracking.cpp
     vr/shader_constants.cpp
     vr/view_rewrite.cpp
     vr/world_markers.cpp
@@ -76,6 +81,7 @@ add_library(mc2vr_carrier SHARED
     debug/occlusion_off.cpp
     debug/ps_census.cpp
     debug/render_dump.cpp
+    debug/skeleton_dump.cpp
     debug/vm_dump.cpp
     debug/wait_census.cpp
     debug/watch.cpp
@@ -238,6 +244,7 @@ set_target_properties(mc2vr_carrier PROPERTIES PREFIX "")
 # (docs/xr_session.md).
 target_include_directories(mc2vr_carrier PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/src  # common/ (headers shared with the poser server)
 )
 target_include_directories(mc2vr_carrier SYSTEM PRIVATE
     ${CMAKE_SOURCE_DIR}/vendor/openxr-sdk/include

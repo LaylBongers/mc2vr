@@ -11,6 +11,6 @@
 - Raw-vtable slots that bit us: texture GetSurfaceLevel=18, query Issue=6 / GetData=7, device CreateTexture=23.
 - 10 s log: `share window: capturesL/R pairs | flush avg/max`.
 
-Without DXVK (no shared RT textures on a plain D3D9 device, no interop) the carrier logs `share: CreateTexture(… shared RT) FAILED … mc2vr needs DXVK's d3d9.dll` and VR stays inactive ([platforms.md](platforms.md)).
+Without DXVK (no shared RT textures on a plain D3D9 device, no interop) the carrier stops: `FATAL: share: CreateTexture(… shared RT) failed … mc2vr needs DXVK's d3d9.dll` ([platforms.md](platforms.md)).
 
 Capture points and the eye pass structure: [stereo.md](stereo.md).

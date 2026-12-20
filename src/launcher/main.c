@@ -9,6 +9,7 @@
 //   game exe   = <launcher_dir>\..\Mercenaries2.exe
 //   carrier    = <launcher_dir>\mc2vr_carrier.dll
 //   log file   = <launcher_dir>\mc2vr_launcher.log
+//   poser      = <launcher_dir>\mc2vr_poser.exe (required, 64-bit; data in <launcher_dir>\data\)
 
 #include <windows.h>
 #include <stdio.h>
@@ -19,9 +20,12 @@
 #include "inject.h"
 #include "vr_registry.h"
 #include "xr_runtime.h"
+#include "common/poser_names.h"
 
 #define GAME_EXE_DEFAULT     L"MERCENARIES2.EXE"
 #define INJECT_TIMEOUT_MS   (30 * 1000)
+/* The poser server loads 16.5 MB of weights and runs a self-test: well under this. */
+#define POSER_READY_TIMEOUT_MS (30 * 1000)
 #define ACK_TIMEOUT_MS      (15 * 1000)
 
 static wchar_t g_launcher_dir[MAX_PATH];
@@ -83,6 +87,61 @@ static BOOL file_exists(const wchar_t *path)
     return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
 }
 
+// The poser server (docs/poser_server.md): a 64-bit process next to the
+// launcher, started in this prefix (so its named shared memory is the
+// carrier's) while the game is still suspended. It watches the game's PID and
+// exits with it. Required: returns 0 once the server reports ready, nonzero
+// (logged) if it's missing, fails to start, exits, or doesn't get ready.
+static int start_poser(DWORD game_pid)
+{
+    wchar_t exe[MAX_PATH];
+    path_join(exe, MAX_PATH, g_launcher_dir, L"mc2vr_poser.exe");
+    if (!file_exists(exe)) {
+        mc2_log("fatal: poser server %ls not found (./launch.sh builds and deploys it)", exe);
+        return 1;
+    }
+    /* Created before the server, so its SetEvent can't be missed. */
+    HANDLE ready = CreateEventW(NULL, TRUE, FALSE, MC2VR_POSER_READY_EVENT_NAME);
+    if (!ready) {
+        mc2_log("fatal: poser ready event creation failed (%lu)", GetLastError());
+        return 1;
+    }
+    wchar_t cmd[MAX_PATH + 64];
+    _snwprintf(cmd, MAX_PATH + 64, L"\"%ls\" --game-pid %lu", exe, game_pid);
+    cmd[MAX_PATH + 63] = L'\0';
+    STARTUPINFOW si;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi;
+    ZeroMemory(&pi, sizeof(pi));
+    if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, g_launcher_dir, &si, &pi)) {
+        mc2_log("fatal: poser server CreateProcessW failed (%lu)", GetLastError());
+        CloseHandle(ready);
+        return 1;
+    }
+    CloseHandle(pi.hThread);
+    mc2_log("poser server started (pid=%lu), log: mc2vr_poser.log; waiting for ready", pi.dwProcessId);
+    HANDLE waits[2] = {ready, pi.hProcess};
+    const DWORD w = WaitForMultipleObjects(2, waits, FALSE, POSER_READY_TIMEOUT_MS);
+    int rc = 0;
+    if (w == WAIT_OBJECT_0) {
+        mc2_log("poser server ready");
+    } else if (w == WAIT_OBJECT_0 + 1) {
+        DWORD code = 0;
+        GetExitCodeProcess(pi.hProcess, &code);
+        mc2_log("fatal: the poser server exited (code %lu) before getting ready; see mc2vr_poser.log", code);
+        rc = 1;
+    } else {
+        mc2_log("fatal: the poser server didn't get ready within %u ms; see mc2vr_poser.log",
+                (unsigned)POSER_READY_TIMEOUT_MS);
+        TerminateProcess(pi.hProcess, 1);
+        rc = 1;
+    }
+    CloseHandle(pi.hProcess);
+    CloseHandle(ready);
+    return rc;
+}
+
 // Scan the log once for a line containing `needle`.
 static BOOL log_has_line(const wchar_t *path, const char *needle)
 {
@@ -102,12 +161,16 @@ static BOOL log_has_line(const wchar_t *path, const char *needle)
     return found;
 }
 
-// Poll the log for a line containing `needle`.
-static BOOL wait_for_log_line(const wchar_t *path, const char *needle, DWORD timeout_ms)
+// Poll the log for a line containing `needle`. Stops early when `process`
+// (if given) exits: the carrier's fatal() terminates the game.
+static BOOL wait_for_log_line(const wchar_t *path, const char *needle, DWORD timeout_ms, HANDLE process)
 {
     for (DWORD waited = 0; waited < timeout_ms; waited += 50) {
         if (log_has_line(path, needle)) {
             return TRUE;
+        }
+        if (process != NULL && WaitForSingleObject(process, 0) == WAIT_OBJECT_0) {
+            return log_has_line(path, needle);
         }
         Sleep(50);
     }
@@ -125,7 +188,10 @@ int main(void) // no arguments: everything is resolved from the install layout
     path_join(g_log_path, MAX_PATH, g_launcher_dir, L"mc2vr_launcher.log");
 
     g_log_file = _wfopen(g_log_path, L"w");
-    // Log file is best-effort; console output is the primary channel.
+    if (!g_log_file) {
+        fwprintf(stderr, L"fatal: cannot write the launcher log %ls (is the deploy dir writable?)\n", g_log_path);
+        return 1;
+    }
 
     mc2_log("mc2vr launcher starting (pid=%lu)", GetCurrentProcessId());
 
@@ -161,11 +227,13 @@ int main(void) // no arguments: everything is resolved from the install layout
         if (xr_runtime_32_check(fix, sizeof(fix), &why)) {
             mc2_log("32-bit OpenXR runtime: ok (%s)", why);
         } else if (fix[0] != '\0') {
-            mc2_log("warning: 32-bit OpenXR runtime: %s — the Wine VR registry init and in-process "
+            mc2_log("fatal: 32-bit OpenXR runtime: %s — the Wine VR registry init and in-process "
                     "OpenXR won't find a runtime. Register SteamVR's 32-bit one (once): %s", why, fix);
+            return 1;
         } else {
-            mc2_log("warning: 32-bit OpenXR runtime: %s — the Wine VR registry init and in-process "
+            mc2_log("fatal: 32-bit OpenXR runtime: %s — the Wine VR registry init and in-process "
                     "OpenXR won't find a runtime", why);
+            return 1;
         }
     }
     vr_registry_init(mc2_log);
@@ -190,6 +258,13 @@ int main(void) // no arguments: everything is resolved from the install layout
     }
     mc2_log("game started suspended (pid=%lu)", pi.dwProcessId);
 
+    // ---- The poser server, before the game runs ------------------------------
+    if (start_poser(pi.dwProcessId) != 0) {
+        TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hProcess);
+        return 1;
+    }
+
     // No module-base check here: a suspended process has no module list yet.
     // The carrier verifies base + build lock in-process before hooking.
     DWORD rc;
@@ -205,12 +280,17 @@ int main(void) // no arguments: everything is resolved from the install layout
     mc2_log("carrier injected");
 
     // ---- Wait for the carrier's early hooks, then resume ---------------------
-    // The marker is logged at the end of carrier attach (also when the
-    // build lock fails and the carrier stays idle). Poll for the actual line,
-    // not bare file existence — the file exists before its first line.
-    BOOL acked = wait_for_log_line(carrier_log, "early init done", ACK_TIMEOUT_MS);
+    // The marker is logged at the end of carrier attach. A carrier FATAL
+    // (build lock, hook install, ...) terminates the game instead. Poll for
+    // the actual line, not bare file existence — the file exists before its
+    // first line.
+    BOOL acked = wait_for_log_line(carrier_log, "early init done", ACK_TIMEOUT_MS, pi.hProcess);
     if (!acked) {
-        mc2_log("fatal: carrier never reported early init — not resuming the game");
+        if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) {
+            mc2_log("fatal: the game exited during carrier attach — see the FATAL line in %ls", carrier_log);
+        } else {
+            mc2_log("fatal: carrier never reported early init — not resuming the game");
+        }
         TerminateProcess(pi.hProcess, 1);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -230,7 +310,7 @@ int main(void) // no arguments: everything is resolved from the install layout
 
     // Wait for the carrier's post-boot installs ("init complete", logged at the
     // game's first Present) so the dump below is informative.
-    wait_for_log_line(carrier_log, "init complete", 10000);
+    wait_for_log_line(carrier_log, "init complete", 10000, NULL);
 
     FILE *f = _wfopen(carrier_log, L"r");
     if (f) {

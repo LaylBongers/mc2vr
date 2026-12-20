@@ -4,8 +4,7 @@
 namespace mc2vr::hooks {
 
 // Install the fill-site MidHook (plaintext .text, single caller — the fill
-// loop; fires once per filled slot). Handler no-ops unless the conf enabled
-// it. Failure is non-fatal: the union injection stays idle.
+// loop; fires once per filled slot). Fatal on failure.
 void install_camera_table();
 
 } // namespace mc2vr::hooks

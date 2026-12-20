@@ -18,13 +18,12 @@ bool under_wine()
 }
 
 // The "library_path" string of a runtime manifest (minimal JSON reading: the
-// key, a colon, a string with \\ and \/ escapes). False when absent.
-bool manifest_library(const char *json_path, char *out, size_t n)
+// key, a colon, a string with \\ and \/ escapes). Fatal when absent.
+void manifest_library(const char *json_path, char *out, size_t n)
 {
     FILE *f = fopen(json_path, "rb");
     if (f == nullptr) {
-        MC2VR_LOG("xr: runtime manifest %s not readable", json_path);
-        return false;
+        fatal("xr: runtime manifest %s not readable", json_path);
     }
     static char buf[16384];
     const size_t len = fread(buf, 1, sizeof(buf) - 1, f);
@@ -32,8 +31,7 @@ bool manifest_library(const char *json_path, char *out, size_t n)
     buf[len] = '\0';
     const char *p = strstr(buf, "\"library_path\"");
     if (p == nullptr || (p = strchr(p + 14, ':')) == nullptr || (p = strchr(p, '"')) == nullptr) {
-        MC2VR_LOG("xr: runtime manifest %s has no library_path", json_path);
-        return false;
+        fatal("xr: runtime manifest %s has no library_path", json_path);
     }
     char lib[MAX_PATH];
     size_t k = 0;
@@ -57,7 +55,6 @@ bool manifest_library(const char *json_path, char *out, size_t n)
         if (slash != nullptr) *slash = '\0'; else dir[0] = '\0';
         snprintf(out, n, "%s%s%s", dir, dir[0] ? "\\" : "", lib);
     }
-    return true;
 }
 
 HMODULE load_windows_runtime()
@@ -68,18 +65,15 @@ HMODULE load_windows_runtime()
         DWORD size = sizeof(json);
         if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Khronos\\OpenXR\\1", "ActiveRuntime",
                          RRF_RT_REG_SZ, nullptr, json, &size) != ERROR_SUCCESS) {
-            MC2VR_LOG("xr: no XR_RUNTIME_JSON and no 32-bit ActiveRuntime registered — no runtime");
-            return nullptr;
+            fatal("xr: no XR_RUNTIME_JSON and no 32-bit ActiveRuntime registered — no runtime");
         }
     }
     char lib[MAX_PATH];
-    if (!manifest_library(json, lib, sizeof(lib))) {
-        return nullptr;
-    }
+    manifest_library(json, lib, sizeof(lib));
     MC2VR_LOG("xr: runtime manifest %s -> %s", json, lib);
     HMODULE m = LoadLibraryA(lib);
     if (m == nullptr) {
-        MC2VR_LOG("xr: LoadLibrary(%s) failed (%lu) — a 64-bit-only runtime?", lib, GetLastError());
+        fatal("xr: LoadLibrary(%s) failed (%lu) — a 64-bit-only runtime?", lib, GetLastError());
     }
     return m;
 }
@@ -88,30 +82,19 @@ HMODULE load_windows_runtime()
 
 PFN_xrGetInstanceProcAddr load()
 {
-    static bool tried = false;
-    static PFN_xrGetInstanceProcAddr gipa = nullptr;
-    if (tried) {
-        return gipa;
-    }
-    tried = true;
-
     HMODULE rt = nullptr;
     if (under_wine()) {
         rt = LoadLibraryW(L"wineopenxr.dll");
         if (rt == nullptr) {
-            MC2VR_LOG("xr: no 32-bit wineopenxr.dll (%lu) — Proton without OpenXR?", GetLastError());
+            fatal("xr: no 32-bit wineopenxr.dll (%lu) — Proton without OpenXR?", GetLastError());
         }
     } else {
         rt = load_windows_runtime();
     }
-    if (rt == nullptr) {
-        return nullptr;
-    }
     auto negotiate = reinterpret_cast<PFN_xrNegotiateLoaderRuntimeInterface>(
         GetProcAddress(rt, "xrNegotiateLoaderRuntimeInterface"));
     if (negotiate == nullptr) {
-        MC2VR_LOG("xr: the runtime DLL has no xrNegotiateLoaderRuntimeInterface");
-        return nullptr;
+        fatal("xr: the runtime DLL has no xrNegotiateLoaderRuntimeInterface");
     }
     XrNegotiateLoaderInfo li{};
     li.structType = XR_LOADER_INTERFACE_STRUCT_LOADER_INFO;
@@ -128,15 +111,13 @@ PFN_xrGetInstanceProcAddr load()
     const XrResult r = negotiate(&li, &rr);
     if (XR_FAILED(r) || rr.getInstanceProcAddr == nullptr) {
         // -6 under Wine: the Wine VR registry is missing (docs/openxr_proton.md item 2).
-        MC2VR_LOG("xr: runtime negotiation failed (%d)", (int)r);
-        return nullptr;
+        fatal("xr: runtime negotiation failed (%d)", (int)r);
     }
     MC2VR_LOG("xr: runtime negotiated (interface %u, api %u.%u.%u)", rr.runtimeInterfaceVersion,
               (unsigned)XR_VERSION_MAJOR(rr.runtimeApiVersion),
               (unsigned)XR_VERSION_MINOR(rr.runtimeApiVersion),
               (unsigned)XR_VERSION_PATCH(rr.runtimeApiVersion));
-    gipa = rr.getInstanceProcAddr;
-    return gipa;
+    return rr.getInstanceProcAddr;
 }
 
 } // namespace mc2vr::xr_runtime

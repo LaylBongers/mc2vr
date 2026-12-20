@@ -21,8 +21,7 @@ IDirect3DTexture9 *g_tex[2] = {};           // owned
 IDirect3DSurface9 *g_surf[2] = {};          // level 0 (owned ref)
 dxvk::ID3D9VkInteropTexture *g_vk[2] = {};  // owned
 dxvk::ID3D9VkInteropDevice *g_interop = nullptr;  // owned
-bool g_ok = false;      // textures created
-bool g_broken = false;  // creation failed — off until the next Reset
+bool g_ok = false;  // textures created (dropped at Reset, re-created lazily)
 IDirect3DDevice9 *g_device = nullptr;
 uint32_t g_w = 0, g_h = 0;
 VkFormat g_format = VK_FORMAT_UNDEFINED;
@@ -47,12 +46,11 @@ void release_resources()
     g_ok = false;
 }
 
-bool create_resources(IDirect3DDevice9 *device, IDirect3DSurface9 *source)
+void create_resources(IDirect3DDevice9 *device, IDirect3DSurface9 *source)
 {
     D3DSURFACE_DESC desc = {};
     if (FAILED(source->GetDesc(&desc))) {
-        MC2VR_LOG("share: front GetDesc failed — eye images off");
-        return false;
+        fatal("share: front GetDesc failed");
     }
     for (int e = 0; e < 2; e++) {
         // RENDERTARGET: the captures are StretchRect blits. The shared handle
@@ -61,57 +59,36 @@ bool create_resources(IDirect3DDevice9 *device, IDirect3DSurface9 *source)
         const HRESULT hr = device->CreateTexture(desc.Width, desc.Height, 1, D3DUSAGE_RENDERTARGET, desc.Format,
                                                  D3DPOOL_DEFAULT, &g_tex[e], &shared);
         if (FAILED(hr) || g_tex[e] == nullptr) {
-            MC2VR_LOG("share: CreateTexture(%ux%u fmt %u, shared RT) FAILED hr=%08lx — eye images off. "
-                      "mc2vr needs DXVK's d3d9.dll (docs/platforms.md)",
-                      desc.Width, desc.Height, (unsigned)desc.Format, (unsigned long)hr);
-            return false;
+            fatal("share: CreateTexture(%ux%u fmt %u, shared RT) failed hr=%08lx — mc2vr needs DXVK's d3d9.dll "
+                  "(docs/platforms.md)",
+                  desc.Width, desc.Height, (unsigned)desc.Format, (unsigned long)hr);
         }
         if (FAILED(g_tex[e]->GetSurfaceLevel(0, &g_surf[e])) ||
             FAILED(g_tex[e]->QueryInterface(dxvk::kIID_InteropTexture, reinterpret_cast<void **>(&g_vk[e]))) ||
             g_vk[e] == nullptr) {
-            MC2VR_LOG("share: surface / ID3D9VkInteropTexture unavailable — eye images off (not DXVK?)");
-            return false;
+            fatal("share: surface / ID3D9VkInteropTexture unavailable (not DXVK?)");
         }
     }
     if (FAILED(device->QueryInterface(dxvk::kIID_InteropDevice, reinterpret_cast<void **>(&g_interop))) ||
         g_interop == nullptr) {
-        MC2VR_LOG("share: the device has no ID3D9VkInteropDevice — eye images off (not DXVK?)");
-        return false;
+        fatal("share: the device has no ID3D9VkInteropDevice (not DXVK?)");
     }
     VkImage img[2] = {};
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
     VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     if (FAILED(g_vk[0]->GetVulkanImageInfo(&img[0], &layout, &info)) || img[0] == VK_NULL_HANDLE ||
         FAILED(g_vk[1]->GetVulkanImageInfo(&img[1], nullptr, nullptr)) || img[1] == VK_NULL_HANDLE) {
-        MC2VR_LOG("share: GetVulkanImageInfo failed — eye images off");
-        return false;
+        fatal("share: GetVulkanImageInfo failed");
     }
     g_device = device;
     g_w = desc.Width;
     g_h = desc.Height;
     g_format = info.format;
+    g_ok = true;
     MC2VR_LOG("share: eye images ready: %ux%u, D3DFMT %u = VkFormat %d, layout %d, usage 0x%x, "
               "VkImage L 0x%llx R 0x%llx",
               g_w, g_h, (unsigned)desc.Format, (int)info.format, (int)layout, (unsigned)info.usage,
               (unsigned long long)img[0], (unsigned long long)img[1]);
-    return true;
-}
-
-bool ensure_resources(IDirect3DDevice9 *device, IDirect3DSurface9 *source)
-{
-    if (g_ok) {
-        return true;
-    }
-    if (g_broken || device == nullptr || source == nullptr) {
-        return false;
-    }
-    if (!create_resources(device, source)) {
-        release_resources();
-        g_broken = true;
-        return false;
-    }
-    g_ok = true;
-    return true;
 }
 
 } // namespace
@@ -123,8 +100,11 @@ bool capture(uint32_t eye, IDirect3DDevice9 *device, IDirect3DSurface9 *source)
     }
     // No source: the front isn't owned (boot, mid-Reset) or it's the post-Reset
     // transition frame. A lone RIGHT can't complete a pair.
-    if (eye > 1 || source == nullptr || (eye == 1 && !g_captured[0]) || !ensure_resources(device, source)) {
+    if (eye > 1 || source == nullptr || (eye == 1 && !g_captured[0])) {
         return false;
+    }
+    if (!g_ok) {
+        create_resources(device, source);
     }
     gpu_census::carrier_begin();
     const bool blitted = device::blit_surfaces(source, g_surf[eye]);
@@ -157,7 +137,7 @@ bool finish(Pair *out)
     for (int e = 0; e < 2; e++) {
         if (FAILED(g_vk[e]->GetVulkanImageInfo(&out->eye[e].image, &out->eye[e].layout, nullptr)) ||
             out->eye[e].image == VK_NULL_HANDLE) {
-            return false;
+            fatal("share: GetVulkanImageInfo failed (eye %d)", e);
         }
     }
     out->w = g_w;
@@ -175,7 +155,6 @@ void on_reset()
     xr_session::wait_gpu_copies();
     release_resources();
     g_captured[0] = g_captured[1] = false;
-    g_broken = false;  // retry after the Reset
     MC2VR_LOG("share: Reset — eye images dropped");
 }
 

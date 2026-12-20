@@ -69,12 +69,25 @@ HMD pose (play-space) → **character placement** → **body pose** → **camera
 - **Shared with the orbit:** the target's pose and physics actor, the camera's timers and offset block, the look deltas, and after the view the working pose and `Cam_Update`.
 - **Rotation:** yaw and pitch from the look input only. The camera's own turns (the realignment `FUN_0071d1e0`, the actor mode's turn toward its aim target) don't run, because the view never rotates without the player's input. The pitch range is the camera's tuning curves' (pivot → look-at, without the actor mode's push). The heading is the one the orbit is measured in, without the pivot's sideways (shoulder) offset.
 - **Position:** the eye point from `vr/first_person.cpp`: the character's pose position + `first_person_eye_height` (1.65 m) up + `first_person_eye_forward` (0.15 m) along the view's horizontal forward. The orbit's placement doesn't run: no boom offset (`+0x700`), no height smoothing (`+0x7c4`), no aim sway (it would move the view without the head moving).
+- **VR: no camera pitch.** While the HMD is in use (`render_size::hmd_in_use()`: session VISIBLE/FOCUSED), both views ignore pitch input, hold the normalized pitch at rest (0.5) so gameplay reading it sees neutral, and keep the view level; the head alone pitches the view. The orbit's camera-initiated pitch (realignment, the actor mode's blend toward its aim target) is held too. Yaw input stays until the controllers drive turning. Without an HMD, input works as stock.
 - **Obstruction:** off (`+0x4fc = 0`, so `Cam_Update` skips the pull-in and the near-plane clearance), as `CamCar_Update` does in its in-car view.
 - The HMD stays layered on top through `g_CameraTable` ([camera.md](camera.md)).
 - The character's pose position is at its feet (ground level). The resulting view height is feet + 1.65 m plus the HMD's offset in the OpenXR `LOCAL` space, whose origin is the head position at session start / recentre. No SteamVR height is used. Seated, that puts the eye at about the right height.
 - Vehicle, QTE (`script`), NPC-interaction (`script`) and ragdoll cameras keep their own classes, and switching to and from them works (live-verified 2026-11-11 with the earlier hook).
 - Report: `fp: window` (frames, character and eye positions).
 - Not live-verified in this form yet (2026-12-20); the earlier version overwrote the finished orbit matrix's position (MidHook, then a direct call).
+
+**Body** ([full_body.md](full_body.md#retargeting-built)): with the HMD in use, the character takes the tracked pose, and the camera sits at its eyes (below).
+
+### Camera at the posed eyes
+
+The rendered eye is `base + K · p` ([camera.md](camera.md)): `base` the camera position `first_person_view` writes, `p` the HMD union position in `LOCAL` (the render space, origin at the last recentre), K the base's LOCAL → world rotation (LOCAL x/y/z onto the camera's right/up/back; the base is level in VR). The body is posed in model space from STAGE (floor origin, room setup) through the facing P; STAGE relates to LOCAL by `tracking_in_local` (`xrLocateSpace` of the tracking space in LOCAL, every frame).
+
+- The pose writer takes the HMD from the same union pose the frame's camera-table fill will compose (`camera_table::frame_union`: sampled once per frame, the fill reuses it), carried into STAGE: its height places the eyes, its rotation turns the head.
+- The camera then sets `base = W · eye_model + W_pos − K · p` (`camera_table::union_offset`, the fill's own term with the measured row signs). So `base + K · p` is the posed eye: head motion is counted once, by the body; the HMD offset only cancels the part of the base it would add.
+- Rotation agrees by the facing rule `W · P = K · Q`: the head bone's world rotation `W · P · q_stage` equals the rendered `K · q_local`.
+- The posed eye moves with the head through the body (the HMD height, the HMD-driven head bone, EgoPoser's spine); walking in the room doesn't move it yet (room-scale, OPEN).
+- Not posed (no HMD in use, or an error the log names): the stock first-person eye point above. The camera is inside the head mesh until head hiding exists.
 
 **Head hiding:** not implemented. A bone controller that scaled the head down in `OnPose` attached and ran every frame, but the published pose drops scale ([character_pose.md](reverse_engineering/character_pose.md#bone-controllers)), so the head stayed; that controller (our own engine bone controller with a hand-built vtable, attached through `BoneControllerRuntime_AddController`) is in git history as the starting point for the body pose. Hiding needs another way (OPEN).
 
@@ -86,9 +99,9 @@ HMD pose (play-space) → **character placement** → **body pose** → **camera
 
 ## OPEN
 
-- **Head offset policy.** The HMD's `LOCAL` offset is relative to wherever the last recentre happened, so horizontally the eye isn't always over the character's head. Right for seated height; the horizontal part needs a policy: the room-scale placement (body follows the head) or a recentre on the character.
+- **Head offset policy.** Without the body (no HMD pose), the HMD's `LOCAL` offset is relative to wherever the last recentre happened. With the body, the camera is at the posed eyes (above), and the room-scale placement is the open part ([full_body.md](full_body.md#open)).
 - **Hiding the head.** Bone scale doesn't survive publication. Options: the render side (zero the head bones' rows in the player mesh's `BoneMatrixArray` on the eye passes only; needs the skin-bone → skeleton mapping and the player's records, and keeps the shadow), or a mesh/part-level hide if the character model has separable head parts (unexplored). Moving the head bone away instead would stretch vertices that are partly weighted to the neck.
-- **Own body in view.** Looking down, the body is visible and the near plane clips through parts of it. Decide how much of the body to show, and how to keep it clear of the near plane.
+- **Own body in view.** The first-person view sets its camera's near plane (`+0x5e0`, copied to the camera-table entry's near) to 5 cm (`first_person::kNearPlane`); the stock 0.2 m clipped away the chest and arms, 10–25 cm from the eyes. Not yet live-checked: distant z-fighting (depth precision drops about 4×) and whether the inside of the head shows (hair cards, eyes: back faces of the head mesh are culled). Head hiding stays OPEN (above).
 - **Strafing.** With the stock animation, A/D makes the character turn and walk sideways (the game has no strafe animations). With the pose from the trackers it's the gait layer's job ([full_body.md](full_body.md)).
 - **Standing height mapping.** Meta's advice is that the virtual body scales to the player. With a fixed-size character and its hitboxes, the options are proportional (real standing eye height → the character's eye height, crouch depth scaled with it) or 1:1 plus a body fit (a tall player sees over walls).
 - **Movement** (mapped statically, [human_physics.md](reverse_engineering/human_physics.md)): the per-id semantics of `HumanPhysics_ApplyCommand`; the player's stock crouch and the stance indices 2–6; how the displacement is injected into `HumanPhysics_IntegrateProxy` (velocity field, substep split). The look stick lands in `CamHuman`'s own input fields ([camera_classes.md](reverse_engineering/camera_classes.md#camhuman-on-foot)).

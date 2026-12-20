@@ -67,6 +67,83 @@ inline Quat operator*(Quat a, Quat b)
 
 inline Quat conj(Quat q) { return {-q.x, -q.y, -q.z, q.w}; }
 
+// Shortest-path spherical interpolation of unit quaternions, u in [0, 1].
+// Nearly parallel inputs fall back to a normalized lerp.
+inline Quat slerp(Quat a, Quat b, float u)
+{
+    float d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    if (d < 0.0f) {
+        b = {-b.x, -b.y, -b.z, -b.w};
+        d = -d;
+    }
+    float wa = 1.0f - u, wb = u;
+    if (d < 0.9995f) {
+        const float theta = std::acos(d);
+        const float s = 1.0f / std::sin(theta);
+        wa = std::sin(wa * theta) * s;
+        wb = std::sin(wb * theta) * s;
+    }
+    Quat r = {wa * a.x + wb * b.x, wa * a.y + wb * b.y, wa * a.z + wb * b.z, wa * a.w + wb * b.w};
+    const float n = norm_sq(r);
+    if (n > 0.0f) {
+        const float k = 1.0f / std::sqrt(n);
+        r = {r.x * k, r.y * k, r.z * k, r.w * k};
+    }
+    return r;
+}
+
+inline Quat normalized(Quat q)
+{
+    const float n = norm_sq(q);
+    if (!(n > 0.0f)) return Quat{};
+    const float k = 1.0f / std::sqrt(n);
+    return {q.x * k, q.y * k, q.z * k, q.w * k};
+}
+
+// The rotation whose matrix has columns c0, c1, c2 (an orthonormal right-handed
+// basis: the images of +X, +Y, +Z). Shepperd's method.
+inline Quat quat_from_basis(Vec3 c0, Vec3 c1, Vec3 c2)
+{
+    const float m00 = c0.x, m10 = c0.y, m20 = c0.z;
+    const float m01 = c1.x, m11 = c1.y, m21 = c1.z;
+    const float m02 = c2.x, m12 = c2.y, m22 = c2.z;
+    const float tr = m00 + m11 + m22;
+    Quat q;
+    if (tr > 0.0f) {
+        const float s = std::sqrt(tr + 1.0f) * 2.0f;
+        q = {(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25f * s};
+    } else if (m00 > m11 && m00 > m22) {
+        const float s = std::sqrt(1.0f + m00 - m11 - m22) * 2.0f;
+        q = {0.25f * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s};
+    } else if (m11 > m22) {
+        const float s = std::sqrt(1.0f + m11 - m00 - m22) * 2.0f;
+        q = {(m01 + m10) / s, 0.25f * s, (m12 + m21) / s, (m02 - m20) / s};
+    } else {
+        const float s = std::sqrt(1.0f + m22 - m00 - m11) * 2.0f;
+        q = {(m02 + m20) / s, (m12 + m21) / s, 0.25f * s, (m10 - m01) / s};
+    }
+    return normalized(q);
+}
+
+// The shortest-arc rotation taking direction a onto direction b (any lengths).
+// Antiparallel: a half turn about an axis perpendicular to a.
+inline Quat quat_between(Vec3 a, Vec3 b)
+{
+    Vec3 ua, ub;
+    if (!normalize(a, &ua) || !normalize(b, &ub)) return Quat{};
+    const float d = dot(ua, ub);
+    if (d < -0.999999f) {
+        Vec3 axis;
+        if (!normalize(cross(Vec3{1, 0, 0}, ua), &axis, 1e-3f)) normalize(cross(Vec3{0, 1, 0}, ua), &axis);
+        return {axis.x, axis.y, axis.z, 0.0f};
+    }
+    const Vec3 c = cross(ua, ub);
+    return normalized(Quat{c.x, c.y, c.z, 1.0f + d});
+}
+
+// Rotation by `angle` radians about +Y.
+inline Quat quat_yaw(float angle) { return {0.0f, std::sin(0.5f * angle), 0.0f, std::cos(0.5f * angle)}; }
+
 // Read/write 3 consecutive floats (shader-constant rows are float[4], xyz first).
 inline Vec3 load3(const float *p) { return {p[0], p[1], p[2]}; }
 template <class T>

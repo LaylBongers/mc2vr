@@ -24,11 +24,7 @@ void fill_midhook(safetyhook::Context &ctx) { camera_table::on_entry_filled(ctx.
 
 void install_camera_table()
 {
-    if (!create_mid(g_mid, MC2_CAMTABLE_FILL_COPY_END, fill_midhook,
-                    "camtable fill-site MidHook")) {
-        MC2VR_LOG("camtable: fill-site MidHook missing — union injection stays idle");
-        return;
-    }
+    create_mid(g_mid, MC2_CAMTABLE_FILL_COPY_END, fill_midhook, "camtable fill-site MidHook");
     MC2VR_LOG("camtable: installed fill-site MidHook @ %p (g_CameraTable union injection)",
               (void *)MC2_CAMTABLE_FILL_COPY_END);
 }

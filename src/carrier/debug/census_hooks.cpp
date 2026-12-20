@@ -100,22 +100,17 @@ HRESULT __stdcall setpsconst_hook(IDirect3DDevice9 *self, UINT start, const floa
 void on_device(IDirect3DDevice9 * /*device*/)
 {
     if (ps_census::enabled() || material_census::enabled() || light_census::enabled()) {
-        if (safetyhook::VmHook *hook = device::hook_method(SLOT_SetPixelShader,
-                                                           (void *)&setps_hook)) {
-            g_setps_hook = hook;
-            MC2VR_LOG("ps: SetPixelShader hook installed (debug_ps_census)");
-        } else {
-            MC2VR_LOG("ps: hook_method(SetPixelShader) failed — no per-shader census");
-        }
+        g_setps_hook = device::hook_method(SLOT_SetPixelShader, (void *)&setps_hook, "SetPixelShader (debug_ps_census)");
+        MC2VR_LOG("ps: SetPixelShader hook installed (debug_ps_census)");
     }
     if (gui_census::enabled() || camera_census::enabled()) {
-        g_setpsconst_hook = device::hook_method(SLOT_SetPixelShaderConstantF, (void *)&setpsconst_hook);
-        MC2VR_LOG("gui/camcensus: SetPixelShaderConstantF %s (debug_gui_census / debug_camera_census)",
-                  g_setpsconst_hook ? "hooked" : "FAILED");
+        g_setpsconst_hook = device::hook_method(SLOT_SetPixelShaderConstantF, (void *)&setpsconst_hook,
+                                                "SetPixelShaderConstantF (debug_gui_census / debug_camera_census)");
+        MC2VR_LOG("gui/camcensus: SetPixelShaderConstantF hooked (debug_gui_census / debug_camera_census)");
     }
     if (gui_census::enabled()) {
-        g_setrs_hook = device::hook_method(SLOT_SetRenderState, (void *)&setrs_hook);
-        MC2VR_LOG("gui: SetRenderState %s (debug_gui_census)", g_setrs_hook ? "hooked" : "FAILED");
+        g_setrs_hook = device::hook_method(SLOT_SetRenderState, (void *)&setrs_hook, "SetRenderState (debug_gui_census)");
+        MC2VR_LOG("gui: SetRenderState hooked (debug_gui_census)");
     }
     if (gpu_census::enabled() || ps_census::enabled() || gui_census::enabled() || material_census::enabled() ||
         light_census::enabled()) {
@@ -134,12 +129,7 @@ void on_device(IDirect3DDevice9 * /*device*/)
              "DrawIndexedPrimitiveUP"},
         };
         for (const SlotSpec &spec : draw_slots) {
-            safetyhook::VmHook *hook = device::hook_method(spec.slot, spec.destination);
-            if (hook == nullptr) {
-                MC2VR_LOG("gpu: hook_method(%s) failed — draw counts incomplete", spec.name);
-                continue;
-            }
-            *spec.storage = hook;
+            *spec.storage = device::hook_method(spec.slot, spec.destination, spec.name);
         }
         MC2VR_LOG("gpu: draw-call hooks installed (debug_gpu_census / debug_ps_census / debug_gui_census)");
     }

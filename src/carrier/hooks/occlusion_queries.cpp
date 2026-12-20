@@ -44,40 +44,31 @@ void id_midhook(safetyhook::Context &ctx)
 // `and eax,0x800003ff` -> `and eax,0x80000fff` (kRingSize - 1). The sign
 // fix-up after it (`jns`, then `or eax,0xfffffc00`) is never taken: the
 // counter is masked non-negative.
-bool widen_id_mask()
+void widen_id_mask()
 {
     static_assert(occlusion_queries::kRingSize == 0x1000, "the patched mask is 0xfff");
     uint8_t *const p = reinterpret_cast<uint8_t *>(MC2_RING_ID_MASK_AND);
     static const uint8_t expect[5] = {0x25, 0xff, 0x03, 0x00, 0x80};
     if (std::memcmp(p, expect, sizeof expect) != 0) {
-        return false;
+        fatal("occlusion: id mask @ %p is not `and eax,0x800003ff`", (void *)p);
     }
     DWORD old;
     if (!VirtualProtect(p, 5, PAGE_EXECUTE_READWRITE, &old)) {
-        return false;
+        fatal("occlusion: id mask @ %p: VirtualProtect failed (%lu)", (void *)p, GetLastError());
     }
     p[2] = 0x0f;
     VirtualProtect(p, 5, old, &old);
     FlushInstructionCache(GetCurrentProcess(), p, 5);
-    return true;
 }
 
 } // namespace
 
 void install_occlusion_queries()
 {
-    if (!create_mid(g_ring_mid, MC2_RING_POINTER_SET, ring_pointer_midhook, "occlusion ring-pointer MidHook") ||
-        !create_mid(g_release_mid, MC2_RELEASE_RENDER_TARGETS, release_midhook, "occlusion release MidHook")) {
-        MC2VR_LOG("occlusion: ring hooks missing — the engine's 1024-id ring stays (no per-eye queries)");
-        return;
-    }
-    if (!widen_id_mask()) {
-        MC2VR_LOG("occlusion: id mask @ %p not `and eax,0x800003ff` — ids stay 10-bit",
-                  (void *)MC2_RING_ID_MASK_AND);
-    }
-    if (!create_mid(g_id_mid, MC2_RING_ID_READY, id_midhook, "occlusion id-guard MidHook")) {
-        MC2VR_LOG("occlusion: id-guard MidHook missing — a full ring would alias silently");
-    }
+    create_mid(g_ring_mid, MC2_RING_POINTER_SET, ring_pointer_midhook, "occlusion ring-pointer MidHook");
+    create_mid(g_release_mid, MC2_RELEASE_RENDER_TARGETS, release_midhook, "occlusion release MidHook");
+    widen_id_mask();
+    create_mid(g_id_mid, MC2_RING_ID_READY, id_midhook, "occlusion id-guard MidHook");
     MC2VR_LOG("occlusion: carrier ring installed (%u slots, per-eye queries)", occlusion_queries::kRingSize);
 }
 

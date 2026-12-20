@@ -18,6 +18,10 @@ void log_write(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 // lock — the faulting thread may hold it, or another thread may never release
 // it — and writes the line regardless.
 void log_write_crash(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+// A required part of the mod is missing or broken: logs "FATAL: <message>"
+// and terminates the game (exit code 3). There are no degraded modes: the mod
+// either works as built or stops, with the reason in the log.
+[[noreturn]] void fatal(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 // Describe a code/data address as "<module>+0x<offset>" (or "unknown:%p")
 // into out. Used by hooks to attribute call sites to the game's plaintext

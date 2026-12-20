@@ -257,7 +257,7 @@ void scan_thunks()
 DWORD WINAPI thread_main(void *)
 {
     if (!open_image()) {
-        MC2VR_LOG("vmdump: cannot open/parse the exe image — runtime-vs-file diff unavailable");
+        fatal("vmdump: cannot open/parse the exe image");
     }
     dump_chain(0);
     Sleep(SECOND_READ_DELAY_MS);
@@ -281,8 +281,8 @@ void install()
 {
     if (!g_enabled) return;
     HANDLE h = CreateThread(nullptr, 0, thread_main, nullptr, 0, nullptr);
-    if (h) CloseHandle(h);
-    else MC2VR_LOG("vmdump: CreateThread failed (error %lu)", GetLastError());
+    if (h == nullptr) fatal("vmdump: CreateThread failed (error %lu)", GetLastError());
+    CloseHandle(h);
 }
 
 } // namespace mc2vr::vmdump

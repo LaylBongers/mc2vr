@@ -131,4 +131,16 @@ void log_write_crash(const char *fmt, ...)
     va_end(ap);
 }
 
+void fatal(const char *fmt, ...)
+{
+    char msg[960];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof(msg), fmt, ap);
+    va_end(ap);
+    log_write("FATAL: %s — terminating the game", msg);
+    TerminateProcess(GetCurrentProcess(), 3);
+    for (;;) Sleep(INFINITE);  // TerminateProcess on ourselves doesn't return
+}
+
 } // namespace mc2vr

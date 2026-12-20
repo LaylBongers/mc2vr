@@ -13,6 +13,7 @@
 
 #include "game/addresses.h"
 #include "game/view_context.hpp"
+#include "vr/first_person.hpp"
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
 #include "vr/vec_math.hpp"
@@ -261,6 +262,8 @@ void on_entry_filled(uintptr_t rot, uintptr_t slot)
         return;
     }
 
+    first_person::note_entry(slot, rot);  // TEMPORARY near-plane probe
+
     // slot/sub are census labels, not injection inputs.
     uint32_t slot_idx = 0xffffffffu, sub_idx = 0xffffffffu;
     if (slot - MC2_G_CAMTABLE < MC2_CAMTABLE_SLOT_STRIDE * MC2_CAMTABLE_SLOTS) {
@@ -367,6 +370,31 @@ void on_entry_filled(uintptr_t rot, uintptr_t slot)
     if (st) {
         st->rewrites++;
     }
+}
+
+bool frame_union(Quat *rot, Vec3 *pos)
+{
+    if (g_s0 == 0) {
+        return false;  // the fill doesn't rewrite yet
+    }
+    sample_pose();  // once per frame: the fill reuses this sample
+    if (!g_pose_valid) {
+        return false;
+    }
+    *rot = g_pose_rot;
+    *pos = g_pose_pos;
+    return true;
+}
+
+Vec3 union_offset(const float *mtx, Vec3 local_pos)
+{
+    // The fill's position term (on_entry_filled), for a camera whose rows are mtx's.
+    const Vec3 r0 = {mtx[0], mtx[1], mtx[2]};
+    const Vec3 r1 = {mtx[4], mtx[5], mtx[6]};
+    const Vec3 r2 = {mtx[8], mtx[9], mtx[10]};
+    const float s0 = (float)g_s0, s1 = (float)g_s1, s2 = (float)g_s2;
+    return ((s0 * local_pos.x) * r0 + (s1 * local_pos.y) * r1 + (s2 * -local_pos.z) * r2) *
+           view_rewrite::world_scale();
 }
 
 // Staleness window, NOT same-frame: the HMD FOV is a property of the optics

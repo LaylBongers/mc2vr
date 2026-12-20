@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include "init.hpp"
+#include "log.hpp"
 
 static DWORD WINAPI init_thread(LPVOID unused)
 {
@@ -22,12 +23,11 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved)
         // The returned handle is intentionally not stored: the init thread
         // locates the module via GetModuleHandleExW on its own address.
         HANDLE thread = CreateThread(nullptr, 0, init_thread, nullptr, 0, nullptr);
-        if (thread) {
-            CloseHandle(thread);
+        if (thread == nullptr) {
+            mc2vr::log_init();
+            mc2vr::fatal("CreateThread(init thread) failed (%lu)", GetLastError());
         }
-        // If CreateThread fails we still return TRUE — failing DllMain here
-        // would make LoadLibraryW fail and unload us mid-call, which is
-        // worse than a silently idle carrier (visible in the log's absence).
+        CloseHandle(thread);
     }
 
     return TRUE;

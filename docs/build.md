@@ -7,7 +7,16 @@ cmake -B build/win32 -DCMAKE_TOOLCHAIN_FILE=cmake/i686-w64-mingw32.cmake
 cmake --build build/win32 --parallel "$(nproc)"
 ```
 
-→ `build/win32/bin/{mc2vr_launcher.exe,mc2vr_carrier.dll}`. Everything is 32-bit; a 64-bit configure is refused.
+→ `build/win32/bin/{mc2vr_launcher.exe,mc2vr_carrier.dll}`. The game side is 32-bit; a native configure is refused.
+
+## Build (win64: the poser server)
+
+```
+cmake -B build/win64 -DCMAKE_TOOLCHAIN_FILE=cmake/x86_64-w64-mingw32.cmake
+cmake --build build/win64 --parallel "$(nproc)"
+```
+
+→ `build/win64/bin/mc2vr_poser.exe`. Same root `CMakeLists.txt`: a 64-bit configure builds only `src/poser/` and its test ([poser_server.md](poser_server.md#build)). `-O3`; the forward pass with `-mavx2 -mfma` (runtime CPU check). Its data comes from `python3 tools/egoposer_export.py` (README). `launch.sh` builds and exports what's missing, non-fatally.
 
 ## Editor / clangd
 
@@ -17,7 +26,7 @@ cmake --build build/win32 --parallel "$(nproc)"
 
 ## Build lock
 
-The carrier refuses to hook unless the game exe size + SHA-256 on disk match `src/carrier/build_lock.h`. Regenerate after re-RE'ing a different game build: `tools/gen-build-lock.sh <exe>`.
+The carrier stops the game (fatal) unless the game exe size + SHA-256 on disk match `src/carrier/build_lock.h`. Regenerate after re-RE'ing a different game build: `tools/gen-build-lock.sh <exe>`.
 
 ## HLSL shader compiler
 
@@ -45,6 +54,8 @@ Not Proton's built-in `d3dcompiler_47`: that is Wine's, backed by vkd3d-shader, 
 - `tools/test/test_call_shim.cpp` — the game call shim under Wine ([reimpl.md](reimpl.md#tests)).
 - `tools/test/test_game_entry.cpp` — the entry for replacements under Wine ([reimpl.md](reimpl.md#tests)).
 - `tools/test/test_hlsl.cpp` — the build-time HLSL pipeline under Wine (above).
+- `tools/test/test_poser.cpp` (win64) — the poser server's features, forward pass and FK against the Python/PyTorch reference; `tools/test/test_poser_link.cpp` (win32) — the carrier link against the real server ([poser_server.md](poser_server.md#tests)).
+- `tools/egoposer_export.py` — EgoPoser weights, rest skeleton and test vectors into `data/egoposer/` (never committed; [poser_server.md](poser_server.md#files)).
 - `tools/shader_iface.py <shader3.bin> [--modern]` — reimplemented shaders (classic builds; `--modern`: the modern builds) against the originals' interfaces ([shaders.md](shaders.md)).
 - `tools/ps_census_families.py <ps_census.csv> <shader3.bin>` — a `debug_ps_census=all` run's shaders ranked by family. Each hash is mapped to its original name (or to our reimplementation), grouped without the light-variant suffixes, with its share of pixels and its shadow taps ([shaders.md](shaders.md)). Run the census with `shadow_resolution=1024`, so the receivers' hashes match the container.
 - `tools/shader_equiv.py <shader3.bin> [--modern-finite]` — the same, numerically: original and ours emulated on random inputs (`--modern-finite`: the modern builds stay finite; [shaders.md](shaders.md)).

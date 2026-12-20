@@ -1,6 +1,7 @@
 /backups
 /ghidra
 /build
+/data
 /.wine
 __pycache__
 

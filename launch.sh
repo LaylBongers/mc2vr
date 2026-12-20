@@ -3,9 +3,10 @@
 # Launch Mercenaries 2 under Steam Proton via the mc2vr launcher.
 # Settings live in launch.conf.
 #
-# The launcher + carrier are built into build/win32/bin/ (see README.md) and
-# deployed to <GAME_DIR>/mc2vr/ before starting; the launcher then starts the
-# game, waits for boot-complete, and injects the carrier.
+# The launcher + carrier are built into build/win32/bin/, the 64-bit poser
+# server into build/win64/bin/ (see README.md), and deployed to
+# <GAME_DIR>/mc2vr/ before starting; the launcher then starts the poser
+# server and the game, waits for boot-complete, and injects the carrier.
 
 set -e
 source "$(dirname "$0")/launch.conf"
@@ -19,6 +20,7 @@ export STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_HOME"
 
 LAUNCHER_BIN="$MC2VR_ROOT/build/win32/bin/mc2vr_launcher.exe"
 CARRIER_BIN="$MC2VR_ROOT/build/win32/bin/mc2vr_carrier.dll"
+POSER_BIN="$MC2VR_ROOT/build/win64/bin/mc2vr_poser.exe"
 
 if [ ! -f "$LAUNCHER_BIN" ] || [ ! -f "$CARRIER_BIN" ]; then
     echo "mc2vr is not built yet (or out of date). Building now:"
@@ -27,14 +29,40 @@ if [ ! -f "$LAUNCHER_BIN" ] || [ ! -f "$CARRIER_BIN" ]; then
     cmake --build "$MC2VR_ROOT/build/win32" --parallel "$(nproc)" >&2
 fi
 
+# The poser server (full-body pose, docs/poser_server.md): required.
+if [ ! -f "$POSER_BIN" ]; then
+    echo "The poser server is not built yet. Building now:"
+    cmake -B "$MC2VR_ROOT/build/win64" -S "$MC2VR_ROOT" \
+        -DCMAKE_TOOLCHAIN_FILE="$MC2VR_ROOT/cmake/x86_64-w64-mingw32.cmake" >&2
+    cmake --build "$MC2VR_ROOT/build/win64" --parallel "$(nproc)" >&2
+fi
+# Its data, derived from the licensed downloads (README "Full-body pose
+# models"); never committed, copied to the deploy dir only.
+EGO_DIR="$MC2VR_ROOT/data/egoposer"
+for f in "$EGO_DIR/egoposer.pth" "$MC2VR_ROOT/data/smplh/male/model.npz"; do
+    if [ ! -f "$f" ]; then
+        echo "error: $f is missing; see README.md \"Full-body pose models\"" >&2
+        exit 1
+    fi
+done
+if [ ! -f "$EGO_DIR/egoposer.weights" ] || [ ! -f "$EGO_DIR/rest_joints.bin" ]; then
+    echo "Exporting the EgoPoser data (tools/egoposer_export.py):"
+    python3 -I "$MC2VR_ROOT/tools/egoposer_export.py" >&2
+fi
+
 DEPLOY_DIR="$GAME_DIR/mc2vr"
 mkdir -p "$DEPLOY_DIR"
 cp -u "$LAUNCHER_BIN" "$CARRIER_BIN" "$DEPLOY_DIR/"
+cp -u "$POSER_BIN" "$DEPLOY_DIR/"
+mkdir -p "$DEPLOY_DIR/data"
+cp -u "$EGO_DIR/egoposer.weights" "$EGO_DIR/rest_joints.bin" "$DEPLOY_DIR/data/"
 # The OpenXR host is gone (OpenXR runs in the game process): drop a stale copy.
 rm -f "$DEPLOY_DIR/mc2vr_host.exe" "$DEPLOY_DIR/mc2vr_host.log"
 # Config: deploy only if absent — edits to the deployed mc2vr.conf persist
-# across launches (view_row_rewrite=off|on|pulse; see conf/mc2vr.conf).
-cp -n "$MC2VR_ROOT/conf/mc2vr.conf" "$DEPLOY_DIR/mc2vr.conf" 2>/dev/null || true
+# across launches (see conf/mc2vr.conf). Required: the carrier stops without it.
+if [ ! -f "$DEPLOY_DIR/mc2vr.conf" ]; then
+    cp "$MC2VR_ROOT/conf/mc2vr.conf" "$DEPLOY_DIR/mc2vr.conf"
+fi
 
 # MC2VR_VK_VALIDATION=1: the Khronos validation layer (with synchronization
 # validation) in the game's Vulkan stack, logged to <deploy dir>/mc2vr_vk_validation.log.
