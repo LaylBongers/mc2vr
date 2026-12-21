@@ -62,7 +62,10 @@ IDirect3DSurface9 *g_logical_ds = nullptr;
 IDirect3DSurface9 *g_phys_ds = nullptr;
 
 // Window counters.
-uint64_t g_resolves = 0, g_stale_binds = 0, g_failures = 0;
+enum class Why : uint8_t { Copy, Sampler, Unbind, Intercepted, Count };  // why a real surface was resolved
+enum class Fallback : uint8_t { Intercepted, Sampled, Dst, Format, Size, Rect, Failed, Count };  // why not directly
+uint64_t g_resolves[(int)Why::Count] = {}, g_fallbacks[(int)Fallback::Count] = {};
+uint64_t g_direct = 0, g_stale_binds = 0, g_failures = 0;
 
 bool active() { return g_samples != 0 && g_supported; }
 
@@ -109,14 +112,43 @@ bool is_msaa(IDirect3DSurface9 *s)
     return s != nullptr && (s == render_outputs::front() || s == render_outputs::depth() || standin_for_msaa(s));
 }
 
-void resolve(StandIn &si)
+void resolve(StandIn &si, Why why)
 {
-    if (device::blit_surfaces(si.msaa, si.real)) {
+    if (SUCCEEDED(device::stretch_rect_raw(si.msaa, nullptr, si.real, nullptr, D3DTEXF_NONE))) {
         si.state = State::InSync;
-        g_resolves++;
+        g_resolves[(int)why]++;
     } else {
         g_failures++;
     }
+}
+
+bool same_rect(const RECT &a, const RECT &b)
+{
+    return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+}
+
+RECT full_rect(const D3DSURFACE_DESC &d) { return RECT{0, 0, (LONG)d.Width, (LONG)d.Height}; }
+
+bool inside(const RECT &r, const D3DSURFACE_DESC &d)
+{
+    return r.left >= 0 && r.top >= 0 && r.left < r.right && r.top < r.bottom && r.right <= (LONG)d.Width &&
+           r.bottom <= (LONG)d.Height;
+}
+
+// Whether a copy out of `si` (stale) into `dst` can be the resolve itself:
+// DXVK resolves an MSAA source in one operation when nothing is stretched
+// and the formats match (D3D9: a multisampled StretchRect source cannot be
+// scaled). Same rects, so position and filtering don't matter either.
+Fallback direct_check(const D3DSURFACE_DESC &sd, IDirect3DSurface9 *dst, const D3DSURFACE_DESC &dd, const RECT &s,
+                      const RECT &d)
+{
+    if (standin_for_real(dst) != nullptr || is_msaa(dst) || dd.MultiSampleType != D3DMULTISAMPLE_NONE) {
+        return Fallback::Dst;
+    }
+    if (dd.Format != sd.Format) return Fallback::Format;
+    if (dd.Width != sd.Width || dd.Height != sd.Height) return Fallback::Size;
+    if (!same_rect(s, d) || !inside(s, sd)) return Fallback::Rect;
+    return Fallback::Count;  // OK
 }
 
 void release(StandIn &si)
@@ -245,7 +277,7 @@ IDirect3DSurface9 *map_render_target(DWORD index, IDirect3DSurface9 *logical)
     // later draw may sample it without a new SetTexture.
     if (StandIn *prev = standin_for_msaa(g_phys_rt0)) {
         if (prev->real != logical && prev->state == State::MsaaNewer && prev->stages != 0) {
-            resolve(*prev);
+            resolve(*prev, Why::Unbind);
         }
     }
     IDirect3DSurface9 *physical = logical;
@@ -284,14 +316,59 @@ bool depth_after_rt0(IDirect3DSurface9 **physical)
     return true;
 }
 
-void before_stretch_rect(IDirect3DSurface9 *src, IDirect3DSurface9 *dst)
+HRESULT stretch_rect(IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSurface9 *dst, const RECT *dst_rect,
+                     D3DTEXTUREFILTERTYPE filter)
+{
+    if (!active() || src == nullptr || dst == nullptr) {
+        return device::stretch_rect_raw(src, src_rect, dst, dst_rect, filter);
+    }
+    StandIn *const si = standin_for_real(src);
+    D3DSURFACE_DESC sd = {}, dd = {};
+    const bool descs = SUCCEEDED(src->GetDesc(&sd)) && SUCCEEDED(dst->GetDesc(&dd));
+    RECT s = {}, d = {};
+    if (descs) {
+        s = src_rect != nullptr ? *src_rect : full_rect(sd);
+        d = dst_rect != nullptr ? *dst_rect : full_rect(dd);
+    }
+    if (StandIn *di = standin_for_real(dst)) {
+        di->state = State::RealNewer;
+    }
+    HRESULT hr;
+    if (si != nullptr && si->state == State::MsaaNewer) {
+        // On a sampler the real surface must be current (a later draw may
+        // sample it without a new SetTexture).
+        Fallback why = si->stages != 0 ? Fallback::Sampled
+                       : descs         ? direct_check(sd, dst, dd, s, d)
+                                       : Fallback::Rect;
+        if (why == Fallback::Count) {
+            // Resolve straight into dst; the real surface stays stale.
+            hr = device::stretch_rect_raw(si->msaa, src_rect, dst, dst_rect, filter);
+            if (SUCCEEDED(hr)) {
+                g_direct++;
+            } else {
+                why = Fallback::Failed;
+            }
+        }
+        if (why != Fallback::Count) {
+            g_fallbacks[(int)why]++;
+            resolve(*si, Why::Copy);
+            hr = device::stretch_rect_raw(src, src_rect, dst, dst_rect, filter);
+        }
+    } else {
+        hr = device::stretch_rect_raw(src, src_rect, dst, dst_rect, filter);
+    }
+    return hr;
+}
+
+void before_intercepted_copy(IDirect3DSurface9 *src, IDirect3DSurface9 *dst)
 {
     if (!active()) {
         return;
     }
     if (StandIn *si = standin_for_real(src)) {
         if (si->state == State::MsaaNewer) {
-            resolve(*si);
+            g_fallbacks[(int)Fallback::Intercepted]++;
+            resolve(*si, Why::Intercepted);
         }
     }
     if (StandIn *si = standin_for_real(dst)) {
@@ -310,7 +387,7 @@ void before_set_texture(DWORD stage, IDirect3DBaseTexture9 *texture)
         if (texture != nullptr && texture == si.texture) {
             if (bit >= 0) si.stages |= 1u << bit;
             if (si.state == State::MsaaNewer) {
-                resolve(si);
+                resolve(si, Why::Sampler);
             }
         } else if (bit >= 0) {
             si.stages &= ~(1u << bit);
@@ -330,9 +407,17 @@ void report_window()
     if (!active()) {
         return;
     }
-    MC2VR_LOG("msaa: %ux resolves=%llu staleBinds=%llu failures=%llu", g_samples, (unsigned long long)g_resolves,
-              (unsigned long long)g_stale_binds, (unsigned long long)g_failures);
-    g_resolves = g_stale_binds = g_failures = 0;
+    const uint64_t *r = g_resolves, *f = g_fallbacks;
+    MC2VR_LOG("msaa: %ux copies: direct=%llu fallbacks(intercepted/sampled/dst/format/size/rect/failed)="
+              "%llu/%llu/%llu/%llu/%llu/%llu/%llu | resolves(copy/sampler/unbind/intercepted)=%llu/%llu/%llu/%llu "
+              "staleBinds=%llu failures=%llu",
+              g_samples, (unsigned long long)g_direct, (unsigned long long)f[0],
+              (unsigned long long)f[1], (unsigned long long)f[2], (unsigned long long)f[3], (unsigned long long)f[4],
+              (unsigned long long)f[5], (unsigned long long)f[6], (unsigned long long)r[0], (unsigned long long)r[1], (unsigned long long)r[2],
+              (unsigned long long)r[3], (unsigned long long)g_stale_binds, (unsigned long long)g_failures);
+    for (uint64_t &v : g_resolves) v = 0;
+    for (uint64_t &v : g_fallbacks) v = 0;
+    g_direct = g_stale_binds = g_failures = 0;
 }
 
 } // namespace mc2vr::msaa

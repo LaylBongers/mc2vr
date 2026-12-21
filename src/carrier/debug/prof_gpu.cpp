@@ -31,13 +31,14 @@ const char *const kGroup[kPasses][CAT_N] = {
 
 constexpr int kRing = 6;          // frames in flight before a record is reused
 constexpr int kReadAge = 3;       // read a record this many frames after it closed
-constexpr int kMaxSeg = 128;      // pass/category segments per frame
+constexpr int kMaxSeg = 256;      // pass/category and copy/clear segments per frame
 constexpr int kMaxSegShaders = 8192;  // with the shader split
 constexpr uint32_t kShaderEvery = 8;  // the shader split's sampling
 
 struct Seg {
     uint8_t pass, cat;
     IDirect3DPixelShader9 *ps;
+    const char *op;  // a copy/clear segment's label, else nullptr
     uint32_t draws;
 };
 
@@ -62,6 +63,7 @@ uint32_t g_pass = 0;
 uint8_t g_cat = CAT_OTHER;
 uint8_t g_cat_before_carrier = CAT_OTHER;
 IDirect3DPixelShader9 *g_ps = nullptr;
+const char *g_op = nullptr;  // inside op_begin .. op_end
 uint64_t g_unread = 0, g_overflow = 0;  // logged at Reset (a run-long tally)
 
 // Shader names (render thread): ours from the registry, the game's by hash.
@@ -139,8 +141,8 @@ void open_segment()
     if (f.shaders && f.n > 0) issue(f.occ[f.n - 1], D3DISSUE_END);
     issue(f.ts[f.n], D3DISSUE_END);
     if (f.shaders) issue(f.occ[f.n], D3DISSUE_BEGIN);
-    f.seg[f.n] = Seg{(uint8_t)g_pass, g_cat, g_ps, 0};
-    if (f.shaders) shader_name(g_ps);  // named while bound: the object is certainly alive
+    f.seg[f.n] = Seg{(uint8_t)g_pass, g_cat, g_ps, g_op, 0};
+    if (f.shaders && g_op == nullptr) shader_name(g_ps);  // named while bound: the object is certainly alive
     f.n++;
 }
 
@@ -164,8 +166,9 @@ void read_ready()
         std::vector<prof::GpuSegment> segs(f.n);
         for (int i = 0; i < f.n; i++) {
             const Seg &s = f.seg[i];
-            segs[i] = prof::GpuSegment{kGroup[s.pass][s.cat], f.shaders ? shader_name(s.ps) : nullptr, s.draws,
-                                       f.shaders ? (uint32_t)px[i] : 0u, f.shaders};
+            const char *name = s.op != nullptr ? s.op : f.shaders ? shader_name(s.ps) : nullptr;
+            segs[i] = prof::GpuSegment{kGroup[s.pass][s.cat], name, s.draws, f.shaders ? (uint32_t)px[i] : 0u,
+                                       f.shaders && s.op == nullptr};
         }
         prof::gpu_frame(f.frame_id, t.data(), f.n, segs.data(), freq);
     }
@@ -260,6 +263,35 @@ void on_set_rt(uint32_t w, uint32_t h, IDirect3DSurface9 *surface)
                                                                 : CAT_OTHER;
     if (c == g_cat) return;
     g_cat = c;
+    open_segment();
+}
+
+void op_begin(const char *label)
+{
+    if (!prof::enabled() || g_cur < 0) return;
+    g_op = label;
+    open_segment();
+}
+
+void op_begin_copy(uintptr_t caller)
+{
+    if (!prof::enabled() || g_cur < 0) return;
+    // Labels live for the run (the trace keeps pointers): one per caller.
+    static std::unordered_map<uintptr_t, const char *> labels;
+    auto it = labels.find(caller);
+    if (it == labels.end()) {
+        char buf[32];
+        std::snprintf(buf, sizeof buf, "copy @ 0x%08x", (unsigned)caller);
+        g_name_store.emplace_back(buf);
+        it = labels.emplace(caller, g_name_store.back().c_str()).first;
+    }
+    op_begin(it->second);
+}
+
+void op_end()
+{
+    if (!prof::enabled() || g_cur < 0 || g_op == nullptr) return;
+    g_op = nullptr;
     open_segment();
 }
 

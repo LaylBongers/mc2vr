@@ -11,6 +11,10 @@
 //     the stand-in; the stand-in is resolved into the real surface before
 //     the real one is read (StretchRect source, its texture bound to a
 //     sampler) and when it is unbound while its texture sits on a sampler.
+//   - A StretchRect out of a stale stand-in's real surface resolves straight
+//     from the stand-in into the destination when that is one operation
+//     (same format and size, identical rects); the real surface stays stale
+//     and is resolved lazily if something else reads it.
 //   - The depth follows the bound RT0: the MSAA depth is only bound with an
 //     MSAA RT0, a 1x RT0 gets no depth (only draw-less binds in the engine).
 //     The mapping is the same for every bind, so the game's bind caches
@@ -47,7 +51,14 @@ IDirect3DSurface9 *map_depth(IDirect3DSurface9 *logical);
 // After an RT0 change: true with the depth to bind when it differs from the
 // bound one.
 bool depth_after_rt0(IDirect3DSurface9 **physical);
-void before_stretch_rect(IDirect3DSurface9 *src, IDirect3DSurface9 *dst);
+// A device StretchRect (the hook's original arguments): a direct resolve, or
+// the plain copy after a resolve of a stale source. Returns the device's
+// result.
+HRESULT stretch_rect(IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSurface9 *dst, const RECT *dst_rect,
+                     D3DTEXTUREFILTERTYPE filter);
+// A StretchRect the carrier performs itself instead (linear_scene's present
+// encode): the real source resolved first, the destination written.
+void before_intercepted_copy(IDirect3DSurface9 *src, IDirect3DSurface9 *dst);
 void before_set_texture(DWORD stage, IDirect3DBaseTexture9 *texture);
 // Device Reset: the device's bindings are back to its defaults.
 void on_reset_done();

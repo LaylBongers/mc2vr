@@ -51,6 +51,9 @@ IDirect3DPixelShader9 *on_set_ps(IDirect3DPixelShader9 *ps);
 bool on_set_rt0(IDirect3DSurface9 *surface);
 IDirect3DPixelShader9 *bound();
 
+// Whether on_stretch_rect takes this copy (scene MSAA then resolves the real
+// source first: the encode reads it).
+bool intercepts(IDirect3DSurface9 *src, IDirect3DSurface9 *dst);
 // StretchRect(src -> dst) by the game, after scene MSAA's resolve. In the
 // linear pipeline a copy of the scene buffer into the front (EndSubmit's
 // menu/loading path) is done here instead, display-encoded: true when done

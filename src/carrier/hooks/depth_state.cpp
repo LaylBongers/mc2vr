@@ -6,6 +6,7 @@
 
 #include <cstdint>
 
+#include "debug/prof_gpu.hpp"
 #include "hooks/device.hpp"
 #include "hooks/shader_reimpl.hpp"
 #include "log.hpp"
@@ -45,7 +46,10 @@ HRESULT __stdcall clear_hook(IDirect3DDevice9 *self, DWORD count, const D3DRECT 
 {
     const float physical = reversed_z::on_clear(flags, color, z, (uintptr_t)__builtin_return_address(0),
                                                 stack_above(&stencil));
-    return g_clear_hook->stdcall<HRESULT>(self, count, rects, flags, color, physical, stencil);
+    prof_gpu::op_begin("clear");  // debug_trace: its own GPU segment
+    const HRESULT hr = g_clear_hook->stdcall<HRESULT>(self, count, rects, flags, color, physical, stencil);
+    prof_gpu::op_end();
+    return hr;
 }
 
 HRESULT __stdcall setvs_hook(IDirect3DDevice9 *self, IDirect3DVertexShader9 *vs)

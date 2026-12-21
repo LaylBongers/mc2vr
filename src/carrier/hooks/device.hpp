@@ -50,6 +50,11 @@ bool stretch_surfaces(IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSur
                       const RECT *dst_rect,
                       uint32_t filter);
 
+// StretchRect through the ORIGINAL device method, untracked (scene MSAA's
+// own resolves and copies; render thread only).
+HRESULT stretch_rect_raw(IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSurface9 *dst, const RECT *dst_rect,
+                         D3DTEXTUREFILTERTYPE filter);
+
 // SetVertexShaderConstantF through the ORIGINAL device method (no view rewrite,
 // no taps): reversed-Z's screen-space depth flag (vr/reversed_z.hpp).
 HRESULT set_vs_constant_direct(UINT start, const float *data, UINT count);

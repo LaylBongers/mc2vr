@@ -256,13 +256,17 @@ IDirect3DPixelShader9 *bound()
     return g_bound;
 }
 
+bool intercepts(IDirect3DSurface9 *src, IDirect3DSurface9 *dst)
+{
+    if (src == nullptr || dst == nullptr || !shader_reimpl::linear_pipeline()) return false;
+    if (src != shell_surface(game::kRenderShellRT0Surface)) return false;
+    return dst == render_outputs::front() || dst == shell_surface(game::kRenderShellFront);
+}
+
 bool on_stretch_rect(IDirect3DDevice9 *device, IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSurface9 *dst,
                      const RECT *dst_rect)
 {
-    if (device == nullptr || src == nullptr || dst == nullptr || !shader_reimpl::linear_pipeline()) return false;
-    if (src != shell_surface(game::kRenderShellRT0Surface)) return false;
-    IDirect3DSurface9 *const front = render_outputs::front();
-    if (dst != front && dst != shell_surface(game::kRenderShellFront)) return false;
+    if (device == nullptr || !intercepts(src, dst)) return false;
     encode(device, src, src_rect, dst, dst_rect);
     w_encoded++;
     if (!adaptation::post_chain_this_frame()) w_encoded_no_post++;

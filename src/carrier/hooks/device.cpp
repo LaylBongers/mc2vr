@@ -346,12 +346,20 @@ HRESULT __stdcall stretchrect_hook(IDirect3DDevice9 *self, IDirect3DSurface9 *sr
 {
     g_stretch_calls++;
     gui_census::on_stretch_rect(src, dst);
-    msaa::before_stretch_rect(src, dst);  // resolves an MSAA stand-in read as the source
+    prof_gpu::op_begin_copy((uintptr_t)__builtin_return_address(0));  // debug_trace: its own GPU segment, by caller
     // The linear pipeline: the scene buffer's copy into the front (menus,
     // loading screens) display-encoded (hooks/linear_scene.hpp).
-    if (hooks::linear_scene::on_stretch_rect(self, src, src_rect, dst, dst_rect)) return D3D_OK;
-    return g_stretchrect_hook->stdcall<HRESULT>(self, src, src_rect, dst, dst_rect,
-                                                filter);
+    // Otherwise scene MSAA: a resolve straight into dst, or the copy after
+    // resolving a stale stand-in into the source.
+    HRESULT hr = D3D_OK;
+    if (hooks::linear_scene::intercepts(src, dst)) {
+        msaa::before_intercepted_copy(src, dst);
+        hooks::linear_scene::on_stretch_rect(self, src, src_rect, dst, dst_rect);
+    } else {
+        hr = msaa::stretch_rect(src, src_rect, dst, dst_rect, filter);
+    }
+    prof_gpu::op_end();
+    return hr;
 }
 
 HRESULT __stdcall setrendertarget_hook(IDirect3DDevice9 *self, DWORD index,
@@ -609,6 +617,15 @@ safetyhook::VmHook *hook_method(size_t slot, void *destination, const char *what
         fatal("D3D: hook_method(%s, slot %u) failed (error %u)", what, (unsigned)slot, (unsigned)hook.error().type);
     }
     return new safetyhook::VmHook(std::move(*hook)); // leaked by design
+}
+
+HRESULT stretch_rect_raw(IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSurface9 *dst, const RECT *dst_rect,
+                         D3DTEXTUREFILTERTYPE filter)
+{
+    if (!g_device || !g_stretchrect_hook) {
+        return D3DERR_INVALIDCALL;
+    }
+    return g_stretchrect_hook->stdcall<HRESULT>(g_device, src, src_rect, dst, dst_rect, filter);
 }
 
 bool stretch_surfaces(IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSurface9 *dst,

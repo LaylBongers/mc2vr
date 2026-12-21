@@ -6,6 +6,9 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
+#include <deque>
+#include <string>
 #include <unordered_map>
 
 #include "debug/prof.hpp"
@@ -27,19 +30,30 @@ constexpr uint32_t kLeafFlagMask = 2;  // both walkers pass 2 to TerrainNode_Dec
 
 std::atomic<uint32_t> g_decodes{0};
 
-// debug_trace: tiles numbered in order of first appearance (render thread);
-// the first walk of a tile marks its root box centre (x, z, metres).
-std::unordered_map<const TerrainTile *, uint32_t> g_tile_ids;
+// debug_trace: each walk's slice is named after its tile, "terrain tile (x, z)"
+// = the root box centre in metres, so a dump shows where the leaves come from.
+// The names live for the run (the trace keeps pointers); render thread only.
+// Tiles stream in and out, so a cached name is kept only while the tile at
+// that address still has the same centre.
+struct TileName {
+    int x, z;
+    const char *name;
+};
+std::unordered_map<const TerrainTile *, TileName> g_tile_names;
+std::deque<std::string> g_tile_name_store;
 
-uint32_t tile_id(const TerrainTile *tile)
+const char *tile_name(const TerrainTile *tile)
 {
-    const auto [it, added] = g_tile_ids.emplace(tile, (uint32_t)g_tile_ids.size() + 1);
-    if (added) {
-        const float *b = tile->root.box;
-        prof::instant("terrain tile first walked", "x", (int32_t)((b[0] + b[3]) * 0.5f), "z",
-                      (int32_t)((b[2] + b[5]) * 0.5f));
+    const float *b = tile->root.box;
+    const int x = (int)((b[0] + b[3]) * 0.5f), z = (int)((b[2] + b[5]) * 0.5f);
+    TileName &t = g_tile_names[tile];
+    if (t.name == nullptr || t.x != x || t.z != z) {
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "terrain tile (%d, %d)", x, z);
+        g_tile_name_store.emplace_back(buf);
+        t = TileName{x, z, g_tile_name_store.back().c_str()};
     }
-    return it->second;
+    return t.name;
 }
 
 // An n-bit field at bit `pos` of the MSB-first buffer: the original's
@@ -254,7 +268,7 @@ TerrainLeafEntry *Terrain_QuadtreeWalk(TerrainLeafEntry *out, TerrainLeafEntry *
     if (trace) {
         const int64_t t1 = qpc::now();
         g_decodes.fetch_add(decodes, std::memory_order_relaxed);
-        prof::slice("Terrain_QuadtreeWalk", t0, t1, "leaves", decodes, "tile", tile_id(tile));
+        prof::slice(tile_name(tile), t0, t1, "leaves", decodes);
     }
     return out;
 }

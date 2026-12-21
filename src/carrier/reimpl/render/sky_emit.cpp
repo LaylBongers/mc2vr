@@ -151,7 +151,7 @@ void Sky_EmitRecords(Sky *sky, const float *camera)
             s.upload(2, g_PgSkyVP::ptr()->scale, scale, 1);
             s.upload(3, g_PgSkyFP::ptr()->projectParams, pp, 1);
             s.op(12);  // main -> ColorBufferCopy
-            s.op(13);  // RenderCmd_StretchRectFromGlobal(0)
+            s.op(13);  // RenderCmd_StretchRectFromGlobal, dst 0: a no-op (as the original's stream)
             s.op(0);
         } else {
             s.upload(2, g_PgSkyVP::ptr()->scale, scale, 1);

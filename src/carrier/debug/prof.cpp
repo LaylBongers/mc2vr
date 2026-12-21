@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "debug/prof_gpu.hpp"
 #include "debug/prof_samples.hpp"
 #include "log.hpp"
 #include "qpc.hpp"
@@ -55,15 +56,19 @@ struct Event {
 };
 static_assert(sizeof(Event) == 40);
 
-constexpr uint32_t kRingSize = 1u << 16;  // 2.5 MB per thread, ~15 s of the render thread
-constexpr uint32_t kRingMask = kRingSize - 1;
+constexpr uint32_t kRingSize = 1u << 16;  // events per thread: 2.5 MB, ~10 s of the render thread
+// The GPU track's own ring (written by the render thread at readback): the
+// shader split (every 8th frame, thousands of segments) would otherwise crowd
+// the render thread's ring.
+constexpr uint32_t kGpuRingSize = 1u << 17, kGpuRingSizeShaders = 1u << 19;  // 5 / 21 MB
 constexpr int kMaxRings = 32;
 
 struct Ring {
-    std::atomic<uint32_t> head{0};  // events written (single writer: the owning thread)
-    DWORD tid = 0;
+    std::atomic<uint32_t> head{0};  // events written (single writer)
+    DWORD tid = 0;                  // 0: the GPU ring
     std::atomic<const char *> name{nullptr};
-    Event ev[kRingSize];
+    uint32_t size = 0;              // a power of two
+    Event *ev = nullptr;
 };
 
 std::atomic<Ring *> g_rings[kMaxRings];
@@ -73,32 +78,49 @@ thread_local bool t_ring_failed = false;
 
 int g_seconds = 10;
 
+Ring *new_ring(uint32_t size, DWORD tid)
+{
+    const int i = g_ring_n.fetch_add(1);
+    if (i >= kMaxRings) return nullptr;
+    void *events = VirtualAlloc(nullptr, (size_t)size * sizeof(Event), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (events == nullptr) return nullptr;
+    Ring *r = new (std::nothrow) Ring();
+    if (r == nullptr) return nullptr;
+    r->tid = tid;
+    r->size = size;
+    r->ev = static_cast<Event *>(events);
+    g_rings[i].store(r, std::memory_order_release);
+    return r;
+}
+
 Ring *ring()
 {
     if (t_ring != nullptr || t_ring_failed) return t_ring;
-    const int i = g_ring_n.fetch_add(1);
-    void *mem = i < kMaxRings ? VirtualAlloc(nullptr, sizeof(Ring), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) : nullptr;
-    if (mem == nullptr) {
-        t_ring_failed = true;
-        return nullptr;
-    }
-    Ring *r = new (mem) Ring();
-    r->tid = GetCurrentThreadId();
-    g_rings[i].store(r, std::memory_order_release);
-    t_ring = r;
-    return r;
+    t_ring = new_ring(kRingSize, GetCurrentThreadId());
+    t_ring_failed = t_ring == nullptr;
+    return t_ring;
+}
+
+Ring *g_gpu_ring = nullptr;  // render thread only (prof_gpu's readback)
+bool g_gpu_ring_failed = false;
+
+Ring *gpu_ring()
+{
+    if (g_gpu_ring != nullptr || g_gpu_ring_failed) return g_gpu_ring;
+    g_gpu_ring = new_ring(prof_gpu::shaders() ? kGpuRingSizeShaders : kGpuRingSize, 0);
+    g_gpu_ring_failed = g_gpu_ring == nullptr;
+    return g_gpu_ring;
 }
 
 // Event::pad[0] flags: the args are signed (written as DebugAnnotation int_value).
 constexpr uint8_t kArgSigned = 1, kArg2Signed = 2;
 
-void push(int64_t t, uint8_t kind, const char *name, const char *arg_name = nullptr, uint64_t arg = 0,
-          uint32_t frame = 0, const char *arg2_name = nullptr, uint32_t arg2 = 0, uint8_t flags = 0)
+void push_to(Ring *r, int64_t t, uint8_t kind, const char *name, const char *arg_name = nullptr, uint64_t arg = 0,
+             uint32_t frame = 0, const char *arg2_name = nullptr, uint32_t arg2 = 0, uint8_t flags = 0)
 {
-    Ring *r = ring();
     if (r == nullptr) return;
     const uint32_t h = r->head.load(std::memory_order_relaxed);
-    Event &e = r->ev[h & kRingMask];
+    Event &e = r->ev[h & (r->size - 1)];
     e.t = t;
     e.name = name;
     e.arg_name = arg_name;
@@ -109,6 +131,18 @@ void push(int64_t t, uint8_t kind, const char *name, const char *arg_name = null
     e.kind = kind;
     e.pad[0] = flags;
     r->head.store(h + 1, std::memory_order_release);
+}
+
+void push(int64_t t, uint8_t kind, const char *name, const char *arg_name = nullptr, uint64_t arg = 0,
+          uint32_t frame = 0, const char *arg2_name = nullptr, uint32_t arg2 = 0, uint8_t flags = 0)
+{
+    push_to(ring(), t, kind, name, arg_name, arg, frame, arg2_name, arg2, flags);
+}
+
+void push_gpu(int64_t t, uint8_t kind, const char *name, const char *arg_name = nullptr, uint64_t arg = 0,
+              uint32_t frame = 0, const char *arg2_name = nullptr, uint32_t arg2 = 0)
+{
+    push_to(gpu_ring(), t, kind, name, arg_name, arg, frame, arg2_name, arg2);
 }
 
 uint64_t dbits(double v)
@@ -361,7 +395,7 @@ void dump(const char *reason)
     // Snapshot each ring: copy, then keep only entries the writer can't have
     // overwritten while we copied.
     std::vector<Taken> ev;
-    std::vector<Event> tmp(kRingSize);
+    std::vector<Event> tmp;
     const char *thread_names[kMaxRings] = {};
     DWORD tids[kMaxRings] = {};
     for (int i = 0; i < ring_n; i++) {
@@ -369,11 +403,13 @@ void dump(const char *reason)
         if (r == nullptr) continue;
         tids[i] = r->tid;
         thread_names[i] = r->name.load(std::memory_order_relaxed);
+        const uint32_t size = r->size;
+        tmp.resize(size);
         const uint32_t h1 = r->head.load(std::memory_order_acquire);
-        const uint32_t first = h1 > kRingSize ? h1 - kRingSize : 0;
-        for (uint32_t k = first; k < h1; k++) tmp[k - first] = r->ev[k & kRingMask];
+        const uint32_t first = h1 > size ? h1 - size : 0;
+        for (uint32_t k = first; k < h1; k++) tmp[k - first] = r->ev[k & (size - 1)];
         const uint32_t h2 = r->head.load(std::memory_order_acquire);
-        const uint32_t valid = h2 > kRingSize ? h2 - kRingSize : 0;
+        const uint32_t valid = h2 > size ? h2 - size : 0;
         for (uint32_t k = std::max(first, valid); k < h1; k++) {
             ev.push_back(Taken{tmp[k - first], i, ((uint64_t)i << 32) | k, 0});
         }
@@ -694,7 +730,7 @@ uint32_t render_frame()
 void gpu_frame(uint32_t frame, const uint64_t *ticks, int n, const GpuSegment *segs, uint64_t freq)
 {
     if (!g_on || n <= 0 || freq == 0 || frame == 0) return;
-    push((int64_t)ticks_to_ns(ticks[0], freq), kGpuFrameBegin, "GPU frame", "frame", frame, frame);
+    push_gpu((int64_t)ticks_to_ns(ticks[0], freq), kGpuFrameBegin, "GPU frame", "frame", frame, frame);
     // Runs of segments with one group become a group slice (draws summed);
     // named segments are its children (the shader split of sampled frames).
     int i = 0;
@@ -702,17 +738,17 @@ void gpu_frame(uint32_t frame, const uint64_t *ticks, int n, const GpuSegment *s
         int j = i;
         uint32_t draws = 0;
         while (j < n && segs[j].group == segs[i].group) draws += segs[j++].draws;
-        push((int64_t)ticks_to_ns(ticks[i], freq), kGpuBegin, segs[i].group, "draws", draws, frame);
+        push_gpu((int64_t)ticks_to_ns(ticks[i], freq), kGpuBegin, segs[i].group, "draws", draws, frame);
         for (int k = i; k < j; k++) {
             if (segs[k].name == nullptr) continue;
-            push((int64_t)ticks_to_ns(ticks[k], freq), kGpuBegin, segs[k].name, "draws", segs[k].draws, frame,
+            push_gpu((int64_t)ticks_to_ns(ticks[k], freq), kGpuBegin, segs[k].name, "draws", segs[k].draws, frame,
                  segs[k].has_pixels ? "pixels" : nullptr, segs[k].pixels);
-            push((int64_t)ticks_to_ns(ticks[k + 1], freq), kGpuEnd, nullptr, nullptr, 0, frame);
+            push_gpu((int64_t)ticks_to_ns(ticks[k + 1], freq), kGpuEnd, nullptr, nullptr, 0, frame);
         }
-        push((int64_t)ticks_to_ns(ticks[j], freq), kGpuEnd, nullptr, nullptr, 0, frame);
+        push_gpu((int64_t)ticks_to_ns(ticks[j], freq), kGpuEnd, nullptr, nullptr, 0, frame);
         i = j;
     }
-    push((int64_t)ticks_to_ns(ticks[n], freq), kGpuFrameEnd, nullptr, nullptr, 0, frame);
+    push_gpu((int64_t)ticks_to_ns(ticks[n], freq), kGpuFrameEnd, nullptr, nullptr, 0, frame);
 }
 
 void poll()
