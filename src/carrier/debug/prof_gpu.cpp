@@ -235,6 +235,14 @@ void on_pass(uint32_t pass)
         open_frame();
         return;
     }
+    if (pass == 0) {
+        // Pass 2 done: the frame ends here, so the GPU time up to the next
+        // frame's first timestamp is a gap on the GPU track (between-pass
+        // carrier work, else the GPU waiting for commands), not part of the
+        // last segment.
+        close_frame();
+        return;
+    }
     open_segment();
 }
 

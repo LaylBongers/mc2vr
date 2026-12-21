@@ -1,5 +1,6 @@
 #include "debug/render_dump.hpp"
 #include "debug/prof.hpp"
+#include "debug/prof_scopes.hpp"
 
 #include <safetyhook.hpp>
 
@@ -343,6 +344,8 @@ void install_early()
 
     // Optional scene -> draw-record build census (mc2vr.conf debug_build_census=on).
     build_census::install();
+    // debug_trace: scopes inside the scene build (debug/prof_scopes.hpp).
+    prof_scopes::install();
     // Optional occlusion culling off (mc2vr.conf debug_occlusion_off=on).
     occlusion_off::install();
     // Optional frustum-plane rejection probe (mc2vr.conf debug_cull_probe=on).

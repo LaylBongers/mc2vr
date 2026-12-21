@@ -350,16 +350,19 @@ void set_pass(uint32_t pass)
         return;
     }
     if (prof::enabled()) {
-        // debug_trace: one slice per pass; pass 1 opens the render frame
-        // (before prof_gpu, which tags its GPU frame with the number).
+        // debug_trace: one slice per pass inside "Frame N" (opened at
+        // RenderTask_BeginFrame, closed when pass 2 ends); pass 1 places the
+        // frame's GPU work (before prof_gpu).
         prof_waits::flush();
         if (g_pass == 1 || g_pass == 2) prof::end();
         if (pass == 1) {
             prof::thread_name("render");
-            prof::render_frame_begin();
-            prof::begin("pass 1 (left)", "frame", prof::render_frame());
+            prof::gpu_anchor();
+            prof::begin("pass 1 (left)");
         } else if (pass == 2) {
-            prof::begin("pass 2 (right)", "frame", prof::render_frame());
+            prof::begin("pass 2 (right)");
+        } else {
+            prof::render_frame_end();
         }
     }
     prof_gpu::on_pass(pass);

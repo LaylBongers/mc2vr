@@ -123,7 +123,7 @@ def main():
                 mem[op.imm].append(a)
     print("absolute refs:")
     for d in sorted(mem):
-        print(f"  {d:#010x} {sec(d):9} x{len(mem[d])}  first {mem[d][0]:#x}")
+        print(f"  {d:#010x} {sec(d) or "?":9} x{len(mem[d])}  first {mem[d][0]:#x}")
     if "--listing" in sys.argv:
         last = None
         for a in addrs:

@@ -56,6 +56,9 @@ cp -u "$LAUNCHER_BIN" "$CARRIER_BIN" "$DEPLOY_DIR/"
 cp -u "$POSER_BIN" "$DEPLOY_DIR/"
 mkdir -p "$DEPLOY_DIR/data"
 cp -u "$EGO_DIR/egoposer.weights" "$EGO_DIR/rest_joints.bin" "$DEPLOY_DIR/data/"
+# Function names for debug_trace_samples (tools/ghidra_export_functions.py), if exported.
+SYMBOLS="$MC2VR_ROOT/data/symbols/mercenaries2_functions.tsv"
+[ -f "$SYMBOLS" ] && cp -u "$SYMBOLS" "$DEPLOY_DIR/data/"
 # The OpenXR host is gone (OpenXR runs in the game process): drop a stale copy.
 rm -f "$DEPLOY_DIR/mc2vr_host.exe" "$DEPLOY_DIR/mc2vr_host.log"
 # Config: deploy only if absent — edits to the deployed mc2vr.conf persist

@@ -44,6 +44,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/render/setup_viewports.cpp
     reimpl/render/shadow_surfaces.cpp
     reimpl/render/submit_to_gpu.cpp
+    reimpl/terrain/quadtree_walk.cpp
     # vr/: the VR implementation, plain C++.
     vr/adaptation.cpp
     vr/camera_table.cpp
@@ -81,6 +82,8 @@ add_library(mc2vr_carrier SHARED
     debug/gameplay_census.cpp
     debug/prof.cpp
     debug/prof_gpu.cpp
+    debug/prof_samples.cpp
+    debug/prof_scopes.cpp
     debug/prof_waits.cpp
     debug/gui_census.cpp
     debug/material_census.cpp

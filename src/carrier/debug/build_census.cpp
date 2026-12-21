@@ -17,6 +17,7 @@
 #include "hooks/site.hpp"
 #include "hooks/frame_tick.hpp"
 #include "debug/prof.hpp"
+#include "debug/prof_scopes.hpp"
 #include "log.hpp"
 
 namespace mc2vr::build_census {
@@ -306,7 +307,7 @@ uint16_t rs_u16(uintptr_t off)
 
 void h_task_begin(safetyhook::Context &)
 {
-    prof::instant("RenderTask_BeginFrame");
+    prof_scopes::on_frame_begin();  // debug_trace: "Frame N" opens here
     event(EV_TASK_BEGIN, qpc_now());
 }
 void h_task_build(safetyhook::Context &)

@@ -39,6 +39,7 @@
 #include "debug/depth_census.hpp"
 #include "debug/light_census.hpp"
 #include "debug/prof_gpu.hpp"
+#include "debug/prof_samples.hpp"
 #include "debug/prof_waits.hpp"
 #include "vr/pacing.hpp"
 #include "vr/poser_link.hpp"
@@ -210,6 +211,11 @@ static void load_conf()
         } else if (strcmp(key, "debug_trace_seconds") == 0) {
             if (!prof::set_seconds(value)) {
                 MC2VR_LOG("conf: debug_trace_seconds=%s not recognized (use 1..60)", value);
+            }
+        } else if (strcmp(key, "debug_trace_samples") == 0) {
+            // CPU stack samples of the traced threads (debug/prof_samples.hpp).
+            if (!prof_samples::set_enabled(value)) {
+                MC2VR_LOG("conf: debug_trace_samples=%s not recognized (use on|off|<Hz 10-4000>)", value);
             }
         } else if (strcmp(key, "debug_trace_shaders") == 0) {
             // The trace's GPU frames split by pixel shader, every 8th frame

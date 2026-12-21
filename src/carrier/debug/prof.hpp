@@ -11,7 +11,7 @@
 //   - CPU: QPC timestamps (Wine: CLOCK_BOOTTIME in 100 ns, Perfetto's default
 //     clock, so a Linux system trace can be merged).
 //   - GPU: D3D9 timestamp segments (prof_gpu), in the GPU's own clock,
-//     grouped by render frame (a flow from each frame's pass 1). Their offset
+//     grouped by render frame (a flow from each "Frame N"). Their offset
 //     to the CPU tracks is set once per dump from the oldest frame (its first
 //     GPU timestamp at its pass-1 start): durations, gaps and order within the
 //     GPU track are exact; the horizontal alignment with the CPU tracks means
@@ -53,9 +53,14 @@ struct Scope {
     Scope &operator=(const Scope &) = delete;
 };
 
-// The render thread's frame: call at pass-1 start (before prof_gpu). Opens
-// the "frame N" grouping (a flow to the GPU frame) and feeds hitch detection.
+// The render thread's frame, "Frame N": one render-task cycle (begin frame,
+// scene build, publish, the stereo passes). Begin at RenderTask_BeginFrame
+// (also feeds hitch detection and ends a frame left open), end at pass 2's
+// end. Its GPU work is "GPU frame N" on the GPU track, with a flow from it.
 void render_frame_begin();
+void render_frame_end();
+// Pass-1 start: where this frame's first GPU timestamp is placed (not drawn).
+void gpu_anchor();
 uint32_t render_frame();  // the current render frame number (0 before the first)
 
 // One render frame's GPU segments, read back late (prof_gpu). `ticks` has

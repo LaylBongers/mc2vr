@@ -13,6 +13,7 @@
 #include "game/render_cmd.hpp"
 #include "game/render_shell.hpp"
 #include "game/sky.hpp"
+#include "game/terrain.hpp"
 #include "hooks/entry.hpp"
 #include "log.hpp"
 #include "game/view_context.hpp"
@@ -29,6 +30,7 @@
 #include "reimpl/render/shadow_surfaces.hpp"
 #include "reimpl/render/sky_emit.hpp"
 #include "reimpl/render/submit_to_gpu.hpp"
+#include "reimpl/terrain/quadtree_walk.hpp"
 
 namespace mc2vr::hooks {
 
@@ -58,6 +60,7 @@ const std::array kReplacements = {
     replace<game::RenderShell_ApplyViewSamplerStates, &reimpl::RenderShell_ApplyViewSamplerStates>(0x007512fbu),
     replace<game::CamHuman_Update, &reimpl::CamHuman_Update>(0x0071e710u),
     replace<game::CamSlot_ComposeSettings, &reimpl::CamSlot_ComposeSettings>(0x0070afe7u),
+    replace<game::Terrain_QuadtreeWalk, &reimpl::Terrain_QuadtreeWalk>(0x004a00edu),
 };
 
 std::array<SafetyHookInline, kReplacements.size()> g_hooks;

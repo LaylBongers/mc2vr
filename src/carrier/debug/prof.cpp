@@ -7,10 +7,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <new>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
+#include "debug/prof_samples.hpp"
 #include "log.hpp"
 #include "qpc.hpp"
 
@@ -27,7 +30,9 @@ enum Kind : uint8_t {
     kEnd,
     kInstant,
     kCounter,
-    kFrame,          // render frame marker (instant + flow source), arg = frame
+    kAnchor,         // pass-1 start of a render frame: places the GPU track (not written)
+    kFrameBegin,     // "Frame N" on the render thread (flow source), frame = N
+    kFrameEnd,
     kGpuFrameBegin,  // GPU-clock events: t in GPU nanoseconds
     kGpuFrameEnd,
     kGpuBegin,
@@ -119,6 +124,7 @@ double bitsd(uint64_t b)
 // ---- render frames and hitch detection (render thread) -----------------------------
 
 std::atomic<uint32_t> g_frame{0};
+bool g_frame_open = false;  // render thread: a "Frame N" slice is open
 int64_t g_prev_frame_t = 0;
 constexpr int kHistory = 128;
 int64_t g_dt_hist[kHistory] = {};
@@ -198,10 +204,20 @@ constexpr uint32_t kTeAnnotations = 4, kTeType = 9, kTeTrack = 11, kTeName = 23,
                    kTeFlows = 47, kTeTerminatingFlows = 48;
 // DebugAnnotation
 constexpr uint32_t kDaUint = 3, kDaName = 10;
+// CPU samples: TracePacket, ThreadDescriptor (old-style, as the sampler
+// importer wants), InternedData, InternedString, Frame, Callstack,
+// StreamingProfilePacket (verified against google/perfetto main, 2026-12-21).
+constexpr uint32_t kInternedData = 12, kThreadDescriptorOld = 44, kStreamingProfile = 54;
+constexpr uint32_t kTdoPid = 1, kTdoTid = 2, kTdoRefUs = 6;
+constexpr uint32_t kIdFunctionNames = 5, kIdFrames = 6, kIdCallstacks = 7;
+constexpr uint32_t kIsIid = 1, kIsStr = 2;
+constexpr uint32_t kFrIid = 1, kFrFunctionName = 2;
+constexpr uint32_t kCsIid = 1, kCsFrames = 2;  // frames root first
+constexpr uint32_t kSpCallstack = 1, kSpDeltaUs = 2;
 } // namespace F
 
 constexpr uint64_t kTypeBegin = 1, kTypeEnd = 2, kTypeInstant = 3, kTypeCounter = 4;
-constexpr uint64_t kSeqIncrementalCleared = 1;
+constexpr uint64_t kSeqIncrementalCleared = 1, kSeqNeedsIncremental = 2;
 constexpr uint32_t kSeq = 1;
 
 constexpr uint64_t kUuidProcess = 0x6d63327672000000ull;  // "mc2vr"
@@ -236,6 +252,86 @@ struct Taken {
     uint64_t order;  // ring-local sequence: keeps a thread's order at equal timestamps
     uint64_t ns;
 };
+
+// debug_trace_samples: one sequence per sampled thread: its ThreadDescriptor
+// (the samples' thread and time base) with every interned function name,
+// frame (one per function, so the flame graph aggregates by function) and
+// callstack, then StreamingProfilePackets of microsecond deltas.
+size_t write_samples(FILE *f, int64_t t_min, DWORD pid)
+{
+    if (!prof_samples::enabled()) return 0;
+    std::vector<prof_samples::Sample> all;
+    prof_samples::snapshot(t_min, all);
+    std::map<uint32_t, std::vector<const prof_samples::Sample *>> by_tid;
+    for (const prof_samples::Sample &s : all) by_tid[s.tid].push_back(&s);
+    uint32_t seq = 100;
+    std::unordered_map<uint32_t, std::string> names;  // pc -> frame name
+    for (auto &[tid, list] : by_tid) {
+        std::stable_sort(list.begin(), list.end(),
+                         [](const prof_samples::Sample *a, const prof_samples::Sample *b) { return a->t < b->t; });
+        std::map<std::string, uint64_t> fn_iid;
+        std::map<std::vector<uint64_t>, uint64_t> cs_iid;
+        std::vector<uint64_t> sample_cs(list.size());
+        Pb interned;
+        for (size_t i = 0; i < list.size(); i++) {
+            std::vector<uint64_t> frames;  // root first
+            const std::vector<uint32_t> &pcs = list[i]->pcs;
+            for (size_t k = pcs.size(); k-- > 0;) {
+                auto it = names.find(pcs[k]);
+                if (it == names.end()) it = names.emplace(pcs[k], prof_samples::frame_name(pcs[k])).first;
+                auto [fit, added] = fn_iid.emplace(it->second, fn_iid.size() + 1);
+                if (added) {
+                    Pb is, fr;
+                    is.u64(F::kIsIid, fit->second);
+                    is.str(F::kIsStr, fit->first.c_str());
+                    interned.msg(F::kIdFunctionNames, is);
+                    fr.u64(F::kFrIid, fit->second);  // one frame per function, same iid
+                    fr.u64(F::kFrFunctionName, fit->second);
+                    interned.msg(F::kIdFrames, fr);
+                }
+                if (frames.empty() || frames.back() != fit->second) frames.push_back(fit->second);  // fold recursion
+            }
+            auto [cit, added] = cs_iid.emplace(frames, cs_iid.size() + 1);
+            if (added) {
+                Pb cs;
+                cs.u64(F::kCsIid, cit->second);
+                for (uint64_t fr : frames) cs.u64(F::kCsFrames, fr);
+                interned.msg(F::kIdCallstacks, cs);
+            }
+            sample_cs[i] = cit->second;
+        }
+        const int64_t ref_us = (int64_t)(qpc_to_ns(list.front()->t) / 1000);
+        {
+            Pb td, p;
+            td.u64(F::kTdoPid, pid);
+            td.u64(F::kTdoTid, tid);
+            td.u64(F::kTdoRefUs, (uint64_t)ref_us);
+            p.u64(F::kSeqId, seq);
+            p.u64(F::kSeqFlags, kSeqIncrementalCleared);
+            p.msg(F::kThreadDescriptorOld, td);
+            p.msg(F::kInternedData, interned);
+            write_packet(f, p);
+        }
+        int64_t prev_us = ref_us;
+        constexpr size_t kChunk = 256;
+        for (size_t i = 0; i < list.size(); i += kChunk) {
+            Pb sp, p;
+            const size_t end = std::min(list.size(), i + kChunk);
+            for (size_t k = i; k < end; k++) sp.u64(F::kSpCallstack, sample_cs[k]);
+            for (size_t k = i; k < end; k++) {
+                const int64_t us = (int64_t)(qpc_to_ns(list[k]->t) / 1000);
+                sp.u64(F::kSpDeltaUs, (uint64_t)(us - prev_us));  // int64 varint (deltas >= 0)
+                prev_us = us;
+            }
+            p.u64(F::kSeqId, seq);
+            p.u64(F::kSeqFlags, kSeqNeedsIncremental);
+            p.msg(F::kStreamingProfile, sp);
+            write_packet(f, p);
+        }
+        seq++;
+    }
+    return all.size();
+}
 
 std::wstring dump_path(const char *reason)
 {
@@ -283,13 +379,13 @@ void dump(const char *reason)
     // is also there; its first GPU timestamp is placed at that marker.
     uint32_t first_marker = 0;  // the oldest render frame marked inside the window
     for (const Taken &t : ev) {
-        if (t.e.kind == kFrame && t.e.t >= t_min && (first_marker == 0 || t.e.frame < first_marker)) {
+        if (t.e.kind == kAnchor && t.e.t >= t_min && (first_marker == 0 || t.e.frame < first_marker)) {
             first_marker = t.e.frame;
         }
     }
     std::vector<int64_t> marker_t;  // frame - first_marker -> its marker's QPC
     for (const Taken &t : ev) {
-        if (t.e.kind != kFrame || first_marker == 0 || t.e.frame < first_marker) continue;
+        if (t.e.kind != kAnchor || first_marker == 0 || t.e.frame < first_marker) continue;
         const size_t k = t.e.frame - first_marker;
         if (k >= marker_t.size()) marker_t.resize(k + 1, 0);
         marker_t[k] = t.e.t;
@@ -409,13 +505,24 @@ void dump(const char *reason)
         switch (e.kind) {
         case kBegin:
         case kGpuBegin:
-        case kGpuFrameBegin:
             d++;
             te.u64(F::kTeType, kTypeBegin);
             te.str(F::kTeName, e.name);
-            if (e.kind == kGpuFrameBegin) te.fixed64(F::kTeTerminatingFlows, kFlowBase + e.frame);
             break;
+        case kFrameBegin:
+        case kGpuFrameBegin: {
+            // The frame number in the name ("Frame 1234" / "GPU frame 1234"),
+            // so it reads on the track; one flow per frame, CPU -> GPU.
+            d++;
+            char name[48];
+            std::snprintf(name, sizeof name, "%s %u", e.name, e.frame);
+            te.u64(F::kTeType, kTypeBegin);
+            te.str(F::kTeName, name);
+            te.fixed64(e.kind == kFrameBegin ? F::kTeFlows : F::kTeTerminatingFlows, kFlowBase + e.frame);
+            break;
+        }
         case kEnd:
+        case kFrameEnd:
         case kGpuEnd:
         case kGpuFrameEnd:
             if (d == 0) continue;
@@ -423,10 +530,8 @@ void dump(const char *reason)
             te.u64(F::kTeType, kTypeEnd);
             break;
         case kInstant:
-        case kFrame:
             te.u64(F::kTeType, kTypeInstant);
             te.str(F::kTeName, e.name);
-            if (e.kind == kFrame) te.fixed64(F::kTeFlows, kFlowBase + e.frame);
             break;
         case kCounter:
         case kGpuCounter:
@@ -459,7 +564,9 @@ void dump(const char *reason)
         write_packet(f, p);
         written++;
     }
+    const size_t samples = write_samples(f, t_min, pid);
     std::fclose(f);
+    if (prof_samples::enabled()) MC2VR_LOG("trace: %zu CPU samples in the dump", samples);
     MC2VR_LOG("trace: wrote %ls (%s): %zu events over %d s, %d threads, GPU %s", path.c_str(), reason, written,
               g_seconds, ring_n, have_anchor ? "anchored" : "absent");
 }
@@ -521,21 +628,36 @@ void thread_name(const char *name)
 {
     if (!g_on) return;
     if (Ring *r = ring()) r->name.store(name, std::memory_order_relaxed);
+    prof_samples::add_current_thread();  // debug_trace_samples: sample the named threads
 }
 
 void render_frame_begin()
 {
     if (!g_on) return;
     const int64_t now = qpc::now();
+    if (g_frame_open) push(now, kFrameEnd, nullptr);  // a frame without stereo passes
     const uint32_t frame = g_frame.load(std::memory_order_relaxed) + 1;
     g_frame.store(frame, std::memory_order_relaxed);
-    push(now, kFrame, "frame", "frame", frame, frame);
+    push(now, kFrameBegin, "Frame", nullptr, 0, frame);
+    g_frame_open = true;
     if (g_prev_frame_t != 0) {
         const int64_t dt = now - g_prev_frame_t;
         push(now, kCounter, "render frame period (ms)", nullptr, dbits(qpc::to_ms(dt)));
         detect_hitch(now, dt);
     }
     g_prev_frame_t = now;
+}
+
+void render_frame_end()
+{
+    if (!g_on || !g_frame_open) return;
+    push(qpc::now(), kFrameEnd, nullptr);
+    g_frame_open = false;
+}
+
+void gpu_anchor()
+{
+    if (g_on) push(qpc::now(), kAnchor, nullptr, nullptr, 0, g_frame.load(std::memory_order_relaxed));
 }
 
 uint32_t render_frame()
