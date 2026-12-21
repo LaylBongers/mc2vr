@@ -79,17 +79,17 @@ add_library(mc2vr_carrier SHARED
     debug/census_hooks.cpp
     debug/cull_probe.cpp
     debug/gameplay_census.cpp
-    debug/gpu_census.cpp
+    debug/prof.cpp
+    debug/prof_gpu.cpp
+    debug/prof_waits.cpp
     debug/gui_census.cpp
     debug/material_census.cpp
     debug/depth_census.cpp
     debug/light_census.cpp
     debug/occlusion_off.cpp
-    debug/ps_census.cpp
     debug/render_dump.cpp
     debug/skeleton_dump.cpp
     debug/vm_dump.cpp
-    debug/wait_census.cpp
     debug/watch.cpp
 )
 
@@ -168,6 +168,12 @@ mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgScaleformVP.hlsl ENTRY main PROFILE vs
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterWakeVP.hlsl ENTRY main PROFILE vs_3_0 SYMBOL PgWaterWakeVP)
 mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterWakeVP.hlsl ENTRY main PROFILE vs_3_0 SYMBOL PgWaterHeightMapVP
            DEFINES MC2VR_WATER_HEIGHTMAP=1)
+# Cloud render 2's vertex shader: its screen uv from the stock-sense depth under reversed-Z (docs/clouds.md).
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgCloudRenderVP2.hlsl ENTRY main PROFILE vs_3_0 SYMBOL PgCloudRenderVP2)
+# The water surface's vertex shaders, by wave blocks: the refraction scale from the stock-sense depth under reversed-Z (docs/depth_precision.md).
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterVP.hlsl ENTRY main PROFILE vs_3_0 SYMBOL PgWaterVP0_NVT DEFINES MC2VR_WATER_WAVE_BLOCKS=2)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterVP.hlsl ENTRY main PROFILE vs_3_0 SYMBOL PgWaterVP3_NVT DEFINES MC2VR_WATER_WAVE_BLOCKS=3)
+mc2vr_hlsl(mc2vr_carrier reimpl/shaders/PgWaterVP.hlsl ENTRY main PROFILE vs_3_0 SYMBOL PgWaterVP5_NVT DEFINES MC2VR_WATER_WAVE_BLOCKS=5)
 
 # Each family in its 7 light variants (reimpl/shaders/lights.hlsli), named as
 # the originals' .sho files: <suffix>:<point lights 0|1>:<spot lights 0|1>:<_li 0|1>.

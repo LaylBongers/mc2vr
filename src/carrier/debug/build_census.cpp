@@ -16,6 +16,7 @@
 #include "game/pg_primitive.hpp"
 #include "hooks/site.hpp"
 #include "hooks/frame_tick.hpp"
+#include "debug/prof.hpp"
 #include "log.hpp"
 
 namespace mc2vr::build_census {
@@ -99,19 +100,16 @@ void event(Ev ev, int64_t now)
     }
 }
 
-// ---- build / publish timing (each runs on one thread at a time) --------------
+// ---- build / publish brackets (each runs on one thread at a time) ------------
+// Their timing is debug_trace's (slices "BuildSceneRecords", "PublishFrame";
+// docs/profiling.md); the census counts.
 volatile DWORD g_build_tid = 0;
 volatile LONG g_build_active = 0;
-int64_t g_build_t0 = 0;
+bool g_build_open = false, g_pub_open = false;  // a trace slice is open
 uint32_t g_build_n = 0;
-int64_t g_build_sum = 0, g_build_max = 0;
-double g_engine_ms_sum = 0.0;  // g_SceneBuildMs sampled at build entry (= previous build)
-uint32_t g_engine_ms_n = 0;
 uint32_t g_views_sum = 0;
 
-int64_t g_pub_t0 = 0;
 uint32_t g_pub_n = 0;
-int64_t g_pub_sum = 0, g_pub_max = 0;
 uint64_t g_pub_records_sum = 0;
 uint32_t g_pub_records_max = 0;
 
@@ -306,13 +304,26 @@ uint16_t rs_u16(uintptr_t off)
     return *(volatile const uint16_t *)(MC2_G_RENDERSHELL + off);
 }
 
-void h_task_begin(safetyhook::Context &) { event(EV_TASK_BEGIN, qpc_now()); }
-void h_task_build(safetyhook::Context &) { event(EV_TASK_BUILD, qpc_now()); }
-void h_task_publish(safetyhook::Context &) { event(EV_TASK_PUBLISH, qpc_now()); }
+void h_task_begin(safetyhook::Context &)
+{
+    prof::instant("RenderTask_BeginFrame");
+    event(EV_TASK_BEGIN, qpc_now());
+}
+void h_task_build(safetyhook::Context &)
+{
+    prof::instant("RenderTask_BuildScene");
+    event(EV_TASK_BUILD, qpc_now());
+}
+void h_task_publish(safetyhook::Context &)
+{
+    prof::instant("RenderTask_PublishRecords");
+    event(EV_TASK_PUBLISH, qpc_now());
+}
 
 void h_task_render(safetyhook::Context &)
 {
     g_render_tid = GetCurrentThreadId();
+    prof::instant("RenderTask_RenderFrame");
     event(EV_TASK_RENDER, qpc_now());
 }
 
@@ -320,14 +331,16 @@ void h_build_in(safetyhook::Context &)
 {
     const int64_t now = qpc_now();
     event(EV_BUILD_IN, now);
-    g_views_sum += rs_u16(MC2_RS_SUBVIEW_COUNT_OFF);
-    const float engine_ms = *(volatile const float *)MC2_G_SCENE_BUILD_MS;
-    if (engine_ms > 0.0f && engine_ms < 1000.0f) {
-        g_engine_ms_sum += engine_ms;
-        g_engine_ms_n++;
+    const uint16_t views = rs_u16(MC2_RS_SUBVIEW_COUNT_OFF);
+    g_views_sum += views;
+    if (prof::enabled()) {
+        // The engine's own measure of the previous build, next to ours.
+        const float engine_ms = *(volatile const float *)MC2_G_SCENE_BUILD_MS;
+        if (engine_ms > 0.0f && engine_ms < 1000.0f) prof::counter("engine g_SceneBuildMs (ms)", engine_ms);
+        prof::begin("BuildSceneRecords", "sub-views", views);
+        g_build_open = true;
     }
     g_build_tid = GetCurrentThreadId();
-    g_build_t0 = now;
     memset(g_gui_bits, 0, sizeof(g_gui_bits));
     g_gui_t_first = g_gui_t_last = 0;
     InterlockedExchange(&g_build_active, 1);
@@ -338,12 +351,10 @@ void h_build_out(safetyhook::Context &)
     const int64_t now = qpc_now();
     InterlockedExchange(&g_build_active, 0);
     event(EV_BUILD_OUT, now);
-    if (g_build_t0 != 0) {
-        const int64_t d = now - g_build_t0;
-        g_build_sum += d;
-        g_build_max = std::max(g_build_max, d);
-        g_build_n++;
-        g_build_t0 = 0;
+    g_build_n++;
+    if (g_build_open) {
+        prof::end();
+        g_build_open = false;
     }
     if (g_gui_t_first != 0 && g_gui_t_last > g_gui_t_first) {
         g_gui_span_sum += g_gui_t_last - g_gui_t_first;
@@ -358,19 +369,20 @@ void h_pub_in(safetyhook::Context &)
     const uint32_t records = game::g_PrimWriteCount::get();
     g_pub_records_sum += records;
     g_pub_records_max = std::max(g_pub_records_max, records);
-    g_pub_t0 = now;
+    if (prof::enabled()) {
+        prof::begin("PublishFrame", "records", records);
+        g_pub_open = true;
+    }
 }
 
 void pub_out()
 {
     const int64_t now = qpc_now();
     event(EV_PUB_OUT, now);
-    if (g_pub_t0 != 0) {
-        const int64_t d = now - g_pub_t0;
-        g_pub_sum += d;
-        g_pub_max = std::max(g_pub_max, d);
-        g_pub_n++;
-        g_pub_t0 = 0;
+    g_pub_n++;
+    if (g_pub_open) {
+        prof::end();
+        g_pub_open = false;
     }
     if (g_list_request && InterlockedExchange(&g_list_request, 0)) {
         analyse_published_list();
@@ -465,6 +477,7 @@ const Site SITES[] = {
     {"GUI GRenderer::BeginDisplay", MC2_GUI_BEGIN_DISPLAY, h_gui_begin_display},
 };
 constexpr size_t SITE_COUNT = sizeof(SITES) / sizeof(SITES[0]);
+constexpr size_t kTraceSites = 7;  // RenderTask_* x4, the build bracket, the PublishFrame call
 SafetyHookMid g_mid[SITE_COUNT];
 
 uint64_t g_window_frame0 = 0;
@@ -559,19 +572,21 @@ int is_gui_record(const void *base, uint32_t index)
 
 void install()
 {
-    if (!g_enabled && !g_gui_marks_wanted) {
+    if (!g_enabled && !g_gui_marks_wanted && !prof::enabled()) {
         return;
     }
     LARGE_INTEGER f;
     QueryPerformanceFrequency(&f);
     g_qpc_to_ms = 1000.0 / (double)f.QuadPart;
-    for (size_t i = 0; i < SITE_COUNT; i++) {
+    // debug_trace alone: the task and bracket sites (the first kTraceSites),
+    // not the per-record Submit tally or the GUI sites.
+    const size_t n = (g_enabled || g_gui_marks_wanted) ? SITE_COUNT : kTraceSites;
+    for (size_t i = 0; i < n; i++) {
         hooks::create_mid(g_mid[i], SITES[i].addr, SITES[i].fn, SITES[i].name);
     }
     g_window_frame0 = hooks::frame_count();
     g_installed = true;
-    MC2VR_LOG("build: %u census hooks installed (+ the PublishFrame-return tap, hooks/hud.cpp)",
-              (unsigned)SITE_COUNT);
+    MC2VR_LOG("build: %u hooks installed (+ the PublishFrame-return tap, hooks/hud.cpp)", (unsigned)n);
 }
 
 void report_window()
@@ -605,23 +620,13 @@ void report_window()
     }
     MC2VR_LOG("%s", line);
 
-    // Timing.
-    MC2VR_LOG("build: BuildSceneRecords n=%u avg=%.3fms max=%.3fms | engine g_SceneBuildMs avg=%.3fms "
-              "(n=%u) | sub-views/build=%.2f",
-              g_build_n, g_build_n ? (double)g_build_sum / g_build_n * g_qpc_to_ms : 0.0,
-              (double)g_build_max * g_qpc_to_ms, g_engine_ms_n ? g_engine_ms_sum / g_engine_ms_n : 0.0,
-              g_engine_ms_n, g_build_n ? (double)g_views_sum / g_build_n : 0.0);
-    MC2VR_LOG("build: PublishFrame n=%u avg=%.3fms max=%.3fms | records/publish avg=%.0f max=%u",
-              g_pub_n, g_pub_n ? (double)g_pub_sum / g_pub_n * g_qpc_to_ms : 0.0,
-              (double)g_pub_max * g_qpc_to_ms, g_pub_n ? (double)g_pub_records_sum / g_pub_n : 0.0,
-              g_pub_records_max);
+    // Counts (the timing is debug_trace's).
+    MC2VR_LOG("build: BuildSceneRecords n=%u sub-views/build=%.2f | PublishFrame n=%u records/publish avg=%.0f max=%u",
+              g_build_n, g_build_n ? (double)g_views_sum / g_build_n : 0.0, g_pub_n,
+              g_pub_n ? (double)g_pub_records_sum / g_pub_n : 0.0, g_pub_records_max);
     g_build_n = 0;
-    g_build_sum = g_build_max = 0;
-    g_engine_ms_sum = 0.0;
-    g_engine_ms_n = 0;
     g_views_sum = 0;
     g_pub_n = 0;
-    g_pub_sum = g_pub_max = 0;
     g_pub_records_sum = 0;
     g_pub_records_max = 0;
 

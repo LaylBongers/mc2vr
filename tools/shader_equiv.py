@@ -101,7 +101,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from shader_iface import ROOT, classic_entries, fnv1a, load_generated, modern_entries, parse_ctab, reg_type, words_at  # noqa: E402
+from shader_iface import ROOT, classic_entries, fnv1a, load_generated, modern_entries, parse_ctab, projected_vs, reg_type, words_at  # noqa: E402
 from shader_disasm import OPS  # noqa: E402
 
 SHADOW_SAMPLER = "globalDirLightShadowMap"
@@ -1030,6 +1030,22 @@ def fix_output_saturate(words):
 #   Pg2DDepthFP: the farthest of its taps is the min (every max -> min);
 #   PgZPassWaterFP: keeps own >= stored (the texkill's cmp tests -(stored - own)).
 REVERSED_Z = {"Pg2DDepthFP", "PgZPassWaterFP"}
+
+# The projected vertex shaders (kProjectedVs), reversed-Z: ours get a camera
+# matrix with the depth row mirrored, z' = w - z, and read the stock-sense
+# depth as w - z'. The original runs with the stock row (its constant register
+# r becomes c[w] - c[r]); ours must match it, with the position's z = w - z.
+# Outputs that carry the projected depth z/w on (usage, index, component)
+# stay reversed in ours, 1 - the original's (the readers linearise them with
+# the view's reversed terms).
+# sym: (depth row register, w row register, z/w outputs).
+REVERSED_Z_VS = {
+    "PgCloudRenderVP2": (2, 3, ()),
+    # COLOR0.w: the surface's z/w, which PgWaterFP* linearises.
+    "PgWaterVP0_NVT": (31, 32, ((USAGE_COLOR, 0, 3),)),
+    "PgWaterVP3_NVT": (37, 38, ((USAGE_COLOR, 0, 3),)),
+    "PgWaterVP5_NVT": (49, 50, ((USAGE_COLOR, 0, 3),)),
+}
 OP_MIN = next(op for op, name in OPS.items() if name == "min")
 
 
@@ -1241,6 +1257,7 @@ def main():
     if finite:
         return modern_finite(container, registry, gen, opts)
     entries = classic_entries(registry)
+    projected = projected_vs(registry)
     if opts["--only"]:
         entries = [e for e in entries if opts["--only"] in (e[0], e[2])]
     if not entries:
@@ -1291,6 +1308,11 @@ def main():
                 if trials.shadow_texels:
                     note += "  [9-tap: texel shadow]"
             mo, mn = Machine(orig, trials, "orig " + sym), Machine(ours, trials, "ours " + sym)
+            mirrored = REVERSED_Z_VS.get(sym) if not self_test else None
+            if mirrored:
+                zr, wr, _ = mirrored
+                mo.c[:, zr] = mo.c[:, wr] - mo.c[:, zr]
+                note += "  [reversed-Z: c%d mirrored]" % zr
             bloom = BLOOM_CHAIN.get(sym) if not self_test else None
             if bloom:
                 mo.bloom_packed = mn.bloom_packed = frozenset(bloom[0])
@@ -1298,6 +1320,11 @@ def main():
                 note += "  [bloom linear]"
             ro = mo.run()
             rn = mn.run()
+            if mirrored:
+                pos = (R_OUTPUT, (USAGE_POSITION, 0))
+                ro[0][pos][:, 2] = ro[0][pos][:, 3] - ro[0][pos][:, 2]
+                for usage, index, comp in mirrored[2]:
+                    ro[0][(R_OUTPUT, (usage, index))][:, comp] = 1 - ro[0][(R_OUTPUT, (usage, index))][:, comp]
             if bloom and bloom[1]:
                 for key in ro[0]:
                     if key[0] == R_COLOROUT:
@@ -1308,7 +1335,7 @@ def main():
             continue
         with np.errstate(all="ignore"):
             ok, worst, msgs = compare(ro, rn, trials, tol)
-        if orig[0] == VS_VERSION and not self_test and ok:
+        if orig[0] == VS_VERSION and not self_test and ok and sym not in projected:
             # The screen-space vertex shaders: compared above with the depth
             # flag off (c255 = 0); with it on, the position's z must be w - z.
             note += "  [depth flag off; on: z = w - z]"

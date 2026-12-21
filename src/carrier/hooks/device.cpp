@@ -10,8 +10,7 @@
 
 #include "debug/census_hooks.hpp"
 #include "debug/gui_census.hpp"
-#include "debug/gpu_census.hpp"
-#include "debug/ps_census.hpp"
+#include "debug/prof_gpu.hpp"
 #include "game/addresses.h"
 #include "hooks/bloom_targets.hpp"
 #include "hooks/depth_state.hpp"
@@ -309,8 +308,7 @@ HRESULT __stdcall reset_hook(IDirect3DDevice9 *self, D3DPRESENT_PARAMETERS *pp)
     }
 
     eye_replay::on_reset(); // the eye ring is dropped (re-created lazily)
-    gpu_census::on_reset();
-    ps_census::on_reset();
+    prof_gpu::on_reset();
 
     // A Reset carries NEW present params (resolution etc.) — the same policy
     // as CreateDevice (vsync unlock, MSAA move), on a copy.
@@ -382,8 +380,7 @@ HRESULT __stdcall setrendertarget_hook(IDirect3DDevice9 *self, DWORD index,
             }
         }
         view_rewrite::on_set_render_target(w, h);
-        gpu_census::on_set_rt(w, h);
-        ps_census::on_set_rt(w, h, surface);
+        prof_gpu::on_set_rt(w, h, surface);
     }
     return hr;
 }
@@ -587,7 +584,7 @@ void hook_device(IDirect3DDevice9 *device)
     hooks::depth_state::install(g_device);
 
     // Debug-only slots (observe + forward; each a no-op unless its tool is on).
-    census_hooks::install(g_device); // debug_ps_census / debug_gpu_census / debug_gui_census / debug_camera_census
+    census_hooks::install(g_device); // debug_trace / debug_gui_census / debug_camera_census / material, light
 
     MC2VR_LOG("D3D: VmtHook installed at device creation — Present/BeginScene/EndScene/"
               "Reset pinned + SetVertexShaderConstantF slot %u (the GPU-boundary channel)",

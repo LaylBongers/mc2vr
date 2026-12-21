@@ -368,6 +368,10 @@
 #include "shaders/PgScaleformStripVP.h"
 #include "shaders/PgWaterWakeVP.h"
 #include "shaders/PgWaterHeightMapVP.h"
+#include "shaders/PgCloudRenderVP2.h"
+#include "shaders/PgWaterVP0_NVT.h"
+#include "shaders/PgWaterVP3_NVT.h"
+#include "shaders/PgWaterVP5_NVT.h"
 #include "shaders/PgBillboardTreeFP_modern.h"
 #include "shaders/PgDecal2FP_modern.h"
 #include "shaders/PgDecal2FP_pl_modern.h"
@@ -742,6 +746,7 @@ struct Entry {
     const uint32_t *modern;   // ours in the linear pipeline, or nullptr (none: as classic)
     bool adds_camera_pos = false;  // kAddsCameraPos (below)
     bool post = false;             // kPostChain (below)
+    bool projected = false;        // kProjectedVs (below)
     uint32_t created = 0;          // substitutions so far (either build)
     bool classic_logged = false, modern_logged = false;  // each build's first substitution logged
     const uint32_t *last_used = nullptr;  // what was created for it last (ours, maybe texel-scaled)
@@ -763,6 +768,12 @@ constexpr bool kAddsCameraPos = true;
 // linear for the scene twins (is_linear: it writes the bloom pyramid or the
 // display image, not the scene's linear light).
 constexpr bool kPostChain = true;
+
+// A vertex shader entry whose depth is the view's projection (the camera, not
+// a screen-space literal): it doesn't take the reversed-Z depth flag and isn't
+// classified screen-space (is_screen_space_vs), so its draws count as camera
+// draws. tools/shader_iface.py and shader_equiv.py check it without the flag.
+constexpr bool kProjectedVs = true;
 
 // One line per reimplemented shader; docs/shaders.md lists them.
 Entry g_entries[] = {
@@ -1142,6 +1153,9 @@ Entry g_entries[] = {
 // Ours write their depth under reversed-Z's screen-space convention
 // (reimpl/shaders/screen_depth.hlsli, docs/depth_precision.md); the same
 // interface plus mc2vrReversedDepth at c255. One build for both shadings.
+// Then the projected ones (kProjectedVs): originals with the view's camera
+// that read their clip z for more than the depth, reimplemented to read it in
+// the stock sense (w - z); the original's interface, no flag.
 Entry g_vs_entries[] = {
     {0xad61fa91u, "Pg2DVP (shader3.bin@0x2730)", mc2vr::shaders::Pg2DVP, nullptr},
     {0x4cfbddc7u, "Pg2DDepthVP (shader3.bin@0x25a0)", mc2vr::shaders::Pg2DDepthVP, nullptr},
@@ -1152,6 +1166,13 @@ Entry g_vs_entries[] = {
     {0xd60b7ac0u, "PgScaleformStripVP (shader3.bin@0x200270)", mc2vr::shaders::PgScaleformStripVP, nullptr},
     {0xa265db1du, "PgWaterWakeVP (shader3.bin@0x26f160)", mc2vr::shaders::PgWaterWakeVP, nullptr},
     {0xe1705fc0u, "PgWaterHeightMapVP (shader3.bin@0x261140)", mc2vr::shaders::PgWaterHeightMapVP, nullptr},
+    // Projected: the clouds' screen uv divided by the stock-sense depth under reversed-Z (docs/clouds.md).
+    {0x4fc8739fu, "PgCloudRenderVP2 (shader3.bin@0x9fb0)", mc2vr::shaders::PgCloudRenderVP2, nullptr, false, false, kProjectedVs},
+    // Projected: the water surface's refraction scale over the stock-sense depth (docs/depth_precision.md).
+    // VP0_NVT's bytecode is also VP2_NVT, VPnvt_0 and VPnvt_2; VP3_NVT's VPnvt_3; VP5_NVT's VPnvt_5.
+    {0xb721ebceu, "PgWaterVP0_NVT (shader3.bin@0x261bc0)", mc2vr::shaders::PgWaterVP0_NVT, nullptr, false, false, kProjectedVs},
+    {0x54f67400u, "PgWaterVP3_NVT (shader3.bin@0x265650)", mc2vr::shaders::PgWaterVP3_NVT, nullptr, false, false, kProjectedVs},
+    {0x676e5760u, "PgWaterVP5_NVT (shader3.bin@0x267c40)", mc2vr::shaders::PgWaterVP5_NVT, nullptr, false, false, kProjectedVs},
 };
 
 uint32_t g_seen = 0, g_reported_seen = 0;  // CreatePixelShader calls
@@ -1436,7 +1457,7 @@ void on_vs_created(const uint32_t *used, const void *object)
         for (const Entry &e : g_vs_entries) {
             if (e.last_used == used) {
                 r.name = e.name;
-                r.screen_vs = true;
+                r.screen_vs = !e.projected;
                 break;
             }
         }

@@ -6,7 +6,8 @@
 #include <cstdint>
 #include <cstdio>
 
-#include "debug/gpu_census.hpp"
+#include "debug/prof.hpp"
+#include "debug/prof_gpu.hpp"
 #include "hooks/device.hpp"
 #include "log.hpp"
 #include "vr/dxvk_interop.hpp"
@@ -106,9 +107,11 @@ bool capture(uint32_t eye, IDirect3DDevice9 *device, IDirect3DSurface9 *source)
     if (!g_ok) {
         create_resources(device, source);
     }
-    gpu_census::carrier_begin();
+    prof_gpu::carrier_begin();
+    prof::begin("eye capture blit", "eye", (uint64_t)eye);
     const bool blitted = device::blit_surfaces(source, g_surf[eye]);
-    gpu_census::carrier_end();
+    prof::end();
+    prof_gpu::carrier_end();
     g_captured[eye] = blitted;
     g_captures[eye] += blitted ? 1 : 0;
     return blitted;
@@ -130,7 +133,9 @@ bool finish(Pair *out)
     g_interop->LockDevice();
     g_interop->FlushRenderingCommands();
     g_interop->UnlockDevice();
-    const double ms = qpc::ms_since(f0);
+    const int64_t f1 = qpc::now();
+    prof::slice("eye share flush (DXVK FlushRenderingCommands)", f0, f1);
+    const double ms = qpc::to_ms(f1 - f0);
     g_flush_sum_ms += ms;
     g_flush_max_ms = ms > g_flush_max_ms ? ms : g_flush_max_ms;
 

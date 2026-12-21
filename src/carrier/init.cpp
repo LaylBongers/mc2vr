@@ -22,6 +22,7 @@
 
 #include "crash_log.hpp"
 #include "debug/render_dump.hpp"
+#include "debug/prof.hpp"
 #include "debug/build_census.hpp"
 #include "debug/occlusion_off.hpp"
 #include "debug/cull_probe.hpp"
@@ -33,13 +34,12 @@
 #include "vr/camera_table.hpp"
 #include "debug/vm_dump.hpp"
 #include "sha256.h"
-#include "debug/gpu_census.hpp"
 #include "debug/gui_census.hpp"
 #include "debug/material_census.hpp"
 #include "debug/depth_census.hpp"
 #include "debug/light_census.hpp"
-#include "debug/ps_census.hpp"
-#include "debug/wait_census.hpp"
+#include "debug/prof_gpu.hpp"
+#include "debug/prof_waits.hpp"
 #include "vr/pacing.hpp"
 #include "vr/poser_link.hpp"
 #include "vr/xr_session.hpp"
@@ -137,12 +137,6 @@ static void load_conf()
             if (!view_rewrite::set_identity_oracle(value)) {
                 MC2VR_LOG("conf: debug_view_identity=%s not recognized (use on|off)", value);
             }
-        } else if (strcmp(key, "debug_ps_census") == 0) {
-            // Per-pixel-shader GPU time + pixel counts (log-only;
-            // debug/ps_census.hpp). Must precede CreateDevice.
-            if (!ps_census::set_enabled(value)) {
-                MC2VR_LOG("conf: debug_ps_census=%s not recognized (use on|all|off)", value);
-            }
         } else if (strcmp(key, "hud_distance") == 0) {
             // HUD layer distance in metres (vr/hud.hpp, docs/hud.md).
             if (!hud::set_distance(value)) {
@@ -207,22 +201,21 @@ static void load_conf()
             if (!light_census::set_enabled(value)) {
                 MC2VR_LOG("conf: debug_light_census=%s not recognized (use on|off)", value);
             }
-        } else if (strcmp(key, "debug_gpu_census") == 0) {
-            // Per-pass / per-render-target GPU + CPU + draw-call census
-            // (log-only; debug/gpu_census.hpp). Must precede CreateDevice.
-            if (!gpu_census::set_enabled(value)) {
-                MC2VR_LOG("conf: debug_gpu_census=%s not recognized (use on|off)", value);
+        } else if (strcmp(key, "debug_trace") == 0) {
+            // Per-frame CPU/GPU timeline as Perfetto traces (debug/prof.hpp,
+            // docs/profiling.md). Must precede CreateDevice (GPU queries).
+            if (!prof::set_enabled(value)) {
+                MC2VR_LOG("conf: debug_trace=%s not recognized (use on|off)", value);
             }
-        } else if (strcmp(key, "debug_wait_census") == 0) {
-            // Main-thread wait census + per-frame phase split (log-only;
-            // debug/wait_census.hpp).
-            if (!wait_census::set_enabled(value)) {
-                MC2VR_LOG("conf: debug_wait_census=%s not recognized (use on|off)", value);
+        } else if (strcmp(key, "debug_trace_seconds") == 0) {
+            if (!prof::set_seconds(value)) {
+                MC2VR_LOG("conf: debug_trace_seconds=%s not recognized (use 1..60)", value);
             }
-        } else if (strcmp(key, "debug_ps_census_watch") == 0) {
-            // Pixel-shader hashes always reported by the ps census (debug/ps_census.hpp).
-            if (!ps_census::set_watch(value)) {
-                MC2VR_LOG("conf: debug_ps_census_watch=%s not recognized (use hex hashes, comma-separated)", value);
+        } else if (strcmp(key, "debug_trace_shaders") == 0) {
+            // The trace's GPU frames split by pixel shader, every 8th frame
+            // (debug/prof_gpu.hpp). Must precede CreateDevice.
+            if (!prof_gpu::set_shaders(value)) {
+                MC2VR_LOG("conf: debug_trace_shaders=%s not recognized (use on|off)", value);
             }
         } else if (strcmp(key, "debug_camera_census") == 0) {
             // Which shaders take the camera from outside viewContextData (debug/camera_census.hpp).
@@ -441,8 +434,8 @@ void on_engine_running()
     // Read-only live dump of the VM chain behind RenderTask_RenderFrame.
     vmdump::install();
 
-    // debug_wait_census: game IAT wrappers (the loader has filled the IAT).
-    wait_census::install();
+    // debug_trace: wait wrappers on the game's IAT (the loader has filled it).
+    prof_waits::install();
 
     // The OpenXR session on the game's (DXVK) device: set up at the next
     // stereo frame, on the render thread (vr/xr_session.hpp). No HMD =

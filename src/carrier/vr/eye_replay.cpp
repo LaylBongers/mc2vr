@@ -9,6 +9,7 @@
 
 #include <new>
 
+#include "debug/prof.hpp"
 #include "vr/eye_share.hpp"
 #include "vr/pacing.hpp"
 #include "hooks/frame_tick.hpp"
@@ -16,10 +17,9 @@
 #include "log.hpp"
 #include "vr/render_outputs.hpp"
 #include "vr/view_rewrite.hpp"
-#include "debug/wait_census.hpp"
-#include "debug/gpu_census.hpp"
+#include "debug/prof_gpu.hpp"
+#include "debug/prof_waits.hpp"
 #include "debug/gui_census.hpp"
-#include "debug/ps_census.hpp"
 
 // Stereo pass boundaries (docs/stereo.md). Pass 1 renders LEFT, pass 2
 // RIGHT; the engine's final frame of each pass lands in the carrier-owned
@@ -349,12 +349,21 @@ void set_pass(uint32_t pass)
     if (pass == g_pass) {
         return;
     }
-    gpu_census::on_pass(pass);
-    ps_census::on_pass(pass);
+    if (prof::enabled()) {
+        // debug_trace: one slice per pass; pass 1 opens the render frame
+        // (before prof_gpu, which tags its GPU frame with the number).
+        prof_waits::flush();
+        if (g_pass == 1 || g_pass == 2) prof::end();
+        if (pass == 1) {
+            prof::thread_name("render");
+            prof::render_frame_begin();
+            prof::begin("pass 1 (left)", "frame", prof::render_frame());
+        } else if (pass == 2) {
+            prof::begin("pass 2 (right)", "frame", prof::render_frame());
+        }
+    }
+    prof_gpu::on_pass(pass);
     gui_census::on_pass(pass);
-    wait_census::mark(pass == 1 ? wait_census::Mark::Pass1
-                      : pass == 2 ? wait_census::Mark::Pass2
-                                  : wait_census::Mark::PassEnd);
 
     // HUD timing: boundary sample point (pass = the NEW pass; 1 =
     // pass-1 start, 2 = pass 1 done, 0 = pass 2 done). Main thread.

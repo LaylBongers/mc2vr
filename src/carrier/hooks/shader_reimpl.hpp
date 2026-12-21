@@ -11,7 +11,7 @@
 // gets back, so its state caches stay consistent. Our shaders keep the
 // originals' interfaces (inputs, constant registers, samplers).
 //
-// Debug tools that hash bound shaders (ps_census, camera_census) see our
+// Debug tools that hash bound shaders (debug_trace_shaders, camera_census) see our
 // bytecode's hashes for replaced shaders.
 #pragma once
 

@@ -10,6 +10,7 @@
 #include <cstring>
 #include <vector>
 
+#include "debug/prof.hpp"
 #include "game/addresses.h"
 #include "log.hpp"
 #include "qpc.hpp"
@@ -213,8 +214,15 @@ Stat w_stat[kStatCount];
 struct Timed {
     int id;
     int64_t t0;  // QPC ticks (qpc.hpp)
-    explicit Timed(int i) : id(i), t0(qpc::now()) {}
-    ~Timed() { w_stat[id].add(qpc::ms_since(t0)); }
+    explicit Timed(int i) : id(i), t0(qpc::now())
+    {
+        prof::begin(kStatName[i]);  // debug_trace: the same calls as slices
+    }
+    ~Timed()
+    {
+        w_stat[id].add(qpc::ms_since(t0));
+        prof::end();
+    }
 };
 
 // DXVK's queue lock for the session's runtime calls; the time to get it
@@ -225,7 +233,9 @@ struct QLock {
     {
         const int64_t t0 = qpc::now();
         g_interop->LockSubmissionQueue();
-        w_stat[kLockWait].add(qpc::ms_since(t0));
+        const int64_t t1 = qpc::now();
+        w_stat[kLockWait].add(qpc::to_ms(t1 - t0));
+        prof::slice("DXVK queue lock wait", t0, t1);
     }
     ~QLock() { g_interop->ReleaseSubmissionQueue(); }
     QLock(const QLock &) = delete;
@@ -986,7 +996,9 @@ Frame begin_frame()
             }
             SleepConditionVariableCS(&g_hand_cv, &g_hand_lock, (DWORD)left + 1);
         }
-        w_stat[kFrameWait].add(qpc::ms_since(t0));
+        const int64_t t1 = qpc::now();
+        w_stat[kFrameWait].add(qpc::to_ms(t1 - t0));
+        prof::slice("frameWait (render: waiting for a begun XR frame)", t0, t1);
     }
     XrFrameState fs{XR_TYPE_FRAME_STATE};
     uint32_t state = 0;

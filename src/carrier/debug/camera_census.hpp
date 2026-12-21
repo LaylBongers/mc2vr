@@ -36,7 +36,7 @@ bool enabled();
 // vertex or pixel shader has that constant are not drawn (both eyes) — to
 // identify which draws an artifact comes from. Implies the census.
 // debug_camera_census_skip=ps:<hash>,<hash>,...: the same by pixel-shader
-// bytecode hash (FNV-1a; ps_census, tools/shader_hash.py). Groups separated
+// bytecode hash (FNV-1a; tools/shader_hash.py). Groups separated
 // by ';' are hidden in turn: 15 s nothing, 15 s group 0, 15 s nothing,
 // 15 s group 1, ... ("skip cycle" log lines).
 bool set_skip(const char *value);

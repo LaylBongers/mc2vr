@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstdint>
 
-#include "debug/wait_census.hpp"
+#include "debug/prof.hpp"
+#include "debug/gameplay_census.hpp"
+#include "debug/prof_waits.hpp"
 #include "game/addresses.h"
 #include "hooks/site.hpp"
 #include "log.hpp"
@@ -62,9 +64,12 @@ void frame_tick_hook()
     // step fed to the dt governor (docs/pacing.md; the gate itself is on the
     // render thread's pose sample).
     g_update_tid = GetCurrentThreadId();
-    wait_census::mark(wait_census::Mark::FrameEntry);
+    prof::thread_name("update (FrameTick)");
+    prof_waits::flush();
+    prof::begin("pacing gate");
     pacing::frame_start();
-    wait_census::mark(wait_census::Mark::GateDone);
+    prof_waits::flush();
+    prof::end();
 
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
@@ -98,8 +103,12 @@ void frame_tick_hook()
     g_window_frames++;
 
     // ---- original game logic first, instrumentation side effects after ----
+    prof::begin("FrameTick");
     g_frame_tick_hook.call<void>();
-    wait_census::mark(wait_census::Mark::FrameExit);
+    // debug_trace: close the open wait and update phase first, so slices nest.
+    prof_waits::flush();
+    gameplay_census::end_trace_phase();
+    prof::end();
 
     if (g_window_start.QuadPart != 0) {
         double window_sec =

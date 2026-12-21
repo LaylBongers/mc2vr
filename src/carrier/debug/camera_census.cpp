@@ -446,7 +446,7 @@ bool set_skip_phase(const char *value)
 bool set_skip(const char *value)
 {
     if (strncmp(value, "ps:", 3) == 0) {
-        // Pixel-shader bytecode hashes (FNV-1a, as ps_census / tools/shader_hash.py).
+        // Pixel-shader bytecode hashes (FNV-1a, as tools/shader_hash.py).
         g_skip_hash_n = 0;
         g_skip_groups = 1;
         const char *p = value + 3;

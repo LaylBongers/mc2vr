@@ -16,7 +16,8 @@ Reports the shadow-map taps (texld* on s15) and token counts for information.
 
 Vertex-shader rows (the screen-space ones, version vs_3_0) also compare
 their output declarations, and add mc2vrReversedDepth at c255 (the reversed-Z
-depth flag), which must be there and must be free in the original.
+depth flag), which must be there and must be free in the original; the
+kProjectedVs rows (the view's camera, not screen-space) have no flag.
 Usage: shader_iface.py <container shader3.bin> [registry.cpp] [generated dir] [--shadow-band] [--modern]
   --shadow-band: accept one extra innermost dynamic branch (`ifc ... endif`)
   in ours: the cascade blend band (reimpl/shaders/shadow.hlsli).
@@ -225,6 +226,12 @@ def classic_entries(registry):
     return [(h, off, cl) for h, off, cl, _mo, _flags in registry_rows(registry) if cl]
 
 
+def projected_vs(registry):
+    """The classic symbols of the kProjectedVs rows: vertex shaders with the
+    view's camera, so without the screen-space depth flag."""
+    return {cl for _h, _off, cl, _mo, flags in registry_rows(registry) if cl and "kProjectedVs" in flags}
+
+
 def modern_entries(registry):
     """The rows with a modern build: (hash, offset, modern symbol, added
     cameraPos?, post chain?)."""
@@ -314,6 +321,7 @@ def main():
     if modern:
         return check_modern(container, registry, gen)
     entries = classic_entries(registry)
+    projected = projected_vs(registry)
     if not entries:
         print("no registry entries found in", registry)
         return 2
@@ -327,7 +335,7 @@ def main():
             problems.append("registry hash %s != container's %08x at %s" % (h, oh, off))
         od, ob, oc, ot = analyze(orig)
         nd, nb, nc, nt = analyze(ours)
-        if ours[0] == VS_VERSION:
+        if ours[0] == VS_VERSION and sym not in projected:
             name, entry = VS_DEPTH_FLAG
             covered = any(rs == "c" and r <= entry[1] < r + c for rs, r, c in oc.values())
             if nc.get(name) != entry:

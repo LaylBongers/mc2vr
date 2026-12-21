@@ -14,4 +14,4 @@ The game never uses anisotropic filtering ([reverse_engineering/texture_filterin
 
 ## OPEN
 
-- Not checked yet: in the HMD; `off` against stock (eye-pair dumps); GPU cost (`debug_gpu_census` A/B, desktop and HMD); the HUD layer, visually in the headset (its textures stay stock by the census).
+- Not checked yet: in the HMD; `off` against stock (eye-pair dumps); GPU cost (`debug_trace` A/B, desktop and HMD); the HUD layer, visually in the headset (its textures stay stock by the census).

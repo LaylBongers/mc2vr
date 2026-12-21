@@ -1,4 +1,5 @@
 #include "debug/render_dump.hpp"
+#include "debug/prof.hpp"
 
 #include <safetyhook.hpp>
 
@@ -33,15 +34,12 @@
 #include "debug/camera_census.hpp"
 #include "debug/cull_probe.hpp"
 #include "debug/gameplay_census.hpp"
-#include "debug/gpu_census.hpp"
 #include "debug/gui_census.hpp"
 #include "debug/material_census.hpp"
 #include "debug/depth_census.hpp"
 #include "debug/light_census.hpp"
 #include "debug/occlusion_off.hpp"
 #include "vr/occlusion_queries.hpp"
-#include "debug/ps_census.hpp"
-#include "debug/wait_census.hpp"
 #include "reimpl/render/bloom_emit_passes.hpp"
 #include "hooks/linear_scene.hpp"
 #include "reimpl/render/sky_emit.hpp"
@@ -240,9 +238,6 @@ void report_window()
 
     view_rewrite::report_window();
     pacing::report_window();
-    wait_census::report_window();
-    gpu_census::report_window();
-    ps_census::report_window();
     msaa::report_window();
     hud::report_window();
     world_markers::report_window();
@@ -290,6 +285,7 @@ DWORD WINAPI poller_thread(LPVOID)
         // Culling-watch: one-time DR0-3 arm once a target view exists
         // (per-thread DRs cannot be set from the watching thread itself).
         watch::poll();
+        prof::poll();  // debug_trace: dump triggers (hitch, Ctrl+F11) and writing
 
         const uint32_t a = *(const uint32_t *)(MC2_G_RENDERQUEUE + 0x10);
         const uint32_t b = *(const uint32_t *)(MC2_G_RENDERQUEUE + 0x14);

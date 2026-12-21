@@ -1,8 +1,8 @@
-// Debug-only device slots for debug_gpu_census / debug_ps_census /
-// debug_gui_census, installed via device::hook_method at device creation:
-// SetPixelShader (ps_census), SetRenderState / SetPixelShaderConstantF
-// (gui_census) and the four Draw*Primitive* methods (all). Observe + forward
-// only.
+// Debug-only device slots for debug_trace and the censuses, installed via
+// device::hook_method at device creation: SetPixelShader (debug_trace_shaders,
+// material / light census), SetRenderState / SetPixelShaderConstantF
+// (gui / camera census) and the four Draw*Primitive* methods (draw counts).
+// Observe + forward only.
 #pragma once
 
 #include <windows.h>

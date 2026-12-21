@@ -2,7 +2,8 @@
 
 #include "vr/render_outputs.hpp"
 
-#include "debug/gpu_census.hpp"
+#include "debug/prof_gpu.hpp"
+#include "debug/prof.hpp"
 
 #include <windows.h>
 #include <d3d9.h>
@@ -383,10 +384,12 @@ void on_present(IDirect3DDevice9 *device)
     if (bars) {
         device->ColorFill(bb, nullptr, D3DCOLOR_XRGB(0, 0, 0));
     }
-    gpu_census::carrier_begin();
+    prof_gpu::carrier_begin();
+    prof::begin("monitor blit");
     const bool shown = device::stretch_surfaces(src, nullptr, bb, &r,
                                                 bars ? D3DTEXF_LINEAR : D3DTEXF_NONE);
-    gpu_census::carrier_end();
+    prof::end();
+    prof_gpu::carrier_end();
     if (shown) {
         g_monitor_blits++;
     } else {
@@ -409,9 +412,11 @@ void on_pass_boundary(uint32_t next_pass)
         return;
     }
     create_resolved(device, &g_mirror, "mirror");
-    gpu_census::carrier_begin();
+    prof_gpu::carrier_begin();
+    prof::begin("mirror blit");
     const bool mirrored = device::blit_surfaces(g_front, g_mirror);
-    gpu_census::carrier_end();
+    prof::end();
+    prof_gpu::carrier_end();
     if (mirrored) {
         g_mirror_updates++;
         g_mirror_frame = hooks::frame_count();

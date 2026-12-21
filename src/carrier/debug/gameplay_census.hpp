@@ -31,6 +31,11 @@ bool set_enabled(const char *value);
 // Installs the MidHooks when enabled (attach time).
 void install();
 
+// debug_trace: end the update thread's open phase slice (at FrameTick's end,
+// on the update thread). With only debug_trace on, install() hooks just the
+// phase markers and the census's own logging stays off.
+void end_trace_phase();
+
 // 10 s window report (render_dump's poller).
 void report_window();
 

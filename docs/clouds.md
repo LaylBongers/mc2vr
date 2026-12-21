@@ -14,6 +14,7 @@ Verified live (2026-11-16, HMD off, `debug_gui_census=clouds`, 2.5 min of gamepl
 
 The scene depth is reversed-Z ([depth_precision.md](depth_precision.md)), and the window's depth comes from `ctx->proj`, so it is the reversed depth at 0.8 × far: small (≈ 0.25 · n/f), below 0.5. DXVK stores a zero-width window as `[MinZ, MinZ + 0.001]` (`SetViewport`) and widens any window with MinZ < 0.5 to at least that at bind time, so a draw's final depth is `MinZ + 0.001 · z/w`.
 - **Clouds:** the original's sky depth terms (A' = 1.0000019, B' = −A') put the cloud plane at z/w ≈ 1, which in the widened window lands at `w + 0.001`: about the depth of `n/0.001` (50 m at n = 5 cm), over distant terrain. `build_sky_matrix` mirrors them, `(1 − A', −B')` (as the main projection is mirrored): z/w = A'/z − 1.9·10⁻⁶ ≈ 0, so the clouds land at the window's low end, `w + 0.001 · A'/z` (within 1e-7 of w at 10⁴ units). The clip volume is the original's (beyond z ≈ 5.2·10⁵ clipped in both). The per-eye sky matrices read the terms back from the matrix ([view_rewrite.md](view_rewrite.md#clouds)), so they carry them unchanged.
+- **Cloud render 2's screen uv:** `PgCloudRenderVP2` divides the clip xy by clip **z**, not w (stock z = A'(w − 1) ≈ w). Under the mirrored terms z ≈ 1, so the uv was the raw clip xy and each screen quadrant clamped to one corner of `mCloudOutRT`: four uniformly tinted quadrants meeting at the screen centre, the opaque one hiding the sun (live 2026-12-20/21). Reimplemented to divide by w − z, the stock-sense depth exactly ([shaders.md](shaders.md)). Its depth (`o0`) is unchanged.
 - **Dome and sun** draw with the main VP at 16 units: z/w ≈ n/(16 cos θ), so `0.001 · z/w` adds ~6·10⁻⁵ · n / cos θ to the window. That moves their depth from 0.8 × far to where `1/z = 1.25/f + 6.25·10⁻⁵/cos θ`, independent of n: ~0.7 × far at f = 3000, ~0.79 × far at f = 200. OPEN (live): whether that shows. Between there and 0.8 × far the dome's haze is 0 (it writes the scene copy back); the sun quad would no longer be hidden by terrain in that band.
 
 ## Sky at infinity (VR)
@@ -23,5 +24,5 @@ The dome and the sun quad are placed around the camera (16 units away), and thei
 Log per window: `view/hmd: camera-anchored instances (sky dome, sun): eye=… passthrough=…`. Expected in the headset: `eye` = 4 per frame (dome and sun, 2 passes), `passthrough` only without a pose; with the HMD off everything is `passthrough`.
 
 OPEN:
-- Reversed-Z (above): clouds behind the mountains as before; dome and sun in the widened window.
+- Reversed-Z (above): the sky quadrants gone (`PgCloudRenderVP2`); clouds behind the mountains as before; dome and sun in the widened window.
 - Live verification in the headset: the sky and the sun read as infinitely far (no stereo depth, behind the mountains); `eye` as expected. With the HMD off: unchanged.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Map the carrier's pixel/vertex shader bytecode hashes (debug_ps_census
-"ps:" lines: FNV-1a 32 over the GetFunction() bytecode) back to the game's
-shader containers.
+"""Map the carrier's pixel/vertex shader bytecode hashes (debug_trace_shaders'
+"PS <hash>" slices, the depth census: FNV-1a 32 over the GetFunction()
+bytecode) back to the game's shader containers.
 
 Finds every D3D9 shader blob in the given files by its version token
 (vs/ps 1.x-3.0), walks the token stream to the end token (0x0000FFFF) to get

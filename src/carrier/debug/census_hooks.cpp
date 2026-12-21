@@ -8,11 +8,11 @@
 #include <cstdint>
 
 #include "debug/camera_census.hpp"
-#include "debug/gpu_census.hpp"
 #include "debug/gui_census.hpp"
 #include "debug/light_census.hpp"
 #include "debug/material_census.hpp"
-#include "debug/ps_census.hpp"
+#include "debug/prof.hpp"
+#include "debug/prof_gpu.hpp"
 #include "hooks/device.hpp"
 #include "log.hpp"
 
@@ -31,20 +31,19 @@ safetyhook::VmHook *g_setps_hook = nullptr;
 safetyhook::VmHook *g_draw_hooks[4] = {};
 safetyhook::VmHook *g_setrs_hook = nullptr, *g_setpsconst_hook = nullptr;
 
-// debug_ps_census: pixel-shader binds.
+// Pixel-shader binds (debug_trace_shaders, the material and light censuses).
 HRESULT __stdcall setps_hook(IDirect3DDevice9 *self, IDirect3DPixelShader9 *ps)
 {
-    ps_census::on_set_ps(ps);
+    prof_gpu::on_set_ps(ps);
     material_census::on_set_ps(ps);
     light_census::on_set_ps(ps);
     return g_setps_hook->stdcall<HRESULT>(self, ps);
 }
 
-// debug_gpu_census / debug_ps_census: draw-call counting.
+// Draw calls (debug_trace's draw counts, the GUI, material and light censuses).
 HRESULT __stdcall draw_hook(IDirect3DDevice9 *self, D3DPRIMITIVETYPE a, UINT b, UINT c)
 {
-    gpu_census::on_draw();
-    ps_census::on_draw();
+    prof_gpu::on_draw();
     gui_census::on_draw();
     material_census::on_draw(self);
     light_census::on_draw(self);
@@ -52,8 +51,7 @@ HRESULT __stdcall draw_hook(IDirect3DDevice9 *self, D3DPRIMITIVETYPE a, UINT b, 
 }
 HRESULT __stdcall drawindexed_hook(IDirect3DDevice9 *self, D3DPRIMITIVETYPE a, INT b, UINT c, UINT d, UINT e, UINT f)
 {
-    gpu_census::on_draw();
-    ps_census::on_draw();
+    prof_gpu::on_draw();
     gui_census::on_draw();
     material_census::on_draw(self);
     light_census::on_draw(self);
@@ -61,8 +59,7 @@ HRESULT __stdcall drawindexed_hook(IDirect3DDevice9 *self, D3DPRIMITIVETYPE a, I
 }
 HRESULT __stdcall drawup_hook(IDirect3DDevice9 *self, D3DPRIMITIVETYPE a, UINT b, const void *c, UINT d)
 {
-    gpu_census::on_draw();
-    ps_census::on_draw();
+    prof_gpu::on_draw();
     gui_census::on_draw();
     material_census::on_draw(self);
     light_census::on_draw(self);
@@ -71,8 +68,7 @@ HRESULT __stdcall drawup_hook(IDirect3DDevice9 *self, D3DPRIMITIVETYPE a, UINT b
 HRESULT __stdcall drawindexedup_hook(IDirect3DDevice9 *self, D3DPRIMITIVETYPE a, UINT b, UINT c, UINT d,
                                      const void *e, D3DFORMAT f, const void *g, UINT h)
 {
-    gpu_census::on_draw();
-    ps_census::on_draw();
+    prof_gpu::on_draw();
     gui_census::on_draw();
     material_census::on_draw(self);
     light_census::on_draw(self);
@@ -99,9 +95,9 @@ HRESULT __stdcall setpsconst_hook(IDirect3DDevice9 *self, UINT start, const floa
 
 void on_device(IDirect3DDevice9 * /*device*/)
 {
-    if (ps_census::enabled() || material_census::enabled() || light_census::enabled()) {
-        g_setps_hook = device::hook_method(SLOT_SetPixelShader, (void *)&setps_hook, "SetPixelShader (debug_ps_census)");
-        MC2VR_LOG("ps: SetPixelShader hook installed (debug_ps_census)");
+    if (prof_gpu::shaders() || material_census::enabled() || light_census::enabled()) {
+        g_setps_hook = device::hook_method(SLOT_SetPixelShader, (void *)&setps_hook, "SetPixelShader (debug censuses)");
+        MC2VR_LOG("census hooks: SetPixelShader hooked (debug_trace_shaders / material / light census)");
     }
     if (gui_census::enabled() || camera_census::enabled()) {
         g_setpsconst_hook = device::hook_method(SLOT_SetPixelShaderConstantF, (void *)&setpsconst_hook,
@@ -112,8 +108,7 @@ void on_device(IDirect3DDevice9 * /*device*/)
         g_setrs_hook = device::hook_method(SLOT_SetRenderState, (void *)&setrs_hook, "SetRenderState (debug_gui_census)");
         MC2VR_LOG("gui: SetRenderState hooked (debug_gui_census)");
     }
-    if (gpu_census::enabled() || ps_census::enabled() || gui_census::enabled() || material_census::enabled() ||
-        light_census::enabled()) {
+    if (prof::enabled() || gui_census::enabled() || material_census::enabled() || light_census::enabled()) {
         struct SlotSpec {
             size_t slot;
             void *destination;
@@ -131,7 +126,7 @@ void on_device(IDirect3DDevice9 * /*device*/)
         for (const SlotSpec &spec : draw_slots) {
             *spec.storage = device::hook_method(spec.slot, spec.destination, spec.name);
         }
-        MC2VR_LOG("gpu: draw-call hooks installed (debug_gpu_census / debug_ps_census / debug_gui_census)");
+        MC2VR_LOG("census hooks: draw calls hooked (debug_trace / gui / material / light census)");
     }
 }
 

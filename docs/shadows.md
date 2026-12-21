@@ -92,7 +92,7 @@ VR makes it continuous and larger:
    - **Safe at any size:** the depth bias (constant in depth units; the slope bias scales with the texel); `ShadowMapCombined` (never used after creation, so kept at the stock size); our view rewrite, MSAA and output code (keyed on the render size, not the atlas). The debug censuses' "atlas" category now follows the size.
    - **Limits:** DXVK's maximum texture size is 16384, so 4096 is the top setting. Nothing in the engine validates the size. A failed creation is fatal (`FATAL: shadow: …`; the original would crash calling `GetSurfaceLevel` on it): pick a lower resolution.
    - **Live, 1024 (2026-11-14):** the reimplemented path behaves as stock: no visible change, `texelScaled=0`, no errors.
-   - **OPEN, optimization:** the atlas is rendered in **both** eye passes, 1027 draws each (`debug_gpu_census`: 0.37 ms GPU in pass 1, 0.17 ms in pass 2, plus ~0.3 ms CPU each). It is eye-invariant (one fit per frame), so pass 2 could reuse pass 1's. The cost grows with `shadow_resolution`.
+   - **OPEN, optimization:** the atlas is rendered in **both** eye passes, 1027 draws each (GPU census, 2026-11: 0.37 ms GPU in pass 1, 0.17 ms in pass 2, plus ~0.3 ms CPU each; now `debug_trace`). It is eye-invariant (one fit per frame), so pass 2 could reuse pass 1's. The cost grows with `shadow_resolution`.
    - **Checks:** `shadow: atlas WxH: depth D24S8|DF24|surface` at device creation; `texelScaled=` in the `shaders: window:` line (≈340 at 2048/4096, 0 at 1024); shadows still in place at every setting, sharper at higher ones. Cost: `debug_gpu_census` per-pass times, 1024 against 2048 against 4096.
 
 3. **Filtering** ([shaders.md](shaders.md)):
@@ -110,6 +110,6 @@ VR makes it continuous and larger:
      - **Live (2026-12-11):** the blotches appear fixed.
    - **Not addressed:** casters thinner than a texel that move (wind-animated foliage, swaying antennas), which pick up different texels every frame. Only resolution helps there.
    - **Live (2026-11-16):** a big improvement to the remaining flicker comfort issues, judged by eye in the headset. A non-HMD run the same day was clean: all receivers substituted, `texelScaled=362` at 2048, no errors.
-   - OPEN: GPU cost (`debug_gpu_census`, main-scene segment). It adds ALU only, no taps.
+   - OPEN: GPU cost (`debug_trace`, the pass segments; `debug_trace_shaders` for the receivers). It adds ALU only, no taps.
 
 Of the early live checks, the atlas format (D24S8), the sun direction's behaviour (environment-region blends) and the 1-tap materials are settled above. Still unchecked: the live `ShadowBaseDistance` (shell+0x2bc0 = `0x017D16B0`; the splits above assume the default 10.0).

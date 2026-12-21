@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "debug/prof.hpp"
+#include "debug/prof_waits.hpp"
 #include "debug/watch.hpp"
 #include "game/addresses.h"
 #include "hooks/frame_tick.hpp"
@@ -43,8 +45,27 @@ std::atomic<uint64_t> g_phase{0};
 std::atomic<uint32_t> g_order_anomalies{0};
 std::atomic<uint32_t> g_marker_hits[kPhaseCount] = {};
 
+// debug_trace: the phases as slices on the update thread's track, each from
+// its marker to the next one or the end of FrameTick (end_trace_phase).
+const char *const kTracePhase[kPhaseCount] = {"", "phase: player update (Player_FrameUpdate ..)",
+                                              "phase: human physics (HumanPhysics_FrameStep ..)",
+                                              "phase: animation (AnimSystem_FrameUpdate ..)",
+                                              "phase: animation post (AnimSystem_PostUpdate ..)",
+                                              "phase: camera table (CameraTable_FillLoop ..)"};
+bool g_trace_phase_open = false;  // update thread only
+
+void trace_phase(Phase p)
+{
+    if (!prof::enabled()) return;
+    prof_waits::flush();
+    if (g_trace_phase_open) prof::end();
+    prof::begin(kTracePhase[p]);
+    g_trace_phase_open = true;
+}
+
 void mark(Phase p)
 {
+    trace_phase(p);
     const uint64_t frame = hooks::frame_count();
     const uint64_t prev = g_phase.load(std::memory_order_relaxed);
     if ((prev >> 8) == frame && (Phase)(prev & 0xff) > p && p != kPhasePlayer) {
@@ -293,7 +314,7 @@ bool on_update_thread() { return GetCurrentThreadId() == hooks::update_thread_id
 void player_mid(safetyhook::Context &ctx)
 {
     if (on_update_thread()) mark(kPhasePlayer);
-    on_player(ctx.eax);
+    if (g_enabled) on_player(ctx.eax);
 }
 void physics_mid(safetyhook::Context &) { if (on_update_thread()) mark(kPhasePhysics); }
 void anim_mid(safetyhook::Context &) { if (on_update_thread()) mark(kPhaseAnim); }
@@ -301,7 +322,7 @@ void animpost_mid(safetyhook::Context &) { if (on_update_thread()) mark(kPhaseAn
 void camera_mid(safetyhook::Context &)
 {
     if (on_update_thread()) mark(kPhaseCamera);
-    on_camera_table();
+    if (g_enabled) on_camera_table();
 }
 void onpose_mid(safetyhook::Context &ctx) { record_call(g_onpose, *(const uint32_t *)ctx.esp); }
 void slot2_mid(safetyhook::Context &ctx) { record_call(g_slot2, *(const uint32_t *)ctx.esp); }
@@ -319,7 +340,7 @@ bool set_enabled(const char *value)
 
 void install()
 {
-    if (!g_enabled) return;
+    if (!g_enabled && !prof::enabled()) return;
     InitializeCriticalSection(&g_onpose.cs);
     InitializeCriticalSection(&g_slot2.cs);
     struct Site {
@@ -337,10 +358,12 @@ void install()
         {&g_mid_onpose, MC2_BODYBONES_ON_POSE, onpose_mid, "gameplay: BodyBoneTracker_OnPose entry"},
         {&g_mid_slot2, MC2_BODYBONES_SLOT2, slot2_mid, "gameplay: BodyBoneTracker slot-2 entry"},
     };
-    for (const Site &s : sites) {
-        hooks::create_mid(*s.hook, s.va, s.fn, s.what);
+    // debug_trace alone: the five phase markers (the first five sites).
+    const int n = g_enabled ? (int)(sizeof(sites) / sizeof(sites[0])) : 5;
+    for (int i = 0; i < n; i++) {
+        hooks::create_mid(*sites[i].hook, sites[i].va, sites[i].fn, sites[i].what);
     }
-    MC2VR_LOG("gameplay: census installed %d MidHooks", (int)(sizeof(sites) / sizeof(sites[0])));
+    MC2VR_LOG("gameplay: %d MidHooks installed (%s)", n, g_enabled ? "census" : "debug_trace phases only");
 }
 
 void report_window()
@@ -364,6 +387,17 @@ void report_window()
         MC2VR_LOG("gameplay: human cam not live this window");
     }
     g_look = LookStats{};
+}
+
+} // namespace mc2vr::gameplay_census
+
+namespace mc2vr::gameplay_census {
+
+void end_trace_phase()
+{
+    if (!g_trace_phase_open) return;
+    prof::end();
+    g_trace_phase_open = false;
 }
 
 } // namespace mc2vr::gameplay_census
