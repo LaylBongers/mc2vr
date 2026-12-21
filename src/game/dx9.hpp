@@ -86,6 +86,16 @@ inline constexpr Function<void(uint32_t sampler, uint32_t stage, IDirect3DBaseTe
 inline constexpr Function<void(uint32_t sampler, D3DSAMPLERSTATETYPE type, uint32_t value)> Dx9_SetSamplerState{
     "Dx9_SetSamplerState", 0x007490f0u, {EDX, ECX, EDI}};
 
+// The wrappers' state mirrors (Ghidra plates of the setters above).
+// Dx9_SetRenderState always calls the device, then stores the value here
+// (indexed by D3DRENDERSTATETYPE); other code dirty-checks against it.
+using g_RenderStateCache = GlobalArray<uint32_t, 0x00f7e7a8u, 0x100>;
+using g_SamplerStateCache = GlobalArray<uint32_t, 0x00f7eba8u, 261 * 16>;  // [sampler * 16 + type]
+// Dx9_SetTexture skips a bind the cache already holds: pixel stages 0..15,
+// vertex samplers D3DVERTEXTEXTURESAMPLER0..3 (ECX = 0x101 + i).
+using g_StageTextureCache = GlobalArray<IDirect3DBaseTexture9 *, 0x011752b8u, 16>;
+using g_VertexStageTextureCache = GlobalArray<IDirect3DBaseTexture9 *, 0x011752f8u, 4>;
+
 // IDirect3DDevice9::Clear argument order, Stencil in EDX.
 inline constexpr Function<HRESULT(DWORD count, const D3DRECT *rects, DWORD flags, D3DCOLOR color, float z,
                                   DWORD stencil)>

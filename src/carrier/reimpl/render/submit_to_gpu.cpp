@@ -24,6 +24,7 @@
 #include "game/pg_primitive.hpp"
 #include "game/render_shell.hpp"
 #include "vr/adaptation.hpp"
+#include "vr/atlas_once.hpp"
 #include "vr/eye_replay.hpp"
 #include "vr/eye_share.hpp"
 #include "vr/hud.hpp"
@@ -397,6 +398,7 @@ void submit_record(PgPrimitive *rec, bool draw = true)
             g_LastGeometry::set(rec->geometryObj);
         }
         reversed_z::on_record_draw(g_CurViewType::get());  // counters, misses (and the depth census tap)
+        atlas_once::on_draw(g_CurViewType::get());  // pass 1: the atlas span's draws must hit the atlas
         if (g_CurViewType::get() == 4) {
             // Occlusion pass: drawn only inside a query, and not at all when
             // queries are off. (No NULL check on g_LtiRenderer, as in the original.)
@@ -480,10 +482,14 @@ uint16_t g_hud_records[kMaxHudRecords];
 // HUD layer afterwards, pass 2 skips them; each eye then gets the layer
 // composited. The eye adaptation runs in pass 1 only (vr/adaptation.hpp):
 // pass 2 skips the adaptation record and the luminance measure's draws.
+// The shadow atlas renders in pass 1 only (vr/atlas_once.hpp): pass 2 skips
+// pass 1's atlas span and its receivers sample what pass 1 left.
 void submit_pass(uint32_t pass)
 {
     g_InRenderFrame::set(1);
+    atlas_once::begin_walk(pass);  // before BeginSubmit: pass 1 resets the frame's verdict
     if (!begin_pass()) {
+        atlas_once::end_walk(pass);
         g_InRenderFrame::set(0);
         return;
     }
@@ -505,10 +511,13 @@ void submit_pass(uint32_t pass)
     // ---- the sorted record list 0x855874-0x8563af ----
     const bool hud_layer = hud::active();
     uint32_t hud_records = 0;
+    uint32_t ordinal = 0;
     while (idx != kPrimListEnd) {
         PgPrimitive *const rec = g_PrimitiveBase::get() + idx;
         gui_census::on_record(idx, rec);  // debug tap
-        if (hud_layer && hud::is_hud_record(idx)) {
+        if (atlas_once::on_record(ordinal++, idx)) {
+            // pass 2: inside pass 1's shadow-atlas span
+        } else if (hud_layer && hud::is_hud_record(idx)) {
             if (pass == 1 && hud_records < kMaxHudRecords) g_hud_records[hud_records++] = idx;
         } else {
             const adaptation::Replay replay = adaptation::on_record(rec->cmdStream, pass);
@@ -524,6 +533,7 @@ void submit_pass(uint32_t pass)
         hud::end_draw();
     }
     view_rewrite::on_record_shader(nullptr);  // no record after the walk
+    atlas_once::end_walk(pass);
 
     LtiRenderer_EndSubmit(render_shell());
     end_view_type();

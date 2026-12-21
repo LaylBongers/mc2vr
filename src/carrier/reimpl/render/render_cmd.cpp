@@ -17,6 +17,7 @@
 #include "game/render_shell.hpp"
 #include "debug/render_dump.hpp"
 #include "log.hpp"
+#include "vr/atlas_once.hpp"
 #include "vr/view_rewrite.hpp"
 
 namespace mc2vr::reimpl {
@@ -52,6 +53,7 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
             }
             return;
         }
+        atlas_once::on_stream_op(c[0]);  // VR: pass 1 checks the shadow-atlas span's commands
         const auto op = static_cast<RenderCmdOp>(c[0]);
         switch (op) {
         case RenderCmdOp::End:
@@ -146,6 +148,7 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
         case RenderCmdOp::BeginSurfacePass: {
             const auto &cmd = as<rcmd::SurfacePass>(c);
             if (cmd.gate == 1 || cmd.gate == 2) {
+                atlas_once::on_surface_begin(cmd.a3);  // VR: the atlas span (pass 1 only renders it)
                 reimpl::RenderCmd_BeginSurfacePass(cmd.a1, cmd.a2, cmd.a3);  // reimplemented (atlas size)
             }
             break;
@@ -153,6 +156,7 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
         case RenderCmdOp::EndSurfacePass: {
             const auto &cmd = as<rcmd::SurfacePass>(c);
             if (cmd.gate == 1 || cmd.gate == 2) {
+                atlas_once::on_surface_end(cmd.a1, cmd.a2, cmd.a3);  // VR: the atlas span's end
                 RenderCmd_EndSurfacePass(cmd.a1, cmd.a2, cmd.a3);
             }
             break;

@@ -312,19 +312,16 @@ void h_task_begin(safetyhook::Context &)
 }
 void h_task_build(safetyhook::Context &)
 {
-    prof::instant("RenderTask_BuildScene");
     event(EV_TASK_BUILD, qpc_now());
 }
 void h_task_publish(safetyhook::Context &)
 {
-    prof::instant("RenderTask_PublishRecords");
     event(EV_TASK_PUBLISH, qpc_now());
 }
 
 void h_task_render(safetyhook::Context &)
 {
     g_render_tid = GetCurrentThreadId();
-    prof::instant("RenderTask_RenderFrame");
     event(EV_TASK_RENDER, qpc_now());
 }
 
@@ -335,9 +332,6 @@ void h_build_in(safetyhook::Context &)
     const uint16_t views = rs_u16(MC2_RS_SUBVIEW_COUNT_OFF);
     g_views_sum += views;
     if (prof::enabled()) {
-        // The engine's own measure of the previous build, next to ours.
-        const float engine_ms = *(volatile const float *)MC2_G_SCENE_BUILD_MS;
-        if (engine_ms > 0.0f && engine_ms < 1000.0f) prof::counter("engine g_SceneBuildMs (ms)", engine_ms);
         prof::begin("BuildSceneRecords", "sub-views", views);
         g_build_open = true;
     }

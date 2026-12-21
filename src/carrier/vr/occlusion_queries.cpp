@@ -9,12 +9,10 @@
 #include <cstdint>
 #include <cstring>
 
-#include "debug/prof.hpp"
 #include "game/dx9.hpp"
 #include "game/pg_primitive.hpp"
 #include "game/render_shell.hpp"
 #include "log.hpp"
-#include "qpc.hpp"
 #include "vr/eye_replay.hpp"
 
 namespace mc2vr::occlusion_queries {
@@ -24,9 +22,7 @@ namespace {
 // Window counters. GetData runs on the engine's polling thread, the rest on
 // the render thread.
 std::atomic<uint32_t> g_poll_visible{0}, g_poll_hidden{0}, g_poll_pending{0};
-std::atomic<uint32_t> g_poll_left_only{0};
-std::atomic<int64_t> g_trace_getdata_ticks{0};  // debug_trace: GetData time and calls this frame
-std::atomic<uint32_t> g_trace_getdata_calls{0};  // hidden for the right eye, seen by the left
+std::atomic<uint32_t> g_poll_left_only{0};  // hidden for the right eye, seen by the left
 uint32_t g_issued[2] = {};                  // query END per eye (LEFT, RIGHT)
 uint32_t g_boxes = 0, g_boxes_no_vcd = 0;
 uint32_t g_created = 0, g_released = 0;
@@ -108,17 +104,6 @@ public:
     // for OcclusionQuery_GetPixelCount's callers, one of which needs >= 64
     // pixels (a sum would roughly double that).
     HRESULT STDMETHODCALLTYPE GetData(void *data, DWORD size, DWORD flags) override
-    {
-        if (!prof::enabled()) return get_data(data, size, flags);
-        // debug_trace: the pollers' time in DXVK's GetData (FLUSH), per frame.
-        const int64_t t0 = qpc::now();
-        const HRESULT hr = get_data(data, size, flags);
-        g_trace_getdata_ticks.fetch_add(qpc::now() - t0, std::memory_order_relaxed);
-        g_trace_getdata_calls.fetch_add(1, std::memory_order_relaxed);
-        return hr;
-    }
-
-    HRESULT get_data(void *data, DWORD size, DWORD flags)
     {
         // Its owner reads two frames after its issue; a younger hand-out
         // means the slot was reissued in between (another object's box).
@@ -249,13 +234,6 @@ void on_box_draw(uint32_t vcd_regs)
     if (vcd_regs == 0) {
         g_boxes_no_vcd++;
     }
-}
-
-void trace_frame()
-{
-    if (!prof::enabled()) return;
-    prof::counter("occlusion GetData (ms/frame)", qpc::to_ms(g_trace_getdata_ticks.exchange(0)));
-    prof::counter("occlusion GetData (calls/frame)", (double)g_trace_getdata_calls.exchange(0));
 }
 
 void report_window()

@@ -73,8 +73,5 @@ void on_box_draw(uint32_t vcd_regs);
 
 // 10s window report; resets counters.
 void report_window();
-// debug_trace: per-frame counters of the pollers' GetData time and calls
-// (render thread, at pass-1 start).
-void trace_frame();
 
 } // namespace mc2vr::occlusion_queries

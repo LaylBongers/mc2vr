@@ -89,8 +89,11 @@ Ring *ring()
     return r;
 }
 
+// Event::pad[0] flags: the args are signed (written as DebugAnnotation int_value).
+constexpr uint8_t kArgSigned = 1, kArg2Signed = 2;
+
 void push(int64_t t, uint8_t kind, const char *name, const char *arg_name = nullptr, uint64_t arg = 0,
-          uint32_t frame = 0, const char *arg2_name = nullptr, uint32_t arg2 = 0)
+          uint32_t frame = 0, const char *arg2_name = nullptr, uint32_t arg2 = 0, uint8_t flags = 0)
 {
     Ring *r = ring();
     if (r == nullptr) return;
@@ -104,6 +107,7 @@ void push(int64_t t, uint8_t kind, const char *name, const char *arg_name = null
     e.arg2 = arg2;
     e.frame = frame;
     e.kind = kind;
+    e.pad[0] = flags;
     r->head.store(h + 1, std::memory_order_release);
 }
 
@@ -203,7 +207,7 @@ constexpr uint32_t kPdPid = 1, kPdName = 6, kThPid = 1, kThTid = 2, kThName = 5;
 constexpr uint32_t kTeAnnotations = 4, kTeType = 9, kTeTrack = 11, kTeName = 23, kTeDoubleCounter = 44,
                    kTeFlows = 47, kTeTerminatingFlows = 48;
 // DebugAnnotation
-constexpr uint32_t kDaUint = 3, kDaName = 10;
+constexpr uint32_t kDaUint = 3, kDaInt = 4, kDaName = 10;
 // CPU samples: TracePacket, ThreadDescriptor (old-style, as the sampler
 // importer wants), InternedData, InternedString, Frame, Callstack,
 // StreamingProfilePacket (verified against google/perfetto main, 2026-12-21).
@@ -547,13 +551,21 @@ void dump(const char *reason)
             if (e.arg_name != nullptr) {
                 Pb da;
                 da.str(F::kDaName, e.arg_name);
-                da.u64(F::kDaUint, e.arg);
+                if (e.pad[0] & kArgSigned) {
+                    da.u64(F::kDaInt, (uint64_t)(int64_t)e.arg);
+                } else {
+                    da.u64(F::kDaUint, e.arg);
+                }
                 te.msg(F::kTeAnnotations, da);
             }
             if (e.arg2_name != nullptr) {
                 Pb da;
                 da.str(F::kDaName, e.arg2_name);
-                da.u64(F::kDaUint, e.arg2);
+                if (e.pad[0] & kArg2Signed) {
+                    da.u64(F::kDaInt, (uint64_t)(int64_t)(int32_t)e.arg2);
+                } else {
+                    da.u64(F::kDaUint, e.arg2);
+                }
                 te.msg(F::kTeAnnotations, da);
             }
         }
@@ -617,6 +629,20 @@ void slice(const char *name, int64_t t0, int64_t t1, const char *arg_name, uint6
 void instant(const char *name)
 {
     if (g_on) push(qpc::now(), kInstant, name);
+}
+
+void slice(const char *name, int64_t t0, int64_t t1, const char *arg_name, uint64_t arg, const char *arg2_name,
+           uint32_t arg2)
+{
+    if (!g_on) return;
+    push(t0, kBegin, name, arg_name, arg, 0, arg2_name, arg2);
+    push(t1, kEnd, nullptr);
+}
+
+void instant(const char *name, const char *arg_name, int32_t arg, const char *arg2_name, int32_t arg2)
+{
+    if (g_on) push(qpc::now(), kInstant, name, arg_name, (uint64_t)(int64_t)arg, 0, arg2_name, (uint32_t)arg2,
+                   kArgSigned | kArg2Signed);
 }
 
 void counter(const char *name, double value)
@@ -687,8 +713,6 @@ void gpu_frame(uint32_t frame, const uint64_t *ticks, int n, const GpuSegment *s
         i = j;
     }
     push((int64_t)ticks_to_ns(ticks[n], freq), kGpuFrameEnd, nullptr, nullptr, 0, frame);
-    const double span_ms = (double)(ticks[n] - ticks[0]) * 1000.0 / (double)freq;
-    push((int64_t)ticks_to_ns(ticks[n], freq), kGpuCounter, "GPU frame span (ms)", nullptr, dbits(span_ms), frame);
 }
 
 void poll()

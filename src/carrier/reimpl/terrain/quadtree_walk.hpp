@@ -54,11 +54,8 @@ game::TerrainLeafEntry *Terrain_QuadtreeWalk(game::TerrainLeafEntry *out, game::
 
 // The walks' totals since the last call (prof_scopes::on_frame_begin, once
 // per render frame); counted only with debug_trace on.
-struct TerrainWalkFrameStats {
-    uint32_t walks;
-    uint32_t decodes;  // TerrainNode_DecodeLeafBox calls, both walkers
-    int64_t ticks;     // QPC ticks inside the walks
-};
-TerrainWalkFrameStats terrain_walk_take_frame_stats();
+// debug_trace: the leaf decodes (TerrainNode_DecodeLeafBox calls, both walkers)
+// since the last call; per-walk slices carry their own count and tile.
+uint32_t terrain_walk_take_frame_decodes();
 
 } // namespace mc2vr::reimpl

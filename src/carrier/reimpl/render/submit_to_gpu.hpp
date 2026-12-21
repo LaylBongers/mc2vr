@@ -27,6 +27,10 @@
 //   - occlusion queries (vr/occlusion_queries.hpp): the engine's query ring
 //     is wrapped in per-eye pairs at frame start; each pass's box draws issue
 //     its own eye's query.
+//   - the shadow atlas (vr/atlas_once.hpp): pass 1 finds and checks its span
+//     (op 16 .. the acting op 17); pass 2 skips the span's records, then
+//     restores pass 1's state at the end record (new 2026-12-21, not yet
+//     seen live).
 //
 // Writes directly: g_InRenderFrame, g_NameHash_PgPrimitiveSubmitToGPU, the
 // precache globals, g_SuppressPresent, g_CurPassObject, g_LastRecViewFlags,

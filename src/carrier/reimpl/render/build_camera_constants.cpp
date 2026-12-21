@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <cstring>
 
-#include "debug/prof.hpp"
 #include "game/render_shell.hpp"
 #include "game/view_context.hpp"
 #include "reimpl/render/fit_shadow_cascades.hpp"
@@ -43,7 +42,6 @@ void copy16(float *dst, const float *src)
 
 void ViewContext_BuildCameraConstants(game::ViewContext *ctx)
 {
-    prof::Scope trace_scope("ViewContext_BuildCameraConstants");
     float base = kHalf;  // tan of the half fov; 0.5 without a camera
     ctx->vpUnscaled = 0;
     copy16(ctx->prevViewProj, ctx->viewProj);

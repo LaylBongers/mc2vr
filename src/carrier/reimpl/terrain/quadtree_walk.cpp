@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <unordered_map>
 
 #include "debug/prof.hpp"
 #include "game/terrain.hpp"
@@ -22,12 +23,24 @@ using game::g_TerrainDequantScale;
 namespace {
 
 constexpr int kStackNodes = 32;  // the originals' frames hold 23
-constexpr uint32_t kTerrainWalkSlicesPerFrame = 8;  // as prof_scopes' sites (more would flood the ring)
 constexpr uint32_t kLeafFlagMask = 2;  // both walkers pass 2 to TerrainNode_DecodeLeafBox
 
-std::atomic<uint32_t> g_walks{0};
 std::atomic<uint32_t> g_decodes{0};
-std::atomic<int64_t> g_ticks{0};
+
+// debug_trace: tiles numbered in order of first appearance (render thread);
+// the first walk of a tile marks its root box centre (x, z, metres).
+std::unordered_map<const TerrainTile *, uint32_t> g_tile_ids;
+
+uint32_t tile_id(const TerrainTile *tile)
+{
+    const auto [it, added] = g_tile_ids.emplace(tile, (uint32_t)g_tile_ids.size() + 1);
+    if (added) {
+        const float *b = tile->root.box;
+        prof::instant("terrain tile first walked", "x", (int32_t)((b[0] + b[3]) * 0.5f), "z",
+                      (int32_t)((b[2] + b[5]) * 0.5f));
+    }
+    return it->second;
+}
 
 // An n-bit field at bit `pos` of the MSB-first buffer: the original's
 // __aullshr on (word[pos/32] : word[pos/32 + 1]) by the byte (64 - pos%32 - n),
@@ -240,19 +253,15 @@ TerrainLeafEntry *Terrain_QuadtreeWalk(TerrainLeafEntry *out, TerrainLeafEntry *
 
     if (trace) {
         const int64_t t1 = qpc::now();
-        g_ticks.fetch_add(t1 - t0, std::memory_order_relaxed);
         g_decodes.fetch_add(decodes, std::memory_order_relaxed);
-        if (g_walks.fetch_add(1, std::memory_order_relaxed) < kTerrainWalkSlicesPerFrame) {
-            prof::slice("Terrain_QuadtreeWalk", t0, t1, "leaves", decodes);
-        }
+        prof::slice("Terrain_QuadtreeWalk", t0, t1, "leaves", decodes, "tile", tile_id(tile));
     }
     return out;
 }
 
-TerrainWalkFrameStats terrain_walk_take_frame_stats()
+uint32_t terrain_walk_take_frame_decodes()
 {
-    return {g_walks.exchange(0, std::memory_order_relaxed), g_decodes.exchange(0, std::memory_order_relaxed),
-            g_ticks.exchange(0, std::memory_order_relaxed)};
+    return g_decodes.exchange(0, std::memory_order_relaxed);
 }
 
 } // namespace mc2vr::reimpl

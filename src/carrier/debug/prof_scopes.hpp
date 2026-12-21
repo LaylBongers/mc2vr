@@ -6,8 +6,7 @@
 // untouched, so no prototype is needed. Not for functions that unwind
 // (longjmp/SEH past their frame) or read their own return address.
 //   - Per site: slices for the first kSlicesPerFrame calls of each render
-//     frame (more calls would flood the ring), and per-frame counters of all
-//     calls' time and count ("<name> (ms/frame)", "<name> (calls/frame)").
+//     frame (more calls would flood the ring).
 // Installed with debug_trace on.
 #pragma once
 
@@ -15,8 +14,7 @@ namespace mc2vr::prof_scopes {
 
 void install();
 // RenderTask_BeginFrame (render thread, build_census's hook): the previous
-// frame's counters (these sites', the occlusion GetData time), then
-// prof::render_frame_begin.
+// frame's terrain leaf count, then prof::render_frame_begin.
 void on_frame_begin();
 
 } // namespace mc2vr::prof_scopes

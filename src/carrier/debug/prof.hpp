@@ -35,7 +35,12 @@ void begin(const char *name, const char *arg_name, uint64_t arg);
 void end();
 // A slice already over, with explicit QPC ticks (e.g. coalesced Sleep(0) runs).
 void slice(const char *name, int64_t t0, int64_t t1, const char *arg_name = nullptr, uint64_t arg = 0);
+// The same with two args (e.g. a count and an id).
+void slice(const char *name, int64_t t0, int64_t t1, const char *arg_name, uint64_t arg, const char *arg2_name,
+           uint32_t arg2);
 void instant(const char *name);
+// An instant with two signed args (e.g. a position).
+void instant(const char *name, const char *arg_name, int32_t arg, const char *arg2_name, int32_t arg2);
 void counter(const char *name, double value);  // a process-wide counter track per name
 void thread_name(const char *name);            // the calling thread's track name
 

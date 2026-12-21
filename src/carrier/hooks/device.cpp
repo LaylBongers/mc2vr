@@ -20,6 +20,7 @@
 #include "log.hpp"
 #include "hooks/shader_reimpl.hpp"
 #include "vr/adaptation.hpp"
+#include "vr/atlas_once.hpp"
 #include "vr/device_params.hpp"
 #include "vr/eye_replay.hpp"
 #include "vr/hud_timing.hpp"
@@ -359,6 +360,7 @@ HRESULT __stdcall setrendertarget_hook(IDirect3DDevice9 *self, DWORD index,
     // The pass gate for the view rewrite; scene MSAA swaps in its stand-ins
     // (the engine only ever sees its own surfaces).
     gui_census::on_set_render_target(index, surface);
+    atlas_once::on_set_rt(index, surface);  // the shadow atlas bound only by pass 1's span
     const HRESULT hr = g_setrt_hook->stdcall<HRESULT>(self, index, msaa::map_render_target(index, surface));
     // The linear pipeline: the game's shader or its scene twin, as RT0 moves on
     // or off the scene buffer (hooks/linear_scene.hpp).
@@ -391,6 +393,7 @@ HRESULT __stdcall setrendertarget_hook(IDirect3DDevice9 *self, DWORD index,
 HRESULT __stdcall setds_hook(IDirect3DDevice9 *self, IDirect3DSurface9 *surface)
 {
     gui_census::on_set_depth(surface);
+    atlas_once::on_set_depth(surface);
     IDirect3DSurface9 *const physical = msaa::map_depth(surface);
     const HRESULT hr = g_setds_hook->stdcall<HRESULT>(self, physical);
     if (SUCCEEDED(hr)) {

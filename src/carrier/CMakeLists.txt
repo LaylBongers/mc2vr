@@ -47,6 +47,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/terrain/quadtree_walk.cpp
     # vr/: the VR implementation, plain C++.
     vr/adaptation.cpp
+    vr/atlas_once.cpp
     vr/camera_table.cpp
     vr/cull_frustum.cpp
     vr/body_retarget.cpp

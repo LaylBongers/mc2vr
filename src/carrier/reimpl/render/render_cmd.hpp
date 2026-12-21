@@ -6,6 +6,9 @@
 // Calls: game/dx9.hpp, game/render_cmd.hpp, game/render_shell.hpp functions;
 // op 23 calls the original VM thunk.
 //
+// VR: taps for vr/atlas_once.hpp (every command; op 16 / op 17 before their
+// effect), no behaviour change.
+//
 // Replaces the original: hooks/reimpl.cpp. Writes g_LastExecuteStream,
 // g_ClipPlaneEnableMask, g_PassCullMode, g_HalfResPassAllowed and
 // g_HalfResPassActive.

@@ -12,7 +12,6 @@
 #include "log.hpp"
 #include "qpc.hpp"
 #include "reimpl/terrain/quadtree_walk.hpp"
-#include "vr/occlusion_queries.hpp"
 
 #if !defined(__i386__)
 #error "the scope stub is i386-only (the game is a 32-bit exe)"
@@ -24,27 +23,16 @@ namespace {
 
 struct Site {
     uintptr_t va;
-    const char *name;         // the slice
-    const char *ms_counter;   // "<name> (ms/frame)"
-    const char *calls_counter;
+    const char *name;  // the slice
     SafetyHookMid hook;
-    std::atomic<int64_t> ticks{0};  // this frame, all calls
-    std::atomic<uint32_t> calls{0};
+    std::atomic<uint32_t> calls{0};  // this frame (the slice cap)
 };
 
-// Inside RenderShell_BuildSceneRecords (docs/reverse_engineering/scene_record_build.md,
-// docs/occluder_boxes.md).
+// Inside RenderShell_BuildSceneRecords (docs/reverse_engineering/scene_record_build.md):
+// the draw-record emitters, one call per frame. (The terrain walk inside it is
+// reimplemented and traces itself, reimpl/terrain/quadtree_walk.hpp.)
 Site g_sites[] = {
-    {0x00466da0, "Scene_EmitViewPrimitives", "Scene_EmitViewPrimitives (ms/frame)",
-     "Scene_EmitViewPrimitives (calls/frame)", {}, {}, {}},
-    {0x00468ea0, "ViewObjects_DrawAndEmitOcclusionBoxes", "ViewObjects_DrawAndEmitOcclusionBoxes (ms/frame)",
-     "ViewObjects_DrawAndEmitOcclusionBoxes (calls/frame)", {}, {}, {}},
-    {0x00468c10, "ObjectOcclusionQueries_PollAndMarkVisible", "ObjectOcclusionQueries_PollAndMarkVisible (ms/frame)",
-     "ObjectOcclusionQueries_PollAndMarkVisible (calls/frame)", {}, {}, {}},
-    // The terrain plane set (Ghidra plate; docs/profiling.md). The walk itself is
-    // reimplemented and instruments itself (reimpl/terrain/quadtree_walk.hpp).
-    {0x004a05d0, "Terrain_BuildFrustumPlaneSet", "Terrain_BuildFrustumPlaneSet (ms/frame)",
-     "Terrain_BuildFrustumPlaneSet (calls/frame)", {}, {}, {}},
+    {0x00466da0, "Scene_EmitViewPrimitives", {}, {}},
 };
 constexpr int kSites = sizeof(g_sites) / sizeof(g_sites[0]);
 constexpr uint32_t kSlicesPerFrame = 8;
@@ -115,7 +103,6 @@ extern "C" uint32_t mc2vr_prof_scope_exit()
     const Open o = t_open[--t_depth];
     const int64_t t1 = mc2vr::qpc::now();
     Site &s = g_sites[o.site];
-    s.ticks.fetch_add(t1 - o.t0, std::memory_order_relaxed);
     if (o.sliced) {
         mc2vr::prof::slice(s.name, o.t0, t1);
     }
@@ -137,7 +124,7 @@ void entry(safetyhook::Context &ctx)
     *ret = reinterpret_cast<uintptr_t>(&mc2vr_prof_scope_stub);
 }
 
-constexpr safetyhook::MidHookFn kEntry[] = {&entry<0>, &entry<1>, &entry<2>, &entry<3>};
+constexpr safetyhook::MidHookFn kEntry[] = {&entry<0>};
 static_assert(sizeof(kEntry) / sizeof(kEntry[0]) == kSites);
 
 } // namespace
@@ -149,27 +136,18 @@ void install()
         hooks::create_mid(g_sites[i].hook, g_sites[i].va, kEntry[i], g_sites[i].name);
     }
     g_installed = true;
-    MC2VR_LOG("trace: %d scene-build scopes installed (slices for the first %u calls per frame, counters for all)",
-              kSites, kSlicesPerFrame);
+    MC2VR_LOG("trace: %d scene-build scope(s) installed (slices for the first %u calls per frame)", kSites,
+              kSlicesPerFrame);
 }
 
 void on_frame_begin()
 {
     if (!prof::enabled()) return;
     if (g_installed) {
-        for (Site &s : g_sites) {
-            const int64_t ticks = s.ticks.exchange(0, std::memory_order_relaxed);
-            const uint32_t calls = s.calls.exchange(0, std::memory_order_relaxed);
-            prof::counter(s.ms_counter, qpc::to_ms(ticks));
-            prof::counter(s.calls_counter, (double)calls);
-        }
+        for (Site &s : g_sites) s.calls.store(0, std::memory_order_relaxed);
     }
-    // The terrain walk's reimplementation (same counter names as its former scope and decoder probe).
-    const reimpl::TerrainWalkFrameStats terrain = reimpl::terrain_walk_take_frame_stats();
-    prof::counter("Terrain_QuadtreeWalk (ms/frame)", qpc::to_ms(terrain.ticks));
-    prof::counter("Terrain_QuadtreeWalk (calls/frame)", (double)terrain.walks);
-    prof::counter("terrain node decode (calls/frame)", (double)terrain.decodes);
-    occlusion_queries::trace_frame();
+    // The previous frame's terrain leaf decodes (reimpl/terrain/quadtree_walk.hpp).
+    prof::counter("terrain leaves decoded (/frame)", (double)reimpl::terrain_walk_take_frame_decodes());
     prof::render_frame_begin();
 }
 
