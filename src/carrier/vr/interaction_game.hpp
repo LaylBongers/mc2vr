@@ -8,10 +8,41 @@
 
 namespace mc2vr::interaction {
 
-// Update thread, before Player_FrameUpdate: builds the frame's input (the
-// tracked character, its palms, the stage poses, the actions; fire held =
-// the pad layer's threshold) and runs step over the provider list.
-void on_before_player_update();
+// The player's situation (Frame::situation): its base PlayerMode, the one
+// mode of the player's list every situation has
+// (docs/reverse_engineering/player_modes.md). Providers declare the ones
+// they serve.
+enum Situation : uint32_t {
+    kSituationNone = 0,      // no base mode in the list (a player being set up)
+    kSituationOnFoot,        // PlayerModeOnFoot
+    kSituationVehicleEnter,  // PlayerModeVehicleEnter: getting in or out
+    kSituationVehicle,       // PlayerModeVehicle: in a seat (situation_detail: the vehicle, the seat controller)
+};
+const char *situation_name(uint32_t situation);
+
+// The stage's engine facts of the latest step (update thread).
+struct SituationDetail {
+    uint32_t situation = kSituationNone;
+    const uint8_t *mode = nullptr;  // the base PlayerMode
+    uint32_t vehicle = 0;           // a seat: the vehicle handle (PlayerModeVehicle +0x0c)
+    uintptr_t seat_vtbl = 0;        // a seat: its controller's vtable (the VehicleSeatController_Create variant)
+    uint32_t mask = 0;              // the ids the base mode's controls see this frame (the engine's rule)
+};
+const SituationDetail &situation_detail();
+
+// The VR interaction stage of the player update (update thread):
+// Player_FrameUpdate for player 0, right after its prologue (ahead of its early
+// exits, so it runs on every player update; inactive without a character; before Player_UpdateModeControls
+// (the modes' controls pass). Reads the situation and the per-action enables
+// from the player's mode list by the engine's own rule (each mode sees the
+// ids it claims that no higher mode claimed; none while input is disabled;
+// the PMC strip on foot), builds the frame's input (the tracked character,
+// its palms, the stage poses, the actions; fire held = the pad layer's
+// threshold) and runs step over the provider list. So a grab or draw is in
+// the inventory before the stock controller reads it, as it was when the
+// step ran before the player update.
+void on_player_update(uint8_t *player);
+
 
 // Player_SetContextAction (reimplemented), update thread, for each player
 // before its prompt is stored, with the game's offer (*id, 0 = none; the

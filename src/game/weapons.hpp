@@ -145,10 +145,10 @@ inline constexpr Function<bool(const float *a, const float *b)> Vec3_NotEqual{"V
 inline constexpr Function<int(uint32_t owner)> FUN_004e0c90{"FUN_004e0c90", 0x004e0c90u, {EAX}};
 inline constexpr Function<void(uint32_t weapon, const void *mount, uint32_t flag, uint32_t trigger, uint32_t player,
                                uint32_t mode)>
-    FUN_00628890{"FUN_00628890", 0x00628890u, {EAX, STK, STK, STK, STK, STK}};
-inline constexpr Function<void(RuntimeWeapon *rw, const void *mount, uint32_t weapon, float dt, void *out)> FUN_00628750{
-    "FUN_00628750", 0x00628750u, {EAX, STK, STK, STK, STK}};
-inline constexpr Function<void(void *msg)> FUN_00520db0{"FUN_00520db0", 0x00520db0u, {ECX}};
+    WeaponLaser_UpdateState{"WeaponLaser_UpdateState", 0x00628890u, {EAX, STK, STK, STK, STK, STK}};
+inline constexpr Function<void(RuntimeWeapon *rw, const void *mount, uint32_t weapon, float dt, void *out)> WeaponLaser_UpdatePose{
+    "WeaponLaser_UpdatePose", 0x00628750u, {EAX, STK, STK, STK, STK}};
+inline constexpr Function<void(void *msg)> EventQueue28_Post{"EventQueue28_Post", 0x00520db0u, {ECX}};
 inline constexpr Function<void(Pose *pose, uint32_t unused)> Pose_SetIdentity{"Pose_SetIdentity", 0x0042c280u, {EAX, STK}};
 inline constexpr Function<float(const float *v)> Vec3_Heading{"Vec3_Heading", 0x00823f30u, {EAX}, RET_XMM0};
 inline constexpr Function<void(float *quat, float angle)> Quat_RotateYaw{"Quat_RotateYaw", 0x00823c30u, {EAX, STK}};
@@ -164,8 +164,8 @@ inline constexpr Function<float *(const float *in, float *out)> Vector_Normalize
 inline constexpr Function<void *(void *actor)> PhysicsActor_GetRig{"PhysicsActor_GetRig", 0x00521470u, {EAX}};
 inline constexpr Function<int(uint32_t hash, float *out, uint32_t a2, const void *a3, const void *a4, uint32_t a5)>
     Hardpoint_Find{"Hardpoint_Find", 0x00688710u, {EAX, STK, STK, STK, STK, STK}};
-inline constexpr Function<uint8_t **(const void *rel, uint32_t handle)> FUN_00423f00{
-    "FUN_00423f00", 0x00423f00u, {ESI, EAX}};
+inline constexpr Function<uint8_t **(const void *rel, uint32_t handle)> Relation_GetRecordOrDefault{
+    "Relation_GetRecordOrDefault", 0x00423f00u, {ESI, EAX}};
 inline constexpr Function<uint32_t(const void *rel, uint32_t key, uint32_t arg)> FUN_004d54b0{
     "FUN_004d54b0", 0x004d54b0u, {EAX, EDI, STK}};
 inline constexpr Function<int(uint32_t handle, uint32_t type, uint8_t **out, int max)> FUN_00685b90{
@@ -175,7 +175,7 @@ inline constexpr Function<bool(RuntimeWeapon *rw)> Weapon_CanFireNow{"Weapon_Can
 inline constexpr Function<bool(uint32_t weapon, RuntimeWeapon *rw, const uint8_t *wcomp, const Pose *pose)>
     Weapon_FireShot{"Weapon_FireShot", 0x0051f020u, {STK, STK, STK, STK}};
 // Releases a weapon's trigger: cdecl(weapon, a, b) -> AL (a: thrown weapons'
-// release value, stored at their +0x28; b: passed to FUN_00519430). Plaintext
+// release value, stored at their +0x28; b: passed to Weapon_BeginThrowAnim). Plaintext
 // 0x0051e0e0..0x0051e27c; reimplemented (reimpl/weapons/weapon_trigger.hpp).
 inline constexpr Function<bool(uint32_t weapon, float a, uint32_t b)> Weapon_ReleaseTrigger{
     "Weapon_ReleaseTrigger", 0x0051e0e0u, {STK, STK, STK}};
@@ -205,8 +205,8 @@ inline constexpr Function<bool(uint32_t weapon)> Weapon_CanFire{"Weapon_CanFire"
 // lazily by SecuROM: never read such a slot from our code, use the store).
 // Index of a handle in the table at 0x00df8160 (ESI), EAX = -1, stack handle;
 // < 0 = none. The handle is then (*0x00df8154)[(*0x00df8174)[index]].
-inline constexpr Function<int(const void *table, int32_t start, uint32_t handle)> FUN_00648d10{
-    "FUN_00648d10", 0x00648d10u, {ESI, EAX, STK}};
+inline constexpr Function<int(const void *table, int32_t start, uint32_t handle)> PoseStore_HandleToSlot{
+    "PoseStore_HandleToSlot", 0x00648d10u, {ESI, EAX, STK}};
 inline constexpr uintptr_t g_Table_00df8160 = 0x00df8160u;
 inline constexpr uintptr_t g_Store_017bb9a8 = 0x017bb9a8u;  // thrown weapons' template (+4 == -1: infinite)
 inline constexpr uintptr_t g_Rel_InfiniteAmmo = 0x00df8b10u;
@@ -216,8 +216,10 @@ inline constexpr Function<bool(uint32_t weapon)> Weapon_CanReload{"Weapon_CanRel
 // 0x004bc0c0. bForce (static 2026-12-22): no busy check and no inv +0x20
 // write; +0x32 |= 1, event 0xe8b72721, then Weapon_FinishReload at once.
 inline constexpr Function<bool(uint32_t weapon, uint32_t force)> Weapon_Reload{"Weapon_Reload", 0x0051f970u, {STK, STK}};
-// The dry-fire condition (the controller's, before Weapon_DryFire): EAX = weapon -> AL.
-inline constexpr Function<bool(uint32_t weapon)> FUN_0051de40{"FUN_0051de40", 0x0051de40u, {EAX}};
+// The dry-fire condition (the controller's, before Weapon_DryFire): EAX = weapon
+// -> AL: clip and reserve 0, reserve not infinite, owner not InfiniteAmmo,
+// refire <= 0, not reloading.
+inline constexpr Function<bool(uint32_t weapon)> Weapon_IsOutOfAmmo{"Weapon_IsOutOfAmmo", 0x0051de40u, {EAX}};
 // The empty click: EAX = weapon; thunk lazily patched to native 0x004eaa40.
 inline constexpr Function<void(uint32_t weapon)> Weapon_DryFire{"Weapon_DryFire", 0x0051f630u, {EAX}};
 // Queues a 0x18-byte character command {human, id, f0, f1, f2, extra} (ECX)
@@ -236,9 +238,9 @@ inline constexpr Function<void(const uint8_t *record)> FUN_004f1260{"FUN_004f126
 inline constexpr uint32_t kEventDryFireNoise = 0x4997b44au;  // the controller's dry-fire event (radius 50.0, 0x00b984ac)
 inline constexpr uint32_t kAnimEventFireWhileReloading = 0xfa39962eu;
 // Thrown weapons' release continuation: cdecl(owner, rw, b).
-inline constexpr Function<void(uint32_t owner, void *rw, uint32_t b)> FUN_00519430{
-    "FUN_00519430", 0x00519430u, {STK, STK, STK}};
-// FUN_00423e50 (below) is the 12-byte animation message post; FUN_00520ef0 the 16-byte weapon message post.
+inline constexpr Function<void(uint32_t owner, void *rw, uint32_t b)> Weapon_BeginThrowAnim{
+    "Weapon_BeginThrowAnim", 0x00519430u, {STK, STK, STK}};
+// EventQueue12_Post (below) is the 12-byte animation message post; EventQueue16_Post the 16-byte weapon message post.
 
 // Inventory_Unequip: EAX = weapon, cdecl(human) -> AL (relocated mutated
 // native 0x02974000; thunk `jmp [slot]`): event 0xd8db0afe, link flag 1
@@ -329,7 +331,7 @@ inline constexpr Function<void(const void *rel, uint32_t parent, uint32_t child,
 // The object's instance record (EAX = handle) or null; its u16 +0x10 bit 0 is
 // the hidden bit (the holster attach sets it for a gun with no free slot,
 // Inventory_DropWeapon / LuaObject_SetVisible clear it).
-inline constexpr Function<uint8_t *(uint32_t handle)> FUN_00649bf0{"FUN_00649bf0", 0x00649bf0u, {EAX}};
+inline constexpr Function<uint8_t *(uint32_t handle)> Object_GetSceneInstance{"Object_GetSceneInstance", 0x00649bf0u, {EAX}};
 inline constexpr uintptr_t kInstanceFlags = 0x10;  // u16, bit 0 hidden
 
 // RuntimePhysicalLink record (weapon_attachment.md): composed every frame as
@@ -418,13 +420,13 @@ inline constexpr Function<void(uint32_t weapon, uint32_t human, bool attach)> In
     "Inventory_PutInHand", 0x005273c0u, {EAX, STK, STK}};
 // Posts a 16-byte weapon message {handle, id, 0, arg} (ESI) to the weapon
 // event queue (Inventory_AddWeapon: 0x8602e37d, the equip: 0x78b68f3b).
-inline constexpr Function<void(const uint32_t *msg)> FUN_00520ef0{"FUN_00520ef0", 0x00520ef0u, {ESI}};
+inline constexpr Function<void(const uint32_t *msg)> EventQueue16_Post{"EventQueue16_Post", 0x00520ef0u, {ESI}};
 // Posts a 12-byte animation message {human, action, 0} (ESI): plays a human action.
-inline constexpr Function<void(const uint32_t *msg)> FUN_00423e50{"FUN_00423e50", 0x00423e50u, {ESI}};
+inline constexpr Function<void(const uint32_t *msg)> EventQueue12_Post{"EventQueue12_Post", 0x00423e50u, {ESI}};
 // EAX = human -> AL: picks the run (true) or idle equip action
 // (Inventory_DrawPending); thunk lazily patched to native 0x024f2b60.
 inline constexpr Function<bool(uint32_t human)> thunk_FUN_02560ca0{"thunk_FUN_02560ca0", 0x0051dc60u, {EAX}};
-// The human's action-graph relation (FUN_00423f00(rel, human) -> slot; *slot
+// The human's action-graph relation (Relation_GetRecordOrDefault(rel, human) -> slot; *slot
 // == 0: no equip action plays, the draw attaches at once).
 inline constexpr uintptr_t g_Rel_00df8990 = 0x00df8990u;
 // A function-local static's init guard the attaches set (bit 0).

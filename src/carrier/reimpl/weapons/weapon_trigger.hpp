@@ -13,7 +13,7 @@
 // blocks, AI, the VR trigger module. Entry: game::Weapon_CanFire. A weapon
 // with a linked sub-weapon (the record of the store its inline gate 0x004e0ffa
 // loads from the runtime slot 0x024db1dc, +4 != +8) answers for the
-// sub-weapon (FUN_00648d10's handle table, FUN_004d54b0 on the physical
+// sub-weapon (PoseStore_HandleToSlot's handle table, FUN_004d54b0 on the physical
 // links). Guns: clip > 0, refire timer run out, not +0x32 & 0x20; thrown:
 // reserve, an infinite template (store 0x017bb9a8 +4 == -1) or the owner in
 // InfiniteAmmo, and an owner; placed: an owner. Then the owner's inventory:
@@ -42,7 +42,7 @@
 // reloading) sets +0x32 |= 8 instead (a mounted gun clears inv +0x20 first);
 // otherwise inv +0x20 = 0 unless reloading, the owner's animation message
 // 0x169d67c0 when the refire timer has run out, weapon component +0x52 = 0,
-// +0x32 &= ~2. Thrown: +0x28 = a, FUN_00519430(owner, rw, b) when armed,
+// +0x32 &= ~2. Thrown: +0x28 = a, Weapon_BeginThrowAnim(owner, rw, b) when armed,
 // inv +0x20 = 0 unless held. Placed: link flag 4 -> link flag 8. Then
 // (trigger held) event 0x603e7b14, +0x26 &= ~0x10, +0x20 = 0.
 //
@@ -56,8 +56,8 @@
 //     other in-hand gun if its trigger is still held or it's reloading.
 // Every other human: the original's behaviour (one gun in hand).
 //
-// Calls (original): ComponentStore_Find, FUN_00520ef0, FUN_00423e50,
-// Relation_FindRecord, FUN_00519430, the original Weapon_PullTrigger (thrown /
+// Calls (original): ComponentStore_Find, EventQueue16_Post, EventQueue12_Post,
+// Relation_FindRecord, Weapon_BeginThrowAnim, the original Weapon_PullTrigger (thrown /
 // placed). Writes: RuntimeWeapon +0x20, +0x26, +0x28 (thrown), +0x32;
 // RuntimeInventory +0x20; weapon component +0x52; EquipmentLink +8 (placed).
 #pragma once

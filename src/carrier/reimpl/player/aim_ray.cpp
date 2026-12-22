@@ -74,7 +74,7 @@ uint32_t collect_query(uint8_t *player, float *out)
     const uint8_t *owner = PoseStore_GetOwnerObject(hit);
     PhysicsActor *actor = actor_of(hit);
     if (actor == nullptr || PhysicsActor_GetKind(actor) != kActorKindHitBody || owner == nullptr) return hit;
-    void *part = FUN_004336a0(actor, at<uint32_t>(result, raycast_result::kPart));
+    void *part = PhysicsActor_FindPart(actor, at<uint32_t>(result, raycast_result::kPart));
     if (part == nullptr) return hit;
     const uint8_t *rec = FUN_0041d4d0(result + raycast_result::kKey, part);
     human = rec != nullptr ? FUN_00690c90(*reinterpret_cast<const uint32_t *>(rec + 0x20), owner) : 0;
@@ -84,7 +84,7 @@ uint32_t collect_query(uint8_t *player, float *out)
 // The object the character rides in, else the character (the raycast's ignore).
 uint32_t ray_ignore(uint32_t human)
 {
-    const int idx = FUN_00648d10(reinterpret_cast<const void *>(g_Table_00df8160), -1, human);
+    const int idx = PoseStore_HandleToSlot(reinterpret_cast<const void *>(g_Table_00df8160), -1, human);
     uint32_t ride = 0;
     if (idx >= 0) ride = g_Table_00df8154::get()[g_Table_00df8174::get()[idx]];
     return ride != 0 ? ride : human;
@@ -146,7 +146,7 @@ void Player_UpdateAimRay(uint8_t *player, float *out, float dt)
         uint8_t *const lock = at<uint8_t *>(player, player::kAimLock);
         if (lock != nullptr && lock[kLockOn] != 0 && at<uint32_t>(lock, kLockTarget) != 0) {
             alignas(16) float buf[4];
-            copy3(p, FUN_006aa4a0(player, lock, buf));
+            copy3(p, PlayerAimLock_GetPoint(player, lock, buf));
         } else {
             for (int i = 0; i < 3; i++) p[i] = (m[12 + i] + m[8 + i] * near_z) + m[4 + i] * off;
         }
@@ -195,11 +195,11 @@ void Player_UpdateAimRay(uint8_t *player, float *out, float dt)
             }
             if (!ok) {
                 sticky_time = 0.0f;
-            } else if (target != 0 && FUN_006a23c0(player, target, rec)) {
+            } else if (target != 0 && Player_ValidateAimTarget(player, target, rec)) {
                 sticky_time = g_StickyTargetTime::get();
                 keep = target;
             } else {
-                if (sticky != 0 && !FUN_006a23c0(player, sticky, rec)) {
+                if (sticky != 0 && !Player_ValidateAimTarget(player, sticky, rec)) {
                     sticky = 0;
                     sticky_time = 0.0f;
                 }

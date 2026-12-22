@@ -4,7 +4,7 @@ How the on-foot "press Y to …" prompt is chosen, shown and acted on. Static, 2
 
 ## Offer
 
-- `Player_FrameUpdate` asks each PlayerMode (player `+0x04` list) for its offer and passes the highest-priority (id, target) to `Player_SetContextAction` (call `0x006a093e`; ESI player, EAX target, stack id). The on-foot mode's weapon offer: [weapon_inventory.md](weapon_inventory.md#vanilla-pickup).
+- `Player_FrameUpdate` asks each PlayerMode (player `+0x04` list, vtable `+0x08`; on foot the adapter `PlayerModeOnFoot_GetContextOffer` → `PlayerModeOnFoot_GetContextAction`; [player_modes.md](player_modes.md)) for its offer and passes the highest-priority (id, target) to `Player_SetContextAction` (call `0x006a093e`; ESI player, EAX target, stack id). The on-foot mode's weapon offer: [weapon_inventory.md](weapon_inventory.md#vanilla-pickup).
 - `Player_SetContextAction` stores player `+0x88` id / `+0x8c` target. When they change, it withdraws the old prompt (`ContextActionMessage_Remove`) and sends the new one (`ContextActionMessage_Send`: text in EDI, `g_ContextActionMessage`, player `+0x1c`, id).
 
 ## Ids and text

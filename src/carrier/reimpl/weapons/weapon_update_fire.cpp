@@ -108,7 +108,7 @@ void Weapon_UpdateFire(RuntimeWeapon *rw, uint32_t weapon, float dt)
         } else {
             if ((rw->flags26 & 0xc) == 0xc && (rw->flags26 & 0x10) == 0) {
                 const uint8_t *mount = find(g_Store_WeaponMount, weapon);
-                FUN_00628890(weapon, mount, 0, (rw->flags26 >> 4) & 1, rw->player, 0);
+                WeaponLaser_UpdateState(weapon, mount, 0, (rw->flags26 >> 4) & 1, rw->player, 0);
             }
             if (!(0.0f < rw->refire) && !(rw->refire != rw->refire) && (rw->flags32 & 0x30) != 0 &&
                 (rw->flags32 & 1) == 0) {
@@ -117,7 +117,7 @@ void Weapon_UpdateFire(RuntimeWeapon *rw, uint32_t weapon, float dt)
                 slot.msg.zero = 0;
                 slot.msg.a = g_WeaponFloat_MinusOne::get();
                 slot.msg.b = slot.msg.c = slot.msg.d = 0.0f;
-                FUN_00520db0(&slot.msg);
+                EventQueue28_Post(&slot.msg);
             }
             rw->flags32 &= 0xfd;
         }
@@ -201,15 +201,15 @@ void Weapon_UpdateFire(RuntimeWeapon *rw, uint32_t weapon, float dt)
 
     const uint8_t *player_rec = nullptr;
     if (rw->player != 0) {
-        player_rec = *FUN_00423f00(reinterpret_cast<const void *>(0x00df8b90u), rw->player);
+        player_rec = *Relation_GetRecordOrDefault(reinterpret_cast<const void *>(0x00df8b90u), rw->player);
     }
     if ((rw->flags26 & 0xc) == 0xc) {
         const uint8_t *mount = find(g_Store_WeaponMount, weapon);
         // The original passes its [esp+0x18] dword with only the low byte replaced.
         const uint8_t b = player_rec != nullptr && *reinterpret_cast<const uint32_t *>(player_rec + 0x11c) != 0;
         const uint32_t arg = ((uint32_t)(uintptr_t)actor & 0xffffff00u) | b;
-        FUN_00628890(weapon, mount, arg, (rw->flags26 >> 4) & 1, rw->player, 1);
-        FUN_00628750(rw, mount, weapon, dt, &slot);
+        WeaponLaser_UpdateState(weapon, mount, arg, (rw->flags26 >> 4) & 1, rw->player, 1);
+        WeaponLaser_UpdatePose(rw, mount, weapon, dt, &slot);
     }
 
     if (human) {

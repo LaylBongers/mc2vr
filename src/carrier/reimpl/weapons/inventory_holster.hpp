@@ -8,7 +8,7 @@
 //
 // Inventory_AttachToHardpoint: EAX = Equipment | 0, EDI = weapon,
 // cdecl(human, link | 0, bHolsterFree, bReholster), void. Callers:
-// Inventory_GiveWeapon and the loadout FUN_005284d0 (bHolsterFree),
+// Inventory_GiveWeapon and the loadout Inventory_GiveLoadout (bHolsterFree),
 // FUN_00666190 (deferred attach, bReholster), Inventory_Unequip (native
 // 0x02974000; bHolsterFree), and the hand attaches (Inventory_PutInHand native
 // 0x02976000, Inventory_ReattachHeldWeapons chunk 0x004d6c20; neither flag).
@@ -41,7 +41,7 @@
 // Calls (original): ComponentStore_Find, Relation_FindRecord,
 // Inventory_FindHolsterSlotByHardpoint, Inventory_FindFreeHolsterSlot,
 // Object_GetHardpointLocalMatrix, Matrix_MakeWorldToView, FUN_00823400,
-// Relation_Set, FUN_00649bf0, FUN_00528210 (temporary destroy, VM stub),
+// Relation_Set, Object_GetSceneInstance, FUN_00528210 (temporary destroy, VM stub),
 // Weapon_SetOwner.
 // Writes: EquipmentLink +4, +8 (0x10); the RuntimePhysicalLink record;
 // instance +0x10 bit 0; DAT_0198d180 bit 0. VR: the link's slot record

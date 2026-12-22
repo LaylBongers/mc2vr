@@ -35,11 +35,11 @@
 // of dereferencing null.
 //
 // Calls (original): ComponentStore_Find, Vec3_NotEqual, PhysicsActor kind
-// (vt 0xe0), FUN_00628890, FUN_00520db0, Weapon_UpdateScatter,
+// (vt 0xe0), WeaponLaser_UpdateState, EventQueue28_Post, Weapon_UpdateScatter,
 // FUN_004e0c90, Weapon_GetMuzzlePose, Vector_Normalize, Pose_SetIdentity,
 // Vec3_Heading, Quat_RotateYaw, Quat_RotatePitch, Pose_RotateVector,
 // Vec3_RotateYaw, Float_SinTable, PhysicsActor_GetRig, Hardpoint_Find,
-// Vec3_Pitch, FUN_00423f00, FUN_00628750, Pose_Forward, FUN_004d54b0,
+// Vec3_Pitch, Relation_GetRecordOrDefault, WeaponLaser_UpdatePose, Pose_Forward, FUN_004d54b0,
 // Weapon_CanFireNow, FUN_00685b90, Weapon_FireShot, Weapon_ReleaseTrigger,
 // Relation_Contains (InfiniteAmmo).
 // Writes: the RuntimeWeapon record; human-state +0x1c / +0x24.

@@ -49,10 +49,10 @@ The look stick (`0xf/0x10`, `0xe/0xd`) goes through the **VM-virtualized** thunk
 | `PlayerModeOnFoot_GetContextAction`, `FUN_004b30b0` (prompt text) | `+0x15c` | the grapple / hijack candidate (context action 1) | screen scan's target, else the barrel's hit; pickups and vehicles are proximity |
 | `CamHuman_FindLockTarget` | `+0x11c`, `+0x124` | camera lock target; pitch to the aim point keeps the lock | lock from the view's scan; the first-person view skips the camera's own turns |
 | `VehicleSeat_UpdateWeapon` | `+0x124` | the seat gun's aim point | riding: camera ray (the VR ray needs on foot) |
-| PDA mode `FUN_006a8dd0` / `FUN_006a9120` | `+0x11c`, `+0x124` | satellite target name; support-strike position to Lua | the designator isn't a VR slot gun: camera ray |
+| PDA mode `PlayerModePda_Update` / `FUN_006a9120` | `+0x11c`, `+0x124` | satellite target name; support-strike position to Lua | the designator isn't a VR slot gun: camera ray |
 | Binoculars `FUN_006aa090` | `+0x11c` | HUD focus name / faction | view's scan |
 | `LuaPlayer_GetTargetUnderReticle` | `+0x124`, `+0x11c` | aim point and target to mission scripts | aim point follows the barrel |
-| `FUN_006a8780` (a debug mode) | `+0x124` | teleport to the aim point | — |
+| `PlayerModeDebug_Update` (a debug mode) | `+0x124` | teleport to the aim point | — |
 
 No reader of `+0x120` outside the function was found; the HUD reticle reads none of these ([../hud.md](../hud.md)).
 

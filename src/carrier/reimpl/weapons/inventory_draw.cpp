@@ -101,17 +101,17 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source, int ha
         // VR: the player drawing a gun from an (invisible) slot shows it. The
         // original never draws a hidden gun (its draws follow the stock
         // visibility, which shows holstered guns), so it has no show here.
-        if (source == Source::kPlayer) show(FUN_00649bf0(weapon));
+        if (source == Source::kPlayer) show(Object_GetSceneInstance(weapon));
     } else {
         touch_static_guard();
-        hide(FUN_00649bf0(weapon));
+        hide(Object_GetSceneInstance(weapon));
     }
     if (void *actor = Physics_GetActor(weapon)) PhysicsActor_RemoveFromWorld(actor);
     u32(link, equipment_link::kHardpoint) = parent;
     set_physical_link(human, weapon, parent, local);
     Weapon_SetOwner(weapon, human);
     const uint32_t msg[4] = {weapon, kEventWeaponEquipped, 0, human};
-    FUN_00520ef0(msg);
+    EventQueue16_Post(msg);
     return true;
 }
 
@@ -188,7 +188,7 @@ bool Inventory_DrawPending(uint32_t human)
     }
     inv[inv_::kFlags] |= 4;
     bool attach = true;
-    if (*FUN_00423f00(reinterpret_cast<const void *>(g_Rel_00df8990), human) != nullptr) {
+    if (*Relation_GetRecordOrDefault(reinterpret_cast<const void *>(g_Rel_00df8990), human) != nullptr) {
         // The weapon's holster slot (by its link's +4) plays its equip action;
         // the hand attach follows from the animation (Inventory_ReattachHeldWeapons).
         const uint8_t *link = equipment_link(weapon, human);
@@ -199,7 +199,7 @@ bool Inventory_DrawPending(uint32_t human)
             const uint32_t action =
                 u32(slot, thunk_FUN_02560ca0(human) ? holster_slot::kEquipRun : holster_slot::kEquipIdle);
             const uint32_t msg[3] = {human, action, 0};
-            FUN_00423e50(msg);
+            EventQueue12_Post(msg);
             u32(inv, inv_::kNetAnimId) = action;
             attach = false;
             u32(inv, inv_::kPrevPrimary) = weapon;

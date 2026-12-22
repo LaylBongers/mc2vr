@@ -12,10 +12,12 @@
 // prompt, the logs and the grab indicators (vr/grab_rings) all read.
 //
 // Layering: the core (interaction.cpp) is engine-agnostic VR logic: it knows
-// no game types or calls. Its game side (interaction_game.{hpp,cpp}) builds
-// each frame's input from tracking and the tracked character, calls step,
-// and hands the prompt to the game's context-action prompt; the provider
-// list is there.
+// no game types or calls. Its game side (interaction_game.{hpp,cpp}) runs the
+// step as a player-level stage of the game's player update: it builds each
+// frame's input from tracking, the tracked character and the engine's say
+// over the player (the situation, the per-action enables), calls step, and
+// hands the prompt to the game's context-action prompt; the provider list is
+// there.
 #pragma once
 
 #include <cstddef>
@@ -41,11 +43,23 @@ inline constexpr float kIndicatorFadeRange = 3.0f;  // fading in from here to kI
 
 class Provider;
 
+// The actions the game can disable (Frame::enabled bits). The game side maps
+// each to the engine's own input gate.
+inline constexpr uint8_t kActionGrab = 1u << 0;  // grab presses activate (a release always reaches the holder)
+inline constexpr uint8_t kActionFire = 1u << 1;  // fire reaches the held object (disabled: reads as released)
+
 // One frame's input (the game side builds it).
 struct Frame {
     uint64_t number = 0;       // the game's frame count (logs)
-    bool active = false;       // the hands follow the controllers (the tracked character, on foot)
+    bool active = false;       // the hands follow the controllers (the tracked character)
     uint32_t character = 0;    // the tracked character (the VR player's human), 0 when inactive
+    // The game's say over the hands, opaque here: the player's situation (the
+    // game side's ids; each provider serves some, Provider::serves) and the
+    // actions it enables this frame (kAction*; a disabled action is gated
+    // like a suspension, for both hands).
+    uint32_t situation = 0;
+    uint8_t enabled = 0;
+    const char *gating = nullptr;  // why actions are disabled (logs), nullptr = none
     bool stage = false;        // head and grip poses below are this or the previous update's
     tracking::Pose head;       // STAGE: the HMD the body was last posed from
     struct Hand {
@@ -79,12 +93,13 @@ struct Prompt {
     bool operator==(const Prompt &o) const { return provider == o.provider && kind == o.kind && target == o.target; }
 };
 
-// Why a hand is suspended: what it can't do then is the same for every reason
-// (no grabs, no candidate, no prompt, fire reads as released; a release still
-// goes to the holder); the reason lets readers tell them apart.
+// Why a provider suspends a hand (VR-only policy the engine's input gate has
+// no form for; the engine's own gate is Frame::enabled): what it can't do
+// then is the same for every reason (no grabs, no candidate, no prompt, fire
+// reads as released; a release still goes to the holder); the reason lets
+// readers tell them apart.
 enum class Suspension : uint8_t {
     kNone,
-    kScene,      // a scene / cinematic: the hands were emptied for it
     kStockItem,  // the hand holds an item the game's own controls drive (the airstrike designator)
     kOther,
 };
@@ -152,9 +167,11 @@ enum class Text : uint8_t {
     kHand,    // extra context on a hand for the grip edge log (id = the hand), e.g. its slot zone
 };
 
-// A provider: one family of interactable things. Update thread. Each step:
+// A provider: one family of interactable things, serving some situations
+// (serves). Update thread. Each step:
 //   - update(frame, out), every frame (also inactive ones, frame.active
-//     false: the core takes nothing from it then): the provider's one state
+//     false: the hands don't follow the controllers, or the provider doesn't
+//     serve the situation; the core takes nothing from it then): the provider's one state
 //     pass. The core runs it again after a hand changed something (activate,
 //     release, or a hold_update returning true), so the other hand sees the
 //     new state in the same frame; nothing else asks the provider for state.
@@ -168,6 +185,8 @@ public:
     explicit Provider(const char *name) : name_(name) {}
     const char *name() const { return name_; }
 
+    // Whether the provider's things are in play in the situation (Frame::situation).
+    virtual bool serves(uint32_t situation) const = 0;
     virtual void update(const Frame &, Publisher &) = 0;
     // The empty hand's grab activated item (its candidate): take it.
     virtual void activate(const Frame &, int hand, const Interactable &item) = 0;
@@ -192,14 +211,16 @@ inline constexpr int kMaxItems = 48;
 // The per-frame interaction result (update thread; valid after step).
 struct Result {
     uint64_t frame = 0;
-    bool active = false;
+    bool active = false;        // the hands follow the controllers and a provider serves the situation
     uint32_t character = 0;
+    uint32_t situation = 0;     // the frame's (Frame::situation, enabled)
+    uint8_t enabled = 0;
     struct Hand {
         bool grab = false;      // the grab action held (hysteresis)
         bool fire = false;      // the fire action as the hold sees it (masked, see HandInput)
         Suspend suspended;      // the hand's suspension
         Hold held;
-        Prompt release;         // the held object's release preview (none while suspended)
+        Prompt release;         // the held object's release preview (none while suspended or grab is disabled)
         int candidate = -1;     // items[] index: what a grab would activate (empty hand), -1 = none
         Prompt prompt;          // the hand's prompt (candidate's, or the held object's release)
     } hand[kHands];
@@ -217,7 +238,9 @@ struct Result {
 };
 
 // The core's frame: providers, then the hands (see Provider). providers[0, n)
-// in priority order of their holds, suspensions and logs.
+// in priority order of their holds, suspensions and logs. A provider takes
+// part only while in.active and it serves in.situation; when it stops, a fire
+// it had down gets its release edge.
 void step(const Frame &in, Provider *const *providers, int n);
 const Result &result();
 

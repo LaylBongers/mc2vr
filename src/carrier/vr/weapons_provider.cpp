@@ -14,6 +14,7 @@
 #include "log.hpp"
 #include "vr/body_zones.hpp"
 #include "vr/interaction.hpp"
+#include "vr/interaction_game.hpp"
 #include "vr/support_grip.hpp"
 #include "vr/vec_math.hpp"
 #include "vr/weapons.hpp"
@@ -289,21 +290,26 @@ class Provider final : public interaction::Provider {
 public:
     Provider() : interaction::Provider("weapons") {}
 
+    // On foot only for now: in a seat the on-foot inventory isn't the
+    // player's controls (later: emplaced guns, firing from a seat).
+    bool serves(uint32_t situation) const override { return situation == interaction::kSituationOnFoot; }
+
     // The one state pass: the hands' views, suspensions, the support grip's
     // end conditions, holds with their release previews, interactables.
     void update(const interaction::Frame &f, interaction::Publisher &out) override
     {
         if (!f.active) {
-            end_support("hands not tracked");
+            end_support("hands inactive");
             return;
         }
         const uint32_t human = f.character;
         for (int h = 0; h < kHands; h++) g_view[h] = read_view(f, h);
         hand_guns(human, g_hands);
 
-        // Suspensions: a scene started with the hands emptied (on_cinematic_mode)
-        // suspends both; the designator (a temporary weapon in hand, the stock
-        // controller's) suspends the hand holding it.
+        // Suspensions (VR-only policy; the engine's own input gate, cinematic
+        // mode included, is the frame's enables): no inventory suspends both;
+        // the designator (a temporary weapon in hand, the stock controller's)
+        // suspends the hand holding it.
         const char *suspended[kHands] = {};
         auto suspend = [&](uint8_t hands, interaction::Suspension why, const char *text) {
             out.suspend(hands, why, text);
@@ -312,9 +318,7 @@ public:
             }
         };
         const uint8_t *inv = find(g_Store_RuntimeInventory, human);
-        if (in_cinematic_mode(Player_GetByIndex(0))) {
-            suspend(interaction::kBothHands, interaction::Suspension::kScene, "cinematic mode");
-        } else if (inv == nullptr) {
+        if (inv == nullptr) {
             suspend(interaction::kBothHands, interaction::Suspension::kOther, "no inventory");
         } else if (const uint8_t *link = temporary_in_hand(human, inv)) {
             suspend((uint8_t)(1u << link_hand(link)), interaction::Suspension::kStockItem, "temporary weapon in hand");

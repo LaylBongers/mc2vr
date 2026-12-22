@@ -11,7 +11,7 @@ How a held or holstered weapon gets its world pose, and how weapon physics turns
 ## Attachment system
 
 - **Link:** relation `RuntimePhysicalLink` (`0x00df8110`), record 0x28 bytes: `+0` parent hardpoint hash (on the parent), `+4` child handle, `+8` local pose `{pos3, serial, quat4}`. Written with `Relation_Set(relation, parent, child, key = child, &record)` (stdcall, `ret 0x14`; insert-or-update), by the equip and holster attaches and by `Weapon_Fire`'s muzzle-flash FX. The attaches also write the EquipmentLink's `+4` (the parent hash).
-- **Hidden bit:** u16 `+0x10` bit 0 of the object's instance record (`FUN_00649bf0`, EAX = handle). Set by a parent-0 attach (no free holster) and by an equip with no hand hardpoint; cleared by `Inventory_DropWeapon`, `LuaObject_SetVisible` and others. Neither the equip nor a later holster attach clears it, so a hidden gun stays hidden until something does.
+- **Hidden bit:** u16 `+0x10` bit 0 of the object's instance record (`Object_GetSceneInstance`, EAX = handle). Set by a parent-0 attach (no free holster) and by an equip with no hand hardpoint; cleared by `Inventory_DropWeapon`, `LuaObject_SetVisible` and others. Neither the equip nor a later holster attach clears it, so a hidden gun stays hidden until something does.
 - **Equip:** `Inventory_AttachToHardpoint` sets parent = `Equipment+0x10` EquipRemoteHardpoint (human side), and local = inverse of the weapon-local `Equipment+0xc` EquipLocalHardpoint (the weapon's grip). **The weapon's grip lands on the human's hand hardpoint.**
 - **Per frame:**
   - Listeners on `SceneObject` (`SceneObject_SetPose`) and on the link relation queue the root ancestor (`AttachSys_QueueRoot`).

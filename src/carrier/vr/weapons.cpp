@@ -109,7 +109,7 @@ uint8_t *equipment_link(uint32_t weapon, uint32_t human)
 
 bool hidden(uint32_t weapon)
 {
-    const uint8_t *rec = FUN_00649bf0(weapon);
+    const uint8_t *rec = Object_GetSceneInstance(weapon);
     return rec != nullptr && (*reinterpret_cast<const uint16_t *>(rec + kInstanceFlags) & 1) != 0;
 }
 
@@ -607,7 +607,7 @@ void trigger_held(uint32_t human, uint8_t *inv, int hand, uint32_t gun, bool pre
         if ((rw->flags26 & 3) == 0) {
             if (rw->flags32 & 1) {
                 const uint32_t msg[3] = {human, kAnimEventFireWhileReloading, 0};
-                FUN_00423e50(msg);
+                EventQueue12_Post(msg);
             }
             stance_raise(human);
             if (pressed) return;  // the stock second-held-frame rule
@@ -622,7 +622,7 @@ void trigger_held(uint32_t human, uint8_t *inv, int hand, uint32_t gun, bool pre
         w.reloads[hand]++;
         MC2VR_LOG("weapons: %s reload %08X (instant): clip %u reserve %u -> clip %u reserve %u%s | frame %llu",
                   kHandName[hand], gun, clip, reserve, rw->clip, rw->reserve, ok ? "" : " (refused)", frame());
-    } else if (FUN_0051de40(gun)) {
+    } else if (Weapon_IsOutOfAmmo(gun)) {
         if (pressed || t.could_fire) {
             t.could_fire = false;
             Weapon_DryFire(gun);

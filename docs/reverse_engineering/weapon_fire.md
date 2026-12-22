@@ -58,7 +58,7 @@ From the trigger to the projectile. Static, 2026-12-22, except where marked live
   - The controller raises it (extra 2) on RT at `0x0069d92a` / `0x0069da0c`, and lowers it (0) at `0x0069c99a`, `0x0069cbc8` and `0x0069d43f`.
   - Aim-mode raises (`0x0069e057`, `0x0069e29e`) are gated by player `+0x464` (`LuaPlayer_SetAimMode`). They apply only on entering LT aim, so it's not a sticky raise.
 - **Aim-ready** (`+0x3c & 0x20`): set only by `HumanAnim_UpdateAimBlend` when its blend node (`+0x11a8`) reaches full weight; `FUN_00740770` clears it.
-- **No writer in plaintext** for `+0x28`/`+0x2c` or for `+0x3e` bit 0. They're probably VM event handlers (`0xe861bc73` for aim mode). `FUN_006a9cf0` (a PlayerMode) reads the override and toggles `0x4000`.
+- **No writer in plaintext** for `+0x28`/`+0x2c` or for `+0x3e` bit 0. They're probably VM event handlers (`0xe861bc73` for aim mode). `PlayerModeBinoculars_UpdateControls` (a PlayerMode) reads the override and toggles `0x4000`.
 - **Against our pose writer:** the aim graph feeds the stock animation (`AnimPoseController`, priority 5). Our priority-20 controller overwrites every bone it writes, so there is no fight, except on bones we don't write (helper bones 99–115, fingers).
 
 ## Reload, aim mode, scatter
@@ -73,11 +73,11 @@ From the trigger to the projectile. Static, 2026-12-22, except where marked live
 Exact logic at `0x0069d845–0x0069daa8` (pre-comment there), for the gun in hand (EDI = inv `+0`, ESI = its RuntimeWeapon) and the per-player controller state (`[esp+0x54]`: `+0x25` "could fire while held", `+0x10`/`+0x14` a timestamp from `0x00dcaad4` per held gun frame):
 - **RT held** (thunk `0x004be0a0`, id 0x14), unless `FUN_004be0e0(player)` and store `0x017bd348`(weapon) `+0x20` == 1, or the frame's gate `[esp+0x17]` is clear:
   - `Weapon_CanFire(weapon)` → `+0x25` = 1; for a gun: reloading (`+0x32 & 1`) → anim event `0xfa39962e`; stance raise (`CharCmdQueue_Post` id 3, extra 2); on the press frame (`Input_WasPressed`) it stops there. Then `Weapon_PullTrigger(weapon, 0)` (thrown / placed: at once).
-  - Can't fire → `Weapon_CanReload` → `Weapon_Reload(weapon, 0)`; else if `FUN_0051de40(weapon)`: on the press or with `+0x25` set → `+0x25` = 0, `Weapon_DryFire(EAX = weapon)`; then the stance raise and the event `0x4997b44a` (`FUN_004b7ba0` → `FUN_004f1260`) every such frame.
+  - Can't fire → `Weapon_CanReload` → `Weapon_Reload(weapon, 0)`; else if `Weapon_IsOutOfAmmo(weapon)` (clip and reserve 0, not infinite, not reloading): on the press or with `+0x25` set → `+0x25` = 0, `Weapon_DryFire(EAX = weapon)`; then the stance raise and the event `0x4997b44a` (`FUN_004b7ba0` → `FUN_004f1260`) every such frame.
 - **RT released** (`Input_WasReleased`): `FUN_0069b930` (the aim) → `Weapon_ReleaseTrigger(weapon, <float from it>, 0)`.
 - **X** (id 7, `0x0069d5b2`): `Weapon_CanReload` → `Weapon_Reload(weapon, 0)`. **LB** (0x12, `0x0069dc24`): the same shape for the secondary (`[esp+0xe4]`, inv `+4`).
 - Inventory fields read on the way: inv `+0` only; the busy / switching / locked checks are inside `Weapon_CanFire`, `Weapon_PullTrigger`, `Weapon_Reload` and `Weapon_ReleaseTrigger` (below).
-- **Conventions** (from the block, 2026-12-22): `Weapon_CanFire` cdecl(w) → AL; `Weapon_CanReload` EAX = w → AL; `Weapon_Reload` thunk `0x0051f970` cdecl(w, bForce); `FUN_0051de40` EAX = w → AL; `Weapon_DryFire` EAX = w; the stance raise is `CharCmdQueue_Post(ECX = &{human, 3, three floats from 0x011756f0, 2})` (0x18 bytes); the dry-fire event is `Event_BuildRecord30` (`0x004b7ba0`: ECX = human, EAX = 0x30-byte buffer, stack (id, human, human, weapon, 0, 0, 0), XMM0 = 50.0; `ret 0x1c`) → `FUN_004f1260(record)` (`ret 4`). The anim event on a press while reloading goes to `FUN_00423e50({human, 0xfa39962e, 0})`.
+- **Conventions** (from the block, 2026-12-22): `Weapon_CanFire` cdecl(w) → AL; `Weapon_CanReload` EAX = w → AL; `Weapon_Reload` thunk `0x0051f970` cdecl(w, bForce); `Weapon_IsOutOfAmmo` EAX = w → AL; `Weapon_DryFire` EAX = w; the stance raise is `CharCmdQueue_Post(ECX = &{human, 3, three floats from 0x011756f0, 2})` (0x18 bytes); the dry-fire event is `Event_BuildRecord30` (`0x004b7ba0`: ECX = human, EAX = 0x30-byte buffer, stack (id, human, human, weapon, 0, 0, 0), XMM0 = 50.0; `ret 0x1c`) → `FUN_004f1260(record)` (`ret 4`). The anim event on a press while reloading goes to `EventQueue12_Post({human, 0xfa39962e, 0})`.
 
 ## One busy weapon per inventory
 
@@ -93,7 +93,7 @@ inv `+0x20` (static 2026-12-22, plates `Weapon_PullTrigger`, `Weapon_ReleaseTrig
 
 ## OPEN
 
-- `FUN_0051de40` (the dry-fire condition: empty clip?) and `FUN_004be0e0` / store `0x017bd348` `+0x20` (the RT skip).
+- `FUN_004be0e0` / store `0x017bd348` `+0x20` (the RT skip).
 - Whether stance 2 has effects beyond weapons (movement speed, camera).
 - The `FireFromReticle` consumer (guess: weapon component `+0x50` bit 7 → projectile spawn flag bit 0).
 - The writers of aim mode (`+0x3e`) and of the override (`+0x28`/`+0x2c`): VM handlers, to be checked live.

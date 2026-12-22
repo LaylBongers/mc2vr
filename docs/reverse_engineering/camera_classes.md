@@ -44,13 +44,9 @@ The video cutscenes (Bink) use no game camera. Fixed-camera in-engine cutscenes 
 
 ## Player modes
 
-- The player object keeps a mode stack: `+0x1c0`, up to 8 entries, count `+0x1bc`, active-bitmask byte `+0x1e0`.
-- Each mode is a small object. `+0xc` is its active camera. Vtable slot 4 creates its cameras, slot 3 is a transition.
-- Mode classes found statically: null, PDA, binoculars, script, on-foot (`0x00bce750`), vehicle (`0x00bce7a8`/`0x00bce800`).
-- **Live (2026-11-11): this stack is an overlay stack, not the gameplay camera's owner.**
-  - In gameplay the primary player's stack is **empty**. It stayed empty on foot, in every vehicle and in binoculars. The `null` mode only showed at load, and on the unused co-op slot.
-  - Opening the PDA pushes `PlayerModePdaMenu_vtbl` (`0x00bce5f0`), then `pda` for the map/satellite view.
-  - The on-foot and vehicle modes never appeared here, so who owns the `human`/vehicle cameras is OPEN.
+- The player's modes, their list, the pending-change queue and how they gate input: [player_modes.md](player_modes.md). Each mode is a small object; `+0xc` is its active camera, vtable `+0x10` (OnEnter) creates its cameras.
+- Mode classes: null, PDA, PDA menu, binoculars, script, on-foot (`0x00bce750`), vehicle enter (`0x00bce7a8`), vehicle (`0x00bce800`), debug (`0x00bce598`).
+- **Live (2026-11-11), reread 2026-12-22:** the census read player `+0x1c0`, which is the **pending-change queue**, not a stack (drained by `Player_ApplyModeChanges` at the end of every `Player_FrameUpdate`). So it showed only changes queued outside the player update (the PDA opening, the load's `null` mode), and "empty on foot and in vehicles" is expected. The on-foot and vehicle modes live in the player `+0x04` list and own the `human` / vehicle cameras.
 - The game updates every player slot each frame, including the unused co-op slot, which has no character (`+0x20` = 0).
 - Mode code reads the controller input (`ControllerInput`, `RightAnalogX/Y` in `FUN_006ab250`) and posts UI events (`BinocularsEnter/Update/Exit`, `nZoomLevel`).
 - `PlayerModeOnFoot_CreateCameras` builds a `CamHuman` with pivot offset **(0, 1.75, 0)** and a `CamRagdoll`.
@@ -84,5 +80,5 @@ The video cutscenes (Bink) use no game camera. Fixed-camera in-engine cutscenes 
   - the zoom/aim offsets (the `CameraZoomOffset`/`CameraYawOffset`/`CameraPitchOffset` schema at `FUN_0065a3c0`, the `CameraOffset*` / `CameraBlendTime` schema at `FUN_0065e570`/`FUN_0065e7d0`);
   - how blending between cameras works on a mode switch.
 - Whether aim and character heading read the camera's output pose or CamHuman's yaw/pitch fields directly.
-- Who owns and switches the gameplay cameras (`human` ↔ vehicle), given that the player's mode stack doesn't.
+- Who owns and switches the gameplay cameras: closed 2026-12-22, the on-foot / vehicle modes in the player `+0x04` list ([player_modes.md](player_modes.md)).
 - Whether the gamepad stick lands in `+0x610`/`+0x614` (the run used mouse and keyboard).

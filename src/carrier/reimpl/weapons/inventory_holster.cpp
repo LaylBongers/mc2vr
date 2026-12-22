@@ -27,7 +27,7 @@ void stow_vr_slot_gun(uint32_t human, uint32_t weapon)
     set_physical_link(human, weapon, weapons::stow_parent(), local);
     if (void *actor = Physics_GetActor(weapon)) PhysicsActor_RemoveFromWorld(actor);
     touch_static_guard();
-    hide(FUN_00649bf0(weapon));
+    hide(Object_GetSceneInstance(weapon));
 }
 
 } // namespace
@@ -70,7 +70,7 @@ void Inventory_AttachToHardpoint(const uint8_t *equipment, uint32_t weapon, uint
     }
     set_physical_link(human, weapon, parent, local);
     touch_static_guard();
-    uint8_t *instance = FUN_00649bf0(weapon);
+    uint8_t *instance = Object_GetSceneInstance(weapon);
     if (instance == nullptr) link[equipment_link::kFlags] |= equipment_link::kAttachPending;
     if (parent == 0) hide(instance);
 }
@@ -103,7 +103,7 @@ bool Inventory_AttachToHolster(uint32_t weapon, uint32_t human, uint8_t *link)
     } else {
         pose_identity(local);
         touch_static_guard();
-        hide(FUN_00649bf0(weapon));
+        hide(Object_GetSceneInstance(weapon));
     }
     attached = parent;
     set_physical_link(human, weapon, parent, local);

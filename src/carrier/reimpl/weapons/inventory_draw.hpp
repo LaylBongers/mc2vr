@@ -65,10 +65,10 @@
 //
 // Calls (original): ComponentStore_Find, Weapon_ReleaseTrigger,
 // Relation_FindRecord, Inventory_AttachToHolster, Object_GetHardpointLocal
-// Matrix, Matrix_MakeWorldToView, FUN_00823400, FUN_00649bf0, Physics_GetActor
-// (+ vt 0x20), Relation_Set, Weapon_SetOwner, FUN_00520ef0,
+// Matrix, Matrix_MakeWorldToView, FUN_00823400, Object_GetSceneInstance, Physics_GetActor
+// (+ vt 0x20), Relation_Set, Weapon_SetOwner, EventQueue16_Post,
 // Inventory_PickNextPrimary, Inventory_PutInHand, Inventory_OnHolsterDone,
-// Inventory_DrawWeapon, FUN_00423f00, thunk_FUN_02560ca0, FUN_00423e50.
+// Inventory_DrawWeapon, Relation_GetRecordOrDefault, thunk_FUN_02560ca0, EventQueue12_Post.
 // Writes: RuntimeInventory +0, +4, +0xc, +0x10, +0x14, +0x24, +0x2c;
 // RuntimeWeapon +0x32 (busy); EquipmentLink +4, +8; the RuntimePhysicalLink
 // record; instance +0x10 bit 0; DAT_0198d180.

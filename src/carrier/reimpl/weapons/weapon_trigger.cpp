@@ -36,7 +36,7 @@ bool Weapon_CanFire(uint32_t weapon)
     const auto *sub_store = reinterpret_cast<const void *>(g_Store_WeaponSubLink);
     if (const uint8_t *sub = ComponentStore_FindData(sub_store, weapon)) {
         if (u32(sub, 4) != u32(sub, 8)) {
-            const int index = FUN_00648d10(reinterpret_cast<const void *>(g_Table_00df8160), -1, weapon);
+            const int index = PoseStore_HandleToSlot(reinterpret_cast<const void *>(g_Table_00df8160), -1, weapon);
             uint32_t handle = 0;
             if (index >= 0) {
                 const uint32_t row = (*reinterpret_cast<const uint32_t *const *>(0x00df8174u))[index];
@@ -101,7 +101,7 @@ bool Weapon_PullTrigger(uint32_t weapon, uint32_t alt)
         if ((flags & 4) || (flags & 8)) return false;
         if (flags & 0x10) {
             const uint32_t msg[4] = {weapon, kEventTriggerRefused, 0, owner};
-            FUN_00520ef0(msg);
+            EventQueue16_Post(msg);
             return false;
         }
     }
@@ -113,7 +113,7 @@ bool Weapon_PullTrigger(uint32_t weapon, uint32_t alt)
     rw->flags26 |= 0x10;
     if (inv != nullptr && set_busy) u32(inv, inv_::kBusyWeapon) = weapon;
     const uint32_t msg[4] = {weapon, kEventTriggerPulled, 0, owner};
-    FUN_00520ef0(msg);
+    EventQueue16_Post(msg);
     return true;
 }
 
@@ -154,7 +154,7 @@ bool Weapon_ReleaseTrigger(uint32_t weapon, float a, uint32_t b)
         if ((rw->flags32 & 1) == 0) clear_busy();
         if (rw->owner != 0 && !(0.0f < rw->refire)) {
             const uint32_t msg[3] = {rw->owner, kAnimEventReleasedAfterRefire, 0};
-            FUN_00423e50(msg);
+            EventQueue12_Post(msg);
         }
         if (uint8_t *wc = find(g_Store_WeaponComponent, weapon)) wc[0x52] = 0;
         rw->flags32 &= 0xfd;
@@ -163,7 +163,7 @@ bool Weapon_ReleaseTrigger(uint32_t weapon, float a, uint32_t b)
     case 1: {
         if (rw->owner == 0) return false;
         *reinterpret_cast<float *>(raw + 0x28) = a;
-        if (raw[0x2c] & 2) FUN_00519430(rw->owner, rw, b);
+        if (raw[0x2c] & 2) Weapon_BeginThrowAnim(rw->owner, rw, b);
         if ((raw[0x2c] & 1) == 0) clear_busy();
         break;
     }
@@ -178,7 +178,7 @@ bool Weapon_ReleaseTrigger(uint32_t weapon, float a, uint32_t b)
     }
     if (rw->flags26 & 0x10) {
         const uint32_t msg[4] = {weapon, kEventTriggerReleased, 0, rw->owner};
-        FUN_00520ef0(msg);
+        EventQueue16_Post(msg);
     }
     rw->flags26 &= 0xef;
     rw->x20 = 0;

@@ -5,7 +5,8 @@ One system for everything the tracked hands grab, hold, use and let go of: weapo
 ## Files
 
 - `vr/interaction.{hpp,cpp}`: the core. Engine-agnostic: no game types or calls.
-- `vr/interaction_game.{hpp,cpp}`: the game side. It builds the frame's input, holds the provider list, and hands the prompt to the game (`on_before_player_update`, `on_context_action`).
+- `vr/interaction_game.{hpp,cpp}`: the game side. It runs the step as a stage of the player update ([The player-level stage](#the-player-level-stage)), builds the frame's input with the engine's situation and gating, holds the provider list, and hands the prompt to the game (`on_player_controls`, `on_after_player_update`, `on_context_action`).
+- `hooks/interaction.cpp`: the stage's two MidHooks.
 - `vr/body_zones.{hpp,cpp}`: where a hand is relative to the head ([Body zones](#body-zones)). Shared by the providers that live on the body.
 - `vr/weapons_provider.cpp`: the weapons provider. Its engine calls are in `vr/weapons.cpp`, through the internal `vr/weapons_engine.hpp` ([weapons.md](weapons.md)).
 - `vr/grab_rings.{hpp,cpp}`: the indicator rings ([Indicators](#indicators-built-2026-12-22-live-check-pending)).
@@ -23,20 +24,22 @@ One system for everything the tracked hands grab, hold, use and let go of: weapo
   - the tracked character (player 0's human while `full_body::tracked_character()` is it);
   - its palm hardpoints in the world (`game::human_hardpoint`);
   - the STAGE head and grip poses the body was posed from (`full_body::stage_frame`);
-  - the action values, and fire held as a boolean: the pad layer's threshold, byte > 0x80, lives here.
+  - the action values, and fire held as a boolean: the pad layer's threshold, byte > 0x80, lives here;
+  - the engine's say over the hands: the situation and the per-action enables ([Situation and gating](#situation-and-gating)). The core sees them as an opaque situation id and enable bits.
 
   It also hands the prompt to the game. Providers live wherever their engine knowledge is.
 
 ## Provider contract (`interaction::Provider`)
 
-Six virtuals plus a name (a constructor argument, used by the overflow logs). Update thread, inside `step`:
+Seven virtuals plus a name (a constructor argument, used by the overflow logs). Update thread, inside `step`:
 
 | Call | When | Does |
 |---|---|---|
-| `update(frame, Publisher&)` | Every frame. Again after a hand changed something. | The provider's one state pass. It publishes `add(Interactable)`, `hold(hand, kind, id, prompt_kind, prompt_target)` (prompt_kind 0 = the release would show no prompt) and `suspend(hand mask, Suspension, text)`. On inactive frames (`frame.active` false) the pass still runs, for the provider's own upkeep, and the core takes nothing from it. |
+| `serves(situation)` | Every step. | Whether the provider takes part in the frame's situation. Weapons: on foot only. A provider takes part only while the hands follow the controllers and it serves the situation; otherwise it sees `frame.active` false. |
+| `update(frame, Publisher&)` | Every frame. Again after a hand changed something. | The provider's one state pass. It publishes `add(Interactable)`, `hold(hand, kind, id, prompt_kind, prompt_target)` (prompt_kind 0 = the release would show no prompt) and `suspend(hand mask, Suspension, text)`. When it doesn't take part (`frame.active` false) the pass still runs, for the provider's own upkeep, and the core takes nothing from it. |
 | `activate(frame, hand, item)` | Grab press of an empty, unsuspended hand. | Take the hand's candidate. |
 | `release(frame, hand, hold)` | Grab release of a holding hand, suspended or not. | Let go. This ends everything the hold was doing, a held trigger included. |
-| `hold_update(frame, hand, hold, HandInput)` | Every active frame, per holding hand. Once on deactivation, for a fire that was down. | The hand's input for what it holds: guns fire; later a grenade is thrown through the game's own throw (decided 2026-12-22: no velocity throw). Returns true if it changed what a hand holds. |
+| `hold_update(frame, hand, hold, HandInput)` | Every active frame, per holding hand. Once when its provider stops taking part, for a fire that was down. | The hand's input for what it holds: guns fire; later a grenade is thrown through the game's own throw (decided 2026-12-22: no velocity throw). Returns true if it changed what a hand holds. |
 | `end_frame(frame)` | After the hands, every frame. | Once-per-frame upkeep (stats, logs). |
 | `describe(Text, kind, id, buf, n)` | On demand. | Text: `kKind` (kind name for logs), `kPrompt` (a prompt's display text; id = target), `kHand` (a note on hand id for the grip log, e.g. its zone). Returns a static string or `buf`; nullptr = none. |
 
@@ -78,7 +81,7 @@ Six virtuals plus a name (a constructor argument, used by the overflow logs). Up
 
 ## Per-hand suspension
 
-A provider can suspend hands by mask, with a reason (`Suspension`) and a log text. The first provider's reason for a hand wins. While a hand is suspended:
+VR-only policy, where the engine's input gate ([Situation and gating](#situation-and-gating)) has no equivalent. A provider can suspend hands by mask, with a reason (`Suspension`) and a log text. The first provider's reason for a hand wins. While a hand is suspended:
 - its presses are ignored and logged;
 - it has no candidate and no prompt (its release preview is dropped);
 - its palm doesn't count for the indicator range;
@@ -86,9 +89,10 @@ A provider can suspend hands by mask, with a reason (`Suspension`) and a log tex
 - a release still goes to the holder.
 
 The other hand carries on. Reasons:
-- `kScene`: a scene with the hands emptied. Weapons: cinematic mode, both hands.
 - `kStockItem`: the hand holds an item the game's own controls drive. Weapons: a temporary weapon in inv `+0` (the airstrike designator) suspends the hand it's in (`link_hand`, the right).
 - `kOther`: weapons with no inventory, both hands.
+
+Cinematic mode is no longer a suspension: the engine's gate disables grab and fire there (Script claims every id). The hands are still emptied at a scene start (`DisableWeapons`, cinematic entry: [weapons.md](weapons.md#scenes)).
 
 `Result::hand[h].suspended` carries it for readers. The pad binding table keys on it: right `fire` → RT while the right hand is `kStockItem` ([Input](#input)). Later, an open PDA would suspend the hand it's in.
 
@@ -102,7 +106,8 @@ The other hand carries on. Reasons:
   - re-armed once the trigger is open.
 
   Fire reaches the hold only while armed. So a trigger held through a grab doesn't fire until it's let go and pressed again. The old hold's trigger is released by `release`, not by an edge to the new hold.
-- **Deactivation** (the hands stop following the controllers: a seat, a load): a fire that was down gets its `released` edge, on the hold it was last delivered for, through `hold_update` (log `interaction: <hand> fire released (the hands stopped following the controllers)`). Then the hands' state resets.
+- **Disabled by the game** (`Frame::enabled`): fire disabled reads as released, like a suspension: a held trigger gets its release edge, and after the gate opens it waits for a fresh press. Grab disabled: presses are ignored and logged, a release still goes to the holder, and the hand has no candidate, prompt or rings. A grip squeezed through the gate doesn't grab when it opens (no new press edge).
+- **Deactivation** (the hands stop following the controllers, or the hold's provider doesn't serve the new situation: a seat, a load): a fire that was down gets its `released` edge, on the hold it was last delivered for, through `hold_update` (log `interaction: <hand> fire released (the hands stopped following the controllers | its provider doesn't serve the situation)`). Then the hand's fire state resets; when no provider takes part, the hands' whole state resets.
 - **Reactivation:** on the first active frame the grab state is seeded from the current input. A grip still squeezed (above the open threshold) counts as held, not pressed. Fire starts disarmed.
 
 ## Input
@@ -125,16 +130,35 @@ The other hand carries on. Reasons:
 
 ## Per-frame result (`interaction::result()`)
 
-- **Frame:** `active`, `character`.
+- **Frame:** `active` (the hands follow the controllers and a provider serves the situation), `character`, `situation`, `enabled`.
 - **Per hand:**
   - `grab` held, and `fire` as the hold sees it (masked: suspension, armed);
   - `suspended` (`Suspend`: reason and text);
-  - `held` (provider, kind, id) and `release` (its preview);
+  - `held` (provider, kind, id) and `release` (its preview; none while suspended or grab is disabled);
   - `candidate` (an `items[]` index: what a grab would activate now);
   - `prompt` (the candidate's, or the release preview).
 - **Shown prompt:** `prompt` and `prompt_hand`, the newest of the two hands' prompts.
 - **Items:** every published `Interactable`, with `palm_dist` and `active[h]`. `Result::in_range(item)` selects the indicator set: a ring with a point within `kIndicatorFadeRange` (3 m) of an unsuspended tracked palm.
-- **Timing:** once per frame, before `Player_FrameUpdate` (the `0x004c9811` MidHook, `hooks/weapons.cpp`). The hand positions come from the last attachment pass, the stage poses from the previous body update.
+- **Timing:** once per frame, in the player-level stage ([The player-level stage](#the-player-level-stage)). The hand positions come from the last attachment pass, the stage poses from the previous body update.
+
+## The player-level stage
+
+The hands are a player-level primitive, not a movement mode's: the same hands on foot, in a seat, with the PDA open (user, 2026-12-23). So the step is one stage of the player update, like the context offer, the aim ray and the mode-change drain, not a per-mode reimplementation.
+
+- **Where:** `Player_FrameUpdate` for player 0, right after its prologue (`0x006a071b`, EDI = player), ahead of its early exits (no character, the camera-slot checks). So the stage runs on every player update: inactive without a character. `PlayerList_FrameUpdate` updates every player slot each pipeline frame, and no pipeline path reaches the weapon system without it, so there is no separate tick. The mode list is final there (mode changes are queued and drained after the aim ray), and it runs before the modes' controls pass, so a grab or draw is in the inventory before the stock controller reads it.
+- **Why there, not after the controls pass:** the mode list and its masks are already settled at this point. Changes are queued and drained by `Player_ApplyModeChanges` after the aim ray. So the gate can be computed by the engine's rule before the pass uses it. And the order against the stock controller stays what it was when the step ran before the player update (`0x004c9811`): a grab or draw is in inv `+0` before `ControllerPlayer_UpdateOnFoot` reads it (stance, reload, the designator's RT block). After the pass, the binding would hold the base mode's mask (minus the PMC strip, which the on-foot controls restore), but a grab would reach the controller a frame late.
+- **Between the old hook site and this one:** only `PlayerList_FrameUpdate`'s loop head and `Player_FrameUpdate`'s prologue (the camera-slot check, player `+0x18`, the PDA toggle). Nothing there touches the inventory.
+
+## Situation and gating
+
+The stage reads two engine facts from the player's mode list (`interaction_game.cpp` `read_modes`) and passes them in the `Frame`.
+
+- **Situation** (`Frame::situation`, the game side's `Situation`): the base mode, matched by vtable: OnFoot, VehicleEnter, Vehicle. For a seat, `situation_detail()` also has the vehicle (mode `+0x0c`) and the seat controller's vtable (mode `+0x14`: which `VehicleSeatController_Create` variant). None when the list has no base mode. Providers declare which situations they serve (`Provider::serves`). Weapons: on foot only, so behaviour is unchanged.
+- **Gating** (`Frame::enabled`): the ids the base mode's controls see this frame, by the engine's own rule, the one `Player_UpdateModeControls` applies. Walk the list in order. Each mode with a nonzero mask (vtable `+0x3c`, low dword) sees mask & ~(the union of the masks above). While `+0x244` (input enabled) is 0, all low ids count as claimed. A mode with mask 0 inherits the binding mask as it stands. On foot, `+0x463` (in the PMC) ANDs in `0xff89fe3f`, as `PlayerModeOnFoot_UpdateControls` does for the controller.
+  - **The mapping:** grab, draw, stow and the support grip follow RB (`0x15`), fire follows RT (`0x14`). Later, grenade use will follow LB (`0x12`).
+  - So the hands are gated exactly like the gamepad's equivalent buttons. Binoculars disable both (they claim RT/RB). The PDA disables fire while `+0x4a` = 0 (it claims RT then) and never disables grab (it doesn't claim RB). Cinematic mode and the Null mode disable both (they claim 1–0x16). `SetInputEnabled(false)` disables everything. The PMC (HQ) disables both.
+- **What stays VR-only policy** (no engine equivalent): the body-tracked check (`Frame::active`: the hands must follow the controllers); the designator hand (a stock-item suspension, its trigger fed to RT, so the engine gates it itself); "no inventory"; emptying the hands at a scene start (`DisableWeapons`, cinematic entry).
+- **Not done** (user, 2026-12-23): VR actions as extra logical pad ids ([player_modes.md](reverse_engineering/player_modes.md#extra-logical-ids-for-vr-actions)); VR prompts through the game's context-offer system. The prompts only borrow the context-action UI for display. The game's context action ("use") is a separate mechanism and will get its own VR binding.
 
 ## Prompt seam
 
@@ -142,7 +166,7 @@ The other hand carries on. Reasons:
 - **The hands' prompt takes the slot only when the game offers nothing** (id 0). It goes in under id 18 with the provider's text ([weapons.md](weapons.md#intent-prompt)).
 - Any game offer wins: enter vehicle, grapple, exit and so on. Its press works as stock. When the offer goes, the hands' prompt is sent again.
 - A changed prompt re-sends even on the same (id, target).
-- **Later option:** in-world labels drawn by the ring renderer at the grab point or the hand, so VR prompts don't compete with the game's slot (OPEN, only if the shared slot proves too limiting).
+- **Later:** the VR hints move to in-world labels drawn by the ring renderer at the grab point or the hand, so they don't compete with the game's slot (OPEN, planned).
 
 ## Logs
 
@@ -151,11 +175,14 @@ The other hand carries on. Reasons:
   - A press that activates: `-> <kind> <id> (priority P, d m)`.
   - A press that finds nothing: `-> nothing in reach (nearest: <kind> <id> d m (reach r), …)`.
   - `interaction: <hand> grip press ignored: <reason>`.
-- `interaction: <hand> fire released (the hands stopped following the controllers)`.
+- `interaction: <hand> grip press ignored: grab disabled by the game (<gate>: <why>)`.
+- `interaction: <hand> fire released (the hands stopped following the controllers | its provider doesn't serve the situation)`.
+- **Situation:** `interaction: situation <old> -> <new> (base mode <name> <ptr>[, vehicle <h>, seat controller vtable <vt>]; its controls see <mask>)`, on a change (a seat change too).
+- **Gates:** `interaction: grab (RB)|fire (RT) enabled` / `disabled: <why>`, on a change of state or reason. Reasons: `no base mode`, `player input disabled`, `claimed by <modes>` (e.g. `binoculars`, `pda`, `cinematic`), `not the base mode's`, `base mode claims nothing (inherited mask)`, `PMC strip`.
 - **Overflow** (once per table): `interaction: interactables|providers|prompt kinds overflow (…); the rest is dropped (logged once)`.
 - **The provider's own lines follow:** grabbed, drew, stowed, two-hand grip start…
 - **Every 10 s:**
-  - `interaction: frames= suspended R/L= | grip presses R/L= releases= activations= ignored (suspended)=R/L | nothing in reach= (nearest beyond reach d m <kind>) | fire held awaiting a fresh press R/L= | prompt frames: <kind>=…`;
+  - `interaction: frames= suspended R/L= | disabled by the game: grab= fire= frames | grip presses R/L= releases= activations= ignored (suspended)=R/L (grab disabled)=R/L | nothing in reach= (nearest beyond reach d m <kind>) | fire held awaiting a fresh press R/L= (fire disabled)=R/L | prompt frames: <kind>=…`;
   - `controls: player pad frames= merged= | right fire -> RT (right hand: stock item) down frames=`.
 - **Window reports are poller-safe** (`window_report.hpp`). The report poller only asks; the owning thread logs the window at its next frame point: the step for `interaction:`, `on_before_attachments` for `weapons:`, pass 1 for `grab_rings:`. So counters need no atomics, and a window asked for during a pause is logged when the frames resume.
 
@@ -165,7 +192,7 @@ Rings at the grab points within reach of the hands: `vr/grab_rings.{hpp,cpp}` dr
 
 ### The set (core, update thread)
 
-- At the end of every `step` the core builds an `Indicators` set from the result and publishes it under a seqlock (`interaction::indicators`, single writer, any reader). Inactive frames publish an empty set; a suspended hand neither highlights nor counts for the range (both suspended: empty).
+- At the end of every `step` the core builds an `Indicators` set from the result and publishes it under a seqlock (`interaction::indicators`, single writer, any reader). Inactive frames publish an empty set; a suspended hand, or both while the game disables grab, neither highlights nor counts for the range (both blocked: empty).
 - **One ring per `Result::in_range` item** (provider's `indicator` flag + a point + within `kIndicatorFadeRange` = 3 m of an unsuspended tracked palm, fading in to full at `kIndicatorRange` = 2 m), at `point`. The provider decides: the slot guns publish no point and no indicator, so no shoulder rings.
 - **Not for held items:** an item equal to a hand's hold (provider, kind, id) gets none. Today that is the support point while the support hand grips it.
 - **The highlight:** `active[h]` (the hand's candidate) moves the ring to where that hand would grab (`hand[h].point`, else `point`), bit *h* in `hands`. Both hands on one item: one ring (`hands = 3`) if their grab points are within 1 cm, else one per hand. So the support ring slides along the barrel segment to the off hand's grab spot once that hand is in reach; out of reach it sits at the segment's middle.
@@ -233,6 +260,7 @@ Every 10 s, while any ring frame happened:
 
 ## OPEN
 
+- **Live, the stage and gating (2026-12-23, not run yet):** on foot everything as before; binoculars up: grab and fire disabled (`disabled: claimed by binoculars`), a held trigger released; the PDA open: fire disabled while it claims RT, grab still works (the engine doesn't take RB from on foot there); HQ (PMC): grab and fire disabled (`PMC strip`); a Lua input-disabled scene: both disabled (`player input disabled`); cinematic mode: both disabled by `claimed by cinematic` with no special rule; vehicle entry: `situation on foot -> vehicle enter`, the hands inactive, a held fire released; the designator still fires through RT (the engine gates it).
 - **Live:** the regression run after the move of weapons onto the core and the review refactor below ([weapons.md](weapons.md#open)). Its check list is the weapons behaviour: grab/drop, draw/stow/ammo add per hand, the return rule, two hands, the support grip and its priority, prompts, scenes, saves, the designator. Plus the review's scenarios:
   - entering a seat mid-burst releases the trigger (the `fire released` line);
   - resuming tracking with the grip held grabs nothing;

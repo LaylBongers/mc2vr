@@ -22,6 +22,10 @@ inline constexpr uintptr_t kActionText16 = 0x94; // char[]: action 16's text
 inline constexpr uintptr_t kGrappleArmed = 0x158;// u8: 0 = grapple prompts get the [neut] prefix
 inline constexpr uintptr_t kNearbyCount = 0x468; // i32: nearby pickup candidates
 inline constexpr uintptr_t kNearby = 0x46c;      // u32[]: their handles
+inline constexpr uintptr_t kModes = 0x04;       // PlayerMode*: the mode list, highest list priority first (docs/reverse_engineering/player_modes.md)
+inline constexpr uintptr_t kBindingMask = 0x48;  // u32: the binding's (+0x38) enable mask, low dword (+0x4c the high one)
+inline constexpr uintptr_t kInputEnabled = 0x244;// u8: LuaPlayer_SetInputEnabled; 0 = no mode sees any low-dword id
+inline constexpr uintptr_t kInPmc = 0x463;       // u8: LuaPlayer_SetInPmc; the on-foot controls drop the combat ids (kPmcKeep)
 inline constexpr uintptr_t kCinematicMode = 0x1b4;// PlayerModeScript* while in cinematic mode (Player_SetCinematicMode), else 0
 // The aim ray (Player_UpdateAimRay; docs/reverse_engineering/player_input.md#aim-ray).
 inline constexpr uintptr_t kViewIndex = 0x2c;    // i32: own camera-table slot - 3 (while +0x58 is set)
@@ -38,9 +42,44 @@ inline constexpr uintptr_t kReticleAngle = 0x154;// float: atan2(reticle offset,
 inline constexpr uintptr_t kStickyTarget = 0x15c;// u32: the grapple / hijack candidate
 inline constexpr uintptr_t kStickyTime = 0x160;  // float: s left
 inline constexpr uintptr_t kAimQuery = 0x174;    // u32: the async raycast in flight, 0 = none
-inline constexpr uintptr_t kAimLock = 0x1b0;     // object*: +0x10 on, +0xb8 target -> the ray's point (FUN_006aa4a0)
+inline constexpr uintptr_t kAimLock = 0x1b0;     // object*: +0x10 on, +0xb8 target -> the ray's point (PlayerAimLock_GetPoint)
 inline constexpr uintptr_t kZoom = 0x4f0;        // float: the fov zoom factor
 }  // namespace player
+
+// ---- the player modes (docs/reverse_engineering/player_modes.md) -------------
+
+// A PlayerMode: a vtable, the next mode in the player's list at +0x08. The
+// vtables of the base modes (one per situation) and their own fields.
+namespace player_mode {
+inline constexpr uintptr_t kNext = 0x08;           // PlayerMode*
+inline constexpr uintptr_t kOnFootVtbl = 0x00bce750u;
+inline constexpr uintptr_t kVehicleEnterVtbl = 0x00bce7a8u;
+inline constexpr uintptr_t kVehicleVtbl = 0x00bce800u;
+// The overlays (above the base mode; list priority +0x38 in the note).
+inline constexpr uintptr_t kPdaVtbl = 0x00bce648u;
+inline constexpr uintptr_t kPdaLikeVtbl = 0x00bce540u;  // no static reference
+inline constexpr uintptr_t kDebugVtbl = 0x00bce598u;
+inline constexpr uintptr_t kPdaMenuVtbl = 0x00bce5f0u;
+inline constexpr uintptr_t kBinocularsVtbl = 0x00bce6f8u;
+inline constexpr uintptr_t kNullVtbl = 0x00bce858u;
+inline constexpr uintptr_t kScriptVtbl = 0x00bce6a0u;   // cinematic mode (Player_SetCinematicMode)
+inline constexpr uintptr_t kVehicle = 0x0c;        // u32: PlayerModeVehicle's vehicle handle
+inline constexpr uintptr_t kSeatController = 0x14; // ControllerPlayer*: PlayerModeVehicle's seat controller (VehicleSeatController_Create)
+// The ids PlayerModeOnFoot_UpdateControls keeps while player +0x463 (in the
+// PMC): all but A, X, B, LT, LB, RT, RB, R3 (ANDed into the binding's mask
+// for the controller's call, restored after).
+inline constexpr uint32_t kPmcKeep = 0xff89fe3fu;
+}  // namespace player_mode
+
+// PlayerMode vtable +0x3c: the logical pad ids the mode claims (thiscall, a
+// u64 in EDX:EAX; plain getters on every vtable, Pda's and Binoculars' read
+// a field of the mode).
+inline uint64_t PlayerMode_GetInputMask(const uint8_t *mode)
+{
+    using Fn = uint64_t(__attribute__((thiscall)) *)(const uint8_t *);
+    const Fn fn = (*reinterpret_cast<Fn *const *>(mode))[0x3c / 4];
+    return fn(mode);
+}
 
 // Player_SetCinematicMode (thunk 0x006a2250, slot 0x024dcea0 lazily patched to
 // the mutated .text body 0x006b41b0): EAX = player, stdcall(bEnable, b2, f, i),
@@ -92,7 +131,8 @@ inline constexpr Function<void(void *callback, uint32_t handle, int id)> Context
 // EAX = id -> AL: a vehicle action (6, 7, 8-14) whose name comes from
 // FUN_0069b720. Thunk lazily patched to native 0x004d47d0.
 inline constexpr Function<bool(int id)> ContextAction_IsVehicle{"ContextAction_IsVehicle", 0x0069b6e0u, {EAX}};
-// cdecl(human): a VM stub (slot 0x024d7c9c, never seen patched). The original
+// cdecl(human): thunk (slot 0x024d7c9c, lazily patched to native 0x02508390,
+// role not yet established). The original
 // looks the name up with whatever EAX holds after it (its result, or the
 // target EAX held before if the stub preserves it), so EAX is passed in too.
 inline constexpr Function<uint32_t(uint32_t eax_in, uint32_t human)> FUN_0069b720{
@@ -122,13 +162,13 @@ inline constexpr Function<void(void *result)> RaycastResult_Init{"RaycastResult_
 // The finished query's result: EAX = query handle, ECX = system, EDI =
 // result record; AL = got it. Thunk (slot lazily patched to native 0x004e5830).
 inline constexpr Function<bool(uint32_t query, void *system, void *result)> Raycast_GetResult{
-    "thunk_FUN_02565a60", 0x00409800u, {EAX, ECX, EDI}};
+    "Raycast_GetResult", 0x00409800u, {EAX, ECX, EDI}};
 namespace raycast_result {
 inline constexpr uintptr_t kEnd = 0x0c;     // vec3: the point reached (nothing hit)
 inline constexpr uintptr_t kHitPos = 0x54;  // vec3: the hit point
 inline constexpr uintptr_t kKey = 0x64;     // 6 bytes: the hit body's key (FUN_0041d4d0)
 inline constexpr uintptr_t kObject = 0x6c;  // u32: the object hit, 0 = none
-inline constexpr uintptr_t kPart = 0x70;    // u32: the hit part (FUN_004336a0)
+inline constexpr uintptr_t kPart = 0x70;    // u32: the hit part (PhysicsActor_FindPart)
 inline constexpr size_t kSize = 0x74;
 }  // namespace raycast_result
 // Issues an async raycast start -> end ignoring `ignore`: EDI = system, EDX =
@@ -141,7 +181,7 @@ inline constexpr Function<uint32_t(void *system, const float *start, const float
 inline constexpr Function<void *()> FUN_00638610{"FUN_00638610", 0x00638610u};
 // The hit body part: EDX = physics actor, stdcall(part id), ret 4. Thunk
 // (slot lazily patched to native 0x00528650).
-inline constexpr Function<void *(void *actor, uint32_t part)> FUN_004336a0{"thunk_FUN_0256f0e0", 0x004336a0u, {EDX, STK}};
+inline constexpr Function<void *(void *actor, uint32_t part)> PhysicsActor_FindPart{"PhysicsActor_FindPart", 0x004336a0u, {EDX, STK}};
 // ECX = &key (6 bytes), stdcall(part), ret 4 -> a record (+0x20 used) or 0.
 inline constexpr Function<uint8_t *(const void *key, void *part)> FUN_0041d4d0{"FUN_0041d4d0", 0x0041d4d0u, {ECX, STK}};
 // ECX = that record's +0x20, EDI = the hit object's pose record -> the human
@@ -152,8 +192,8 @@ inline constexpr Function<uint32_t(uint32_t v, const uint8_t *owner)> FUN_00690c
 inline constexpr Function<void(const float *src, float *dst)> Matrix_Copy3x4{"Matrix_Copy3x4", 0x00836120u, {ECX, EAX}};
 // The aim lock's point (200 m toward its target): EAX = player,
 // stdcall(lock, out), ret 8 -> out.
-inline constexpr Function<float *(uint8_t *player, void *lock, float *out)> FUN_006aa4a0{
-    "FUN_006aa4a0", 0x006aa4a0u, {EAX, STK, STK}};
+inline constexpr Function<float *(uint8_t *player, void *lock, float *out)> PlayerAimLock_GetPoint{
+    "PlayerAimLock_GetPoint", 0x006aa4a0u, {EAX, STK, STK}};
 // The raycast's start along the ray, past the character: EAX = ignore
 // handle, stdcall(player, out start point, out distance), ret 0xc; the
 // distance is the horizontal origin -> character distance over the ray's
@@ -167,10 +207,10 @@ inline constexpr Function<uint32_t(uint8_t *player, float min_dist)> Player_Scan
     "Player_ScanAimTarget", 0x006a2bd0u, {STK, STK}};
 // Whether target is a valid sticky (grapple) target: stdcall(player, target,
 // the human's record of store 0x017bd848), ret 0xc.
-inline constexpr Function<bool(uint8_t *player, uint32_t target, void *record)> FUN_006a23c0{
-    "FUN_006a23c0", 0x006a23c0u, {STK, STK, STK}};
+inline constexpr Function<bool(uint8_t *player, uint32_t target, void *record)> Player_ValidateAimTarget{
+    "Player_ValidateAimTarget", 0x006a23c0u, {STK, STK, STK}};
 inline constexpr uintptr_t g_Store_017bd848 = 0x017bd848u;
-// The object a character rides in: FUN_00648d10's index (weapons.hpp) ->
+// The object a character rides in: PoseStore_HandleToSlot's index (weapons.hpp) ->
 // (*0x00df8154)[(*0x00df8174)[index]].
 using g_Table_00df8154 = Global<const uint32_t *, 0x00df8154u>;
 using g_Table_00df8174 = Global<const int32_t *, 0x00df8174u>;

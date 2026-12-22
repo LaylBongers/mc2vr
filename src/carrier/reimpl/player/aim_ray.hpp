@@ -47,10 +47,10 @@
 //
 // Calls (original): RaycastResult_Init, Raycast_GetResult (thunk),
 // FUN_00638610, PoseStore_GetOwnerObject, ComponentStore_Find,
-// PhysicsActor_GetKind, FUN_004336a0 (thunk), FUN_0041d4d0, FUN_00690c90
-// (thunk), Matrix_Copy3x4, __libm_sse2_atan2, FUN_006aa4a0,
-// Vector_Normalize, FUN_00648d10, Player_AimRayStart, Raycast_Issue, Player_ScanAimTarget,
-// FUN_006a23c0.
+// PhysicsActor_GetKind, PhysicsActor_FindPart (thunk), FUN_0041d4d0, FUN_00690c90
+// (thunk), Matrix_Copy3x4, __libm_sse2_atan2, PlayerAimLock_GetPoint,
+// Vector_Normalize, PoseStore_HandleToSlot, Player_AimRayStart, Raycast_Issue, Player_ScanAimTarget,
+// Player_ValidateAimTarget.
 // Writes: *out, player +0x11c, +0x120, +0x130, +0x13c, +0x154, +0x15c,
 // +0x160, +0x174.
 #pragma once

@@ -178,10 +178,12 @@ bool on_list_primaries(uint32_t human, uint32_t *primaries, int n, int *in_hand)
 //     which makes the gun the active one; instant auto-reload; dry fire;
 //     Weapon_ReleaseTrigger on release).
 //   - Prompts: "Grab <gun>", "Draw <gun>"; releasing: "Stow <gun>", "Take ammo".
-//   - Suspends both hands in cinematic mode (player +0x1b4: the scene started
-//     with the hands emptied, on_cinematic_mode), and the hand holding a
-//     temporary weapon (the designator, the stock controller's) as a stock
-//     item (vr/controls.cpp feeds that hand's fire to RT).
+//   - Serves the on-foot situation only. The engine gates it like the
+//     gamepad (grab by RB's enable, fire by RT's: binoculars, PDA, cinematic
+//     mode, input disabled, the PMC; docs/interaction.md). Suspends both
+//     hands with no inventory, and the hand holding a temporary weapon (the
+//     designator, the stock controller's) as a stock item (vr/controls.cpp
+//     feeds that hand's fire to RT).
 //   - Logs the VR player's inventory on change (both hands, the active and
 //     busy guns, slots, unslotted guns, visibility mode inv +0x28, flags inv
 //     +0x2c), every frame.

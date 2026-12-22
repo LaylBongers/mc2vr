@@ -47,8 +47,8 @@ How a human owns weapons, and what the vanilla pickup does. Static, 2026-12-22; 
 Who gives, strips, draws and holsters a human's weapons. Per-address detail on the plates; plaintext unless noted. Mod-side design: [../weapons.md](../weapons.md).
 
 - **Give:**
-  - `Inventory_GiveWeapon(weapon, bInHand)` (ESI = human): `Inventory_AddWeapon` + `Inventory_AttachToHardpoint` (first free holster); bInHand → `Inventory_SetPrimaryInstant`. Callers: the loadout `FUN_005284d0` only.
-  - Loadout `FUN_005284d0` ← `FUN_006f8ff0` ← `LuaInventory_SetAllWeapons` (DestroyAllWeapons first) and the net sync `FUN_006f9360`. Holsters each gun, gives one in hand, sets the secondary.
+  - `Inventory_GiveWeapon(weapon, bInHand)` (ESI = human): `Inventory_AddWeapon` + `Inventory_AttachToHardpoint` (first free holster); bInHand → `Inventory_SetPrimaryInstant`. Callers: the loadout `Inventory_GiveLoadout` only.
+  - Loadout `Inventory_GiveLoadout` ← `Inventory_SetAllWeapons` ← `LuaInventory_SetAllWeapons` (DestroyAllWeapons first) and the net sync `FUN_006f9360`. Holsters each gun, gives one in hand, sets the secondary.
   - `Human_PickupWeapon` commit (add + `Inventory_EquipWeapon`) ← the Y press, `Human_HandleInventoryMessage`, `LuaInventory_EquipWeapon` (unowned weapon), net `FUN_006f9360`, and `0x0054b56b`/`0x0054b59b` (unidentified).
   - `Inventory_EquipTemporaryWeapon` (`0x00529e90`): spawn + add (flag 2) + equip in hand. ← the designator (`EquipDesignator`), human state change `FUN_0051c340`, net.
   - Lua weapon bindings are only `Human.{Enable,Disable}Weapons`, `Human.{Equip,Stow}Weapon`, `Human.Inventory.*` and `EquipDesignator`: no other give binding.
@@ -77,7 +77,7 @@ What takes the player into a scene, for the VR rule that no gun stays in hand th
 
 ## Dual wield (static 2026-12-22)
 
-- **Not implemented in code.** The Equipment template descriptor (`FUN_0065b040`) registers `OffhandEquipLocalHardpoint` (`+0x14`), `OffhandEquipRemoteHardpoint` (`+0x18`) and `bDualWield` (`+0x1c`). None of the 19 Equipment store lookups in disassembled code (inventory, Lua, HUD, animation `FUN_0073b760`) reads them; the attach reads `+0xc`/`+0x10` only.
+- **Not implemented in code.** The Equipment template descriptor (`Equipment_RegisterFields`) registers `OffhandEquipLocalHardpoint` (`+0x14`), `OffhandEquipRemoteHardpoint` (`+0x18`) and `bDualWield` (`+0x1c`). None of the 19 Equipment store lookups in disassembled code (inventory, Lua, HUD, animation `FUN_0073b760`) reads them; the attach reads `+0xc`/`+0x10` only.
 - One in-hand primary (inv `+0`), one in-hand secondary (inv `+4`, explosives), one busy weapon (inv `+0x20`, [weapon_fire.md](weapon_fire.md#one-busy-weapon-per-inventory)). inv `+8` has no known reader.
 - The live census saw Offhand Remote = bone 61 (left palm helper) and Offhand Local = 0 on every gun seen ([weapon_attachment.md](weapon_attachment.md#hardpoints)): data for a left-hand pose the code never uses (the left hand's place on the gun comes from the animation).
 - Mod-side design for a second hand: [../weapons.md](../weapons.md#two-hands-open).

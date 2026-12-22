@@ -24,7 +24,7 @@ Who reads each sub-view's screen rect and UI scale, and on which thread. Used by
 | `LuaGui_FindGuiLocation` (view 0), `Reticle_UpdateState` (view 1) | x/y/W/H, W/H | GUI | update |
 | `ViewCtx_GetViewport` `0x0085a7e0` | x/y/W/H, flag | per caller | — |
 | `Scene_EmitViewPrimitives`, `FUN_00486460`, `FUN_0074efe0` (post chain) | W/H, x/y/W/H | scene | build |
-| `Fov_TanIndexHelper`, `Camera_InitAspect` | W/H | scene (camera) | update |
+| `Fov_TanIndexHelper`, `Player_Init` (was `Camera_InitAspect`) | W/H | scene (camera) | update |
 | `LuaPlayer_GetViewport` (view 0) | x/y/W/H | script binding (`Player.GetViewport`) | update |
 | `World_ProjectToViewPixels`, `FUN_0070cee0`, `FUN_0071c530` | x/y/W/H | unclassified | update / ? |
 
