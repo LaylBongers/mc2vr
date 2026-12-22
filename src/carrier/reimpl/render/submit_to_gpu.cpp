@@ -28,6 +28,7 @@
 #include "vr/atlas_once.hpp"
 #include "vr/eye_replay.hpp"
 #include "vr/eye_share.hpp"
+#include "vr/grab_rings.hpp"
 #include "vr/hud.hpp"
 #include "vr/occlusion_queries.hpp"
 #include "vr/reversed_z.hpp"
@@ -540,6 +541,7 @@ void submit_pass(uint32_t pass)
     LtiRenderer_EndSubmit(render_shell());
     end_view_type();
     g_InRenderFrame::set(0);
+    grab_rings::draw(pass);  // on top of the world, under the HUD panel
     hud::composite(pass);  // after EndSubmit: menus StretchRect main -> front there
 }
 

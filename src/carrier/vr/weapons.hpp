@@ -18,6 +18,10 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace mc2vr::interaction {
+class Provider;
+}
+
 namespace mc2vr::weapons {
 
 // Two hands (docs/weapons.md "Two hands"): either hand grabs, draws, stows,
@@ -79,10 +83,10 @@ void on_busy_released(uint32_t human, uint8_t *inv);
 // inv +0 (the active gun) changed from -> to in a reimplemented engine
 // function (log).
 void on_active_changed(uint32_t human, uint32_t from, uint32_t to, const char *why);
-// PadState_UpdateMasks (vr/controls.cpp): whether the right trigger still
-// drives RT through the stock controller: only while the active weapon in
-// hand isn't a VR slot gun (the airstrike designator, a temporary weapon);
-// VR slot guns are fired by the per-hand trigger module.
+// The pad binding table (vr/controls.cpp): whether the right fire action
+// still drives RT through the stock controller: only while the active weapon
+// in hand isn't a VR slot gun (the airstrike designator, a temporary weapon);
+// VR slot guns are fired per hand through the interaction system.
 bool stock_trigger();
 
 // Inventory_EquipWeapon from game code holstered a VR slot gun instead of
@@ -149,45 +153,43 @@ void on_cinematic_mode(const uint8_t *player, bool enable, const char *site);
 // changed.
 bool on_list_primaries(uint32_t human, uint32_t *primaries, int n, int *in_hand);
 
-// Update thread, before Player_FrameUpdate.
+// The hands' weapon interactions, as a provider of the VR interaction system
+// (vr/interaction.hpp; docs/weapons.md, docs/interaction.md). Update thread.
+//   - Interactables: the other hand's gun at its support geometry (its
+//     off-hand point, else its barrel segment; none for one-handed classes,
+//     vr/support_grip.hpp), priority 30; the gun in each VR slot, active for
+//     a hand in that slot's zone, priority 20; each unowned ground gun at its
+//     grip, active within kReach of the palm, priority 10 (the nearest wins).
+//     The slot zones (draw and stow alike) test the hand's tracked controller
+//     against the tracked head: above roughly shoulder height and behind the
+//     eyes' plane, the side picking slot 1 (right) or 2 (left), whichever hand.
+//   - Activate: grip the other hand's gun with both hands (two_hand_grip),
+//     draw the slot's gun into the hand, or grab the ground gun.
+//   - Holds: the VR slot gun in a hand; a support grip.
+//   - Release while holding a gun: in a zone, add its ammo to a same-type
+//     slotted gun (consuming it), else stow it into the zone's slot if that's
+//     empty; anywhere else (or the slot taken by another type) drop it.
+//     Releasing a support grip ends it.
+//   - Use (the hand's fire action): fires that hand's gun through the
+//     engine's own trigger functions, as the stock controller's RT block does
+//     for inv +0 (stance raise, Weapon_PullTrigger from the second held frame,
+//     which makes the gun the active one; instant auto-reload; dry fire;
+//     Weapon_ReleaseTrigger on release).
+//   - Prompts: "Grab <gun>", "Draw <gun>"; releasing: "Stow <gun>", "Take ammo".
+//   - Suspends every interaction in cinematic mode (player +0x1b4: the scene
+//     started with the hands emptied, on_cinematic_mode) and while a temporary
+//     weapon (the designator) is in hand (the stock controller's).
 //   - Logs the VR player's inventory on change (both hands, the active and
 //     busy guns, slots, unslotted guns, visibility mode inv +0x28, flags inv
-//     +0x2c).
-//   - Each tracked hand's grip (hold), right then left. An empty hand
-//     whose palm is within reach of the other hand's gun's support geometry
-//     (its off-hand point, else its barrel segment; none for one-handed
-//     classes, pistol and SMG: vr/support_grip.hpp) grips that gun with both
-//     hands (two_hand_grip) instead, before any slot draw or ground grab;
-//     releasing it (or the gun leaving the main hand, a block, lost
-//     tracking) ends the two-handed grip. The slot zones (stow
-//     and draw alike) test that hand's tracked controller against the
-//     tracked head: above roughly shoulder height and behind the eyes'
-//     plane, the side picking slot 1 (right) or 2 (left), whichever hand.
-//     - Press with an empty hand: draw the gun in the zone's slot into that
-//       hand, else grab the nearest unowned gun within reach of its palm.
-//     - Release while holding: in a zone, add its ammo to a same-type
-//       slotted gun (consuming it), else stow it into the zone's slot if
-//       that's empty; anywhere else (or the slot taken by another type) drop it.
-//   - Each hand's trigger fires that hand's gun through the engine's own
-//     trigger functions, as the stock controller's RT block does for inv +0
-//     (stance raise, Weapon_PullTrigger from the second held frame, which
-//     makes the gun the active one; instant auto-reload; dry fire;
-//     Weapon_ReleaseTrigger on release).
-//   - Decides this frame's weapon prompt (on_context_action): the hand whose
-//     prompt appeared last.
-//   - In cinematic mode (player +0x1b4) the hands don't draw, grab or fire:
-//     the scene started with them emptied (on_cinematic_mode).
-void on_before_player_update();
+//     +0x2c), every frame.
+interaction::Provider &interaction_provider();
 
 // Player_SetContextAction (reimplemented), update thread, for each player
-// before its prompt is stored. For the player whose body follows the
-// trackers: drops the vanilla weapon pickup (ids 2 / 3) and, when the
-// tracked hand has a prompt, puts it in their place under id 18 (which the
-// on-foot press ignores) and writes its display text ("Stow <gun>",
-// "Draw <gun>", "Take ammo", "Grab <gun>"; literal words around a name tag)
-// into text; returns true then. resend: the text changed while (id, target)
-// may not have, so the prompt must be sent again.
-bool on_context_action(const uint8_t *player, int *id, uint32_t *target, char *text, size_t text_size, bool *resend);
+// before its prompt is stored: for the player whose hands follow the
+// controllers, drops the vanilla weapon pickup offer (ids 2 / 3; VR grabs
+// instead). True if it dropped one. The VR prompt itself is the interaction
+// system's (interaction::on_context_action).
+bool on_context_offer(const uint8_t *player, int *id, uint32_t *target);
 
 // The two-handed grip (docs/weapons.md "Two-handed grip"), update thread: the
 // free hand gripping the other hand's gun at its off-hand point or a point on

@@ -6,6 +6,7 @@
 
 #include "game/player.hpp"
 #include "game/weapons.hpp"
+#include "vr/interaction.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::reimpl {
@@ -21,10 +22,12 @@ constexpr size_t kText = 0x100;  // the original's 255 characters + its terminat
 
 void Player_SetContextAction(uint8_t *player, uint32_t target, int id)
 {
-    // VR: the tracked hand's weapon prompt, with its own text.
+    // VR: no vanilla weapon pickup (the hands grab instead); the hands'
+    // interaction prompt, with its own text, wins over any other offer.
+    weapons::on_context_offer(player, &id, &target);
     char vr_text[kText];
     bool resend = false;
-    const bool vr = weapons::on_context_action(player, &id, &target, vr_text, sizeof vr_text, &resend);
+    const bool vr = interaction::on_context_action(player, &id, &target, vr_text, sizeof vr_text, &resend);
 
     int32_t &cur_id = *reinterpret_cast<int32_t *>(player + player::kActionId);
     uint32_t &cur_target = *reinterpret_cast<uint32_t *>(player + player::kActionTarget);

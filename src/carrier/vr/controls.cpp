@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 
 #include "game/player.hpp"
 #include "log.hpp"
@@ -16,10 +17,27 @@ namespace mc2vr::controls {
 
 namespace {
 
-constexpr int kGunHand = 1;  // right: RT for a weapon VR doesn't fire (the designator)
+// A semantic action of one hand as a logical pad id, while `when` holds
+// (nullptr = always).
+struct Binding {
+    tracking::Action action;
+    int hand;  // tracking's index: 0 left, 1 right
+    int pad_id;
+    bool (*when)();
+    const char *label;  // the window log's name
+};
+
+// The designator (a temporary weapon in hand) is fired by the stock
+// controller's RT block; VR slot guns are fired per hand by the interaction
+// system (vr/weapons.cpp), and feeding RT for them would make the stock
+// controller also pull inv +0's trigger (docs/weapons.md "Two hands").
+constexpr Binding kBindings[] = {
+    {tracking::Action::kFire, 1, game::pad_id::kRT, weapons::stock_trigger, "right fire -> RT (temporary weapon)"},
+};
+constexpr int kCount = static_cast<int>(sizeof kBindings / sizeof kBindings[0]);
 
 // Window stats (update thread writes, poller reads).
-std::atomic<uint32_t> g_frames{0}, g_merged{0}, g_rt_down{0};
+std::atomic<uint32_t> g_frames{0}, g_merged{0}, g_down[kCount] = {};
 
 uint8_t to_byte(float v)
 {
@@ -39,25 +57,27 @@ void on_pad_bytes(game::PadState *pad)
     // The controllers drive the character only while its body follows them.
     if (full_body::tracked_character() == 0) return;
     g_merged.fetch_add(1, std::memory_order_relaxed);
-
-    // VR owns firing (docs/weapons.md "Two hands"): each hand's trigger fires
-    // that hand's VR slot gun through the per-hand trigger module
-    // (vr/weapons.cpp), so RT isn't fed: the stock controller would pull the
-    // trigger of inv +0 (the active gun) as well. Only a weapon VR doesn't
-    // handle (the airstrike designator, a temporary weapon in hand) still
-    // fires through RT. A gamepad's own RT is left as it is.
-    if (!weapons::stock_trigger()) return;
-    uint8_t &rt = pad->value[game::pad_id::kRT];
-    rt = std::max(rt, to_byte(tracking::trigger(kGunHand)));
-    if (rt > 0x80) g_rt_down.fetch_add(1, std::memory_order_relaxed);
+    for (int i = 0; i < kCount; i++) {
+        const Binding &b = kBindings[i];
+        if (b.when != nullptr && !b.when()) continue;
+        uint8_t &v = pad->value[b.pad_id];
+        v = std::max(v, to_byte(tracking::action(b.action, b.hand)));
+        if (v > 0x80) g_down[i].fetch_add(1, std::memory_order_relaxed);
+    }
 }
 
 void report_window()
 {
     const uint32_t frames = g_frames.exchange(0);
     if (frames == 0) return;
-    MC2VR_LOG("controls: player pad frames=%u merged=%u | RT down frames (temporary weapon only)=%u", frames, g_merged.exchange(0),
-              g_rt_down.exchange(0));
+    char downs[160] = "";
+    size_t len = 0;
+    for (int i = 0; i < kCount && len + 4 < sizeof downs; i++) {
+        const int m = snprintf(downs + len, sizeof downs - len, " | %s down frames=%u", kBindings[i].label,
+                               g_down[i].exchange(0));
+        if (m > 0) len += (size_t)m < sizeof downs - len ? (size_t)m : sizeof downs - len - 1;
+    }
+    MC2VR_LOG("controls: player pad frames=%u merged=%u%s", frames, g_merged.exchange(0), downs);
 }
 
 } // namespace mc2vr::controls

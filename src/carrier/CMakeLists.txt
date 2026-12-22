@@ -70,6 +70,9 @@ add_library(mc2vr_carrier SHARED
     vr/foot_plant.cpp
     vr/first_person.cpp
     vr/full_body.cpp
+    vr/interaction.cpp
+    vr/interaction_game.cpp
+    vr/grab_rings.cpp
     vr/weapons.cpp
     vr/controls.cpp
     vr/device_params.cpp
@@ -118,6 +121,9 @@ add_library(mc2vr_carrier SHARED
 
 # The linear pipeline's present-path encode (hooks/linear_scene.hpp): the carrier's own, not a game shader.
 mc2vr_hlsl(mc2vr_carrier hooks/LinearEncodeFP.hlsl ENTRY main PROFILE ps_2_0 SYMBOL LinearEncodeFP)
+# The grab indicator rings (vr/grab_rings.hpp): the carrier's own.
+mc2vr_hlsl(mc2vr_carrier vr/GrabRing.hlsl ENTRY vs_main PROFILE vs_3_0 SYMBOL GrabRingVP)
+mc2vr_hlsl(mc2vr_carrier vr/GrabRing.hlsl ENTRY ps_main PROFILE ps_3_0 SYMBOL GrabRingFP)
 
 # Reimplemented shaders (reimpl/shaders/, docs/shaders.md): HLSL compiled at
 # build time into generated/shaders/<name>.h (cmake/hlsl.cmake). At most two

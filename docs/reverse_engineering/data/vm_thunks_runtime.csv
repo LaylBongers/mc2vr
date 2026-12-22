@@ -1296,7 +1296,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 005EDE60,024D7610,02562520,02562520,securom,securom,0,1,2026-10-03 startup
 005F1A50,024DB6B8,02F20000,02F20000,securom,securom,0,1,2026-10-03 startup
 005F21B0,024DB6F8,02F70000,02F70000,securom,securom,0,1,2026-10-03 startup
-005F2490,024DCB00,0256F290,0256F290,securom,securom,0,1,2026-10-03 startup
+005F2490,024DCB00,0256F290,024E09C0,securom,securom,1,1,"2026-12-22 gameplay: aim ray, look assist"
 005F2990,024D69A4,02562500,024F29D0,securom,securom,1,1,"2026-12-22 gameplay: slots, driving, NPC fights, emplaced gun"
 005F37E0,024DBC94,0256A3C0,00502570,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 005F4AF0,024D6248,0256F260,024EB1D0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"

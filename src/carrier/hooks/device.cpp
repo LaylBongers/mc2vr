@@ -23,6 +23,7 @@
 #include "vr/atlas_once.hpp"
 #include "vr/device_params.hpp"
 #include "vr/eye_replay.hpp"
+#include "vr/grab_rings.hpp"
 #include "vr/hud_timing.hpp"
 #include "vr/msaa.hpp"
 #include "vr/render_outputs.hpp"
@@ -456,22 +457,6 @@ HRESULT __stdcall setps_hook(IDirect3DDevice9 *self, IDirect3DPixelShader9 *ps)
     return g_setps_hook->stdcall<HRESULT>(self, hooks::linear_scene::on_set_ps(ps));
 }
 
-// The device's own CreatePixelShader, bypassing the substitution: the scene twins.
-IDirect3DPixelShader9 *create_ps_direct(const DWORD *code)
-{
-    IDirect3DPixelShader9 *ps = nullptr;
-    if (g_device == nullptr || FAILED(g_createps_hook->stdcall<HRESULT>(g_device, code, &ps))) return nullptr;
-    return ps;
-}
-
-// The device's own SetPixelShader, bypassing the twin choice: the linear
-// pipeline's encode pass.
-HRESULT set_ps_direct(IDirect3DPixelShader9 *ps)
-{
-    if (g_device == nullptr) return D3DERR_INVALIDCALL;
-    return g_setps_hook->stdcall<HRESULT>(g_device, ps);
-}
-
 // The game's texture creation: the bloom chain's targets as fp16
 // (hooks/bloom_targets.hpp). The return address is the game's call site.
 HRESULT __stdcall createtex_hook(IDirect3DDevice9 *self, UINT width, UINT height, UINT levels, DWORD usage,
@@ -590,6 +575,7 @@ void hook_device(IDirect3DDevice9 *device)
     // with it which bloom passes are ours (hooks/bloom_targets.hpp).
     hooks::bloom_targets::on_device(g_device);
     hooks::linear_scene::on_device(&create_ps_direct, &set_ps_direct);
+    grab_rings::on_device();  // the old device's shaders, if any
     // Reversed-Z: SetRenderState / Clear translated at the device, ahead of the
     // debug censuses' slots (they then see the game's logical values).
     hooks::depth_state::install(g_device);
@@ -603,6 +589,26 @@ void hook_device(IDirect3DDevice9 *device)
 }
 
 } // namespace
+
+IDirect3DPixelShader9 *create_ps_direct(const DWORD *code)
+{
+    IDirect3DPixelShader9 *ps = nullptr;
+    if (g_device == nullptr || FAILED(g_createps_hook->stdcall<HRESULT>(g_device, code, &ps))) return nullptr;
+    return ps;
+}
+
+HRESULT set_ps_direct(IDirect3DPixelShader9 *ps)
+{
+    if (g_device == nullptr) return D3DERR_INVALIDCALL;
+    return g_setps_hook->stdcall<HRESULT>(g_device, ps);
+}
+
+IDirect3DVertexShader9 *create_vs_direct(const DWORD *code)
+{
+    IDirect3DVertexShader9 *vs = nullptr;
+    if (g_device == nullptr || FAILED(g_createvs_hook->stdcall<HRESULT>(g_device, code, &vs))) return nullptr;
+    return vs;
+}
 
 HRESULT set_vs_constant_direct(UINT start, const float *data, UINT count)
 {

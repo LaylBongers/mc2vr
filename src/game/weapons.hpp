@@ -76,6 +76,16 @@ inline constexpr uintptr_t kOffhandRemote = 0x18;   // u32 hash
 inline constexpr uintptr_t kDualWield = 0x1c;       // u8
 }  // namespace equipment
 
+// The human skeleton's hand hardpoints (weapon_attachment.md): the right palm
+// helper F450ED0D = bone 83 (every gun's EquipRemote seen live), the left palm
+// helper FA761573 = bone 61 (the guns' Offhand Remote). In the reference pose
+// bone 61's frame is the mirror image of bone 83's across the body's centre
+// plane (R61 = S R83 S, S = diag(-1, 1, 1)).
+namespace human_hardpoint {
+inline constexpr uint32_t kLeftPalm = 0xFA761573u;
+inline constexpr uint32_t kRightPalm = 0xF450ED0Du;
+}  // namespace human_hardpoint
+
 namespace weapon_projectile_base {
 inline constexpr uintptr_t kAmmoTemplate = 0x08;    // u32 GUID: the "same type" key
 inline constexpr uintptr_t kMaxClip = 0x1c;         // u16

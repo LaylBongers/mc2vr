@@ -17,8 +17,8 @@
 #include "reimpl/weapons/inventory_holster_done.hpp"
 #include "reimpl/weapons/weapon_trigger.hpp"
 #include "vr/full_body.hpp"
+#include "vr/interaction.hpp"
 #include "vr/support_grip.hpp"
-#include "vr/tracking.hpp"
 #include "vr/vec_math.hpp"
 
 namespace mc2vr::weapons {
@@ -30,18 +30,27 @@ using math::Quat;
 using math::Vec3;
 
 constexpr int kHands = 2;               // tracking's indices: 0 left, 1 right (kLeftHand, kRightHand)
-constexpr float kGripPress = 0.6f;      // grip value that closes the hand
-constexpr float kGripRelease = 0.35f;   // and that opens it again (hysteresis)
-constexpr float kTriggerDown = 128.5f / 255.0f;  // the pad layer's "held" threshold (byte > 0x80)
-constexpr float kReach = 0.15f;         // m from the palm hardpoint to a gun's origin (its grip)
+static_assert(kHands == interaction::kHands && kLeftHand == interaction::kLeft && kRightHand == interaction::kRight);
+constexpr float kReach = 0.30f;         // m from the palm hardpoint to a gun's origin (its grip); doubled 2026-12-22 (comfort)
 constexpr int kMaxNearby = 32;
-// The hand hardpoints (weapon_attachment.md): EquipRemote F450ED0D = bone 83,
-// the right palm helper, for every gun seen live; the left palm helper
-// FA761573 = bone 61 (the guns' Offhand Remote). The skeleton's reference
-// pose has bone 61's frame the mirror image of bone 83's across the body's
-// centre plane (R61 = S R83 S, S = diag(-1, 1, 1)), so the right hand's
-// identity grip on bone 61 is the mirrored hold.
-constexpr uint32_t kPalmHardpoint[kHands] = {0xFA761573u, 0xF450ED0Du};
+// The hand hardpoints (game::human_hardpoint): the right palm helper (bone
+// 83, every gun's EquipRemote) and the left (bone 61), whose reference frame
+// is the right one's mirror image, so the right hand's identity grip on bone
+// 61 is the mirrored hold.
+constexpr uint32_t kPalmHardpoint[kHands] = {human_hardpoint::kLeftPalm, human_hardpoint::kRightPalm};
+
+// The interactions (vr/interaction.hpp) this provider publishes and holds.
+// Priorities: a hand at the other hand's barrel means the gun in front of it
+// (support), then a slot draw, then the nearest ground gun.
+enum Kind : uint16_t {
+    kHeldGun = 1,  // hold: a VR slot gun in the hand
+    kSupport,      // hold / interactable: the other hand's gun, gripped as its support hand
+    kGroundGun,    // interactable: an unowned gun within reach (grab)
+    kSlotGun,      // interactable: the gun in the slot whose zone the hand is in (draw)
+    kStow,         // prompt: releasing stows into the zone's slot
+    kAmmo,         // prompt: releasing adds the ammo to a same-type slotted gun
+};
+constexpr int kPrioritySupport = 30, kPrioritySlot = 20, kPriorityGround = 10;
 
 // ---- VR slots (docs/weapons.md; comfort tuning OPEN) ------------------------
 // Slot 1 over the right shoulder, slot 2 over the left.
@@ -73,11 +82,9 @@ constexpr int kMaxOwned = 16;
 
 const char *const kHandName[kHands] = {"left", "right"};
 
-bool g_grip_down[kHands] = {};
-
-// Each hand's trigger (the stock controller's RT state, per hand).
+// Each hand's trigger (the stock controller's RT state, per hand; the edges
+// are the interaction core's fire action).
 struct Trigger {
-    bool down;        // held last frame
     bool could_fire;  // the controller's +0x25: could fire while held (a dry click once it can't)
     uint32_t gun;     // the gun it last acted on
 };
@@ -91,35 +98,16 @@ Trigger g_trigger[kHands] = {};
 // what it would do.
 constexpr bool kCinematicModeEmptiesHand = false;
 
-// This frame's weapon prompt (on_before_player_update -> on_context_action).
-enum class PromptKind : uint8_t { kNone, kStow, kDraw, kAmmo, kGrab };
-struct Prompt {
-    uint32_t human;  // the tracked character, 0 = none this frame
-    PromptKind kind;
-    uint32_t target;
-};
-Prompt g_prompt{};
-PromptKind g_sent_kind = PromptKind::kNone;  // the kind last sent to the HUD
-// Each hand's prompt and the frame it appeared (the newest one is shown).
-struct HandPrompt {
-    PromptKind kind;
-    uint32_t target;
-    unsigned long long since;
-};
-HandPrompt g_hand_prompt[kHands] = {};
-
 // Window stats (update thread), per hand where it applies.
 struct Window {
-    uint32_t presses[kHands], releases[kHands], grabs[kHands], drops[kHands], no_candidate;
-    float nearest_miss;  // closest gun beyond reach at a press with nothing in reach (m), 0 = none seen
+    uint32_t grabs[kHands], drops[kHands];
     uint32_t stows[kHands], draws[kHands], ammo_adds, refused;
     uint32_t pulls[kHands], dry_fires[kHands], reloads[kHands], trigger_frames[kHands];
     uint32_t active_changes, busy_handovers;
-    uint32_t scene_stows, scene_drops, scene_presses_ignored;
+    uint32_t scene_stows, scene_drops;
     uint32_t placements[kSlots + 1];  // VR placements into no slot, slot 1, slot 2
     uint32_t engine_equips_holstered;
     uint32_t zone_frames[kSlots], no_stage;
-    uint32_t prompt_frames[5];
     uint32_t queued;
     uint32_t two_hand_starts[kHands], two_hand_ends, two_hand_frames;  // starts by support hand
     uint32_t ray_frames[kHands], ray_head_frames;  // the VR player's aim ray: from each hand's gun, the camera
@@ -449,8 +437,8 @@ Quat yaw_twist(Quat q)
     return {0.0f, q.y * k, 0.0f, q.w * k};
 }
 
-// A hand and its slot zone this frame.
-struct Frame {
+// A hand and its slot zone this frame (from the interaction frame).
+struct HandView {
     int hand;
     bool palm_ok;  // the character's palm hardpoint (ground grabs: the gun lands on it)
     Vec3 palm;
@@ -459,26 +447,21 @@ struct Frame {
     float dist;
     int zone;       // the slot (1, 2) whose zone the hand is in, 0 = none
 };
+HandView g_view[kHands] = {};  // this frame's, set in begin_frame
 
-Frame read_frame(uint32_t human, int hand, const full_body::StageFrame *sf)
+HandView read_view(const interaction::Frame &fr, int hand)
 {
-    Frame f{};
+    HandView f{};
     f.hand = hand;
-    alignas(16) float m[16];
-    if (Object_GetHardpointWorldMatrix(human, kPalmHardpoint[hand], m) > 0) {
-        f.palm_ok = true;
-        f.palm = math::load3(&m[12]);
-    }
-    if (sf == nullptr) return f;
-    const Quat yaw = yaw_twist(math::normalized(sf->head.rot));
-    const tracking::Pose &grip = sf->grip[hand];
-    if ((grip.flags & tracking::kValid) == tracking::kValid) {
-        f.stage_ok = true;
-        f.pos = math::rotate(math::conj(yaw), grip.pos - sf->head.pos);
-        f.dist = math::length(f.pos);
-        if (f.pos.y > -kZoneBelowEyes && f.pos.z > kZoneBehindEyes && f.dist < kZoneReach) {
-            f.zone = f.pos.x >= 0.0f ? 1 : 2;
-        }
+    f.palm_ok = fr.hand[hand].palm_ok;
+    f.palm = fr.hand[hand].palm;
+    if (!fr.grip_ok(hand)) return f;
+    const Quat yaw = yaw_twist(math::normalized(fr.head.rot));
+    f.stage_ok = true;
+    f.pos = math::rotate(math::conj(yaw), fr.hand[hand].grip.pos - fr.head.pos);
+    f.dist = math::length(f.pos);
+    if (f.pos.y > -kZoneBelowEyes && f.pos.z > kZoneBehindEyes && f.dist < kZoneReach) {
+        f.zone = f.pos.x >= 0.0f ? 1 : 2;
     }
     return f;
 }
@@ -579,36 +562,14 @@ int same_type_slot(uint32_t human, uint32_t held, int zone, uint32_t *slotted)
     return 0;
 }
 
-// The nearest unowned gun within reach of the hand's palm, from the player's
-// nearby pickup candidates (the list the stock pickup prompt reads). miss:
-// the closest one beyond reach (m), 0 = none.
-uint32_t find_candidate(const uint8_t *player, const Frame &f, float *miss)
+// An unowned primary gun on the ground (a grab candidate): from the player's
+// nearby pickup candidates (the list the stock pickup prompt reads).
+bool ground_gun(uint32_t h)
 {
-    *miss = 0.0f;
-    if (!f.palm_ok) return 0;
-    int n = *reinterpret_cast<const int *>(player + player::kNearbyCount);
-    if (n <= 0) return 0;
-    if (n > kMaxNearby) n = kMaxNearby;
-    const uint32_t *nearby = reinterpret_cast<const uint32_t *>(player + player::kNearby);
-    uint32_t best = 0;
-    float best_d = kReach;
-    for (int i = 0; i < n; i++) {
-        const uint32_t h = nearby[i];
-        const auto *rw = runtime_weapon(h);
-        if (rw == nullptr || rw->owner != 0 || (rw->flags26 & 3) != 0) continue;  // owned, or not a gun
-        uint8_t *eq = find(g_Store_Equipment, h);
-        if (eq == nullptr || u32(eq, equipment::kType) != 0) continue;  // primaries
-        Pose pose{};
-        if (!PoseStore_GetPoseByHandle(h, &pose)) continue;
-        const float d = math::distance(math::load3(pose.pos), f.palm);
-        if (d < best_d) {
-            best_d = d;
-            best = h;
-        } else if (*miss == 0.0f || d < *miss) {
-            *miss = d;
-        }
-    }
-    return best;
+    const auto *rw = runtime_weapon(h);
+    if (rw == nullptr || rw->owner != 0 || (rw->flags26 & 3) != 0) return false;  // owned, or not a gun
+    uint8_t *eq = find(g_Store_Equipment, h);
+    return eq != nullptr && u32(eq, equipment::kType) == 0;  // primaries
 }
 
 // A hardpoint of the gun in weapon space (Object_GetHardpointLocalMatrix).
@@ -679,7 +640,7 @@ struct SupportHit {
     support_grip::Kind kind;
     bool valid;  // measured (palm, geometry and gun pose known)
 };
-SupportHit support_hit(const Frame &f, uint32_t gun)
+SupportHit support_hit(const HandView &f, uint32_t gun)
 {
     SupportHit r{};
     if (!f.palm_ok || gun == 0) return r;
@@ -695,7 +656,7 @@ SupportHit support_hit(const Frame &f, uint32_t gun)
     return r;
 }
 
-void start_support(const Frame &f, uint32_t gun, const SupportHit &hit)
+void start_support(const HandView &f, uint32_t gun, const SupportHit &hit)
 {
     g_support = {true, f.hand, gun, hit.h.grab, frame()};
     w.two_hand_starts[f.hand]++;
@@ -743,7 +704,7 @@ void release_trigger(uint32_t weapon);
 
 // Releasing a hand's gun: ammo add, stow, or drop. A held trigger is let go
 // first (the hand let go of the gun; the stock switch does the same).
-void release(uint32_t human, uint8_t *inv, const Frame &f, uint32_t held)
+void release(uint32_t human, uint8_t *inv, const HandView &f, uint32_t held)
 {
     release_trigger(held);
     if (f.zone != 0) {
@@ -827,32 +788,19 @@ bool in_cinematic_mode(const uint8_t *player) { return player != nullptr && u32(
 
 const char *zone_name(int zone) { return zone == 1 ? "slot 1 (right)" : zone == 2 ? "slot 2 (left)" : "none"; }
 
-void log_grip(const char *what, const Frame &f, uint32_t held)
-{
-    if (!f.stage_ok) {
-        MC2VR_LOG("weapons: %s grip %s (held %08X): no tracked frame | frame %llu", kHandName[f.hand], what, held,
-                  frame());
-        return;
-    }
-    MC2VR_LOG("weapons: %s grip %s (held %08X): zone %s | hand from HMD right %.2f up %.2f back %.2f dist %.2f m "
-              "(zone: up > %.2f, back > %.2f, dist < %.2f) | frame %llu",
-              kHandName[f.hand], what, held, zone_name(f.zone), f.pos.x, f.pos.y, f.pos.z, f.dist, -kZoneBelowEyes,
-              kZoneBehindEyes, kZoneReach, frame());
-}
-
 // The prompt's display text: literal words around the gun's name tag
 // (docs/reverse_engineering/context_action.md: the expander copies text
 // outside brackets verbatim and resolves a top-level [0x<hash>] name tag).
 // False = no text (no prompt).
-bool prompt_text(PromptKind kind, uint32_t target, char *out, size_t n)
+bool prompt_text(uint16_t kind, uint32_t target, char *out, size_t n)
 {
     const char *verb = nullptr;
     switch (kind) {
-    case PromptKind::kStow: verb = "Stow"; break;
-    case PromptKind::kDraw: verb = "Draw"; break;
-    case PromptKind::kGrab: verb = "Grab"; break;
-    case PromptKind::kAmmo: snprintf(out, n, "%s", "Take ammo"); return true;
-    case PromptKind::kNone: return false;
+    case kStow: verb = "Stow"; break;
+    case kSlotGun: verb = "Draw"; break;
+    case kGroundGun: verb = "Grab"; break;
+    case kAmmo: snprintf(out, n, "%s", "Take ammo"); return true;
+    default: return false;
     }
     const auto *rec = reinterpret_cast<const uint32_t *>(find(g_Store_DisplayName, target));
     if (rec != nullptr && *rec != 0) snprintf(out, n, "%s [0x%08X]", verb, *rec);
@@ -967,114 +915,23 @@ void trigger_held(uint32_t human, uint8_t *inv, int hand, uint32_t gun, bool pre
     }
 }
 
-void update_trigger(uint32_t human, uint8_t *inv, int hand, uint32_t gun, bool blocked)
+// The hand's fire action (the core's edges; released while suspended) for
+// the gun it holds; gun 0 = none (the state starts afresh).
+void update_trigger(uint32_t human, uint8_t *inv, int hand, uint32_t gun, const interaction::Fire &fire)
 {
     Trigger &t = g_trigger[hand];
-    const bool down = !blocked && tracking::trigger(hand) > kTriggerDown;
-    const bool pressed = down && !t.down;
-    const bool released = !down && t.down;
     if (gun != t.gun) {
         // Another gun in this hand (or none): its trigger state starts afresh.
         t.gun = gun;
         t.could_fire = false;
     }
-    t.down = down;
     if (gun == 0) return;
-    if (down) {
+    if (fire.down) {
         w.trigger_frames[hand]++;
-        trigger_held(human, inv, hand, gun, pressed);
-    } else if (released) {
+        trigger_held(human, inv, hand, gun, fire.pressed);
+    } else if (fire.released) {
         reimpl::Weapon_ReleaseTrigger(gun, g_WeaponFloat_MinusOne::get(), 0);
     }
-}
-
-// ---- one hand's grip and prompt ------------------------------------------------
-
-void update_grip(uint32_t human, uint8_t *inv, const uint8_t *player, const Frame &f, uint32_t held, bool blocked,
-                 const char *block_reason)
-{
-    const int hand = f.hand;
-    const float g = tracking::grip(hand);
-    const bool was = g_grip_down[hand];
-    g_grip_down[hand] = was ? g > kGripRelease : g > kGripPress;
-    if (g_grip_down[hand] == was) return;
-    log_grip(g_grip_down[hand] ? "press" : "release", f, held);
-    if (!g_grip_down[hand]) {
-        w.releases[hand]++;
-        if (g_support.on && g_support.hand == hand) end_support("released");
-        if (held != 0) release(human, inv, f, held);
-        return;
-    }
-    if (blocked) {
-        // The scene started with the hands emptied; they stay empty.
-        w.scene_presses_ignored++;
-        MC2VR_LOG("weapons: %s grip press ignored: %s", kHandName[hand], block_reason);
-        return;
-    }
-    w.presses[hand]++;
-    if (held != 0) return;
-    // The other hand's gun within reach of the palm: a two-handed grip. It
-    // wins over a slot draw and a ground grab (a hand at the barrel means
-    // the gun in front of it).
-    if (const uint32_t other = gun_in_hand(human, 1 - hand)) {
-        const SupportHit hit = support_hit(f, other);
-        if (hit.h.ok) {
-            start_support(f, other, hit);
-            return;
-        }
-        if (hit.valid) {
-            MC2VR_LOG("weapons: %s grip press: the %s hand's %08X %s %.3f m away (reach %.2f) | frame %llu",
-                      kHandName[hand], kHandName[1 - hand], other, support_grip::kind_name(hit.kind), hit.h.dist,
-                      hit.h.reach, frame());
-        }
-    }
-    const uint32_t slotted = f.zone != 0 ? slot_weapon(human, f.zone) : 0;
-    if (slotted != 0) {
-        draw(human, inv, f.zone, slotted, hand);  // a slot draw has priority over ground guns
-        return;
-    }
-    float miss;
-    const uint32_t weapon = find_candidate(player, f, &miss);
-    if (weapon != 0) {
-        grab(human, inv, weapon, hand);
-    } else {
-        w.no_candidate++;
-        if (miss > 0.0f && (w.nearest_miss == 0.0f || miss < w.nearest_miss)) w.nearest_miss = miss;
-    }
-}
-
-// What releasing (or gripping) would do now with this hand.
-HandPrompt hand_prompt(uint32_t human, const uint8_t *player, const Frame &f, uint32_t held)
-{
-    HandPrompt p{};
-    if (held == 0) {
-        // Supporting, or would support on a press (barrel proximity wins): no prompt.
-        if (g_support.on && g_support.hand == f.hand) return p;
-        const uint32_t other = gun_in_hand(human, 1 - f.hand);
-        if (other != 0 && support_hit(f, other).h.ok) return p;
-    }
-    if (held != 0) {
-        if (f.zone != 0) {
-            uint32_t slotted = 0;
-            if (same_type_slot(human, held, f.zone, &slotted) != 0) {
-                p.kind = PromptKind::kAmmo;
-                p.target = slotted;
-            } else if (slot_weapon(human, f.zone) == 0) {
-                p.kind = PromptKind::kStow;
-                p.target = held;
-            }
-        }
-    } else if (const uint32_t slotted = f.zone != 0 ? slot_weapon(human, f.zone) : 0) {
-        p.kind = PromptKind::kDraw;
-        p.target = slotted;
-    } else {
-        float miss;
-        if (const uint32_t ground = find_candidate(player, f, &miss)) {
-            p.kind = PromptKind::kGrab;
-            p.target = ground;
-        }
-    }
-    return p;
 }
 
 } // namespace
@@ -1305,104 +1162,271 @@ bool picker_locked(uint32_t human)
     return inv == nullptr || !temporary_in_hand(human, inv);
 }
 
-void on_before_player_update()
+bool on_context_offer(const uint8_t *player, int *id, uint32_t *target)
 {
-    g_prompt = Prompt{};
-    const uint32_t player_human = vr_player();
-    uint8_t *inv = find(g_Store_RuntimeInventory, player_human);
-    if (inv == nullptr) return;
-    log_inventory(player_human, inv);
-
-    const uint32_t human = tracked_human();
-    if (human == 0) {
-        end_support("hands not tracked");
-        // Re-armed when the hands follow the controllers again.
-        for (int h = 0; h < kHands; h++) {
-            g_grip_down[h] = false;
-            g_hand_prompt[h] = HandPrompt{};
-        }
-        return;
-    }
-    g_prompt.human = human;
-    full_body::StageFrame sf;
-    const bool stage = full_body::stage_frame(&sf);
-    if (!stage) w.no_stage++;
-    const uint8_t *player = Player_GetByIndex(0);
-    const bool cinematic = in_cinematic_mode(player);
-    // The designator (a temporary weapon in hand) is the stock controller's.
-    const bool temporary = temporary_in_hand(human, inv);
-    const bool blocked = cinematic || temporary;
-    const char *block_reason = cinematic ? "cinematic mode" : "temporary weapon in hand";
-
-    // Grips, right then left.
-    Frame f[kHands];
-    for (int h = kHands - 1; h >= 0; h--) {
-        f[h] = read_frame(human, h, stage ? &sf : nullptr);
-        if (f[h].zone != 0) w.zone_frames[f[h].zone - 1]++;
-        update_grip(human, inv, player, f[h], gun_in_hand(human, h), blocked, block_reason);
-    }
-    // The two-handed grip ends with its gun leaving the main hand (dropped,
-    // stowed, a scene), a block, or either hand's tracking.
-    if (g_support.on) {
-        const int sh = g_support.hand, mh = 1 - sh;
-        const char *why = nullptr;
-        if (blocked) why = block_reason;
-        else if (gun_in_hand(human, mh) != g_support.gun) why = "the gun left the main hand";
-        else if (gun_in_hand(human, sh) != 0) why = "the support hand holds a gun";
-        else if (!f[sh].stage_ok || !f[mh].stage_ok) why = "tracking lost";
-        if (why != nullptr) end_support(why);
-        else w.two_hand_frames++;
-    }
-
-    // Triggers, each hand's gun (after this frame's grabs and stows).
-    uint32_t hands[kHands];
-    hand_guns(human, hands);
-    for (int h = kHands - 1; h >= 0; h--) update_trigger(human, inv, h, hands[h], blocked);
-    for (int h = 0; h < kHands; h++) {
-        if (hands[h] == 0) continue;
-        support_geometry(hands[h]);       // its support-grip rule, logged once per template
-        weapon_nodes::observe(hands[h]);  // debug tap (off by default)
-    }
-
-    // The prompt: the hand whose prompt appeared last.
-    const unsigned long long now = frame();
-    for (int h = 0; h < kHands; h++) {
-        const HandPrompt p = blocked ? HandPrompt{} : hand_prompt(human, player, f[h], hands[h]);
-        HandPrompt &cur = g_hand_prompt[h];
-        if (p.kind != cur.kind || p.target != cur.target) cur = {p.kind, p.target, now};
-    }
-    const HandPrompt &r = g_hand_prompt[kRightHand], &l = g_hand_prompt[kLeftHand];
-    const HandPrompt &shown = l.kind != PromptKind::kNone && (r.kind == PromptKind::kNone || l.since > r.since) ? l : r;
-    g_prompt.kind = shown.kind;
-    g_prompt.target = shown.target;
-}
-
-bool on_context_action(const uint8_t *player, int *id, uint32_t *target, char *text, size_t text_size, bool *resend)
-{
-    *resend = false;
     const uint32_t human = *reinterpret_cast<const uint32_t *>(player + player::kHuman);
-    if (human == 0 || human != g_prompt.human) return false;
+    const interaction::Result &r = interaction::result();
+    if (human == 0 || !r.active || human != r.character) return false;
     // Vanilla's pickup goes straight into the inventory; VR grabs instead.
-    if (*id == context_action::kPickupWeapon || *id == context_action::kTakeAmmo) {
-        *id = 0;
-        *target = 0;
-    }
-    if (g_prompt.kind == PromptKind::kNone || !prompt_text(g_prompt.kind, g_prompt.target, text, text_size)) {
-        g_sent_kind = PromptKind::kNone;
-        return false;
-    }
-    // The hand's prompt wins over any other offer while it's up.
-    *id = context_action::kStowHvt;
-    *target = g_prompt.target;
-    w.prompt_frames[static_cast<int>(g_prompt.kind)]++;
-    if (g_prompt.kind != g_sent_kind) {
-        // Another kind on the same target (an ammo add, then a draw of the
-        // gun it went into) must still re-send: the store compares (id, target).
-        g_sent_kind = g_prompt.kind;
-        *resend = true;
-    }
+    if (*id != context_action::kPickupWeapon && *id != context_action::kTakeAmmo) return false;
+    *id = 0;
+    *target = 0;
     return true;
 }
+
+namespace {
+
+// ---- the interaction provider (vr/interaction.hpp) ---------------------------------
+// The hands' weapon interactions: grab a ground gun, draw from a slot zone,
+// grip the other hand's gun as its support hand; release to stow, add ammo
+// or drop; each hand's fire action on its gun.
+
+class Provider final : public interaction::Provider {
+public:
+    const char *name() const override { return "weapons"; }
+
+    const char *kind_name(uint16_t kind) const override
+    {
+        switch (kind) {
+        case kHeldGun: return "gun";
+        case kSupport: return "support";
+        case kGroundGun: return "grab";
+        case kSlotGun: return "draw";
+        case kStow: return "stow";
+        case kAmmo: return "ammo";
+        default: return "?";
+        }
+    }
+
+    void begin_frame(const interaction::Frame &f) override
+    {
+        const uint32_t player_human = vr_player();
+        if (const uint8_t *inv = find(g_Store_RuntimeInventory, player_human)) log_inventory(player_human, inv);
+        if (!f.active) {
+            end_support("hands not tracked");
+            return;
+        }
+        if (!f.stage) w.no_stage++;
+        for (int h = 0; h < kHands; h++) {
+            g_view[h] = read_view(f, h);
+            if (g_view[h].zone != 0) w.zone_frames[g_view[h].zone - 1]++;
+        }
+    }
+
+    const char *suspended(const interaction::Frame &f) override
+    {
+        // The scene started with the hands emptied (on_cinematic_mode).
+        if (in_cinematic_mode(Player_GetByIndex(0))) return "cinematic mode";
+        const uint8_t *inv = find(g_Store_RuntimeInventory, f.character);
+        if (inv == nullptr) return "no inventory";
+        // The designator (a temporary weapon in hand) is the stock controller's.
+        if (temporary_in_hand(f.character, inv)) return "temporary weapon in hand";
+        return nullptr;
+    }
+
+    void publish(const interaction::Frame &f, interaction::Publisher &out) override
+    {
+        const uint32_t human = f.character;
+        uint32_t hands[kHands];
+        hand_guns(human, hands);
+        // The other hand's gun: its support geometry (none for one-handed classes).
+        for (int m = 0; m < kHands; m++) {
+            if (hands[m] != 0) publish_support(out, m, hands[m]);
+        }
+        // The slots' guns, drawn by a hand in the slot's zone (no world point:
+        // the zones are relative to the head, no ring).
+        for (int s = 1; s <= kSlots; s++) {
+            const uint32_t gun = slot_weapon(human, s);
+            if (gun == 0) continue;
+            interaction::Interactable it;
+            it.kind = kSlotGun;
+            it.id = gun;
+            it.priority = kPrioritySlot;
+            it.prompt = true;
+            for (int h = 0; h < kHands; h++) it.hand[h].ok = g_view[h].zone == s;
+            out.add(it);
+        }
+        // Ground guns, at their grip (the object's origin).
+        const uint8_t *player = Player_GetByIndex(0);
+        int n = player != nullptr ? *reinterpret_cast<const int *>(player + player::kNearbyCount) : 0;
+        if (n > kMaxNearby) n = kMaxNearby;
+        const uint32_t *nearby = n > 0 ? reinterpret_cast<const uint32_t *>(player + player::kNearby) : nullptr;
+        for (int i = 0; i < n; i++) {
+            const uint32_t gun = nearby[i];
+            Pose pose{};
+            if (!ground_gun(gun) || !PoseStore_GetPoseByHandle(gun, &pose)) continue;
+            interaction::Interactable it;
+            it.kind = kGroundGun;
+            it.id = gun;
+            it.priority = kPriorityGround;
+            it.has_point = true;
+            it.point = math::load3(pose.pos);
+            it.indicator = true;
+            it.prompt = true;
+            it.reach = kReach;
+            for (int h = 0; h < kHands; h++) {
+                if (!g_view[h].palm_ok) continue;
+                it.hand[h].dist = math::distance(it.point, g_view[h].palm);
+                it.hand[h].ok = it.hand[h].dist < kReach;
+                it.hand[h].has_point = true;
+                it.hand[h].point = it.point;
+            }
+            out.add(it);
+        }
+    }
+
+    bool held(const interaction::Frame &f, int hand, interaction::Hold *out) override
+    {
+        if (const uint32_t gun = gun_in_hand(f.character, hand)) {
+            out->kind = kHeldGun;
+            out->id = gun;
+            return true;
+        }
+        if (g_support.on && g_support.hand == hand) {
+            out->kind = kSupport;
+            out->id = g_support.gun;
+            return true;
+        }
+        return false;
+    }
+
+    void activate(const interaction::Frame &f, int hand, const interaction::Interactable &it) override
+    {
+        const uint32_t human = f.character;
+        uint8_t *inv = find(g_Store_RuntimeInventory, human);
+        if (inv == nullptr) return;
+        switch (it.kind) {
+        case kSupport: {
+            const SupportHit hit = support_hit(g_view[hand], it.id);
+            if (hit.h.ok) start_support(g_view[hand], it.id, hit);
+            break;
+        }
+        case kSlotGun: draw(human, inv, g_view[hand].zone, it.id, hand); break;
+        case kGroundGun: grab(human, inv, it.id, hand); break;
+        default: break;
+        }
+    }
+
+    void release(const interaction::Frame &f, int hand, const interaction::Hold &hold) override
+    {
+        if (hold.kind == kSupport) {
+            end_support("released");
+            return;
+        }
+        uint8_t *inv = find(g_Store_RuntimeInventory, f.character);
+        if (hold.kind == kHeldGun && inv != nullptr) weapons::release(f.character, inv, g_view[hand], hold.id);
+    }
+
+    void use(const interaction::Frame &f, int hand, const interaction::Hold &hold, const interaction::Fire &fire) override
+    {
+        // The trigger stays with the main hand's gun: a support hand's fire does nothing.
+        uint8_t *inv = find(g_Store_RuntimeInventory, f.character);
+        if (inv != nullptr) update_trigger(f.character, inv, hand, hold.kind == kHeldGun ? hold.id : 0, fire);
+    }
+
+    void end_frame(const interaction::Frame &f) override
+    {
+        const uint32_t human = f.character;
+        uint32_t hands[kHands];
+        hand_guns(human, hands);
+        // The two-handed grip ends with its gun leaving the main hand (dropped,
+        // stowed, a scene), a suspension, or either hand's tracking.
+        if (g_support.on) {
+            const int sh = g_support.hand, mh = 1 - sh;
+            const char *why = nullptr;
+            if (f.suspended != nullptr) why = f.suspended;
+            else if (hands[mh] != g_support.gun) why = "the gun left the main hand";
+            else if (hands[sh] != 0) why = "the support hand holds a gun";
+            else if (!g_view[sh].stage_ok || !g_view[mh].stage_ok) why = "tracking lost";
+            if (why != nullptr) end_support(why);
+            else w.two_hand_frames++;
+        }
+        for (int h = 0; h < kHands; h++) {
+            if (hands[h] == 0) {
+                g_trigger[h] = Trigger{};  // an empty hand's trigger state starts afresh
+                continue;
+            }
+            support_geometry(hands[h]);       // its support-grip rule, logged once per template
+            weapon_nodes::observe(hands[h]);  // debug tap (off by default)
+        }
+    }
+
+    bool release_prompt(const interaction::Frame &f, int hand, const interaction::Hold &hold,
+                        interaction::Prompt *out) override
+    {
+        const int zone = g_view[hand].zone;
+        if (hold.kind != kHeldGun || zone == 0) return false;  // a release that would drop: no prompt
+        uint32_t slotted = 0;
+        if (same_type_slot(f.character, hold.id, zone, &slotted) != 0) {
+            out->kind = kAmmo;
+            out->target = slotted;
+            return true;
+        }
+        if (slot_weapon(f.character, zone) == 0) {
+            out->kind = kStow;
+            out->target = hold.id;
+            return true;
+        }
+        return false;
+    }
+
+    bool prompt_text(uint16_t kind, uint32_t target, char *out, size_t n) const override
+    {
+        return weapons::prompt_text(kind, target, out, n);
+    }
+
+    void hand_note(const interaction::Frame &, int hand, char *out, size_t n) const override
+    {
+        const HandView &v = g_view[hand];
+        if (!v.stage_ok) {
+            snprintf(out, n, "no tracked frame");
+            return;
+        }
+        snprintf(out, n, "zone %s | hand from HMD right %.2f up %.2f back %.2f dist %.2f m (zone: up > %.2f, back > %.2f, "
+                 "dist < %.2f)", zone_name(v.zone), v.pos.x, v.pos.y, v.pos.z, v.dist, -kZoneBelowEyes,
+                 kZoneBehindEyes, kZoneReach);
+    }
+
+private:
+    // The support interactable of the gun in hand m, for the other hand.
+    static void publish_support(interaction::Publisher &out, int m, uint32_t gun)
+    {
+        const support_grip::Geometry &g = support_geometry(gun);
+        if (g.kind == support_grip::Kind::kNone) return;
+        Pose pose{};
+        if (!PoseStore_GetPoseByHandle(gun, &pose)) return;
+        const Quat q = math::normalized({pose.quat[0], pose.quat[1], pose.quat[2], pose.quat[3]});
+        const Vec3 origin = math::load3(pose.pos);
+        interaction::Interactable it;
+        it.kind = kSupport;
+        it.id = gun;
+        it.priority = kPrioritySupport;
+        it.has_point = true;
+        // The representative point: the off-hand point, else the segment's middle.
+        const Vec3 local = g.kind == support_grip::Kind::kPoint
+                               ? g.point
+                               : g.muzzle * (0.5f * (support_grip::kSegmentStart + support_grip::kSegmentEnd));
+        it.point = origin + math::rotate(q, local);
+        it.indicator = true;
+        it.indicator_when_active = true;  // the support point shows only once the free hand is in reach
+        it.reach = g.kind == support_grip::Kind::kPoint ? support_grip::kPointReach : support_grip::kSegmentReach;
+        const int s = 1 - m;
+        const SupportHit hit = support_hit(g_view[s], gun);
+        if (hit.valid) {
+            it.hand[s].ok = hit.h.ok;
+            it.hand[s].dist = hit.h.dist;
+            it.hand[s].has_point = true;
+            it.hand[s].point = origin + math::rotate(q, hit.h.grab);
+        }
+        out.add(it);
+    }
+};
+
+Provider g_provider;
+
+}  // namespace
+
+interaction::Provider &interaction_provider() { return g_provider; }
 
 uint32_t offhand_point(uint32_t gun, float out[3], const char **source)
 {
@@ -1526,19 +1550,18 @@ void report_window()
 {
     const Window s = w;
     w = Window{};
-    const uint32_t presses = s.presses[0] + s.presses[1], releases = s.releases[0] + s.releases[1];
     const uint32_t trig = s.trigger_frames[0] + s.trigger_frames[1];
-    if (presses == 0 && releases == 0 && trig == 0 && s.queued == 0 &&
-        s.placements[0] + s.placements[1] + s.placements[2] == 0 &&
-        s.scene_stows + s.scene_drops + s.scene_presses_ignored == 0 && s.two_hand_frames == 0 &&
+    const uint32_t acts = s.grabs[0] + s.grabs[1] + s.drops[0] + s.drops[1] + s.stows[0] + s.stows[1] + s.draws[0] +
+                          s.draws[1] + s.ammo_adds + s.refused;
+    if (acts == 0 && trig == 0 && s.queued == 0 && s.placements[0] + s.placements[1] + s.placements[2] == 0 &&
+        s.scene_stows + s.scene_drops == 0 && s.two_hand_frames == 0 &&
         s.ray_frames[0] + s.ray_frames[1] + s.ray_head_frames == 0)
         return;
-    MC2VR_LOG("weapons: grip presses R/L=%u/%u releases=%u/%u | grabs=%u/%u drops=%u/%u nothing in reach=%u (nearest "
-              "beyond reach %.2f m) | stows=%u/%u draws=%u/%u ammo adds=%u refused=%u | placements: slot 1=%u slot "
-              "2=%u no slot=%u, game equips holstered=%u | attachment queued frames=%u",
-              s.presses[1], s.presses[0], s.releases[1], s.releases[0], s.grabs[1], s.grabs[0], s.drops[1], s.drops[0],
-              s.no_candidate, s.nearest_miss, s.stows[1], s.stows[0], s.draws[1], s.draws[0], s.ammo_adds, s.refused,
-              s.placements[1], s.placements[2], s.placements[0], s.engine_equips_holstered, s.queued);
+    MC2VR_LOG("weapons: R/L grabs=%u/%u drops=%u/%u stows=%u/%u draws=%u/%u ammo adds=%u refused=%u | placements: slot "
+              "1=%u slot 2=%u no slot=%u, game equips holstered=%u | attachment queued frames=%u",
+              s.grabs[1], s.grabs[0], s.drops[1], s.drops[0], s.stows[1], s.stows[0], s.draws[1], s.draws[0],
+              s.ammo_adds, s.refused, s.placements[1], s.placements[2], s.placements[0], s.engine_equips_holstered,
+              s.queued);
     MC2VR_LOG("weapons: triggers R/L: held frames=%u/%u pulls=%u/%u reloads=%u/%u dry fires=%u/%u | active changes=%u "
               "busy handovers=%u",
               s.trigger_frames[1], s.trigger_frames[0], s.pulls[1], s.pulls[0], s.reloads[1], s.reloads[0],
@@ -1550,13 +1573,10 @@ void report_window()
               s.ray_frames[1], s.ray_frames[0], s.ray_head_frames,
               s.ray_dist_n != 0 ? s.ray_dist_sum / (float)s.ray_dist_n : 0.0f, s.ray_dist_min, s.ray_dist_max,
               ray_source_name(g_ray.source));
-    MC2VR_LOG("weapons: scene starts: stowed=%u dropped=%u | grip presses ignored (cinematic / temporary weapon)=%u",
-              s.scene_stows, s.scene_drops, s.scene_presses_ignored);
-    MC2VR_LOG("weapons: slot 1 %08X (a hand in zone %u frames) | slot 2 %08X (zone %u frames) | no tracked frame %u | "
-              "prompt frames: stow %u draw %u ammo %u grab %u",
-              g_inv_log.c.slot[0], s.zone_frames[0], g_inv_log.c.slot[1], s.zone_frames[1], s.no_stage,
-              s.prompt_frames[static_cast<int>(PromptKind::kStow)], s.prompt_frames[static_cast<int>(PromptKind::kDraw)],
-              s.prompt_frames[static_cast<int>(PromptKind::kAmmo)], s.prompt_frames[static_cast<int>(PromptKind::kGrab)]);
+    MC2VR_LOG("weapons: scene starts: stowed=%u dropped=%u | slot 1 %08X (a hand in zone %u frames) | slot 2 %08X "
+              "(zone %u frames) | no tracked frame %u",
+              s.scene_stows, s.scene_drops, g_inv_log.c.slot[0], s.zone_frames[0], g_inv_log.c.slot[1],
+              s.zone_frames[1], s.no_stage);
 }
 
 } // namespace mc2vr::weapons

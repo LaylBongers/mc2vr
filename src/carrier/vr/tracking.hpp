@@ -3,8 +3,9 @@
 // docs/egoposer.md).
 //
 // OpenXR side (owned here, on the game's session):
-//   - an action set with a grip and an aim pose action for both hands, bound
-//     for Valve Index, Oculus Touch, HTC Vive and khr/simple_controller;
+//   - an action set with a grip and an aim pose action and the semantic
+//     input actions (Action) for both hands, bound for Valve Index, Oculus
+//     Touch, HTC Vive and khr/simple_controller;
 //   - a STAGE reference space (floor origin) for sampling, else LOCAL with
 //     its origin moved down by a fixed height. Rendering keeps xr_session's
 //     LOCAL space; nothing here touches the views.
@@ -104,12 +105,20 @@ bool tracking_in_local(Pose *out);
 // Samples produced so far (any thread).
 uint64_t produced();
 
-// Any thread: the hand's (0 left, 1 right) trigger, 0..1, as of the latest
-// begun frame; 0 while the action is inactive (no input focus, no controller).
-float trigger(int hand);
-// Any thread: the hand's grip (hold) input, 0..1, likewise (0 on controllers
-// without one).
-float grip(int hand);
+// The semantic input actions (docs/interaction.md "Input"): what the player
+// means, not which button. Each is a float input per hand; the bindings to
+// each controller's inputs are suggested here and rebound in the runtime.
+//   - kGrab: grab / hold (the squeeze: Index's hand closing on the
+//     controller, Touch's grip trigger, Vive's grip click; none on the
+//     simple controller);
+//   - kFire: fire / use what the hand holds (the trigger; select on the
+//     simple controller).
+enum class Action : uint32_t { kGrab, kFire, kCount };
+
+// Any thread: the hand's (0 left, 1 right) action value, 0..1, as of the
+// latest begun frame; 0 while the action is inactive (no input focus, no
+// controller, no binding).
+float action(Action a, int hand);
 
 // ---- session hooks (xr_session.cpp) ------------------------------------------------------
 

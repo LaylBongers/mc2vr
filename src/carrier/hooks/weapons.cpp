@@ -6,6 +6,7 @@
 
 #include "hooks/site.hpp"
 #include "log.hpp"
+#include "vr/interaction.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::hooks {
@@ -24,7 +25,7 @@ constexpr uintptr_t kSiteCinematicNet = 0x006baffau;
 
 SafetyHookMid g_player_mid, g_camera_mid, g_cinematic_lua_mid, g_cinematic_net_mid;
 
-void player_midhook(safetyhook::Context &) { weapons::on_before_player_update(); }
+void player_midhook(safetyhook::Context &) { interaction::on_before_player_update(); }
 void camera_midhook(safetyhook::Context &) { weapons::on_before_attachments(); }
 
 void cinematic(safetyhook::Context &ctx, const char *site)
@@ -45,7 +46,7 @@ void install_weapons()
                "weapons: Player_SetCinematicMode call site (Lua)");
     create_mid(g_cinematic_net_mid, kSiteCinematicNet, cinematic_net_midhook,
                "weapons: Player_SetCinematicMode call site (network)");
-    MC2VR_LOG("weapons: installed 4 MidHooks (grab/stow/draw before the player update, attachment queue, cinematic "
+    MC2VR_LOG("weapons: installed 4 MidHooks (the VR interactions before the player update, attachment queue, cinematic "
               "mode entry x2)");
 }
 

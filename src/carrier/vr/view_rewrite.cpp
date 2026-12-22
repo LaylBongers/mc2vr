@@ -98,6 +98,7 @@ struct ViewDelta {
     double view[16];      // T in the game's view space: S * view_delta * S
     double view_inv[16];  // its inverse (rigid), for ViewToLocal
     vp_camera::Camera mono;  // the mono camera D / T start from
+    vp_camera::Camera eye;   // the eye camera the record was rebuilt with (pass_eye_camera)
 };
 // The view of the pass's latest VS upload of an eye record: what the explicit
 // camera matrices are corrected against (on_view_upload).
@@ -442,6 +443,7 @@ void produce(EyeEntry &e)
     math::diag_conjugate4(d.view, kGameViewSigns, d.view);
     math::rigid_inverse4(d.view, d.view_inv);
     d.mono = game;
+    d.eye = cam;
     e.source = ViewSource::Eye;
 }
 
@@ -1111,6 +1113,15 @@ bool mono_clip_to_eye(const double in[4], double out[4])
         return false;
     }
     math::transform4(g_active.clip, in, out);
+    return true;
+}
+
+bool pass_eye_camera(vp_camera::Camera *out)
+{
+    if (!g_delta_valid || g_pass_eye == 0) {
+        return false;
+    }
+    *out = g_active.eye;
     return true;
 }
 

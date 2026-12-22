@@ -55,6 +55,15 @@ bool stretch_surfaces(IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSur
 HRESULT stretch_rect_raw(IDirect3DSurface9 *src, const RECT *src_rect, IDirect3DSurface9 *dst, const RECT *dst_rect,
                          D3DTEXTUREFILTERTYPE filter);
 
+// The device's own CreatePixelShader / CreateVertexShader, bypassing shader
+// substitution (hooks/shader_reimpl), and its own SetPixelShader, bypassing
+// the linear pipeline's twin choice (hooks/linear_scene): the carrier's own
+// shaders (the scene twins, the present encode, the grab rings). nullptr /
+// a failed HRESULT before the device exists or when the device refuses.
+IDirect3DPixelShader9 *create_ps_direct(const DWORD *code);
+HRESULT set_ps_direct(IDirect3DPixelShader9 *ps);
+IDirect3DVertexShader9 *create_vs_direct(const DWORD *code);
+
 // SetVertexShaderConstantF through the ORIGINAL device method (no view rewrite,
 // no taps): reversed-Z's screen-space depth flag (vr/reversed_z.hpp).
 HRESULT set_vs_constant_direct(UINT start, const float *data, UINT count);

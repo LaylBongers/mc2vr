@@ -171,6 +171,13 @@ bool get_game_camera(vp_camera::Camera *out);
 // HMD pose.
 bool mono_clip_to_eye(const double in[4], double out[4]);
 
+// The eye camera this pass's main view was drawn with: the camera of the
+// pass's latest VS upload of an eye record (both HMD views share it; depth
+// terms are the view's). For the carrier's own world-space draws after the
+// record walk (vr/grab_rings). False before the pass's first such upload or
+// without an HMD pose. Render thread.
+bool pass_eye_camera(vp_camera::Camera *out);
+
 // Per-pass eye override (eye_replay.cpp): pass 1 = -1, pass 2 = +1,
 // 0 = none. hmd_delta requires it (per-pass eye).
 void set_pass_eye(int sign);
