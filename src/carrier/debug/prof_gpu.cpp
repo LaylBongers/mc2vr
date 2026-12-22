@@ -20,13 +20,15 @@ namespace mc2vr::prof_gpu {
 
 namespace {
 
-enum Cat : uint8_t { CAT_SCENE, CAT_MAIN, CAT_ATLAS, CAT_SQUARE, CAT_OTHER, CAT_CARRIER, CAT_N };
+enum Cat : uint8_t { CAT_SCENE, CAT_MAIN, CAT_OCCLUSION, CAT_ATLAS, CAT_SQUARE, CAT_OTHER, CAT_CARRIER, CAT_N };
 constexpr int kPasses = 3;  // 0 = between passes, 1 = left, 2 = right
 const char *const kGroup[kPasses][CAT_N] = {
-    {"between: scene", "between: main", "between: shadow atlas", "between: square", "between: other",
-     "between: carrier"},
-    {"pass 1: scene", "pass 1: main", "pass 1: shadow atlas", "pass 1: square", "pass 1: other", "pass 1: carrier"},
-    {"pass 2: scene", "pass 2: main", "pass 2: shadow atlas", "pass 2: square", "pass 2: other", "pass 2: carrier"},
+    {"between: scene", "between: main", "between: occlusion", "between: shadow atlas", "between: square",
+     "between: other", "between: carrier"},
+    {"pass 1: scene", "pass 1: main", "pass 1: occlusion", "pass 1: shadow atlas", "pass 1: square", "pass 1: other",
+     "pass 1: carrier"},
+    {"pass 2: scene", "pass 2: main", "pass 2: occlusion", "pass 2: shadow atlas", "pass 2: square", "pass 2: other",
+     "pass 2: carrier"},
 };
 
 constexpr int kRing = 6;          // frames in flight before a record is reused
@@ -61,6 +63,7 @@ int g_cur = -1;
 uint64_t g_frames = 0;
 uint32_t g_pass = 0;
 uint8_t g_cat = CAT_OTHER;
+uint8_t g_rt_cat = CAT_OTHER;
 uint8_t g_cat_before_carrier = CAT_OTHER;
 IDirect3DPixelShader9 *g_ps = nullptr;
 const char *g_op = nullptr;  // inside op_begin .. op_end
@@ -261,6 +264,16 @@ void on_set_rt(uint32_t w, uint32_t h, IDirect3DSurface9 *surface)
                       : (w == cascade && h == 4 * cascade)      ? CAT_ATLAS
                       : (w == h)                                ? CAT_SQUARE
                                                                 : CAT_OTHER;
+    g_rt_cat = c;
+    if (c == g_cat) return;
+    g_cat = c;
+    open_segment();
+}
+
+void on_view_type(uint8_t view_type)
+{
+    if (!prof::enabled() || g_cur < 0 || g_cat == CAT_CARRIER) return;
+    const uint8_t c = (view_type == 4) ? CAT_OCCLUSION : g_rt_cat;
     if (c == g_cat) return;
     g_cat = c;
     open_segment();

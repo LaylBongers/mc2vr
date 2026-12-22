@@ -26,6 +26,7 @@ bool shaders();                       // the shader split is wanted (SetPixelSha
 
 void on_pass(uint32_t pass);  // eye_replay::set_pass entry: 1, 2, 0 (after prof::render_frame_begin)
 void on_set_rt(uint32_t w, uint32_t h, IDirect3DSurface9 *surface);  // RT0 set (the game's surface)
+void on_view_type(uint8_t view_type);  // RenderShell_SetViewType / end_view_type (separates vt4 occlusion boxes)
 void on_set_ps(IDirect3DPixelShader9 *ps);
 void on_draw();
 // The game's copies and clears (device StretchRect / Clear): their own

@@ -29,6 +29,14 @@ Per box, the emitter frustum-tests the object's padded AABB, appends its matrix 
 - A slot without queries is never ready, which every reader treats as visible, so the ring is safe from the moment the pointer is swapped. The queries are created at the first `SubmitToGPU` after the engine set up its ring, and released at `LtiRenderer_ReleaseRenderTargets`' entry (MidHook), together with the engine's. The engine's own 1024 queries are created and released as before, unused.
 - The cull frustum must have no margin beyond the eyes' union: a box off-screen in both eyes counts 0 pixels and reads as occluded, so such objects would enter view hidden ([culling.md](culling.md)).
 
+## Depth pre-pass culling
+
+Two vanilla omissions caused the depth pre-pass (`vt1`/`vt2`) to emit far more draws than the scene pass (`vt5`/`vt6`):
+- `ViewObjects_DrawAndEmitOcclusionBoxes` (`0x00468ea0`) calls `obj->vftable[0x1c]` unconditionally for every frustum object with `alpha > 0.999`, even when `ObjectOcclusionQueries_PollAndMarkVisible` skips `obj->vftable[0x14]` because the object is occluded (`frame − lastVisibleFrame >= 4`). A MidHook at `0x00468ed8` (`→ 0x00468ee2`, `hooks/occlusion_queries.cpp`) peeks the carrier's per-eye query slot without touching poll counters and skips `vftable[0x1c]` when both issued eyes returned `S_OK` with 0 pixels; wake-up frames draw on the exact frame they become visible, and `OcclusionBox_EmitPrimRecord` always runs.
+- `MeshBatch_EmitDepthPrepass` (`0x00478fd0`, vtable `0x00bab1c4`/`0x00bab260` slot 2) omits the per-sub-mesh `Frustum_TestSphere` (`0x00857740`) check that `MeshBatch_EmitScene` (slot 0) runs on `submesh + 0x160`. A MidHook at `0x00478ff8` (`→ 0x0047930a`) adds the same check.
+
+In dense gameplay (`occlusion: window:` `depthPrepass objSkipped/objDrawn submeshCulled/submeshKept`), this skips ~65% of objects and ~8% of remaining sub-meshes, cutting `vt1`/`vt2` draws by ~60%.
+
 ## Regression checks
 
 HMD, gameplay, per 10 s `occlusion: window:`:

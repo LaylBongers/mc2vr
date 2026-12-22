@@ -19,6 +19,7 @@
 
 #include "debug/camera_census.hpp"
 #include "debug/gui_census.hpp"
+#include "debug/prof_gpu.hpp"
 #include "game/dx9.hpp"
 #include "game/lti.hpp"
 #include "game/pg_primitive.hpp"
@@ -136,6 +137,7 @@ void reset_after_view_type(uint8_t vt)
     g_LastRecViewFlags::set(0xff);
     DAT_00ce7d24::set(0xff);
     g_CurPassObject::set(0);
+    prof_gpu::on_view_type(vt);
 }
 
 // DepthBufferCopy's clear on entering view type 1 (D3DCOLOR, ARGB). The

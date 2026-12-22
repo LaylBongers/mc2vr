@@ -55,6 +55,7 @@ Code: one file per group in `src/carrier/hooks/`, installed in the order of `hoo
 | camera-table fill | `0x0070AEF8` | MidHook | union HMD-pose injection ([camera.md](camera.md)) |
 | camera clearance | `0x007107F9` | MidHook | culling alignment ([culling.md](culling.md)) |
 | occlusion-query ring: `RenderShell_InitDrawRecordTables` pointer set / `LtiRenderer_ReleaseRenderTargets` entry / emitter id mask | `0x0085405F` / `0x0074A850` / `0x0046FA0D` | MidHook ×2 + byte patch (attach) | `g_OcclusionQueryArray` → the carrier's 4096-slot per-eye ring, released with the engine's; ids widened to 12 bits ([occluder_boxes.md](occluder_boxes.md)); `debug_occlusion_off` NOPs the box calls `0x00468eed` / `0x00468f12` instead |
+| depth pre-pass culling (`hooks/occlusion_queries.cpp`): `ViewObjects_DrawAndEmitOcclusionBoxes` / `MeshBatch_EmitDepthPrepass` | `0x00468ED8` (`→ 0x00468EE2`) / `0x00478FF8` (`→ 0x0047930A`) | MidHook ×2 (attach) | skip `obj->vftable[0x1c]` for occluded objects whose carrier query slot reports 0 pixels; add missing `Frustum_TestSphere` per-sub-mesh cull ([occluder_boxes.md](occluder_boxes.md#depth-pre-pass-culling)) |
 
 ## Frame-level strategy
 

@@ -71,6 +71,17 @@ void on_submit_begin();
 // would not get the per-eye camera (counted in the window report).
 void on_box_draw(uint32_t vcd_regs);
 
+// ViewObjects_DrawAndEmitOcclusionBoxes: returns true when `obj` was occluded
+// on previous frames and its oldest occlusion query still reports 0 pixels, so
+// its depth pre-pass emit (vftable[0x1c]) can be skipped (matching
+// ObjectOcclusionQueries_PollAndMarkVisible, which will skip vftable[0x14]).
+bool should_skip_depth_prepass(const void *obj);
+
+// FUN_00478fd0 (mesh depth pre-pass emitter): returns true when `submesh`'s
+// bounding sphere (+0x160) is outside the current view frustum (matching
+// FUN_004787f0's FUN_00857740 test).
+bool should_skip_depth_submesh(const void *submesh);
+
 // 10s window report; resets counters.
 void report_window();
 

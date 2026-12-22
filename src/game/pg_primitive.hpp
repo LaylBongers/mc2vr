@@ -87,6 +87,14 @@ using g_PrimWriteCount = Global<uint32_t, 0x00ff36f0u>;
 constexpr uintptr_t g_PerViewInstanceMatrices = 0x018c61e0u;
 constexpr uint32_t kInstanceMatricesPerBuffer = 0x1400;
 using g_InstanceMatrixCount = Global<uint16_t, 0x00ff36ccu>;
+// Current scratch record's instance matrix index (DAT_01163740), set by object
+// emitters before calling sub-mesh emitters (FUN_004787f0 / FUN_00478fd0).
+using g_ScratchInstanceMatrixIdx = Global<uint16_t, 0x01163740u>;
+// 6-plane frustum sphere test (FUN_00857740): EAX = world matrix (4x4),
+// ECX = local bounding sphere {x, y, z, radius}, stack = frustum (viewBlock + 0x48).
+// Returns 0 = outside, 1 = intersecting, 2 = inside.
+inline constexpr Function<uint8_t(const void *, const void *, const void *)> Frustum_TestSphere{
+    "FUN_00857740", 0x00857740u, {EAX, ECX, STK}};
 // A sequence some emitters (the sky, cloud render 2, ViewObject_DrawSubmeshes)
 // increment and pass as Submit's last argument (record +0x3e).
 using g_PrimSortSequence = Global<uint16_t, 0x01169770u>;
