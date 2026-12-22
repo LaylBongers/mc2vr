@@ -41,6 +41,7 @@ inline constexpr uintptr_t kPrevTempSecondary = 0x14; // u32 handle
 inline constexpr uintptr_t kPendingPickup = 0x18;     // u32 handle
 inline constexpr uintptr_t kBusyWeapon = 0x20;        // u32 handle
 inline constexpr uintptr_t kNetAnimId = 0x24;         // u32
+inline constexpr uintptr_t kVisibilityMode = 0x28;    // u32: Inventory_SetWeaponVisibility's last mode (0, 1, 2)
 inline constexpr uintptr_t kFlags = 0x2c;             // u8: 2 holster then draw, 4 switching, 8 locked
 }  // namespace runtime_inventory
 
@@ -163,12 +164,92 @@ inline constexpr Function<int(const void *rel, uint32_t owner)> Relation_Contain
 inline constexpr Function<bool(RuntimeWeapon *rw)> Weapon_CanFireNow{"Weapon_CanFireNow", 0x0051a850u, {EAX}};
 inline constexpr Function<bool(uint32_t weapon, RuntimeWeapon *rw, const uint8_t *wcomp, const Pose *pose)>
     Weapon_FireShot{"Weapon_FireShot", 0x0051f020u, {STK, STK, STK, STK}};
-inline constexpr Function<void(uint32_t weapon, float a, uint32_t b)> Weapon_ReleaseTrigger{
+// Releases a weapon's trigger: cdecl(weapon, a, b) -> AL (a: thrown weapons'
+// release value, stored at their +0x28; b: passed to FUN_00519430). Plaintext
+// 0x0051e0e0..0x0051e27c; reimplemented (reimpl/weapons/weapon_trigger.hpp).
+inline constexpr Function<bool(uint32_t weapon, float a, uint32_t b)> Weapon_ReleaseTrigger{
     "Weapon_ReleaseTrigger", 0x0051e0e0u, {STK, STK, STK}};
 inline constexpr Function<void(const uint8_t *wcomp, Pose *out, uint32_t weapon, uint32_t hash)> Weapon_GetMuzzlePose{
     "Weapon_GetMuzzlePose", 0x0051a5e0u, {EAX, STK, STK, STK}};
 inline constexpr Function<void(const uint8_t *wcomp, float dt, uint32_t trigger, uint32_t owner, uint32_t player)>
     Weapon_UpdateScatter{"Weapon_UpdateScatter", 0x0051a700u, {EDI, STK, STK, STK, STK}};
+
+// ---- trigger, reload, dry fire (weapon_fire.md: "Controller RT block", "One
+// busy weapon per inventory"); conventions from the controller's RT block
+// 0x0069d845-0x0069daa8 and the bodies.
+
+// Pulls a weapon's trigger: cdecl(weapon, bAlt) -> AL. The thunk `jmp [slot]`
+// is lazily patched to native 0x024e6a10 (in .securom). Reimplemented without
+// an entry for guns (reimpl/weapons/weapon_trigger.hpp: the VR trigger module
+// calls ours); thrown and placed weapons go to the original.
+inline constexpr Function<bool(uint32_t weapon, uint32_t alt)> Weapon_PullTrigger{
+    "Weapon_PullTrigger", 0x0051df70u, {STK, STK}};
+// The weapon can fire: cdecl(weapon) -> AL. Plaintext 0x0051e2d0..0x0051e3e1
+// (one inline gate 0x004e0ffa loads the sub-weapon store from the runtime
+// slot 0x024db1dc); reimplemented (reimpl/weapons/weapon_trigger.hpp).
+inline constexpr Function<bool(uint32_t weapon)> Weapon_CanFire{"Weapon_CanFire", 0x0051e2d0u, {STK}};
+// Its callees and data. Weapon_CanFire's gate loads g_Store_WeaponSubLink from
+// the slot 0x024db1dc (file value 0x017bdca8); Weapon_PullTrigger's native body
+// loads g_Store_RuntimeInventory from the slot 0x024ddbc8 (file value 0, filled
+// lazily by SecuROM: never read such a slot from our code, use the store).
+// Index of a handle in the table at 0x00df8160 (ESI), EAX = -1, stack handle;
+// < 0 = none. The handle is then (*0x00df8154)[(*0x00df8174)[index]].
+inline constexpr Function<int(const void *table, int32_t start, uint32_t handle)> FUN_00648d10{
+    "FUN_00648d10", 0x00648d10u, {ESI, EAX, STK}};
+inline constexpr uintptr_t g_Table_00df8160 = 0x00df8160u;
+inline constexpr uintptr_t g_Store_017bb9a8 = 0x017bb9a8u;  // thrown weapons' template (+4 == -1: infinite)
+inline constexpr uintptr_t g_Rel_InfiniteAmmo = 0x00df8b10u;
+// A reload is possible: EAX = weapon -> AL.
+inline constexpr Function<bool(uint32_t weapon)> Weapon_CanReload{"Weapon_CanReload", 0x0051f660u, {EAX}};
+// Reload, cdecl(weapon, bForce) -> AL; thunk lazily patched to native
+// 0x004bc0c0. bForce (static 2026-12-22): no busy check and no inv +0x20
+// write; +0x32 |= 1, event 0xe8b72721, then Weapon_FinishReload at once.
+inline constexpr Function<bool(uint32_t weapon, uint32_t force)> Weapon_Reload{"Weapon_Reload", 0x0051f970u, {STK, STK}};
+// The dry-fire condition (the controller's, before Weapon_DryFire): EAX = weapon -> AL.
+inline constexpr Function<bool(uint32_t weapon)> FUN_0051de40{"FUN_0051de40", 0x0051de40u, {EAX}};
+// The empty click: EAX = weapon; thunk lazily patched to native 0x004eaa40.
+inline constexpr Function<void(uint32_t weapon)> Weapon_DryFire{"Weapon_DryFire", 0x0051f630u, {EAX}};
+// Queues a 0x18-byte character command {human, id, f0, f1, f2, extra} (ECX)
+// for the command drain after Player_FrameUpdate (id 3 = stance, extra 2 = raised).
+inline constexpr Function<void(const void *record)> CharCmdQueue_Post{"CharCmdQueue_Post", 0x004bdfd0u, {ECX}};
+// The three floats the controller's stance commands carry (copied raw).
+inline constexpr uintptr_t g_StanceCommandFloats = 0x011756f0u;
+// Builds a 0x30-byte event record into EAX (+0 ECX, +4 id, +8 a, +0xc b,
+// +0x10 c, +0x1c 0, +0x20 XMM0, +0x24 d, +0x28 e, +0x2c 0, +0x2d bit 0 = f);
+// returns EAX; ret 0x1c.
+inline constexpr Function<uint8_t *(uint32_t ecx, uint8_t *out, uint32_t id, uint32_t a, uint32_t b, uint32_t c,
+                                    uint32_t d, uint32_t e, uint32_t f, float radius)>
+    Event_BuildRecord30{"Event_BuildRecord30", 0x004b7ba0u, {ECX, EAX, STK, STK, STK, STK, STK, STK, STK, XMM0}};
+// Posts such a record (stdcall(record), ret 4; stolen-instruction slot, body 0x004f1275).
+inline constexpr Function<void(const uint8_t *record)> FUN_004f1260{"FUN_004f1260", 0x004f1260u, {STK}};
+inline constexpr uint32_t kEventDryFireNoise = 0x4997b44au;  // the controller's dry-fire event (radius 50.0, 0x00b984ac)
+inline constexpr uint32_t kAnimEventFireWhileReloading = 0xfa39962eu;
+// Thrown weapons' release continuation: cdecl(owner, rw, b).
+inline constexpr Function<void(uint32_t owner, void *rw, uint32_t b)> FUN_00519430{
+    "FUN_00519430", 0x00519430u, {STK, STK, STK}};
+// FUN_00423e50 (below) is the 12-byte animation message post; FUN_00520ef0 the 16-byte weapon message post.
+
+// Inventory_Unequip: EAX = weapon, cdecl(human) -> AL (relocated mutated
+// native 0x02974000; thunk `jmp [slot]`): event 0xd8db0afe, link flag 1
+// cleared, a temporary link destroyed, else the holster attach. No busy check.
+inline constexpr Function<bool(uint32_t weapon, uint32_t human)> Inventory_Unequip{
+    "Inventory_Unequip", 0x00527310u, {EAX, STK}};
+
+// Per-frame weapon visibility of a human: EAX = human, cdecl(mode) (0 all
+// shown, 1 all hidden, 2 holstered primaries hidden); thunk `jmp [slot]` ->
+// relocated native 0x02975000. Reimplemented and entered from its four
+// plaintext call sites (reimpl/weapons/inventory_visibility.hpp).
+inline constexpr Function<void(uint32_t human, uint32_t mode)> Inventory_SetWeaponVisibility{
+    "Inventory_SetWeaponVisibility", 0x00529ce0u, {EAX, STK}};
+// Shows / hides a weapon (instance hidden bit; hiding posts 0x8e6c18e):
+// ESI = weapon, cdecl(bVisible); thunk lazily patched to native 0x00607230.
+inline constexpr Function<void(uint32_t weapon, uint32_t visible)> Weapon_SetVisible{
+    "Weapon_SetVisible", 0x0051a580u, {ESI, STK}};
+// A hidden weapon's reset (thiscall(rw), weapon; ret 4): trigger / aim-dirty
+// bits cleared, a reload completed (Weapon_Reload bForce), refire 0, inv +0x20
+// cleared if it's this weapon.
+inline constexpr Function<void(RuntimeWeapon *rw, uint32_t weapon)> Weapon_ResetOnHide{
+    "Weapon_ResetOnHide", 0x0051b090u, {ECX, STK}};
 
 using g_WeaponFloat_MinusOne = Global<float, 0x00dfcb5cu>;  // -1.0 (passed by Weapon_UpdateFire)
 using g_Float_HalfPi = Global<float, 0x00df4794u>;
@@ -199,6 +280,7 @@ inline constexpr Function<void(uint32_t human, uint32_t weapon)> Inventory_DropW
 // holster attach: Inventory_FindFreeHolsterSlot, else parent 0 + hidden;
 // inv +0 = 0, inv +0xc = weapon), clears inv flag 4, and draws the pending
 // weapon if flag 2.
+// (Plaintext 0x00527750..0x0052780d; reimplemented: reimpl/weapons/inventory_holster_done.hpp.)
 inline constexpr Function<void(uint32_t human, uint32_t weapon)> Inventory_OnHolsterDone{
     "Inventory_OnHolsterDone", 0x00527750u, {STK, STK}};
 // Removes a weapon from a human (EAX = weapon, cdecl human; through the

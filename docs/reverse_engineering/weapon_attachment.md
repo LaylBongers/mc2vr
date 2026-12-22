@@ -45,10 +45,10 @@ How a held or holstered weapon gets its world pose, and how weapon physics turns
 
 ## A gun in the left hand
 
-Static 2026-12-22, for the planned second hand ([../weapons.md](../weapons.md#two-hands-planned-open)):
+Static 2026-12-22, for the second hand (built, [../weapons.md](../weapons.md#two-hands-phase-a-built-open)):
 - The hand attach is all in the reimplemented `Inventory_AttachToHardpoint` / `Inventory_EquipWeapon` (ours): parent = a human hardpoint hash, local = the inverse of the weapon's grip hardpoint, `Relation_Set` on `RuntimePhysicalLink`, link `+4` = parent. A left-hand attach is the same call with parent = bone 61's hash (`FA761573`, the left palm helper, the guns' Offhand Remote) and a left grip pose: nothing in the engine assumes the right hand there.
-- The left palm helper's frame relative to the right one (mirrored axes?) isn't known: the identity local that works on bone 83 may flip the gun on bone 61. Measure both helpers live before choosing the left grip pose.
-- **The visibility pass would hide it:** `Inventory_SetWeaponVisibility` (thunk `0x00529ce0` → relocated `0x02975000`; callers `0x0051da70`, `0x0051c328`, net `0x006fc686`/`0x006fc6a8`) hides in mode 2 (on foot) every type-0 link with `+4` ≠ 0 that isn't inv `+0`, so a second in-hand gun is hidden every frame unless that pass changes.
+- **The left palm's frame is the right one's mirror image** (static, 2026-12-22, from the player skeleton's reference pose in the `debug_skeleton_dump` log): bone 61's model rotation = S·R83·S with S = diag(−1, 1, 1) (residual ~1°), and both palm helpers sit at the same offset from their hand bones, T ≈ (0.096, −0.021, ±0.0015). R83 (model, rows) = (0.917 0.090 −0.388) (−0.398 0.236 −0.886) (0.012 0.968 0.252), matching the live census of the right palm. The right hand's identity local pose (EquipLocal = 0: the gun frame is the palm frame, live) on bone 61 is therefore the mirrored hold, barrel forward and top up: the same identity local is used for the left hand (no census measurement needed).
+- **The visibility pass would hide it** (handled: the reimplemented pass counts link flag 1 as in hand, [../reimpl.md](../reimpl.md)): `Inventory_SetWeaponVisibility` (thunk `0x00529ce0` → relocated `0x02975000`; callers `0x0051da70`, `0x0051c328`, net `0x006fc686`/`0x006fc6a8`) hides in mode 2 (on foot) every type-0 link with `+4` ≠ 0 that isn't inv `+0`, so a second in-hand gun is hidden every frame unless that pass changes.
 - Muzzle and fire are per weapon (`Weapon_GetMuzzlePose`, the hardpoint on the weapon itself): nothing per hand.
 
 ## Physics

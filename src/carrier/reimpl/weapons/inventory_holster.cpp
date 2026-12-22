@@ -44,8 +44,8 @@ void Inventory_AttachToHardpoint(const uint8_t *equipment, uint32_t weapon, uint
     uint32_t hash = 0;  // the weapon's hardpoint that goes on parent
     bool vr_slot = false;
     if (!holster_free && !reholster) {
-        // The hand.
-        parent = u32(equipment, equipment::kRemoteHardpoint);
+        // The hand (VR: the hand the link names, weapons::hand_hardpoint).
+        parent = weapons::hand_hardpoint(human, equipment, link);
         hash = u32(equipment, equipment::kLocalHardpoint);
     } else if (!(vr_slot = weapons::place_in_slot(human, weapon, equipment, link) >= 0)) {
         // A holster slot: the one +4 names (bReholster), the first free one

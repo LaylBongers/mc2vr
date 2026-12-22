@@ -26,6 +26,18 @@
 //   - Inventory_DrawPending (after an animated holster, the picker, Lua
 //     EquipWeapon): refused for the VR player before the equip action plays,
 //     flags 2 / 4 cleared.
+// Two hands (docs/weapons.md "Two hands"): Inventory_EquipWeapon puts a VR
+// slot gun into one hand: the player's equip names it, an engine re-equip of
+// a link flagged in hand takes the hand its record names (the VR hand bit in
+// the EquipmentLink padding, weapons::link_hand). The gun that hand held is
+// the one re-holstered (the stock equip re-holsters inv +0, which may be the
+// other hand's gun); the other hand's gun stays in hand. The busy check is
+// per weapon (inventory::ready_for: the other hand's busy gun doesn't
+// refuse). The hand attach takes the hand's hardpoint
+// (weapons::hand_hardpoint: right = Equipment +0x10, bone 83; left = the left
+// palm helper FA761573, bone 61) with the same local pose (the left palm's
+// frame is the right one's mirror image, so the identity grip mirrors the
+// hold). inv +0 = the new gun (the active gun).
 // Temporary weapons (the designator) keep the stock in-hand behaviour: their
 // equip is Inventory_EquipTemporaryWeapon's, a temporary link.
 //
@@ -67,9 +79,10 @@
 namespace mc2vr::reimpl {
 
 bool Inventory_EquipWeapon(uint32_t human, uint32_t weapon, uint8_t *link);
-// The equip the player asks for (VR's grab and slot draw): the stock equip,
-// without the VR holster-instead rule game code's equips get.
-bool Inventory_EquipWeaponByPlayer(uint32_t human, uint32_t weapon, uint8_t *link);
+// The equip the player asks for (VR's grab and slot draw) into hand
+// (weapons::kLeftHand / kRightHand): the stock equip, without the VR
+// holster-instead rule game code's equips get.
+bool Inventory_EquipWeaponByPlayer(uint32_t human, uint32_t weapon, uint8_t *link, int hand);
 void Inventory_DrawWeapon(uint32_t weapon, uint32_t human, bool attach);
 void Inventory_SetPrimaryInstant(uint32_t human, uint32_t weapon);
 bool Inventory_DrawPending(uint32_t human);

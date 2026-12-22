@@ -6,6 +6,7 @@
 #include "game/weapons.hpp"
 #include "reimpl/weapons/inventory_common.hpp"
 #include "reimpl/weapons/inventory_holster.hpp"
+#include "reimpl/weapons/inventory_holster_done.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::reimpl {
@@ -19,11 +20,21 @@ namespace inv_ = runtime_inventory;
 
 enum class Source { kEngine, kPlayer };
 
-bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source)
+// hand: the VR player's hand (weapons::kLeftHand / kRightHand) for a VR slot
+// gun; every other equip is the right hand (the stock hand hardpoint).
+bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source, int hand)
 {
     uint8_t *inv = find(g_Store_RuntimeInventory, human);
-    if (inv == nullptr || !ready(inv)) return false;
+    if (inv == nullptr) return false;
     const uint8_t *eq = find(g_Store_Equipment, weapon);
+    // VR (two hands): a VR slot gun goes into one hand; the gun that hand
+    // holds (if any) is the one displaced, the other hand's gun stays.
+    const bool two_hands = u32(eq, equipment::kType) == 0 && weapons::slot_gun(human, eq, link);
+    // (Engine equips: a link flagged in hand is restored to the hand its
+    // record names, EquipmentLink_OnLoaded's re-equip after a load or a wake.)
+    if (two_hands && source == Source::kEngine) hand = weapons::link_hand(link);
+    const uint32_t displaced = two_hands ? weapons::gun_in_hand(human, hand, weapon) : 0;
+    if (!(two_hands ? ready_for(inv, human, displaced) : ready(inv))) return false;
     switch (u32(eq, equipment::kType)) {
     case 0: {
         uint32_t &primary = u32(inv, inv_::kPrimary);
@@ -32,25 +43,30 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source)
         // flagged in hand (EquipmentLink_OnLoaded restoring a held gun) is
         // put back in the hand: restoring, not drawing.
         if (source == Source::kEngine && primary != weapon &&
-            (link[equipment_link::kFlags] & equipment_link::kInHand) == 0 && weapons::slot_gun(human, eq, link)) {
+            (link[equipment_link::kFlags] & equipment_link::kInHand) == 0 && two_hands) {
             link[equipment_link::kFlags] &= ~equipment_link::kInHand;
             Inventory_AttachToHolster(weapon, human, link);
             weapons::on_engine_equip_holstered(human, weapon);
             return true;
         }
-        if (primary != 0 && primary != weapon) {
-            // The previous primary goes back to a holster (no animation).
-            if (uint8_t *old = equipment_link(primary, human)) {
+        // The previous primary goes back to a holster (no animation). VR: the
+        // gun in the same hand, not inv +0 (which may be the other hand's).
+        const uint32_t previous = two_hands ? displaced : primary;
+        if (previous != 0 && previous != weapon) {
+            if (uint8_t *old = equipment_link(previous, human)) {
                 old[equipment_link::kFlags] &= ~equipment_link::kInHand;
                 u32(old, equipment_link::kHardpoint) = 0;
-                Inventory_AttachToHolster(primary, human, old);
-                u32(inv, inv_::kPrevPrimary) = primary;
-            } else {
+                Inventory_AttachToHolster(previous, human, old);
+                u32(inv, inv_::kPrevPrimary) = previous;
+            } else if (!two_hands) {
                 primary = 0;
             }
         }
+        // VR: the gun just put into a hand is the active one (inv +0).
+        if (two_hands && primary != weapon) weapons::on_active_changed(human, primary, weapon, "equip");
         primary = weapon;
         link[equipment_link::kFlags] |= equipment_link::kInHand;
+        if (two_hands) weapons::set_link_hand(link, hand);
         break;
     }
     case 1: {
@@ -71,8 +87,9 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source)
         break;
     }
 
-    // The hand attach: the weapon's EquipLocal on the human's EquipRemote.
-    const uint32_t parent = u32(eq, equipment::kRemoteHardpoint);
+    // The hand attach: the weapon's EquipLocal on the human's EquipRemote
+    // (VR: the hand the link names; the left palm for the left hand).
+    const uint32_t parent = weapons::hand_hardpoint(human, eq, link);
     Pose local{};
     pose_identity(local);
     if (parent != 0) {
@@ -98,12 +115,12 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source)
 
 bool Inventory_EquipWeapon(uint32_t human, uint32_t weapon, uint8_t *link)
 {
-    return equip(human, weapon, link, Source::kEngine);
+    return equip(human, weapon, link, Source::kEngine, weapons::kRightHand);
 }
 
-bool Inventory_EquipWeaponByPlayer(uint32_t human, uint32_t weapon, uint8_t *link)
+bool Inventory_EquipWeaponByPlayer(uint32_t human, uint32_t weapon, uint8_t *link, int hand)
 {
-    return equip(human, weapon, link, Source::kPlayer);
+    return equip(human, weapon, link, Source::kPlayer, hand);
 }
 
 void Inventory_DrawWeapon(uint32_t weapon, uint32_t human, bool attach)
@@ -145,7 +162,7 @@ void Inventory_SetPrimaryInstant(uint32_t human, uint32_t weapon)
         weapon = u32(inv, inv_::kPrevPrimary);
         if (weapon == 0) weapon = Inventory_PickNextPrimary(human, 0, 0, primary);
     }
-    if (primary != 0) Inventory_OnHolsterDone(human, primary);
+    if (primary != 0) reimpl::Inventory_OnHolsterDone(human, primary);
     if (weapon != 0) Inventory_DrawWeapon(weapon, human, true);
     primary = weapon;
 }

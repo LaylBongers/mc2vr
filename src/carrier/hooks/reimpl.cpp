@@ -3,8 +3,10 @@
 #include "hooks/reimpl.hpp"
 
 #include <safetyhook.hpp>
+#include <windows.h>
 
 #include <array>
+#include <cstring>
 #include <utility>
 
 #include "game/bloom.hpp"
@@ -41,9 +43,12 @@
 #include "reimpl/terrain/quadtree_walk.hpp"
 #include "reimpl/weapons/inventory_draw.hpp"
 #include "reimpl/weapons/inventory_holster.hpp"
+#include "reimpl/weapons/inventory_holster_done.hpp"
+#include "reimpl/weapons/inventory_visibility.hpp"
 #include "reimpl/weapons/inventory_switch.hpp"
 #include "reimpl/weapons/lua_disable_weapons.hpp"
 #include "reimpl/weapons/lua_get_all_weapons.hpp"
+#include "reimpl/weapons/weapon_trigger.hpp"
 #include "reimpl/weapons/weapon_update_fire.hpp"
 
 namespace mc2vr::hooks {
@@ -91,7 +96,46 @@ const std::array kReplacements = {
     replace<game::Inventory_DrawPending, &reimpl::Inventory_DrawPending>(0x0052794bu),
     replace<game::LuaHuman_DisableWeapons, &reimpl::LuaHuman_DisableWeapons>(0x005be230u),
     replace<game::LuaHuman_GetAllWeapons, &reimpl::LuaHuman_GetAllWeapons>(0x005bf14cu),
+    replace<game::Weapon_ReleaseTrigger, &reimpl::Weapon_ReleaseTrigger>(0x0051e27cu),
+    replace<game::Weapon_CanFire, &reimpl::Weapon_CanFire>(0x0051e3e1u),
+    replace<game::Inventory_OnHolsterDone, &reimpl::Inventory_OnHolsterDone>(0x0052780du),
 };
+
+// Originals replaced at their plaintext call sites (`call rel32` to the
+// original's thunk, each redirected to ours): the entry is a SecuROM
+// `jmp [slot]` thunk to relocated code, never hooked (docs/hooks.md).
+struct CallSites {
+    Replacement r;  // lo = the thunk (the call target checked at each site), hi = lo
+    std::array<uintptr_t, 4> sites;
+};
+
+const std::array kCallSites = {
+    // WeaponSystem_FrameUpdate, FUN_0051c280 (state change), FUN_006fc660 (net) x2.
+    CallSites{replace<game::Inventory_SetWeaponVisibility, &reimpl::Inventory_SetWeaponVisibility>(0x00529ce0u),
+              {0x0051da70u, 0x0051c328u, 0x006fc686u, 0x006fc6a8u}},
+};
+
+// A redirected call site as a Replacement range (for the guard).
+std::array<Replacement, 4 * kCallSites.size()> g_call_site_ranges{};
+
+// Points the `call rel32` at site to target, after checking it calls expected.
+void redirect_call(uintptr_t site, uintptr_t expected, uintptr_t target, const char *name)
+{
+    auto *code = reinterpret_cast<uint8_t *>(site);
+    int32_t rel;
+    std::memcpy(&rel, code + 1, 4);
+    if (code[0] != 0xe8 || site + 5 + (uint32_t)rel != expected) {
+        fatal("reimpl: %s: call site %08x isn't `call %08x`", name, (unsigned)site, (unsigned)expected);
+    }
+    DWORD old;
+    if (!VirtualProtect(code, 5, PAGE_EXECUTE_READWRITE, &old)) {
+        fatal("reimpl: %s: call site %08x: VirtualProtect failed (%lu)", name, (unsigned)site, GetLastError());
+    }
+    const int32_t now = (int32_t)(target - (site + 5));
+    std::memcpy(code + 1, &now, 4);
+    VirtualProtect(code, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), code, 5);
+}
 
 std::array<SafetyHookInline, kReplacements.size()> g_hooks;
 
@@ -101,6 +145,11 @@ const Replacement *replaced_at(uintptr_t va)
 {
     for (const Replacement &r : kReplacements) {
         if (va >= r.lo && va < r.hi) {
+            return &r;
+        }
+    }
+    for (const Replacement &r : g_call_site_ranges) {
+        if (r.name != nullptr && va >= r.lo && va < r.hi) {
             return &r;
         }
     }
@@ -123,6 +172,19 @@ void install_reimpl()
         }
         g_hooks[i] = std::move(*hook);
         MC2VR_LOG("reimpl: %s @ %08x replaced", r.name, (unsigned)r.lo);
+    }
+    size_t k = 0;
+    for (const CallSites &c : kCallSites) {
+        void *const entry = make_entry(c.r.entry);
+        if (entry == nullptr) {
+            fatal("reimpl: %s @ %08x: entry stub failed", c.r.name, (unsigned)c.r.lo);
+        }
+        for (uintptr_t site : c.sites) {
+            if (site == 0) continue;
+            redirect_call(site, c.r.lo, reinterpret_cast<uintptr_t>(entry), c.r.name);
+            g_call_site_ranges[k++] = Replacement{c.r.name, site, site + 5, c.r.entry};
+            MC2VR_LOG("reimpl: %s replaced at call site %08x", c.r.name, (unsigned)site);
+        }
     }
 }
 

@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "game/camera.hpp"
+#include "reimpl/weapons/weapon_trigger.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::reimpl {
@@ -65,7 +66,9 @@ void Weapon_UpdateFire(RuntimeWeapon *rw, uint32_t weapon, float dt)
         if (at<uint8_t>(inv, runtime_inventory::kFlags) & 6) return;
         uint32_t busy = at<uint32_t>(inv, runtime_inventory::kBusyWeapon);
         if (busy == 0) busy = at<uint32_t>(inv, runtime_inventory::kObject08);
-        if (busy == 0) {
+        if (weapons::held_in_hand(owner, weapon)) {
+            // VR (two hands): each of the VR player's in-hand guns fires on its own trigger.
+        } else if (busy == 0) {
             const uint32_t primary = at<uint32_t>(inv, runtime_inventory::kPrimary);
             if (primary == 0 || weapon != primary) return;
         } else if (weapon != busy) {
@@ -257,7 +260,7 @@ void Weapon_UpdateFire(RuntimeWeapon *rw, uint32_t weapon, float dt)
     Weapon_FireShot(weapon, rw, wc, shot_pose);
     if ((rw->flags32 & 8) != 0) {
         rw->flags32 &= 0xf7;
-        Weapon_ReleaseTrigger(weapon, g_WeaponFloat_MinusOne::get(), 0);
+        reimpl::Weapon_ReleaseTrigger(weapon, g_WeaponFloat_MinusOne::get(), 0);
     }
     if (human) {
         bool needs_reload = false;

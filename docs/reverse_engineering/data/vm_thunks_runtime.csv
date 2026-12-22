@@ -66,7 +66,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0040E490,024DC4F0,02566030,02566030,securom,securom,0,1,2026-10-03 startup
 0040E540,024D5FF4,0256A070,0068BF60,securom,text,1,1,2026-10-03 startup
 0040E5E0,024D34B0,02532F20,005442DE,securom,text,1,1,2026-10-03 startup
-0040EAC0,024D7C88,0256EEF0,0256EEF0,securom,securom,0,1,2026-10-03 startup
+0040EAC0,024D7C88,0256EEF0,02508130,securom,securom,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 0040EB33,024CDA90,02534660,004E91B1,securom,text,1,0,2026-10-03 startup
 0040EC50,024DC3D0,02562210,004F2A70,securom,text,1,1,2026-10-03 startup
 0040FF50,024D616C,02566000,02566000,securom,securom,0,1,2026-10-03 startup
@@ -176,7 +176,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004351A0,024DC254,02566150,004B23B0,securom,text,1,1,2026-12-22 gameplay (partial: log)
 00435315,024D34D8,02538730,00554B51,securom,text,1,0,2026-12-22 gameplay (partial: log)
 00436041,024D2FF0,02532E20,0054429B,securom,text,1,0,2026-12-22 gameplay (partial: log)
-00438FF0,024DB708,0256F0B0,0256F0B0,securom,securom,0,1,2026-10-03 startup
+00438FF0,024DB708,0256F0B0,004606D0,securom,text,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 00439050,024DC138,02566580,004B6E80,securom,text,1,1,2026-12-22 gameplay (partial: log)
 004392F1,024CDA4C,02534560,004516E9,securom,text,1,0,2026-12-22 gameplay (partial: log)
 00439F71,024D2EB8,025362D0,00513BF9,securom,text,1,0,2026-12-22 gameplay (partial: log)
@@ -462,7 +462,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004C28A0,024D6BE8,0256BB90,024F4830,securom,securom,1,1,2026-10-03 startup
 004C48DA,024CDAB8,02536720,004F30EC,securom,text,1,0,2026-10-03 startup
 004C9530,024D79A4,0255EFE0,02504150,securom,securom,1,1,2026-10-03 startup
-004C9DB0,024DCD80,02563680,02563680,securom,securom,0,1,2026-10-03 startup
+004C9DB0,024DCD80,02563680,0059EFA0,securom,text,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 004C9E20,024CD714,02538A20,0056A855,securom,text,1,1,2026-10-03 startup
 004CC3B0,024D34C8,02533160,00555F62,securom,text,1,1,2026-10-03 startup
 004CC440,024DCD74,025675E0,00471CD0,securom,text,1,1,2026-10-03 startup
@@ -484,7 +484,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004CCFA0,024D7AC4,0256BAD0,02505B30,securom,securom,1,1,2026-10-03 startup
 004CD000,024D7488,0255EF00,024FD270,securom,securom,1,1,2026-10-03 startup
 004CD090,024DB910,025635E0,00624F70,securom,text,1,1,2026-10-03 startup
-004CDF30,024D69EC,02567520,02567520,securom,securom,0,1,2026-10-03 startup
+004CDF30,024D69EC,02567520,024F2C20,securom,securom,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 004CE983,024D2AB8,02534800,004DF02C,securom,text,1,0,2026-10-03 startup
 004CEAF0,024D75B0,0256BAB0,024FE610,securom,securom,1,1,2026-10-03 startup
 004CEB60,024DBAC8,0255EED0,00507FD0,securom,text,1,1,2026-10-03 startup
@@ -799,7 +799,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 005110B0,024DB87C,0256D080,00434250,securom,text,1,1,2026-12-22 gameplay (partial: log)
 00512209,024CD7C8,02534A60,02534A60,securom,securom,0,0,2026-10-03 startup
 00513530,024DBD60,02966000,02966000,securom,securom,0,1,2026-10-03 startup
-005138B0,024D6B9C,02564A80,02564A80,securom,securom,0,1,2026-10-03 startup
+005138B0,024D6B9C,02564A80,006C7150,securom,text,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 00513A20,024DB998,0294F000,0294F000,securom,securom,0,1,2026-10-03 startup
 00513AF0,024DCB10,0256D060,024E0B30,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 00513C10,024D66D0,02560830,024EF1E0,securom,securom,1,1,"2026-12-22 gameplay: slots, car enter/exit"
@@ -839,7 +839,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0051DD00,024D7B9C,02564EC0,02507090,securom,securom,1,1,2026-12-22 gameplay (partial: log)
 0051DDF0,024DC00C,0297E000,0297E000,securom,securom,0,1,2026-10-03 startup
 0051DF70,024DD324,0256D5F0,024E6A10,securom,securom,1,1,2026-12-22 gameplay (partial: log)
-0051E280,024DCE90,02560C70,02560C70,securom,securom,0,1,2026-10-03 startup
+0051E280,024DCE90,02560C70,005A0970,securom,text,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 0051F026,024CD4DC,02534A10,00563E93,securom,text,1,0,2026-12-22 gameplay (partial: log)
 0051F630,024D6D24,02564E90,004EAA40,securom,text,1,1,"2026-12-22 gameplay: VR trigger, empty clip, dry fire"
 0051F970,024DB508,02568B30,004BC0C0,securom,text,1,1,2026-12-22 gameplay (partial: log)
@@ -1038,7 +1038,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0056E10A,024D2B2C,02531AF0,0047AFF4,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 0056EC00,024DD180,0256E0A0,024E5960,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0056ED70,024DD2C4,0256E070,005E67D0,securom,text,1,1,2026-12-22 gameplay (partial: log)
-0056EDB0,024D6CD0,025617B0,025617B0,securom,securom,0,1,2026-10-03 startup
+0056EDB0,024D6CD0,025617B0,024F54A0,securom,securom,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 0056EEB0,024D7F60,02565640,0250B710,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0056EF40,024DC4C0,0299D000,0299D000,securom,securom,0,1,2026-10-03 startup
 0056F170,024DBEA8,02971000,02971000,securom,securom,0,1,2026-10-03 startup
@@ -1053,7 +1053,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 005742A5,024D2EFC,02534D50,005763EC,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 00574CB3,024CD048,02536D30,004CEF3B,securom,text,1,0,"2026-12-22 gameplay: VR trigger, empty clip, dry fire"
 00575C66,024CD238,02531AC0,00528816,securom,text,1,0,2026-12-22 gameplay (partial: log)
-005763D0,024D7CBC,02569300,02569300,securom,securom,0,1,2026-10-03 startup
+005763D0,024D7CBC,02569300,004F8500,securom,text,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 005771E3,024D3698,02533540,004FBDA6,securom,text,1,0,"2026-12-22 gameplay: slots, driving, NPC fights, emplaced gun"
 00577929,024CD5A8,02534D30,004BEE18,securom,text,1,0,"2026-12-22 gameplay: slots, driving, NPC fights, emplaced gun"
 00579860,024DC72C,036A0000,036A0000,securom,securom,0,1,2026-10-03 startup
@@ -1066,7 +1066,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0057A830,024DC728,029B1000,029B1000,securom,securom,0,1,2026-10-03 startup
 0057A956,024D2AAC,02536D00,004D6DAC,securom,text,1,0,2026-12-22 gameplay (partial: log)
 0057B072,024CD59C,02536CD0,00579A0A,securom,text,1,0,2026-12-22 gameplay (partial: log)
-0057B770,024D6064,02561A50,02561A50,securom,securom,0,1,2026-10-03 startup
+0057B770,024D6064,02561A50,006BCFE0,securom,text,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 0057C406,024CDCA8,02531AA0,004F56A6,securom,text,1,0,2026-12-22 gameplay (partial: log)
 0057C870,024DC764,029B3000,029B3000,securom,securom,0,1,2026-10-03 startup
 0057C8F0,024D61CC,02561A20,00649C50,securom,text,1,1,2026-10-03 startup
@@ -1118,7 +1118,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00589510,024D7228,02565960,005280E0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0058B1C0,024D7F20,02569830,0250AB80,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0058B3A0,024DC5C0,03610000,03610000,securom,securom,0,1,2026-10-03 startup
-0058B420,024D610C,02561C40,02561C40,securom,securom,0,1,2026-10-03 startup
+0058B420,024D610C,02561C40,0067E1D0,securom,text,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 0058B4A0,024D70F8,02565930,02565930,securom,securom,0,1,2026-10-03 startup
 0058B560,024DB6CC,02F30000,02F30000,securom,securom,0,1,2026-10-03 startup
 0058B5D0,024DC7E0,0256E6D0,00531680,securom,text,1,1,2026-10-03 startup
@@ -1374,7 +1374,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00602EE0,024DB8A0,0255DFB0,0048D590,securom,text,1,1,2026-10-03 startup
 006033B0,024D723C,0255DF90,005D5580,securom,text,1,1,2026-10-03 startup
 006033F0,024DB6AC,02F00000,02F00000,securom,securom,0,1,2026-10-03 startup
-00603510,024DC9C4,02566960,02566960,securom,securom,0,1,2026-10-03 startup
+00603510,024DC9C4,02566960,004F2DB0,securom,text,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 00603560,024D63EC,0256ACB0,00622820,securom,text,1,1,2026-10-03 startup
 00603B20,024DB584,02E10000,02E10000,securom,securom,0,1,2026-10-03 startup
 00603CAB,024D3340,02534F60,004EADAD,securom,text,1,0,2026-10-03 startup
@@ -1874,7 +1874,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 006C6D50,024D5F9C,02564CC0,02564CC0,securom,securom,0,1,2026-10-03 startup
 006C6EB0,024D70D8,02568950,02568950,securom,securom,0,1,2026-10-03 startup
 006C7000,024D6B84,0256D230,024F4400,securom,securom,1,1,2026-10-03 startup
-006C70C0,024D7C60,02560980,02560980,securom,securom,0,1,2026-10-03 startup
+006C70C0,024D7C60,02560980,02507D00,securom,securom,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 006C7140,024DC1D0,03460000,03460000,securom,securom,0,1,2026-10-03 startup
 006C7650,024D61FC,02568920,006AF010,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 006C76D0,024D721C,0256D210,024FB0E0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
@@ -2425,7 +2425,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00984849,024D2D60,02534790,02534790,securom,securom,0,0,2026-10-03 startup
 00985345,024D3180,02536610,02536610,securom,securom,0,0,2026-10-03 startup
 00987FB2,024CD878,02533090,02533090,securom,securom,0,0,2026-10-03 startup
-00989224,024CD728,025365F0,025365F0,securom,securom,0,0,2026-10-03 startup
+00989224,024CD728,025365F0,0040E3CD,securom,text,1,0,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 00989E7F,024D2BC4,02538910,02538910,securom,securom,0,0,2026-10-03 startup
 0098B081,024CD8C4,02533060,02533060,securom,securom,0,0,2026-10-03 startup
 0098B8D7,024CDB24,02534770,02534770,securom,securom,0,0,2026-10-03 startup

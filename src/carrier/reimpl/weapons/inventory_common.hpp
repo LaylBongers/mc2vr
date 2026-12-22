@@ -7,6 +7,8 @@
 
 #include "game/camera.hpp"
 #include "game/weapons.hpp"
+#include "reimpl/weapons/weapon_trigger.hpp"
+#include "vr/weapons.hpp"
 
 namespace mc2vr::reimpl::inventory {
 
@@ -35,9 +37,22 @@ inline bool ready(uint8_t *inv)
     if (busy == 0) return true;
     auto *rw = reinterpret_cast<game::RuntimeWeapon *>(find(game::g_Store_RuntimeWeapon, busy));
     if (rw == nullptr || (rw->flags26 & 3) != 0 || (rw->flags32 & 1) == 0) return false;
-    if (rw->flags26 & 0x10) game::Weapon_ReleaseTrigger(busy, game::g_WeaponFloat_MinusOne::get(), 0);
+    if (rw->flags26 & 0x10) reimpl::Weapon_ReleaseTrigger(busy, game::g_WeaponFloat_MinusOne::get(), 0);
     rw->flags32 &= 0xef;
     return true;
+}
+
+// VR (two hands, docs/weapons.md): ready() for an operation on the VR
+// player's gun `affected` (0 = none in hand is affected, e.g. a draw into an
+// empty hand): the busy weapon is the OTHER hand's in-hand gun, so the
+// operation goes ahead and leaves it firing. Otherwise (every other human,
+// or the busy gun is the affected one) the stock check.
+inline bool ready_for(uint8_t *inv, uint32_t human, uint32_t affected)
+{
+    if (inv[game::runtime_inventory::kFlags] & 8) return false;
+    const uint32_t busy = u32(inv, game::runtime_inventory::kBusyWeapon);
+    if (busy != 0 && weapons::other_hand_busy(human, busy, affected)) return true;
+    return ready(inv);
 }
 
 // Pose_Copy (0x00824a10): position and rotation, serial = max(both) + 1.

@@ -4,6 +4,7 @@
 
 #include "game/weapons.hpp"
 #include "reimpl/weapons/inventory_draw.hpp"
+#include "reimpl/weapons/weapon_trigger.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::reimpl {
@@ -24,7 +25,7 @@ bool Inventory_SwitchPrimary(uint32_t human, uint32_t weapon)
         auto *rw = reinterpret_cast<RuntimeWeapon *>(
             ComponentStore_FindData(reinterpret_cast<const void *>(g_Store_RuntimeWeapon), busy));
         if (rw == nullptr || (rw->flags26 & 3) != 0 || (rw->flags32 & 1) == 0) return false;
-        if (rw->flags26 & 0x10) Weapon_ReleaseTrigger(busy, g_WeaponFloat_MinusOne::get(), 0);
+        if (rw->flags26 & 0x10) reimpl::Weapon_ReleaseTrigger(busy, g_WeaponFloat_MinusOne::get(), 0);
         rw->flags32 &= 0xef;
     }
     if ((flags & 6) != 0 || field(runtime_inventory::kNetAnimId) != 0) return false;

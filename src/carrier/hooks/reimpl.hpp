@@ -4,6 +4,11 @@
 // stub that adapts the original's convention to ours (hooks/entry.hpp). The
 // table also gives each original's code range: hooks/site.hpp refuses other
 // hooks inside a replaced original.
+//
+// An original whose entry can't be hooked (a SecuROM `jmp [slot]` thunk to
+// relocated code) is replaced at its plaintext call sites instead: each
+// `call rel32` to the thunk is redirected to the same kind of entry. The
+// call instructions count as replaced code for the guard.
 #pragma once
 
 #include <cstdint>

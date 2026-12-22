@@ -76,16 +76,20 @@ Exact logic at `0x0069d845–0x0069daa8` (pre-comment there), for the gun in han
   - Can't fire → `Weapon_CanReload` → `Weapon_Reload(weapon, 0)`; else if `FUN_0051de40(weapon)`: on the press or with `+0x25` set → `+0x25` = 0, `Weapon_DryFire(EAX = weapon)`; then the stance raise and the event `0x4997b44a` (`FUN_004b7ba0` → `FUN_004f1260`) every such frame.
 - **RT released** (`Input_WasReleased`): `FUN_0069b930` (the aim) → `Weapon_ReleaseTrigger(weapon, <float from it>, 0)`.
 - **X** (id 7, `0x0069d5b2`): `Weapon_CanReload` → `Weapon_Reload(weapon, 0)`. **LB** (0x12, `0x0069dc24`): the same shape for the secondary (`[esp+0xe4]`, inv `+4`).
-- Inventory fields read on the way: inv `+0` only; the busy / switching / locked checks are inside `Weapon_PullTrigger`, `Weapon_Reload` and `Weapon_ReleaseTrigger` (below).
+- Inventory fields read on the way: inv `+0` only; the busy / switching / locked checks are inside `Weapon_CanFire`, `Weapon_PullTrigger`, `Weapon_Reload` and `Weapon_ReleaseTrigger` (below).
+- **Conventions** (from the block, 2026-12-22): `Weapon_CanFire` cdecl(w) → AL; `Weapon_CanReload` EAX = w → AL; `Weapon_Reload` thunk `0x0051f970` cdecl(w, bForce); `FUN_0051de40` EAX = w → AL; `Weapon_DryFire` EAX = w; the stance raise is `CharCmdQueue_Post(ECX = &{human, 3, three floats from 0x011756f0, 2})` (0x18 bytes); the dry-fire event is `Event_BuildRecord30` (`0x004b7ba0`: ECX = human, EAX = 0x30-byte buffer, stack (id, human, human, weapon, 0, 0, 0), XMM0 = 50.0; `ret 0x1c`) → `FUN_004f1260(record)` (`ret 4`). The anim event on a press while reloading goes to `FUN_00423e50({human, 0xfa39962e, 0})`.
 
 ## One busy weapon per inventory
 
 inv `+0x20` (static 2026-12-22, plates `Weapon_PullTrigger`, `Weapon_ReleaseTrigger`, `Weapon_Reload_Native`, `Inventory_OnHolsterDone`):
-- `Weapon_PullTrigger` refuses while inv `+0x20` holds **any** weapon, or inv flags 4 / 8 (flag 0x10: event `0x1958ad94`, refused); it sets inv `+0x20` = weapon.
+- `Weapon_CanFire` (`0x0051e2d0`, plaintext; inline gate `0x004e0ffa` loads the sub-weapon store from the runtime slot `0x024db1dc`) refuses while inv `+0x20` holds **another** weapon, or inv flags 4 / 8. So the controller's RT block takes the dry-fire branch for a second gun.
+- `Weapon_PullTrigger` refuses while inv `+0x20` holds **any** weapon, or inv flags 4 / 8 (flag 0x10: event `0x1958ad94`, refused); it sets inv `+0x20` = weapon. Native `0x024e6a10` read in full (plate): its one VM gate (`0x01aa0200`, a constant resolver through `[0x022751dc]`) yields the store whose `+0x50 & 0x40` decides clearing the needs-reload bit; that's the weapon component store `0x017bdc58` (the same field and bit `Weapon_Reload_Native` reads from that store by address). Its inventory store comes from the runtime slot `0x024ddbc8`.
 - `Weapon_ReleaseTrigger` refuses unless inv `+0x20` is its weapon and the inventory isn't locked. Guns: with a minimum shot pending it sets `+0x32 |= 8` (release after the shot) instead; otherwise inv `+0x20` = 0 unless reloading. It clears `+0x26` bit 0x10 (posting `0x603e7b14`) and rw `+0x20`.
-- `Weapon_Reload` refuses while another weapon is busy and makes its weapon busy; the reload animation finishes inv `+0x20`.
+- `Weapon_Reload` refuses while another weapon is busy and makes its weapon busy; the reload animation finishes inv `+0x20`. **Except bForce:** it skips the inventory entirely (no busy check, no inv `+0x20` write): `+0x32 |= 1`, event `0xe8b72721`, `Weapon_FinishReload` at once.
+- `Inventory_Unequip` (native `0x02974000`) has no busy check; `Inventory_OnHolsterDone` holds it.
+- `Inventory_SetWeaponVisibility` calls `Weapon_ResetOnHide` (`0x0051b090`) on every weapon it hides (every frame on foot for holstered primaries): trigger and aim-dirty bits cleared, a reloading gun's reload completed (`Weapon_Reload(w, 1)`), refire 0, inv `+0x20` cleared if it's that weapon. With inv `+0` as the only "in hand", a second in-hand gun would be reset every frame.
 - Every inventory operation refuses while a non-reloading busy weapon exists (`Inventory_OnHolsterDone`, the equip / draw / switch reimplementations' `ready()`).
-- So the engine can't fire or reload two guns of one human at once. Per-gun state is on the weapon (`+0x26` bit 0x10, `+0x32` bit 1). Mod-side: [../weapons.md](../weapons.md#two-hands-planned-open).
+- So the engine can't fire or reload two guns of one human at once. The VR player's per-hand rule (the other hand's busy gun doesn't count) is in the reimplementations of all of these but `Weapon_Reload` / `Inventory_Unequip` (unchanged; bForce / no check). Per-gun state is on the weapon (`+0x26` bit 0x10, `+0x32` bit 1). Mod-side: [../weapons.md](../weapons.md#two-hands-phase-a-built-open).
 
 ## OPEN
 

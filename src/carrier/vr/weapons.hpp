@@ -1,4 +1,4 @@
-// VR weapons (docs/weapons.md): weapons held in the tracked hand, kept in two
+// VR weapons (docs/weapons.md): weapons held in the tracked hands, kept in two
 // VR slots (right shoulder, left shoulder).
 //
 // The VR player is the local player's character (player 0's +0x20), always.
@@ -19,6 +19,13 @@
 #include <cstdint>
 
 namespace mc2vr::weapons {
+
+// Two hands (docs/weapons.md "Two hands"): either hand grabs, draws, stows,
+// drops and fires; each of the VR player's in-hand guns is flagged in hand
+// (EquipmentLink +8 bit 1) and carries its hand in the link's padding (+9 bit
+// 7 = left, next to the slot bits 0-1). inv +0 is the active gun: the one put
+// into a hand or fired last. Hand indices are tracking's.
+inline constexpr int kLeftHand = 0, kRightHand = 1;
 
 // The local player's character (player 0's +0x20); no tracking condition.
 bool is_vr_player(uint32_t human);
@@ -41,6 +48,43 @@ int place_in_slot(uint32_t human, uint32_t weapon, const uint8_t *equipment, uin
 // bone, so it moves and hibernates with the character.
 uint32_t stow_parent();
 
+// ---- two hands, for the reimplemented engine functions ------------------------
+
+// The hand a link in hand is held by (its padding's hand bit; right without
+// a VR record).
+int link_hand(const uint8_t *link);
+// Records the hand in the link's padding (keeps the slot tag).
+void set_link_hand(uint8_t *link, int hand);
+// The human-side hardpoint of the hand attach (reimplemented equip and
+// Inventory_AttachToHardpoint's hand branch): the left palm helper (FA761573,
+// bone 61) for a VR slot gun whose link names the left hand, else the
+// Equipment's EquipRemote (+0x10; bone 83, the right palm helper).
+uint32_t hand_hardpoint(uint32_t human, const uint8_t *equipment, const uint8_t *link);
+// The VR player's VR slot gun in hand `hand`, not counting except; 0 = none
+// (and for every other human).
+uint32_t gun_in_hand(uint32_t human, int hand, uint32_t except = 0);
+// weapon is in one of the VR player's hands (link flag 1); false for every
+// other human.
+bool held_in_hand(uint32_t human, uint32_t weapon);
+// The VR player's other in-hand gun (not weapon), 0 = none / other humans.
+uint32_t other_hand_gun(uint32_t human, uint32_t weapon);
+// The busy weapon (inv +0x20) is the VR player's in-hand gun in the OTHER
+// hand than `affected` (0 = an operation affecting no in-hand gun), so an
+// inventory or trigger operation on affected goes ahead (the per-weapon busy
+// rule of two hands). False for every other human.
+bool other_hand_busy(uint32_t human, uint32_t busy, uint32_t affected);
+// Weapon_ReleaseTrigger cleared inv +0x20: the other in-hand gun, if its
+// trigger is still held or it's reloading, becomes the busy weapon (log).
+void on_busy_released(uint32_t human, uint8_t *inv);
+// inv +0 (the active gun) changed from -> to in a reimplemented engine
+// function (log).
+void on_active_changed(uint32_t human, uint32_t from, uint32_t to, const char *why);
+// PadState_UpdateMasks (vr/controls.cpp): whether the right trigger still
+// drives RT through the stock controller: only while the active weapon in
+// hand isn't a VR slot gun (the airstrike designator, a temporary weapon);
+// VR slot guns are fired by the per-hand trigger module.
+bool stock_trigger();
+
 // Inventory_EquipWeapon from game code holstered a VR slot gun instead of
 // drawing it (log).
 void on_engine_equip_holstered(uint32_t human, uint32_t weapon);
@@ -59,9 +103,10 @@ bool barrel_aim(uint32_t owner);
 bool picker_locked(uint32_t human);
 
 // No gun in hand through a scene (docs/weapons.md#scenes). When a scene
-// starts for the VR player while it holds a VR slot gun, the gun goes into a
-// VR slot by the return rule (place_in_slot; the normal stow): its own slot
-// if tagged and free, the first free one if untagged; else it's dropped
+// starts for the VR player, the VR slot guns in both hands go into VR slots
+// by the return rule as one batch (return_slots; the normal stow): each
+// tagged gun only to its own slot if free, an untagged one to the first free
+// slot no tagged gun of the batch owns; the rest are dropped
 // (Inventory_DropWeapon). A temporary weapon in hand (the designator) is left
 // to the engine. The scene starts are the engine's own:
 //   - Lua Human.DisableWeapons (the reimplemented LuaHuman_DisableWeapons,
@@ -80,9 +125,10 @@ void on_cinematic_mode(const uint8_t *player, bool enable, const char *site);
 // (0 = empty) in the walk's order with *in_hand the held one's index (-1 =
 // none), and the load gives list position 1 then 2 (slot 1, then slot 2).
 // For the VR player this rewrites the list in slot order: slot 1's gun, then
-// slot 2's, the held VR slot gun where the return rule would put it (its own
-// slot if tagged and free, the first free one if untagged) or left out (lost,
-// like a drop); unslotted guns
+// slot 2's, the held VR slot guns (both hands, one return_slots batch) where
+// the return rule would put them (own slot if tagged and free, the first free
+// one if untagged) or left out (lost, like a drop; never more than 2
+// primaries); unslotted guns
 // are left out (unreachable, the same rule); weapons that aren't VR slot
 // guns (temporary links) follow in stock order. *in_hand becomes -1.
 // Returns false (list untouched) for every other human. Live state isn't
@@ -90,20 +136,27 @@ void on_cinematic_mode(const uint8_t *player, bool enable, const char *site);
 bool on_list_primaries(uint32_t human, uint32_t *primaries, int n, int *in_hand);
 
 // Update thread, before Player_FrameUpdate.
-//   - Logs the VR player's inventory on change (hand, slots, unslotted guns,
-//     visibility mode inv +0x28, flags inv +0x2c, the held link's flags).
-//   - The tracked right hand's grip (hold). The slot zones (stow and draw
-//     alike) test the tracked right controller against the tracked head:
-//     above roughly shoulder height and behind the eyes' plane, the side
-//     picking slot 1 (right) or 2 (left).
-//     - Press with an empty hand: draw the gun in the zone's slot, else grab
-//       the nearest unowned gun within reach of the palm.
+//   - Logs the VR player's inventory on change (both hands, the active and
+//     busy guns, slots, unslotted guns, visibility mode inv +0x28, flags inv
+//     +0x2c).
+//   - Each tracked hand's grip (hold), right then left. The slot zones (stow
+//     and draw alike) test that hand's tracked controller against the
+//     tracked head: above roughly shoulder height and behind the eyes'
+//     plane, the side picking slot 1 (right) or 2 (left), whichever hand.
+//     - Press with an empty hand: draw the gun in the zone's slot into that
+//       hand, else grab the nearest unowned gun within reach of its palm.
 //     - Release while holding: in a zone, add its ammo to a same-type
 //       slotted gun (consuming it), else stow it into the zone's slot if
 //       that's empty; anywhere else (or the slot taken by another type) drop it.
-//   - Decides this frame's weapon prompt (on_context_action).
-//   - In cinematic mode (player +0x1b4) the hand doesn't draw or grab: the
-//     scene started with it emptied (on_cinematic_mode).
+//   - Each hand's trigger fires that hand's gun through the engine's own
+//     trigger functions, as the stock controller's RT block does for inv +0
+//     (stance raise, Weapon_PullTrigger from the second held frame, which
+//     makes the gun the active one; instant auto-reload; dry fire;
+//     Weapon_ReleaseTrigger on release).
+//   - Decides this frame's weapon prompt (on_context_action): the hand whose
+//     prompt appeared last.
+//   - In cinematic mode (player +0x1b4) the hands don't draw, grab or fire:
+//     the scene started with them emptied (on_cinematic_mode).
 void on_before_player_update();
 
 // Player_SetContextAction (reimplemented), update thread, for each player

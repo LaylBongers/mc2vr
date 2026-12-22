@@ -22,7 +22,10 @@
 // aim direction is the muzzle's forward axis (the barrel), computed every
 // frame the stock code would recompute it, without the stance-2 requirement;
 // the lobbed-mode pitch and the override angles don't rewrite it; the shot
-// gate drops the aim-ready bit. The angle gate then always passes, so the
+// gate drops the aim-ready bit. Two hands (weapons::held_in_hand): the owner
+// inventory gate passes any of the VR player's in-hand guns (link flag 1),
+// not only inv +0 / the busy weapon, so each hand's gun fires on its own
+// trigger (inv +0x24 and flags & 6 still apply). The angle gate then always passes, so the
 // weapon fires down its barrel on the trigger.
 //
 // Deviations: the stack buffer the original shares between the minimum-shot

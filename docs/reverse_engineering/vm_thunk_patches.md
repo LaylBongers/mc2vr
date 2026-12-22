@@ -27,6 +27,8 @@ The file image of a `jmp [slot]` thunk names a `.securom` VM stub, but the SecuR
   - 2026-12-22: see the merge tool's summary line for the current count (1408+ of 2448 after the October census, the weapon census log and two full `debug_vm_dump` gameplay runs).
 - **Adding runs:** `debug_vm_dump=on` rescans every 10 s window after its first census and rewrites `vm_thunks.csv` (next to the carrier DLL, with `first_patched_frame`). After a run, `tools/merge_vm_thunks.py --label "<date> <what ran>" <GAME_DIR>/mc2vr/vm_thunks.csv` folds it in. A patched target is never overridden by an unpatched observation; conflicting targets are reported. Leave it on in runs that exercise new features. Weapon-path targets: [weapon_fire.md](weapon_fire.md), [weapon_inventory.md](weapon_inventory.md), [weapon_attachment.md](weapon_attachment.md).
 
+- **Data slots too.** Native code reached through such slots also loads data (store pointers) from `.securom` slots, e.g. `Weapon_PullTrigger`'s `mov ecx,[0x024ddbc8]` (file value 0). Such a slot may still be 0 until the original runs: a reimplementation that read it from our code crashed on the first shot (2026-12-22). **A reimplementation never reads a runtime-filled slot; it uses the value** (here `RuntimeInventory` `0x017be3d8`, identified by the fields used).
+
 ## Census (startup snapshot)
 
 (~15 s after attach; 2448 thunks = every `FF 25 <slot in 0x01a48000..0x03771f0f>` in `.text`; per-thunk data in [data/vm_thunks_runtime.csv](data/vm_thunks_runtime.csv)):
