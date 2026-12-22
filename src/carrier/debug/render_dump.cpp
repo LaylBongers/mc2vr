@@ -12,6 +12,7 @@
 #include "vr/cull_frustum.hpp"
 #include "vr/first_person.hpp"
 #include "vr/controls.hpp"
+#include "vr/weapons.hpp"
 #include "vr/full_body.hpp"
 #include "vr/tracking.hpp"
 #include "vr/poser_link.hpp"
@@ -264,6 +265,7 @@ void report_window()
     first_person::report_window();
     full_body::report_window();
     controls::report_window();
+    weapons::report_window();
     tracking::report_window();
     poser_link::report_window();
     occlusion_queries::report_window();

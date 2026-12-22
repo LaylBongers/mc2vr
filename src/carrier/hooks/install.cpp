@@ -12,6 +12,7 @@
 #include "hooks/reimpl.hpp"
 #include "hooks/render_outputs.hpp"
 #include "hooks/render_size.hpp"
+#include "hooks/weapons.hpp"
 
 namespace mc2vr::hooks {
 
@@ -30,6 +31,7 @@ void install_attach()
     install_render_size();    // render_size=WxH policy
     install_adaptation();     // exposure continuity across render-size switches
     install_hud();            // HUD layer: record ranges published with the list
+    install_weapons();        // VR weapons: grab/drop, attachment queue
     // Device-hook chain root (vsync patch + device VmtHook at creation):
     // RenderSystem_Init calls Direct3DCreate9 during boot, so this must be in
     // place before the game resumes.

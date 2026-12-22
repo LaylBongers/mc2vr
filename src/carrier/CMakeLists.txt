@@ -17,6 +17,7 @@ add_library(mc2vr_carrier SHARED
     hooks/device.cpp
     hooks/frame_tick.cpp
     hooks/hud.cpp
+    hooks/weapons.cpp
     hooks/install.cpp
     hooks/occlusion_queries.cpp
     hooks/shader_reimpl.cpp

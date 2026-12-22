@@ -42,12 +42,4 @@ using g_PadDeviceOwner = Global<uint8_t *, 0x00ed2b1cu>;
 // reimpl/input/pad_masks.hpp). One call site, 0x004fb723 in Input_FrameUpdate.
 inline constexpr Function<void(PadState *pad)> PadState_UpdateMasks{"PadState_UpdateMasks", 0x004fb2b0u, {ESI}};
 
-// The player object with index i (0, 1; its +0x2c), or null. cdecl.
-inline constexpr Function<uint8_t *(int index)> Player_GetByIndex{"Player_GetByIndex", 0x006cdc90u, {STK}};
-
-namespace player {
-inline constexpr uintptr_t kHuman = 0x20;    // u32 character handle
-inline constexpr uintptr_t kPadState = 0x40; // PadState* (the binding at +0x38: +8 = pad)
-}  // namespace player
-
 }  // namespace mc2vr::game

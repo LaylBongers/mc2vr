@@ -107,6 +107,9 @@ uint64_t produced();
 // Any thread: the hand's (0 left, 1 right) trigger, 0..1, as of the latest
 // begun frame; 0 while the action is inactive (no input focus, no controller).
 float trigger(int hand);
+// Any thread: the hand's grip (hold) input, 0..1, likewise (0 on controllers
+// without one).
+float grip(int hand);
 
 // ---- session hooks (xr_session.cpp) ------------------------------------------------------
 

@@ -40,9 +40,10 @@ XrInstance g_inst = XR_NULL_HANDLE;
 XrSession g_session = XR_NULL_HANDLE;
 XrActionSet g_set = XR_NULL_HANDLE;
 XrAction g_grip = XR_NULL_HANDLE, g_aim = XR_NULL_HANDLE;
-XrAction g_trigger = XR_NULL_HANDLE;
-// The latest trigger value per hand (0 when inactive): frame thread writes, any thread reads.
+XrAction g_trigger = XR_NULL_HANDLE, g_grip_button = XR_NULL_HANDLE;
+// The latest button values per hand (0 when inactive): frame thread writes, any thread reads.
 std::atomic<float> g_trigger_value[2] = {0.0f, 0.0f};
+std::atomic<float> g_grip_value[2] = {0.0f, 0.0f};
 XrPath g_hand_path[2] = {XR_NULL_PATH, XR_NULL_PATH};  // /user/hand/left, /user/hand/right
 XrSpace g_space[kPoseCount] = {};                     // VIEW, grip L/R, aim L/R
 XrSpace g_track = XR_NULL_HANDLE;                     // STAGE, or LOCAL moved down
@@ -179,12 +180,15 @@ bool create_action(const char *name, const char *localized, XrAction *out,
 struct Profile {
     const char *path;
     const char *trigger;  // the trigger input under /user/hand/<side>
+    const char *grip;     // the grip (hold) input, nullptr if the controller has none
 };
+// The grip: Index's squeeze is the hand closing on the controller (capacitive
+// plus force), Touch's the grip trigger, Vive's the grip click.
 const Profile kProfiles[] = {
-    {"/interaction_profiles/valve/index_controller", "/input/trigger/value"},
-    {"/interaction_profiles/oculus/touch_controller", "/input/trigger/value"},
-    {"/interaction_profiles/htc/vive_controller", "/input/trigger/value"},
-    {"/interaction_profiles/khr/simple_controller", "/input/select/click"},  // the spec's fallback, every runtime has it
+    {"/interaction_profiles/valve/index_controller", "/input/trigger/value", "/input/squeeze/value"},
+    {"/interaction_profiles/oculus/touch_controller", "/input/trigger/value", "/input/squeeze/value"},
+    {"/interaction_profiles/htc/vive_controller", "/input/trigger/value", "/input/squeeze/click"},
+    {"/interaction_profiles/khr/simple_controller", "/input/select/click", nullptr},  // the spec's fallback, every runtime has it
 };
 
 XrPath hand_input(int hand, const char *input)
@@ -197,14 +201,19 @@ XrPath hand_input(int hand, const char *input)
 void suggest_bindings()
 {
     for (const Profile &profile : kProfiles) {
-        const XrActionSuggestedBinding b[] = {
+        XrActionSuggestedBinding b[8] = {
             {g_grip, hand_input(0, "/input/grip/pose")},  {g_grip, hand_input(1, "/input/grip/pose")},
             {g_aim, hand_input(0, "/input/aim/pose")},    {g_aim, hand_input(1, "/input/aim/pose")},
             {g_trigger, hand_input(0, profile.trigger)}, {g_trigger, hand_input(1, profile.trigger)},
         };
+        uint32_t n = 6;
+        if (profile.grip != nullptr) {
+            b[n++] = {g_grip_button, hand_input(0, profile.grip)};
+            b[n++] = {g_grip_button, hand_input(1, profile.grip)};
+        }
         XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
         sb.interactionProfile = path(profile.path);
-        sb.countSuggestedBindings = (uint32_t)(sizeof(b) / sizeof(b[0]));
+        sb.countSuggestedBindings = n;
         sb.suggestedBindings = b;
         const XrResult r = xr.xrSuggestInteractionProfileBindings(g_inst, &sb);
         MC2VR_LOG("tracking: bindings for %s: %s", profile.path, XR_SUCCEEDED(r) ? "ok" : result_name(r));
@@ -404,7 +413,8 @@ bool on_session_created(PFN_xrGetInstanceProcAddr gipa, XrInstance instance, XrS
     // attached: an attached set can't change (button actions go here too).
     good = good && create_action("grip_pose", "Hand grip pose", &g_grip) &&
            create_action("aim_pose", "Hand aim pose", &g_aim) &&
-           create_action("trigger", "Trigger", &g_trigger, XR_ACTION_TYPE_FLOAT_INPUT);
+           create_action("trigger", "Trigger", &g_trigger, XR_ACTION_TYPE_FLOAT_INPUT) &&
+           create_action("grip", "Grip (hold)", &g_grip_button, XR_ACTION_TYPE_FLOAT_INPUT);
     if (good) {
         suggest_bindings();
         XrSessionActionSetsAttachInfo at{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
@@ -441,7 +451,7 @@ bool on_session_created(PFN_xrGetInstanceProcAddr gipa, XrInstance instance, XrS
     g_have_prev = false;
     set_state(State::Ready, space_name);
     g_ready = true;
-    MC2VR_LOG("tracking: action set attached (grip + aim poses, trigger; both hands); tracking space %s; 60 Hz grid",
+    MC2VR_LOG("tracking: action set attached (grip + aim poses, trigger, grip button; both hands); tracking space %s; 60 Hz grid",
               space_name);
     return true;
 }
@@ -478,13 +488,17 @@ void on_frame_begun(XrTime display_time)
         inactive[hand] = live[kGripLeft + hand] ? 0 : 1;
 
         // Buttons: the latest value, 0 while inactive (no input focus).
-        XrActionStateFloat fs{XR_TYPE_ACTION_STATE_FLOAT};
-        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
-        gi.action = g_trigger;
-        gi.subactionPath = g_hand_path[hand];
-        const bool active = sr == XR_SUCCESS && XR_SUCCEEDED(xr.xrGetActionStateFloat(g_session, &gi, &fs)) &&
-                            fs.isActive == XR_TRUE;
-        g_trigger_value[hand].store(active ? fs.currentState : 0.0f, std::memory_order_relaxed);
+        const XrAction buttons[2] = {g_trigger, g_grip_button};
+        std::atomic<float> *const values[2] = {g_trigger_value, g_grip_value};
+        for (int b = 0; b < 2; b++) {
+            XrActionStateFloat fs{XR_TYPE_ACTION_STATE_FLOAT};
+            XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+            gi.action = buttons[b];
+            gi.subactionPath = g_hand_path[hand];
+            const bool active = sr == XR_SUCCESS && XR_SUCCEEDED(xr.xrGetActionStateFloat(g_session, &gi, &fs)) &&
+                                fs.isActive == XR_TRUE;
+            values[b][hand].store(active ? fs.currentState : 0.0f, std::memory_order_relaxed);
+        }
     }
 
     Raw cur;
@@ -538,6 +552,11 @@ void on_frame_begun(XrTime display_time)
 float trigger(int hand)
 {
     return (hand == 0 || hand == 1) ? g_trigger_value[hand].load(std::memory_order_relaxed) : 0.0f;
+}
+
+float grip(int hand)
+{
+    return (hand == 0 || hand == 1) ? g_grip_value[hand].load(std::memory_order_relaxed) : 0.0f;
 }
 
 void on_interaction_profile_changed()

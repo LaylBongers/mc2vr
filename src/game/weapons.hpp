@@ -172,6 +172,28 @@ using g_Float_HalfPi = Global<float, 0x00df4794u>;
 using g_Float_MinusHalf = Global<float, 0x00dfcca4u>;
 using g_Byte_0179b880 = Global<uint8_t, 0x0179b880u>;
 
+inline constexpr uintptr_t g_Rel_RuntimeEquipmentLink = 0x00df8510u;
+
+// Ownership operations (weapon_inventory.md).
+// Adds a weapon object to a human: owner, physics off, an EquipmentLink record (holstered).
+inline constexpr Function<void(uint32_t weapon, uint32_t human)> Inventory_AddWeapon{
+    "Inventory_AddWeapon", 0x00527530u, {EAX, STK}};
+// Makes an owned weapon the one in hand (link = its EquipmentLink record).
+inline constexpr Function<void(uint32_t human, uint32_t weapon, void *link)> Inventory_EquipWeapon{
+    "Inventory_EquipWeapon", 0x0052a490u, {STK, STK, STK}};
+// Detaches and drops a weapon into the world (physics on, a (0, 2, 0) impulse, SceneObject +0x1a |= 2).
+inline constexpr Function<void(uint32_t human, uint32_t weapon)> Inventory_DropWeapon{
+    "Inventory_DropWeapon", 0x00528330u, {STK, STK}};
+// The relation's record for (parent, child), or null.
+inline constexpr Function<void *(const void *rel, uint32_t child, uint32_t parent)> Relation_FindRecord{
+    "Relation_FindRecord", 0x006493d0u, {EAX, ECX, STK}};
+// Clears SceneObject +0x1a bit 0x02 (the dynamic-object sweep's mark) on the object and its link children.
+inline constexpr Function<void(uint32_t handle)> SceneObject_ClearDynamicFlagTree{
+    "SceneObject_ClearDynamicFlagTree", 0x004bc010u, {STK}};
+// Queues an unparented object (and so its attached children) for this frame's attachment pass.
+inline constexpr Function<void(const Pose *pose, uint32_t handle)> AttachSys_QueueRoot{
+    "AttachSys_QueueRoot", 0x004fc4d0u, {EAX, STK}};
+
 // A hardpoint's world matrix (4x4, row vectors, translation at +0x30) of the
 // object behind handle (EAX); hash on the stack (caller pops); out in EDI.
 // Returns the match count (>= 1 found). File-level VM stub behind a plaintext

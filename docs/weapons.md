@@ -50,6 +50,14 @@ Everything goes through the game's own operations. Vanilla's two-weapon cap exis
 - **`Weapon_UpdateFire` reimplemented** (2026-12-22, [reimpl.md](reimpl.md)) with the barrel aim for the weapon of the character whose hands follow the controllers (`vr/weapons.cpp`, `full_body::tracked_character`). Not live-verified yet. Live (2026-12-22): shots leave the gun in the hand along its aim; trigger → first shot 1 frame (stock 7). A later window averaged 9 (max 34) with the body posed throughout: presses during reloads, when the gun can't fire (confirmed by play).
 - **The controller trigger fires** (2026-12-22, live-verified): right trigger → RT through the pad layer ([input_injection.md](input_injection.md)). Trigger → first shot 1 frame in every window; an empty gun dry-fires (clicks) as stock. The controller still raises the stance and calls `Weapon_PullTrigger` from the second held frame.
 
+- **Grab and drop, right hand** (2026-12-22, live-verified: 7 drop/grab cycles of the same object with firing between, the empty hand stays empty and doesn't fire, no auto-draw after a drop; presses that found nothing in reach had the nearest gun at 0.31–0.43 m, so the reach wants tuning for comfort; `vr/weapons.cpp`, `hooks/weapons.cpp`):
+  - **Hold to grip:** the grip action (`tracking::grip`) with hysteresis, closing above 0.6 and opening below 0.35. On Index it's the squeeze (the hand closing on the controller).
+  - **Grab:** pressing grip with an empty hand takes the nearest unowned primary gun from the player's nearby-pickup list (player `+0x468`/`+0x46c`) whose origin (its grip) is within 15 cm of its hand hardpoint. The grab runs `SceneObject_ClearDynamicFlagTree`, then `Inventory_AddWeapon` + `Inventory_EquipWeapon` on the object itself.
+  - **Drop:** releasing grip while holding calls `Inventory_DropWeapon` (the stock (0, 2, 0) impulse for now; a throw needs the mass).
+  - **Starting gun:** held from spawn; it drops on the first grip release. The second starting gun stays holstered until slots exist.
+  - **Attachment queue:** the tracked character is queued every frame (`AttachSys_QueueRoot`, at the `CameraTable_FillLoop` call site).
+  - 10 s log: `weapons: grip presses releases | grabs drops nothing in reach (nearest beyond reach) | attachment queued frames`; each grab and drop is logged.
+
 ## Frame placement (all plaintext `E8` call sites)
 
 `Input_FrameUpdate` `0x004c9702` → `Player_FrameUpdate` `0x004c9811` → command drain `0x004c982b` → `HumanPhysics_FrameStep` → `AnimSystem_FrameUpdate` `0x004c990c` → `CameraTable_FillLoop` → `AttachSys_DispatchTasks` `0x004c99bb` → `AttachSys_Flush` `0x004c99c0` → `WeaponSystem_FrameUpdate` `0x004c99cd` → render.

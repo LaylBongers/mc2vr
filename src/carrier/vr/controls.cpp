@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 
+#include "game/player.hpp"
 #include "log.hpp"
 #include "vr/full_body.hpp"
 #include "vr/tracking.hpp"
