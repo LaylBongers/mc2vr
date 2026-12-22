@@ -1,6 +1,6 @@
-// The game's Lua 5.1 runtime, as far as the reimplemented bindings and the
-// census touch it (docs/reverse_engineering/lua_bindings.md). Layouts from the
-// bindings' inline stack writes (static 2026-12-22, LuaHuman_GetAllWeapons
+// The game's Lua 5.1 runtime, as far as the reimplemented bindings touch it
+// (docs/reverse_engineering/lua_bindings.md). Layouts from the bindings'
+// inline stack writes (static 2026-12-22, LuaHuman_GetAllWeapons
 // 0x005bed50): the build's TValue is 8 bytes (lua_Number is a float), its
 // stack limit 0x800 slots.
 #pragma once
@@ -41,13 +41,6 @@ static_assert(offsetof(LuaState, top) == 0x08 && offsetof(LuaState, ci) == 0x14 
               offsetof(LuaState, stack_last) == 0x1c && offsetof(LuaState, stacksize) == 0x2c);
 inline constexpr int kLuaMaxCStack = 0x800;  // the build's LUAI_MAXCSTACK
 
-// Lua 5.1 Table (read by the census only): array part.
-namespace lua_table {
-inline constexpr uintptr_t kArray = 0x0c;      // LuaValue *
-inline constexpr uintptr_t kSizeArray = 0x1c;  // int
-}  // namespace lua_table
-// TString: the characters follow the 16-byte header.
-inline constexpr uintptr_t kLuaStringChars = 0x10;
 
 // lua_checkstack(L, size) (EAX = size, ECX = L): 0 when the slots would pass
 // the 0x800 limit, else grows the stack (luaD_reallocstack) and raises
@@ -56,10 +49,6 @@ inline constexpr Function<int(int size, LuaState *L)> lua_checkstack{"lua_checks
 // luaD_reallocstack(L, newsize): ESI = L, cdecl newsize.
 inline constexpr Function<void(LuaState *L, int newsize)> luaD_reallocstack{
     "luaD_reallocstack", 0x00868380u, {ESI, STK}};
-// luaL_where(L, level) (EAX = L, EDX = level): pushes "chunk:line: " of the
-// function at that call level (1 = the caller of the running C function), or
-// "" when unknown.
-inline constexpr Function<void(LuaState *L, int level)> luaL_where{"luaL_where", 0x0085f2c0u, {EAX, EDX}};
 
 // Lua: reads the argument at index (1-based) as a boolean into *out (nil and
 // false: 0, anything else: 1). ESI = index, EDI = &L, stack = out, ret 4; 0 =

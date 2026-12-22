@@ -169,7 +169,8 @@ inline constexpr Function<bool(uint32_t weapon, RuntimeWeapon *rw, const uint8_t
 // 0x0051e0e0..0x0051e27c; reimplemented (reimpl/weapons/weapon_trigger.hpp).
 inline constexpr Function<bool(uint32_t weapon, float a, uint32_t b)> Weapon_ReleaseTrigger{
     "Weapon_ReleaseTrigger", 0x0051e0e0u, {STK, STK, STK}};
-inline constexpr Function<void(const uint8_t *wcomp, Pose *out, uint32_t weapon, uint32_t hash)> Weapon_GetMuzzlePose{
+// Returns 0 (out untouched) when the weapon has no weapon component.
+inline constexpr Function<int(const uint8_t *wcomp, Pose *out, uint32_t weapon, uint32_t hash)> Weapon_GetMuzzlePose{
     "Weapon_GetMuzzlePose", 0x0051a5e0u, {EAX, STK, STK, STK}};
 inline constexpr Function<void(const uint8_t *wcomp, float dt, uint32_t trigger, uint32_t owner, uint32_t player)>
     Weapon_UpdateScatter{"Weapon_UpdateScatter", 0x0051a700u, {EDI, STK, STK, STK, STK}};
@@ -439,14 +440,6 @@ inline constexpr Function<uint32_t(uint32_t human, uint32_t a1, uint32_t a2, uin
 // EDI = human -> AL: a player object's +0x20 is this human (inferred).
 inline constexpr Function<bool(uint32_t human)> FUN_006cda20{"FUN_006cda20", 0x006cda20u, {EDI}};
 
-// EquipmentLink system slot 6 (thiscall(system, human), ret 4): resets the
-// human's RuntimeInventory and re-attaches every EquipmentLink: holster
-// (Inventory_AttachToHolster) if not in hand, equip (Inventory_EquipWeapon) if
-// in hand. Runs from Object_OnRestored (0x004f833a, `call [vt+0x18]`) when a
-// human is restored. Not called by the carrier (the census observes it).
-inline constexpr Function<void(void *system, uint32_t human)> EquipmentLink_OnLoaded{
-    "EquipmentLink_OnLoaded", 0x00667160u, {ECX, STK}, Pops{4}};
-
 // The relation's record for (parent, child), or null.
 inline constexpr Function<void *(const void *rel, uint32_t child, uint32_t parent)> Relation_FindRecord{
     "Relation_FindRecord", 0x006493d0u, {EAX, ECX, STK}};
@@ -526,5 +519,31 @@ inline constexpr Function<int(uint32_t handle, uint32_t hash, float *out)> Objec
 // ESI; nonzero on success. File-level VM stub behind a plaintext thunk.
 inline constexpr Function<int(uint32_t hash, uint32_t handle, float *out)> Object_GetHardpointLocalMatrix{
     "Object_GetHardpointLocalMatrix", 0x006886c0u, {STK, STK, ESI}};
+
+// An object's animated-model pose record (store 0x00df8cc4 record +0x30;
+// EAX = handle, plaintext; 0 = none): the record Hardpoint_Find resolves
+// hardpoints against (docs/reverse_engineering/weapon_attachment.md).
+inline constexpr Function<const uint8_t *(uint32_t handle)> PoseStore_GetOwnerObject{
+    "PoseStore_GetOwnerObject", 0x00649e90u, {EAX}};
+namespace anim_pose_record {
+inline constexpr uintptr_t kNameMap = 0x00;  // -> the skeleton's bone-name map (game/animation.hpp bone_name_map)
+inline constexpr uintptr_t kBones = 0x04;    // -> published bones, 0x20 each: pos +0, quat +0x10 (model space)
+inline constexpr uintptr_t kBoneStride = 0x20;
+}  // namespace anim_pose_record
+// The model's hardpoint set (PgHardpoints; the bone-name map's +0x08):
+// records of 0xb0 bytes, looked up by hash through a sorted {hash, record
+// index} array (binary search, the native 0x00403f00). A record's parent
+// below the skeleton's bone count is a bone (the published bone composes
+// last), else another record.
+namespace pg_hardpoints {
+inline constexpr uintptr_t kInNameMap = 0x08;   // bone-name map +0x08 -> the set
+inline constexpr uintptr_t kRecords = 0x60;     // record array
+inline constexpr uintptr_t kEntries = 0x64;     // {u32 hash, i32 record index}[count], sorted by hash
+inline constexpr uintptr_t kCount = 0x6c;       // i32
+inline constexpr uintptr_t kRecordSize = 0xb0;
+inline constexpr uintptr_t kRecHash = 0x00;     // u32
+inline constexpr uintptr_t kRecParent = 0x04;   // i16
+inline constexpr uintptr_t kRecMatrix = 0x10;   // 4x4 local to the parent, row vectors
+}  // namespace pg_hardpoints
 
 }  // namespace mc2vr::game

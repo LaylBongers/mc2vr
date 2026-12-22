@@ -158,8 +158,11 @@ inline constexpr Function<float *(float *out, const float *v, const float *m)> D
 inline constexpr Function<void(CamHuman *self, float dt)> CamHuman_Update{
     "CamHuman_Update", 0x0071dd80u, {ECX, STK}, Pops{4}};
 // Its callees (all plaintext; conventions from their disassembly).
-inline constexpr Function<uint32_t(CamHuman *self, const Pose *pose)> FUN_0071c7b0{
-    "FUN_0071c7b0", 0x0071c7b0u, {STK, STK}};
+// The camera's lock target (a pose handle; 0 = none), also kept at +0x98c:
+// 0 while the player rides; else the player's aim target +0x11c (validated by
+// FUN_0070d3b0), else the previous lock while it stays within an angle window.
+inline constexpr Function<uint32_t(CamHuman *self, const Pose *pose)> CamHuman_FindLockTarget{
+    "CamHuman_FindLockTarget", 0x0071c7b0u, {STK, STK}};
 // Writes the 12-float block for the actor state into out; returns out.
 inline constexpr Function<float *(CamHuman *self, float *out, uint32_t kind4)> FUN_0071c1d0{
     "FUN_0071c1d0", 0x0071c1d0u, {EDI, ESI, STK}};
@@ -169,10 +172,10 @@ inline constexpr Function<float *(const float *target, const float *current, flo
 inline constexpr Function<uint32_t(CamHuman *self)> FUN_0071bf70{"FUN_0071bf70", 0x0071bf70u, {STK}};
 inline constexpr Function<float(CamHuman *self, float dt)> FUN_0071af30{
     "FUN_0071af30", 0x0071af30u, {STK, STK}, RET_XMM0};
-inline constexpr Function<void(CamHuman *self, float dt, uint32_t c7b0, const Pose *pose, float *yaw_delta,
+inline constexpr Function<void(CamHuman *self, float dt, uint32_t lock_target, const Pose *pose, float *yaw_delta,
                                float *pitch_delta)>
     CamHuman_ComputeLookDeltas{"CamHuman_ComputeLookDeltas", 0x0071d8d0u, {STK, STK, STK, STK, STK, STK}};
-inline constexpr Function<void(CamHuman *self, uint32_t c7b0, const float *block, const Pose *pose, float af30)>
+inline constexpr Function<void(CamHuman *self, uint32_t lock_target, const float *block, const Pose *pose, float af30)>
     FUN_0071d1e0{"FUN_0071d1e0", 0x0071d1e0u, {ESI, STK, STK, STK, STK}};
 inline constexpr Function<float(float x, float a, float b, float dt)> FUN_0071bc30{
     "FUN_0071bc30", 0x0071bc30u, {XMM0, STK, STK, STK}, RET_XMM0};

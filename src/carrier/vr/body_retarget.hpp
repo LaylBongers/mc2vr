@@ -52,7 +52,10 @@
 //   4. Two-bone IK per arm (bicep -> forearm -> hand): the hand onto the grip
 //      target (relative to the eye target: eye + P·(wrist − head) in STAGE),
 //      the FK elbow (which follows EgoPoser's) as the pole; the hand keeps its
-//      target rotation.
+//      target rotation. A two-handed grip (TwoHand) overrides both hands'
+//      targets first: the main hand's rotation aims the gun (its palm frame)
+//      through the grab point at the support hand, and the support hand is
+//      pinned to the grab point on the gun.
 //   5. Locals: q = G[parent]⁻¹ · G[b], t = reference translation (bone lengths
 //      kept); the Root's translation is locked, so its displacement goes into
 //      Bone_Hips' and Bone_Spine1's. Only the Root's subtree is produced;
@@ -83,6 +86,9 @@ inline constexpr int kEyeL = 36, kEyeR = 37;  // bone_eyeball_left/right (39/40 
 inline constexpr int kThigh[2] = {9, 13}, kShin[2] = {10, 14}, kFoot[2] = {11, 15}, kToe[2] = {12, 16};
 inline constexpr int kShoulder[2] = {55, 77}, kBicep[2] = {57, 79}, kForearm[2] = {58, 80}, kHand[2] = {60, 82};
 inline constexpr int kMiddle1[2] = {65, 87};
+// The palm helpers (children of the hands): the hand hardpoints a held gun's
+// grip sits on, gun frame == palm frame (weapon_attachment.md).
+inline constexpr int kPalm[2] = {61, 83};
 inline constexpr int kCount = 116;
 }  // namespace bone
 
@@ -173,6 +179,38 @@ struct Tracked {
     float weight = 1.0f;
 };
 
+// A two-handed grip (docs/full_body.md "Two-handed grip"; the grip itself is
+// vr/weapons'): one hand holds a gun (on its palm helper, gun frame == palm
+// frame), the other grips it at a point on its barrel. Pose only.
+//   - The main hand's rotation is chosen so the gun, turning about its grip
+//     (the main palm, where the main grip alone puts it), has the grab point
+//     on the line from the grip to the support hand's tracked palm (its palm
+//     helper as its grip alone would put it, not the pinned bone), and the
+//     gun's up as close to the main grip's as that allows (two_hand_aim).
+//   - The support hand is pinned to the grab point on the gun as posed (after
+//     the main arm's IK), rotated by support_palm_in_gun (palm under the
+//     barrel).
+// weight blends both in (the caller's ramp): 0 = off.
+struct TwoHand {
+    float weight = 0.0f;
+    int main = 1;   // the hand holding the gun (0 left, 1 right); the other supports
+    Vec3 grab;      // the grab point in the gun frame (weapon space, metres; not scaled)
+};
+
+// The gun frame for a two-handed grip: the rotation R (model space) with
+// R·grab along dir and R's up (+Y) as close to the up of `gun` (the gun frame
+// as the main hand alone holds it) as the plane across R·grab allows. R ==
+// gun when dir already runs along gun·grab. Falls back to gun when grab or
+// dir is degenerate or the up has no component across dir.
+Quat two_hand_aim(Quat gun, Vec3 grab, Vec3 dir);
+// The support hand's palm frame (its palm helper, bone 61 / 83) in the gun
+// frame: palm up under the barrel, the forearm reaching forward and across
+// (kSupportYawDeg off the barrel). side: the support hand (0 left, 1 right);
+// the right one is the left's mirror image (S·L·S, S = diag(-1, 1, 1)), as the
+// palm helpers are (weapon_attachment.md).
+Quat support_palm_in_gun(int side);
+inline constexpr float kSupportYawDeg = 35.0f;
+
 struct Inputs {
     Quat joint_rot[kJoints];  // the body's global rotations, STAGE (canonical joint axes)
     Vec3 joint_pos[kJoints];  // the body's joint positions, STAGE, player metric (floor y 0)
@@ -215,6 +253,9 @@ struct Inputs {
     // (vr/body_timing); the stance reads the served bodies themselves.
     int64_t body_grid = 0;
     Vec3 stance_ankle[2];
+    // A two-handed grip (weight 0: none). Applied only while both grips are
+    // valid with weight > 0.
+    TwoHand two_hand;
 };
 
 // Foot planting state (vr/foot_plant.cpp), kept across frames per character.
@@ -272,6 +313,13 @@ struct Output {
     float slide[2] = {};
     bool stepped[2] = {};
     float contact = 0;        // Plant::contact
+    // The two-handed grip (0 when not applied): whether it was applied, the
+    // main hand's palm rotation away from its single-hand one (deg, before
+    // the blend: the aim correction), and how far the support hand's pin (the
+    // grab point on the posed gun) is from its tracked palm (m, character).
+    bool two_hand = false;
+    float two_hand_correction_deg = 0;
+    float support_pull = 0;
 };
 
 // plant: the planting state of this character (reset it for a new character

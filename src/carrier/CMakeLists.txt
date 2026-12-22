@@ -49,6 +49,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/render/view_objects.cpp
     reimpl/terrain/quadtree_walk.cpp
     reimpl/input/pad_masks.cpp
+    reimpl/player/aim_ray.cpp
     reimpl/player/context_action.cpp
     reimpl/weapons/inventory_draw.cpp
     reimpl/weapons/inventory_holster.cpp
@@ -98,7 +99,7 @@ add_library(mc2vr_carrier SHARED
     debug/cull_probe.cpp
     debug/gameplay_census.cpp
     debug/pe_image.cpp
-    debug/weapon_census.cpp
+    debug/weapon_nodes.cpp
     debug/prof.cpp
     debug/prof_gpu.cpp
     debug/prof_samples.cpp

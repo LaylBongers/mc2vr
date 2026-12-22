@@ -20,6 +20,9 @@ float g_eye_forward = 0.15f;
 uint64_t g_frames = 0;
 float g_last_char[3] = {}, g_last_eye[3] = {};
 bool g_logged_first = false;
+uint64_t g_assist_frames = 0, g_assist_suppressed = 0;
+double g_assist_off_sum = 0.0;
+float g_assist_off_max = 0.0f;
 
 bool parse_metres(const char *value, float lo, float hi, float *out)
 {
@@ -88,8 +91,26 @@ bool is_view_camera(const void *camera)
     return camera == g_view_camera && hooks::frame_count() - g_view_camera_frame <= 1;
 }
 
+void on_look_assist(bool had_target, float yaw_offset_deg)
+{
+    g_assist_frames++;
+    if (!had_target) return;
+    g_assist_suppressed++;
+    g_assist_off_sum += yaw_offset_deg;
+    if (yaw_offset_deg > g_assist_off_max) g_assist_off_max = yaw_offset_deg;
+}
+
 void report_window()
 {
+    if (g_assist_frames != 0) {
+        const double avg = g_assist_suppressed != 0 ? g_assist_off_sum / (double)g_assist_suppressed : 0.0;
+        MC2VR_LOG("fp: look assist off | frames=%llu with lock target=%llu | yaw to target avg %.1f max %.1f deg",
+                  (unsigned long long)g_assist_frames, (unsigned long long)g_assist_suppressed, avg,
+                  (double)g_assist_off_max);
+        g_assist_frames = g_assist_suppressed = 0;
+        g_assist_off_sum = 0.0;
+        g_assist_off_max = 0.0f;
+    }
     if (g_frames == 0) return;
     MC2VR_LOG("fp: window frames=%llu | last character (%.2f, %.2f, %.2f) eye (%.2f, %.2f, %.2f)",
               (unsigned long long)g_frames, g_last_char[0], g_last_char[1], g_last_char[2], g_last_eye[0],

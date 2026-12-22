@@ -72,7 +72,7 @@ struct Inputs {
     Pose pose;
     PhysicsActor *actor;    // the target's physics actor, if it is the on-foot kind
     bool actor_mode;
-    uint32_t c7b0;
+    uint32_t lock_target;   // CamHuman_FindLockTarget: the camera's lock target (a pose handle, 0 = none)
     const float *block;     // FUN_0071c1d0's block
     float af30;
     float yaw_delta;
@@ -143,7 +143,7 @@ void orbit_view(CamHuman *self, float dt, const Inputs &in, float *mtx)
     // actor's aim target while there is no yaw input.
     float pitch;
     if (!in.actor_mode) {
-        FUN_0071d1e0(self, in.c7b0, in.block, &in.pose, in.af30);
+        FUN_0071d1e0(self, in.lock_target, in.block, &in.pose, in.af30);
         apply_yaw_input(self, in.yaw_delta);
         pitch = clamp01(self->pitch + in.pitch_delta);
     } else {
@@ -246,6 +246,23 @@ void orbit_view(CamHuman *self, float dt, const Inputs &in, float *mtx)
     CamHuman_ApplyAimSway(self, actor, mtx);
 }
 
+// VR: the look assist the first-person view turned off (see CamHuman_Update):
+// the yaw between the view's forward (row 2) and the lock target, as seen from
+// the character, which the stock pull would have worked against.
+void report_suppressed_assist(const Inputs &in, const float *mtx)
+{
+    Pose target;
+    if (in.lock_target == 0 || !PoseStore_GetPoseByHandle(in.lock_target, &target)) {
+        first_person::on_look_assist(false, 0.0f);
+        return;
+    }
+    const float dx = target.pos[0] - in.pose.pos[0];
+    const float dz = target.pos[2] - in.pose.pos[2];
+    const float fx = mtx[8], fz = mtx[10];
+    const float off = std::atan2(fx * dz - fz * dx, fx * dx + fz * dz);
+    first_person::on_look_assist(true, std::fabs(off) * (180.0f / kPi));
+}
+
 // VR: the first-person view (docs/first_person.md). The camera is the
 // character's eyes, so everything that only places the orbit camera doesn't
 // run: the boom offset, the height smoothing, the aim sway (it would move the
@@ -270,6 +287,7 @@ void first_person_view(CamHuman *self, float dt, const Inputs &in, float *mtx)
     D3DXVec3TransformNormal(dir, behind, yaw_mtx);
     const float heading = (dir[0] != 0.0f || dir[2] != 0.0f) ? atan2f_d(dir[0], dir[2]) : self->yaw;
     view_rotation(mtx, in.level ? 0.0f : curve_view_pitch(pivot, look), heading);
+    report_suppressed_assist(in, mtx);
 
     step_actor_timer(self, in.actor, dt);
 
@@ -310,7 +328,7 @@ void CamHuman_Update(CamHuman *self, float dt)
         (self->aim_mode_prev != aim && aim != 0) ? 0.0f : self->mode_time + dt;
     self->mode_time = mode_time;
 
-    in.c7b0 = FUN_0071c7b0(self, &in.pose);
+    in.lock_target = CamHuman_FindLockTarget(self, &in.pose);
     float block[12];
     const float *const target = FUN_0071c1d0(self, block, state4);
     in.block = block;
@@ -320,8 +338,19 @@ void CamHuman_Update(CamHuman *self, float dt)
     FUN_0071bf70(self);
     in.af30 = FUN_0071af30(self, dt);
 
+    // VR: no look assist in first person: the look is the player's alone.
+    // The lock target is the callee's only assist input; with one, the look
+    // rate eases to 0.8 (aim friction, +0x760, CamHuman_StepLookFriction),
+    // the stick's turn acceleration is damped (LookAccel_Step), and the yaw
+    // is pulled back toward the target when the view moves off it
+    // (CamHuman_ApplyYawAssist -> LookAssist_YawPull). 0 is the stock "no
+    // lock target" input (CamHuman_FindLockTarget returns it whenever nothing
+    // is locked): all three take their untargeted branch. The lock target
+    // stays for the orbit's realignment (FUN_0071d1e0) and the report.
+    const bool fp_view = !full_body::preview();
+    const uint32_t look_target = fp_view ? 0u : in.lock_target;
     // Zeroed by the callee.
-    CamHuman_ComputeLookDeltas(self, dt, in.c7b0, &in.pose, &in.yaw_delta, &in.pitch_delta);
+    CamHuman_ComputeLookDeltas(self, dt, look_target, &in.pose, &in.yaw_delta, &in.pitch_delta);
 
     if (in.actor_mode) {
         self->actor_mode_time = self->actor_mode_time + dt;
@@ -337,7 +366,7 @@ void CamHuman_Update(CamHuman *self, float dt)
     // sets it on and nothing else writes it, so the orbit leaves it alone.
     float mtx[16];  // the camera matrix (rows = axes, translation +0x30)
     // VR: body_preview=orbit keeps the orbit while the body is posed from the trackers.
-    if (!full_body::preview()) {
+    if (fp_view) {
         self->cam.obstruction = 0;
         self->cam.settings.lens.near_z = first_person::kNearPlane;  // the own body must not be clipped
         first_person::on_view_camera(self);  // CamSlot_ComposeSettings: this near wins over the slot's layer

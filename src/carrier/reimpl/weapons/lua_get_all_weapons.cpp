@@ -2,9 +2,6 @@
 
 #include "reimpl/weapons/lua_get_all_weapons.hpp"
 
-#include <cstring>
-
-#include "debug/weapon_census.hpp"
 #include "game/lua.hpp"
 #include "game/player.hpp"
 #include "game/weapons.hpp"
@@ -85,11 +82,8 @@ int LuaHuman_GetAllWeapons(void *lua)
 
     uint32_t *const primaries = listed;
     uint32_t *const secondaries = listed + kPerKind;
-    uint32_t stock[kListed];
-    memcpy(stock, listed, sizeof(stock));
-    const int stock_in_hand = in_hand[0];
     // VR: the VR player's primaries in slot order (the save keeps the shoulders).
-    const bool vr = weapons::on_list_primaries(human, primaries, kPerKind, &in_hand[0]);
+    weapons::on_list_primaries(human, primaries, kPerKind, &in_hand[0]);
 
     int count = 0;
     // The in-hand primary first (index 0 is first already).
@@ -122,7 +116,6 @@ int LuaHuman_GetAllWeapons(void *lua)
     for (int i = 0; i < kPerKind; i++) {
         if (secondaries[i] != 0) count += push_handle(L, secondaries[i]);
     }
-    weapon_census::on_get_all_weapons(L, human, skip_temporary != 0, stock, stock_in_hand, vr, L->top - count, count);
     LuaStack_PackIntoTable(count, &lua);
     RelationIter_End(it);
     return 1;

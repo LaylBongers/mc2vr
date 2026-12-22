@@ -12,7 +12,7 @@ How controller input becomes character movement, and where the aim ray comes fro
 | `0x004c990c` | `AnimSystem_FrameUpdate` |
 | `0x004c993a` | `CameraTable_FillLoop`: camera updates and the table fill |
 
-The controller and the aim ray read the camera before it updates this frame, so they see the previous frame's camera.
+The controller and the aim ray read the camera before it updates this frame, so they see the previous frame's camera (and the VR aim ray the previous frame's muzzle).
 
 ## Move path (all plaintext)
 
@@ -30,20 +30,39 @@ The look stick (`0xf/0x10`, `0xe/0xd`) goes through the **VM-virtualized** thunk
 
 ## Aim ray
 
-`Player_UpdateAimRay` casts from a camera-table slot through the reticle, using the fov tan table and a reticle offset:
-- origin at player `+0x130`;
-- direction at `+0x13c…+0x144`, aim point 200 m out;
-- the input is `[0x011751b0] + slot*0x620`, laid out like `g_CameraTable`.
+`Player_UpdateAimRay` (`stdcall(player, out = player +0x124, dt)`, `ret 0xc`, one call site `0x006a09f6` after the controller; transcribed 2026-12-22, [../reimpl.md](../reimpl.md)), in order:
+1. **Last frame's raycast** (query `+0x174`): the aim point `*out` = its hit, else the point it reached; the hit object is the first target candidate; `+0x120` = the human the hit body belongs to.
+2. **The ray** from the player's camera-table slot (`[0x011751b0] + 0x20 + slot*0x620`, laid out like `g_CameraTable`) through the reticle: the vertical offset `+0x118` at the near plane, scaled by the fov (sine table) and the zoom `+0x4f0`, or toward the aim lock `+0x1b0`'s target. Origin `+0x130`, unit direction `+0x13c…+0x144`, reticle angle `+0x154`.
+3. **This frame's raycast** (`Raycast_Issue`, type `0x223f6fda`): from `Player_AimRayStart` (2–40 m out, past the character) to 200 m, ignoring the character or the vehicle it rides. Then `Player_ScanAimTarget` (amortised, **screen-space**: bounds through `World_ProjectToNdc` with the camera, depth gated along the ray) replaces the candidate if it finds one; the sticky target `+0x15c` (0.33 s, `+0x160`; none in aim mode or while `+0x24`); `+0x11c` = the target.
 
-`Player_CollectAimTargets` gathers objects in front of that ray.
+**VR (2026-12-22, built, not live-verified):** for the VR player with a VR slot gun in hand, step 2's origin and direction are the active gun's muzzle and barrel; steps 1 and 3 run as stock on that ray ([../weapons.md](../weapons.md#aim-ray)). The scan stays screen-space, so `+0x11c`/`+0x15c` keep following the view (only the depth gate and the no-scan fallback, the barrel's hit, come from the ray).
+
+**Readers of the outputs** (static sweep 2026-12-22, base = the player record):
+
+| Reader | Fields | Use | With the barrel ray |
+|---|---|---|---|
+| controller → `Weapon_SetAimPoint` ([weapon_fire.md](weapon_fire.md)) | `+0x124` | the weapon's aim point (stock guns; VR guns aim along the barrel) | follows the barrel |
+| `Projectile_InitFromSpawn` | `+0x124`, `+0x130` | owned shots re-aimed at the muzzle → aim point distance | the barrel's range |
+| `ControllerPlayer_UpdateOnFoot` | `+0x13c` (flattened) | facing command (id 2) while the stance is raised | the character faces the barrel's heading while firing; the posed body is unaffected (facing rule, [../full_body.md](../full_body.md)) |
+| `FUN_0069ee90` (in the controller) | `+0x124`, `+0x11c` | event `0xb210730e` from the head toward the aim point, effect unknown | follows the barrel |
+| `Player_CollectAimTargets` | `+0x13c` | up to 16 objects in front of the ray → player `+0x4ac/+0x4b0` (readers not traced) | in front of the barrel |
+| `PlayerModeOnFoot_GetContextAction`, `FUN_004b30b0` (prompt text) | `+0x15c` | the grapple / hijack candidate (context action 1) | screen scan's target, else the barrel's hit; pickups and vehicles are proximity |
+| `CamHuman_FindLockTarget` | `+0x11c`, `+0x124` | camera lock target; pitch to the aim point keeps the lock | lock from the view's scan; the first-person view skips the camera's own turns |
+| `VehicleSeat_UpdateWeapon` | `+0x124` | the seat gun's aim point | riding: camera ray (the VR ray needs on foot) |
+| PDA mode `FUN_006a8dd0` / `FUN_006a9120` | `+0x11c`, `+0x124` | satellite target name; support-strike position to Lua | the designator isn't a VR slot gun: camera ray |
+| Binoculars `FUN_006aa090` | `+0x11c` | HUD focus name / faction | view's scan |
+| `LuaPlayer_GetTargetUnderReticle` | `+0x124`, `+0x11c` | aim point and target to mission scripts | aim point follows the barrel |
+| `FUN_006a8780` (a debug mode) | `+0x124` | teleport to the aim point | — |
+
+No reader of `+0x120` outside the function was found; the HUD reticle reads none of these ([../hud.md](../hud.md)).
 
 **The aim reads `g_CameraTable`.** `[g_pCameraManager]` is set to `g_CameraManager` (`0x014A2EC0`) in `GameState3_Update`, and `+0x20` is the table. So the stock aim already follows the HMD-injected camera, from the previous frame's fill ([../camera.md](../camera.md)).
 
 ## Fire site
 
-The chain from the trigger to the projectile is in [weapon_fire.md](weapon_fire.md). The aim point (`+0x124`) is last frame's async raycast hit along this ray (or the 200 m point). The controller hands it to the weapon (`Weapon_SetAimPoint`) while the stance is raised, and `Weapon_UpdateFire` aims from the muzzle at it. No aim assist touches the ray, the aim point or the shot; aim assist is target selection (`+0x11c`, sticky `+0x15c`) plus the camera modifier.
+The chain from the trigger to the projectile is in [weapon_fire.md](weapon_fire.md). The aim point (`+0x124`) is last frame's async raycast hit along this ray (or the 200 m point). The controller hands it to the weapon (`Weapon_SetAimPoint`) while the stance is raised, and `Weapon_UpdateFire` aims from the muzzle at it. No aim assist touches the ray, the aim point or the shot; aim assist is target selection (`+0x11c`, sticky `+0x15c`) plus the camera's look assist on that target (friction, acceleration damping, yaw pull: [camera_classes.md](camera_classes.md#camhuman-on-foot)), which VR first person turns off. The aim lock `+0x1b0` (step 2) bends only the head ray, never the barrel ray.
 
-- Other readers of the aim point: `VehicleSeat_UpdateWeapon` (seat weapons), `FUN_0056a9d0` (AI), and `CamHuman`'s pivot logic `FUN_0071c7b0`.
+- Other readers of the aim point: `VehicleSeat_UpdateWeapon` (seat weapons), `FUN_0056a9d0` (AI), and `CamHuman`'s lock-target choice `CamHuman_FindLockTarget`.
 
 ## Weapon model (schemas; values in the data archives)
 
@@ -54,7 +73,7 @@ The chain from the trigger to the projectile is in [weapon_fire.md](weapon_fire.
 - `WeaponScatter`: `ScatterMin/Max` and **`ScatterAimModeMin/Max`** (spread while aiming), `ScatterPerShot`, `CenterBias`, `LowSkillScatter`.
 - `ProjectilePhysics`: `Damage` with dropoff, `GravityScale` (ballistic rounds).
 - Muzzle and shell-eject hardpoints (`MuzzleFlashHardpoint`); the shot origin is the weapon component's muzzle hardpoint ([weapon_attachment.md](weapon_attachment.md)).
-- Human camera modifier (matched by content): horizontal/vertical **aim assist** (close/far), yaw/pitch speeds, **crouch yaw/pitch speed and `CrouchFov`**, `CameraShakeScale`, `AimDisruptScale`. The crouch fields point to a stock player crouch.
+- Human camera modifier (matched by content): horizontal/vertical **aim assist** (close/far; the horizontal pair is the look assist's yaw pull, [camera_classes.md](camera_classes.md#camhuman-on-foot)), yaw/pitch speeds, **crouch yaw/pitch speed and `CrouchFov`**, `CameraShakeScale`, `AimDisruptScale`. The crouch fields point to a stock player crouch.
 
 ## OPEN
 

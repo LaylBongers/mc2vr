@@ -63,6 +63,11 @@ The video cutscenes (Bink) use no game camera. Fixed-camera in-engine cutscenes 
 - Rotation: `RotationX(−pitch)·RotationY(yaw+π)`.
 - Pivot and offset, then collision (`FUN_0071e710`). It writes the working pose, then calls `Cam_Update`, which may run the obstruction pull-in and `CamCtrl_NearPlaneClearance` ([view_frustum.md](view_frustum.md)).
 - Every callee is plaintext. No SecuROM involvement.
+- Look assist (static 2026-12-22, `CamHuman_ComputeLookDeltas`): its only assist input is the camera's **lock target**, the handle `CamHuman_FindLockTarget` returns (stored at `+0x98c`): 0 while the player rides; else the player's aim target `+0x11c` (validated by `FUN_0070d3b0`); else the previous lock while it stays within an angle window of the view; 0 when nothing qualifies. (Without a player record it scans human actors in a cone ahead with line of sight.) With a lock target:
+  - **friction**: the look rate `+0x760` (multiplies stick and mouse) eases to 0.8 instead of 1.0 while the stick is below 0.99 deflection (full deflection for 0.25 s snaps it to 1.0) (`CamHuman_StepLookFriction`);
+  - **acceleration damping**: the stick's turn-acceleration boost (the response curves at `+0x620`/`+0x658`/`+0x690`/`+0x6c8`) is cut to 0.25·x + 0.75 (`LookAccel_Step`);
+  - **yaw pull** (`CamHuman_ApplyYawAssist` → `LookAssist_YawPull`, state at `+0x784`): when the view's yaw error to the target grows, part of it is added back to the yaw delta: strength `+0x780` (eased toward `+0x9e0` moving / `+0x9e4` idle / `+0x9e8` full stick / `+0x9ec` with `+0x99c`; 0.7 / 1.0 for 3 s after aim mode turns on) × the horizontal assist lerped close → far over 5–25 m (`+0x9d8`/`+0x9dc`, the camera modifier's), ramped in over 0.25 s on a target, out over 0.25 s after losing it. Yaw only; nothing in the look deltas pitches toward the target.
+  - With 0, all three take their untargeted branch. VR first person passes 0 ([../first_person.md](../first_person.md)).
 - Look input: `CamHuman_ComputeLookDeltas` turns the stick at `+0x610`/`+0x614` and the **mouse** at `+0x10`/`+0x14` (live: deltas up to ~24 per frame while the mouse moved, stick 0 without a gamepad) into the yaw/pitch deltas. Yaw is in radians, wrapping at ±π; pitch is in [0, 1], 0.5 at rest. `+0x7dd` was set in the crouch-zoom aim windows. The stick gets there through VM code ([player_input.md](player_input.md#look-path)), probably as the camera event `0x574220ac` that `CameraTable_FillLoop` dispatches through vtable `+0x18`. `debug_gameplay_census` logs the fields.
 
 ## CamCar
@@ -74,7 +79,7 @@ The video cutscenes (Bink) use no game camera. Fixed-camera in-engine cutscenes 
 ## OPEN
 
 - The fields still to decode, in priority order:
-  - the pivot/offset path (`FUN_0071c7b0`, `FUN_0071c360`);
+  - the offset path (`FUN_0071c360`); the rest of `CamHuman_FindLockTarget` past the lock-target choice;
   - `+0x7dd` (set in the crouch-zoom aim mode; aim, crouch, or both?);
   - the zoom/aim offsets (the `CameraZoomOffset`/`CameraYawOffset`/`CameraPitchOffset` schema at `FUN_0065a3c0`, the `CameraOffset*` / `CameraBlendTime` schema at `FUN_0065e570`/`FUN_0065e7d0`);
   - how blending between cameras works on a mode switch.

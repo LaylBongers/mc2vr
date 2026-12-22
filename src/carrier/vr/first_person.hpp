@@ -35,6 +35,12 @@ void eye_position(const float character[3], const float *view_matrix, float out[
 void on_view_camera(const void *camera);
 bool is_view_camera(const void *camera);
 
+// VR: the stock look assist is off in first person (CamHuman_Update hands
+// CamHuman_ComputeLookDeltas no lock target). Per first-person frame: whether
+// the camera had a lock target the stock code would have assisted toward, and
+// the yaw between the view and it, degrees.
+void on_look_assist(bool had_target, float yaw_offset_deg);
+
 // 10 s window report (render_dump's poller).
 void report_window();
 

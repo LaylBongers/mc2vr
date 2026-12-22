@@ -22,7 +22,7 @@ How a human owns weapons, and what the vanilla pickup does. Static, 2026-12-22; 
   - `+0x18` pending pickup; `+0x20` busy weapon; `+0x24` the equip/stow action playing; `+0x28` visibility mode (`Inventory_SetWeaponVisibility`: 0 all shown, 1 all hidden, 2 holstered primaries hidden); `+0x2c` flags (2 = holster then draw, 4 = switching, 8 = locked).
 - **`RuntimeWeapon`** (`0x017bdc08`, per weapon object): `+0x24` reserve and `+0x30` clip (u16); `+0x26 & 3` class (0 gun, 1 thrown, 2 placed). Fire-related fields: [weapon_fire.md](weapon_fire.md).
 - **Templates:**
-  - `Equipment` (`0x017bbdb8`): `+0` Type (0 primary, 1 secondary), `+4` EquipmentClass, `+8` EquipmentName, hardpoints `+0xc..+0x18` ([weapon_attachment.md](weapon_attachment.md)), `+0x1c` bDualWield.
+  - `Equipment` (`0x017bbdb8`): `+0` Type (0 primary, 1 secondary), `+4` EquipmentClass (the `Lti_LazyNameHash` of a plain category word, the bone-name hash: live 2026-12-22 the AK is `rifle` `D0459A41`, the RPG `rocket` `5434C7ED`; pistol / SMG words unconfirmed, [weapons.md](../weapons.md) OPEN), `+8` EquipmentName, hardpoints `+0xc..+0x18` ([weapon_attachment.md](weapon_attachment.md)), `+0x1c` bDualWield.
   - `WeaponProjectileBase` (`0x017bb778`): **`+8` AmmoTemplate, the "same type" key**; `+0x10` RateOfFire; `+0x14`/`+0x18` MaxAimAngle/AI; `+0x1c` max clip; `+0x1e` max reserve; `+0x20` FireFromReticle; `+0x27` reserve modifier.
   - Max reserve = `+0x1e` + (owner's ControllerPlayer `+8` upgrade level × `+0x27`).
 - **Ammo is per weapon object.** There is no per-type pool.
@@ -80,7 +80,7 @@ What takes the player into a scene, for the VR rule that no gun stays in hand th
 - **Not implemented in code.** The Equipment template descriptor (`FUN_0065b040`) registers `OffhandEquipLocalHardpoint` (`+0x14`), `OffhandEquipRemoteHardpoint` (`+0x18`) and `bDualWield` (`+0x1c`). None of the 19 Equipment store lookups in disassembled code (inventory, Lua, HUD, animation `FUN_0073b760`) reads them; the attach reads `+0xc`/`+0x10` only.
 - One in-hand primary (inv `+0`), one in-hand secondary (inv `+4`, explosives), one busy weapon (inv `+0x20`, [weapon_fire.md](weapon_fire.md#one-busy-weapon-per-inventory)). inv `+8` has no known reader.
 - The live census saw Offhand Remote = bone 61 (left palm helper) and Offhand Local = 0 on every gun seen ([weapon_attachment.md](weapon_attachment.md#hardpoints)): data for a left-hand pose the code never uses (the left hand's place on the gun comes from the animation).
-- Mod-side design for a second hand: [../weapons.md](../weapons.md#two-hands-phase-a-built-open).
+- Mod-side design for a second hand: [../weapons.md](../weapons.md#two-hands-open).
 
 ## Ammo and cleanup (static, 2026-12-22)
 

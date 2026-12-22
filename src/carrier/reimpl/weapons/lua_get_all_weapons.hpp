@@ -30,7 +30,6 @@
 // Calls (original): LuaArg_GetHandle, LuaArg_GetBool, lua_checkstack,
 // RelationIter_Begin, RelationIter_Next, ComponentStore_Find (Equipment),
 // luaD_reallocstack, LuaStack_PackIntoTable; RelationIter_End inlined.
-// Debug tap: weapon_census::on_get_all_weapons.
 #pragma once
 
 namespace mc2vr::reimpl {

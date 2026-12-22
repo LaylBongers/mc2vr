@@ -1,5 +1,5 @@
 // The exe's on-disk image next to its runtime memory, for the debug tools that
-// compare the two (vm_dump, weapon_census): the file bytes of a VA, a guarded
+// compare the two (vm_dump): the file bytes of a VA, a guarded
 // read of live memory, and the jmp [slot] thunk census over .text.
 #pragma once
 

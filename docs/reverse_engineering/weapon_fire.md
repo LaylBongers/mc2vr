@@ -18,7 +18,7 @@ From the trigger to the projectile. Static, 2026-12-22, except where marked live
    - While RT is held and the gun can fire (`Weapon_CanFire`), it posts character command 3 (arg 2) to **raise the stance**.
    - From the second held frame it calls `Weapon_PullTrigger(weapon, 0)` (native `0x024e6a10`); thrown weapons fire at once.
    - Can't fire: auto-reload if `Weapon_CanReload`, else `Weapon_DryFire`. On release: `Weapon_ReleaseTrigger` (clears RuntimeWeapon `+0x26` bit 0x10).
-   - While the stance is raised and not in aim mode: `Weapon_SetAimPoint(weapon, player +0x124)`.
+   - While the stance is raised and not in aim mode: `Weapon_SetAimPoint(weapon, player +0x124)` (the aim ray's point, [player_input.md](player_input.md#aim-ray); for the VR player with a gun in hand it's along the barrel).
    - The weapon is RuntimeInventory `+0` ([weapon_inventory.md](weapon_inventory.md)).
 2. **`WeaponSystem_FrameUpdate`** (after the attachment flush) → `WeaponSystem_UpdateWeapons` → `Weapon_UpdateFire(rw, weapon, dt)` (`__stdcall`, only call site `0x0051d0e9`) for each weapon:
    - It counts down the refire timer.
@@ -37,7 +37,7 @@ From the trigger to the projectile. Static, 2026-12-22, except where marked live
      - camera shake (`wcomp+0x58`);
      - muzzle flash: an FX object spawned at the hardpoint and linked to the weapon (`wcomp+0x50 & 0x200`); shell eject (`+0x51 & 1`);
      - a linked sub-weapon (`+0x50 & 0x2000`).
-4. **`Projectile_InitFromSpawn`:** network-replicated init. Owned shots are re-aimed along the weapon's forward axis at the muzzle-to-aim-point distance. Live 2026-11-11: it reads the owner's `+0x124` only in firing windows.
+4. **`Projectile_InitFromSpawn`:** network-replicated init. Owned shots are re-aimed along the weapon's forward axis at the muzzle-to-aim-point distance. Live 2026-11-11: it reads the owner's `+0x124` only in firing windows. In VR the aim point lies on the barrel's ray (the reimplemented `Player_UpdateAimRay`), so the distance is the barrel's range to what it points at.
 
 - **Other `Weapon_Fire` callers:** LB quick-throw (`FUN_0069e790`), thrown release on animation states (`FUN_00519680`), a data-driven animation event in `Human_HandleInventoryMessage`, and AI.
 - **Commands:** `Weapon_ExecuteCommand` ops: 0 pull, 1 release, 2 reload, 3 aim point, 4 aim dir, 7 owner, 8 switch primary.
@@ -89,7 +89,7 @@ inv `+0x20` (static 2026-12-22, plates `Weapon_PullTrigger`, `Weapon_ReleaseTrig
 - `Inventory_Unequip` (native `0x02974000`) has no busy check; `Inventory_OnHolsterDone` holds it.
 - `Inventory_SetWeaponVisibility` calls `Weapon_ResetOnHide` (`0x0051b090`) on every weapon it hides (every frame on foot for holstered primaries): trigger and aim-dirty bits cleared, a reloading gun's reload completed (`Weapon_Reload(w, 1)`), refire 0, inv `+0x20` cleared if it's that weapon. With inv `+0` as the only "in hand", a second in-hand gun would be reset every frame.
 - Every inventory operation refuses while a non-reloading busy weapon exists (`Inventory_OnHolsterDone`, the equip / draw / switch reimplementations' `ready()`).
-- So the engine can't fire or reload two guns of one human at once. The VR player's per-hand rule (the other hand's busy gun doesn't count) is in the reimplementations of all of these but `Weapon_Reload` / `Inventory_Unequip` (unchanged; bForce / no check). Per-gun state is on the weapon (`+0x26` bit 0x10, `+0x32` bit 1). Mod-side: [../weapons.md](../weapons.md#two-hands-phase-a-built-open).
+- So the engine can't fire or reload two guns of one human at once. The VR player's per-hand rule (the other hand's busy gun doesn't count) is in the reimplementations of all of these but `Weapon_Reload` / `Inventory_Unequip` (unchanged; bForce / no check). Per-gun state is on the weapon (`+0x26` bit 0x10, `+0x32` bit 1). Mod-side: [../weapons.md](../weapons.md#two-hands-open).
 
 ## OPEN
 

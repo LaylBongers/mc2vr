@@ -18,6 +18,7 @@
 #include "vr/render_size.hpp"
 #include "vr/tracking.hpp"
 #include "vr/view_rewrite.hpp"
+#include "vr/weapons.hpp"
 
 namespace mc2vr::full_body {
 
@@ -80,6 +81,18 @@ br::Plant g_plant;
 LARGE_INTEGER g_last_solve{};
 constexpr double kPlantResetS = 0.5;
 
+// The two-handed grip (vr/weapons; body_retarget::TwoHand), blended in and
+// out over kTwoHandBlendS so the gun and the hands don't snap. A grip on
+// another gun or by the other hand waits until the last one blended out.
+constexpr float kTwoHandBlendS = 0.12f;
+struct TwoHandBlend {
+    float weight = 0.0f;
+    int main = 1;
+    uint32_t gun = 0;
+    Vec3 grab;
+};
+TwoHandBlend g_two;
+
 // The last posed locals (the Root's subtree), re-written while a frame can't
 // be posed; and when the last frame was posed (or the writer attached).
 Vec3 g_last_t[br::kMaxBones];
@@ -141,6 +154,12 @@ struct Window {
     // change between consecutive bodies of a run, per 60 Hz step, deg.
     uint64_t pelvis_n = 0;
     double pelvis_raw_sum = 0, pelvis_filtered_sum = 0;
+    // The two-handed grip: frames applied (of them blending), the main hand's
+    // aim correction (deg), the support pin's distance from its tracked palm
+    // and the support hand's IK error (m).
+    uint64_t two_hand = 0, two_hand_blend = 0;
+    double correction_sum = 0, pull_sum = 0;
+    float correction_max = 0, pull_max = 0, support_err_max = 0;
     float last_eye_y = 0, last_hmd_y = 0, last_yaw_deg = 0, last_scale = 0, last_ground = 0;
 };
 Window w;
@@ -332,6 +351,7 @@ void on_camera_target(uint32_t handle, bool on_foot)
     g_attach_fails = 0;
     g_have_last = false;  // a new character: nothing to hold yet
     g_plant.reset();
+    g_two = TwoHandBlend{};
     g_last_posed_ms = GetTickCount64();
     g_attach_frame = now;
     g_attaches++;
@@ -473,6 +493,27 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     if (since > kPlantResetS) g_plant.reset();
     in.dt = since > kPlantResetS ? 0.0f : (float)since;
 
+    // The two-handed grip, while both controllers are tracked this frame.
+    weapons::TwoHandGrip grip2;
+    float two_target = 0.0f;
+    if (weapons::two_hand_grip(&grip2) && fp.grip[0].valid && fp.grip[1].valid &&
+        (g_two.weight == 0.0f || (grip2.main == g_two.main && grip2.gun == g_two.gun))) {
+        g_two.main = grip2.main;
+        g_two.gun = grip2.gun;
+        g_two.grab = math::load3(grip2.grab);
+        two_target = 1.0f;
+    }
+    if (in.dt <= 0.0f) {
+        g_two.weight = two_target;  // after a pause: no blend
+    } else {
+        const float step = in.dt / kTwoHandBlendS;
+        g_two.weight = two_target > g_two.weight ? std::fmin(two_target, g_two.weight + step)
+                                                 : std::fmax(two_target, g_two.weight - step);
+    }
+    in.two_hand.weight = g_two.weight;
+    in.two_hand.main = g_two.main;
+    in.two_hand.grab = g_two.grab;
+
     br::solve(g_rig, in, g_plant, out);
 
     write_locals(v, out.local_t, out.local_q);
@@ -523,6 +564,15 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     w.contact_min = std::fmin(w.contact_min, out.contact);
     w.contact_max = std::fmax(w.contact_max, out.contact);
     w.last_contact = out.contact;
+    if (out.two_hand) {
+        w.two_hand++;
+        if (g_two.weight < 1.0f) w.two_hand_blend++;
+        w.correction_sum += out.two_hand_correction_deg;
+        w.correction_max = std::fmax(w.correction_max, out.two_hand_correction_deg);
+        w.pull_sum += out.support_pull;
+        w.pull_max = std::fmax(w.pull_max, out.support_pull);
+        w.support_err_max = std::fmax(w.support_err_max, out.hand_error[1 - g_two.main]);
+    }
     for (int side = 0; side < 2; side++) {
         if (!out.ik[side]) continue;
         w.ik[side]++;
@@ -606,6 +656,12 @@ void report_window()
               win.planted[0] ? win.slide_sum[0] / (double)win.planted[0] * 1000.0 : 0.0, win.slide_max[0] * 1000.0f,
               win.planted[1] ? win.slide_sum[1] / (double)win.planted[1] * 1000.0 : 0.0, win.slide_max[1] * 1000.0f,
               win.last_contact, win.contact_min, win.contact_max);
+    if (win.two_hand == 0) return;
+    MC2VR_LOG("body: two-hand grip frames %llu (blending %llu) | main-hand aim correction avg %.1f max %.1f deg | "
+              "support pin from its tracked palm avg %.1f max %.1f cm | support hand err after IK max %.1f cm",
+              (unsigned long long)win.two_hand, (unsigned long long)win.two_hand_blend,
+              win.correction_sum / (double)win.two_hand, win.correction_max,
+              win.pull_sum / (double)win.two_hand * 100.0, win.pull_max * 100.0f, win.support_err_max * 100.0f);
 }
 
 } // namespace mc2vr::full_body

@@ -96,6 +96,20 @@ void on_engine_equip_holstered(uint32_t human, uint32_t weapon);
 // upper-body aim, which the tracked body replaces).
 bool barrel_aim(uint32_t owner);
 
+// Player_UpdateAimRay (reimplemented), update thread, once per player per
+// frame (docs/weapons.md "Aim ray"): for the local player whose body follows
+// the trackers, on foot (riding: the ray's ignore is a vehicle), out of
+// cinematic mode, with a VR slot gun in hand as the active gun (inv +0, the
+// one put into a hand or fired last; not hidden): writes the ray as that
+// gun's muzzle and its forward axis (the barrel aim of Weapon_UpdateFire;
+// last frame's attachment pose) and returns true. False: the stock camera
+// ray (empty hands, the airstrike designator, no tracking, other players).
+bool aim_ray(const uint8_t *player, bool riding, float origin[3], float dir[3]);
+// After the ray's raycast was issued, with the aim point the call returned
+// (*aim_point, last frame's hit along last frame's ray; may be null): the
+// window's ray statistics and the source-change log.
+void on_aim_ray(const uint8_t *player, const float *aim_point);
+
 // Inventory_SwitchPrimary (reimplemented): the VR player's weapons change
 // only by grab, stow, draw and drop; the stock picker (RB, D-pad right,
 // scripts, commands) is refused, except while a temporary weapon (the
@@ -139,7 +153,13 @@ bool on_list_primaries(uint32_t human, uint32_t *primaries, int n, int *in_hand)
 //   - Logs the VR player's inventory on change (both hands, the active and
 //     busy guns, slots, unslotted guns, visibility mode inv +0x28, flags inv
 //     +0x2c).
-//   - Each tracked hand's grip (hold), right then left. The slot zones (stow
+//   - Each tracked hand's grip (hold), right then left. An empty hand
+//     whose palm is within reach of the other hand's gun's support geometry
+//     (its off-hand point, else its barrel segment; none for one-handed
+//     classes, pistol and SMG: vr/support_grip.hpp) grips that gun with both
+//     hands (two_hand_grip) instead, before any slot draw or ground grab;
+//     releasing it (or the gun leaving the main hand, a block, lost
+//     tracking) ends the two-handed grip. The slot zones (stow
 //     and draw alike) test that hand's tracked controller against the
 //     tracked head: above roughly shoulder height and behind the eyes'
 //     plane, the side picking slot 1 (right) or 2 (left), whichever hand.
@@ -168,6 +188,26 @@ void on_before_player_update();
 // into text; returns true then. resend: the text changed while (id, target)
 // may not have, so the prompt must be sent again.
 bool on_context_action(const uint8_t *player, int *id, uint32_t *target, char *text, size_t text_size, bool *resend);
+
+// The two-handed grip (docs/weapons.md "Two-handed grip"), update thread: the
+// free hand gripping the other hand's gun at its off-hand point or a point on
+// its barrel. Pose only
+// (vr/full_body realises it: the main hand aims the gun at the support hand,
+// the support hand is pinned to the grab point); no inventory state. False
+// when no support grip is held, or its gun is no longer in the main hand.
+struct TwoHandGrip {
+    int main;       // the hand holding the gun (kLeftHand / kRightHand); the other supports
+    uint32_t gun;
+    float grab[3];  // the grab point, weapon space (the gun frame == the main palm frame), m
+};
+bool two_hand_grip(TwoHandGrip *out);
+
+// The gun's off-hand point (its second-hand hardpoint; docs/weapons.md
+// "Two-handed grip"): the Equipment's Offhand Local (+0x14) if it resolves on
+// the gun, else the first known off-hand node name / hash that does. Returns
+// its hash (0 = none) and writes its weapon-space position and the source
+// (the field, or the node's name). Update thread (hardpoint getters).
+uint32_t offhand_point(uint32_t gun, float out[3], const char **source);
 
 // Update thread, after the animation, before the attachment pass: queues the
 // tracked character, so its attached weapon follows the hand every frame (the

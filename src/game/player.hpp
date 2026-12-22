@@ -23,6 +23,23 @@ inline constexpr uintptr_t kGrappleArmed = 0x158;// u8: 0 = grapple prompts get 
 inline constexpr uintptr_t kNearbyCount = 0x468; // i32: nearby pickup candidates
 inline constexpr uintptr_t kNearby = 0x46c;      // u32[]: their handles
 inline constexpr uintptr_t kCinematicMode = 0x1b4;// PlayerModeScript* while in cinematic mode (Player_SetCinematicMode), else 0
+// The aim ray (Player_UpdateAimRay; docs/reverse_engineering/player_input.md#aim-ray).
+inline constexpr uintptr_t kViewIndex = 0x2c;    // i32: own camera-table slot - 3 (while +0x58 is set)
+inline constexpr uintptr_t kPadIndex = 0x30;     // i32: -1 = none
+inline constexpr uintptr_t kNoSticky = 0x24;     // u32: nonzero = no sticky target
+inline constexpr uintptr_t kOwnView = 0x58;      // u8: the player has its own camera slot (+0x2c + 3)
+inline constexpr uintptr_t kReticleOffset = 0x118;// float: the reticle's vertical offset (the ray goes through it)
+inline constexpr uintptr_t kAimTarget = 0x11c;   // u32: the current aim target (cone scan, else the ray's hit)
+inline constexpr uintptr_t kAimHuman = 0x120;    // u32: the human the ray's last hit belongs to
+inline constexpr uintptr_t kAimPoint = 0x124;    // vec3: last frame's ray hit, else 200 m out
+inline constexpr uintptr_t kAimOrigin = 0x130;   // vec3
+inline constexpr uintptr_t kAimDir = 0x13c;      // vec3, normalized
+inline constexpr uintptr_t kReticleAngle = 0x154;// float: atan2(reticle offset, near)
+inline constexpr uintptr_t kStickyTarget = 0x15c;// u32: the grapple / hijack candidate
+inline constexpr uintptr_t kStickyTime = 0x160;  // float: s left
+inline constexpr uintptr_t kAimQuery = 0x174;    // u32: the async raycast in flight, 0 = none
+inline constexpr uintptr_t kAimLock = 0x1b0;     // object*: +0x10 on, +0xb8 target -> the ray's point (FUN_006aa4a0)
+inline constexpr uintptr_t kZoom = 0x4f0;        // float: the fov zoom factor
 }  // namespace player
 
 // Player_SetCinematicMode (thunk 0x006a2250, slot 0x024dcea0 lazily patched to
@@ -80,5 +97,82 @@ inline constexpr Function<bool(int id)> ContextAction_IsVehicle{"ContextAction_I
 // target EAX held before if the stub preserves it), so EAX is passed in too.
 inline constexpr Function<uint32_t(uint32_t eax_in, uint32_t human)> FUN_0069b720{
     "FUN_0069b720", 0x0069b720u, {EAX, STK}};
+
+// ---- the aim ray (docs/reverse_engineering/player_input.md#aim-ray) ----------
+
+// Player_UpdateAimRay: stdcall(player, out aim point = player +0x124, dt),
+// ret 0xc; one call site, 0x006a09f6 in Player_FrameUpdate, after the mode's
+// controller. Reimplemented: reimpl/player/aim_ray.hpp.
+inline constexpr Function<void(uint8_t *player, float *aim_point, float dt)> Player_UpdateAimRay{
+    "Player_UpdateAimRay", 0x006a25c0u, {STK, STK, STK}, Pops{0xc}};
+
+// Its callees and data.
+// The raycast system (async queries; byte +0x5c89c = off, u16 +0x5c860 = the
+// sequence of the query whose result is ready).
+using g_RaycastSystem = Global<uint8_t *, 0x01174034u>;
+inline constexpr uintptr_t kRaycastOff = 0x5c89c, kRaycastSeq = 0x5c860;
+// The camera manager the aim reads (+0x20 = g_CameraTable: 5 slots x 0x620;
+// a slot's +0 = its active entry, entries 0x70 apart from +0x10: a 4x4-row
+// matrix (right, up, forward, position) at +0x10, near +0x50, fov +0x58).
+using g_pCameraManager = Global<uint8_t *, 0x011751b0u>;
+using g_TwoPi = Global<float, 0x00d2ea5cu>;
+using g_StickyTargetTime = Global<float, 0x00dfcd74u>;  // 0.33 s
+// Clears a raycast result record (>= 0x74 bytes). ECX = record.
+inline constexpr Function<void(void *result)> RaycastResult_Init{"RaycastResult_Init", 0x00408af0u, {ECX}};
+// The finished query's result: EAX = query handle, ECX = system, EDI =
+// result record; AL = got it. Thunk (slot lazily patched to native 0x004e5830).
+inline constexpr Function<bool(uint32_t query, void *system, void *result)> Raycast_GetResult{
+    "thunk_FUN_02565a60", 0x00409800u, {EAX, ECX, EDI}};
+namespace raycast_result {
+inline constexpr uintptr_t kEnd = 0x0c;     // vec3: the point reached (nothing hit)
+inline constexpr uintptr_t kHitPos = 0x54;  // vec3: the hit point
+inline constexpr uintptr_t kKey = 0x64;     // 6 bytes: the hit body's key (FUN_0041d4d0)
+inline constexpr uintptr_t kObject = 0x6c;  // u32: the object hit, 0 = none
+inline constexpr uintptr_t kPart = 0x70;    // u32: the hit part (FUN_004336a0)
+inline constexpr size_t kSize = 0x74;
+}  // namespace raycast_result
+// Issues an async raycast start -> end ignoring `ignore`: EDI = system, EDX =
+// start, ECX = end, stdcall(0, 0x223f6fda, ignore, 1, 0), ret 0x14 -> the
+// query handle.
+inline constexpr Function<uint32_t(void *system, const float *start, const float *end, uint32_t a1, uint32_t type,
+                                   uint32_t ignore, uint32_t a4, uint32_t a5)>
+    Raycast_Issue{"Raycast_Issue", 0x00409600u, {EDI, EDX, ECX, STK, STK, STK, STK, STK}};
+// A singleton getter (the first call initialises it); the result is unused here.
+inline constexpr Function<void *()> FUN_00638610{"FUN_00638610", 0x00638610u};
+// The hit body part: EDX = physics actor, stdcall(part id), ret 4. Thunk
+// (slot lazily patched to native 0x00528650).
+inline constexpr Function<void *(void *actor, uint32_t part)> FUN_004336a0{"thunk_FUN_0256f0e0", 0x004336a0u, {EDX, STK}};
+// ECX = &key (6 bytes), stdcall(part), ret 4 -> a record (+0x20 used) or 0.
+inline constexpr Function<uint8_t *(const void *key, void *part)> FUN_0041d4d0{"FUN_0041d4d0", 0x0041d4d0u, {ECX, STK}};
+// ECX = that record's +0x20, EDI = the hit object's pose record -> the human
+// it belongs to. Thunk (slot lazily patched to native 0x004cefd0).
+inline constexpr Function<uint32_t(uint32_t v, const uint8_t *owner)> FUN_00690c90{
+    "thunk_FUN_025679a0", 0x00690c90u, {ECX, EDI}};
+// 16-float copy (a 4x4-row matrix): ECX = src, EAX = dst.
+inline constexpr Function<void(const float *src, float *dst)> Matrix_Copy3x4{"Matrix_Copy3x4", 0x00836120u, {ECX, EAX}};
+// The aim lock's point (200 m toward its target): EAX = player,
+// stdcall(lock, out), ret 8 -> out.
+inline constexpr Function<float *(uint8_t *player, void *lock, float *out)> FUN_006aa4a0{
+    "FUN_006aa4a0", 0x006aa4a0u, {EAX, STK, STK}};
+// The raycast's start along the ray, past the character: EAX = ignore
+// handle, stdcall(player, out start point, out distance), ret 0xc; the
+// distance is the horizontal origin -> character distance over the ray's
+// cosine pitch, clamped to 2..40 (else 2).
+inline constexpr Function<void(uint32_t ignore, uint8_t *player, float *start, float *dist)> Player_AimRayStart{
+    "Player_AimRayStart", 0x006a3540u, {EAX, STK, STK, STK}};
+// The amortised screen-space target scan (World_ProjectToNdc with the
+// camera; depth gated along the ray): stdcall(player, min distance), ret 8
+// -> the target, 0 = none.
+inline constexpr Function<uint32_t(uint8_t *player, float min_dist)> Player_ScanAimTarget{
+    "Player_ScanAimTarget", 0x006a2bd0u, {STK, STK}};
+// Whether target is a valid sticky (grapple) target: stdcall(player, target,
+// the human's record of store 0x017bd848), ret 0xc.
+inline constexpr Function<bool(uint8_t *player, uint32_t target, void *record)> FUN_006a23c0{
+    "FUN_006a23c0", 0x006a23c0u, {STK, STK, STK}};
+inline constexpr uintptr_t g_Store_017bd848 = 0x017bd848u;
+// The object a character rides in: FUN_00648d10's index (weapons.hpp) ->
+// (*0x00df8154)[(*0x00df8174)[index]].
+using g_Table_00df8154 = Global<const uint32_t *, 0x00df8154u>;
+using g_Table_00df8174 = Global<const int32_t *, 0x00df8174u>;
 
 }  // namespace mc2vr::game

@@ -125,6 +125,37 @@ Vec3 grip_wrist_pos(const Rig &rig, int side, Quat grip_rot, Vec3 grip_pos)
 
 Quat view_to_head(Quat view) { return normalized(view * Quat{0, 1, 0, 0}); }
 
+Quat two_hand_aim(Quat gun, Vec3 grab, Vec3 dir)
+{
+    // Frames (x = the grab direction, y = the up across it): the gun's own
+    // (weapon space, its +Y) and the wanted one (model space, the main grip's
+    // up). R maps the first onto the second.
+    Vec3 gx, gy, wx, wy;
+    if (!normalize(grab, &gx, 1e-8f) || !normalize(dir, &wx, 1e-8f)) return gun;
+    if (!normalize(reject(Vec3{0, 1, 0}, gx), &gy, 1e-4f)) return gun;
+    if (!normalize(reject(rotate(gun, Vec3{0, 1, 0}), wx), &wy, 1e-4f)) return gun;
+    const Quat fg = math::quat_from_basis(gx, gy, cross(gx, gy));
+    const Quat fw = math::quat_from_basis(wx, wy, cross(wx, wy));
+    return normalized(fw * conj(fg));
+}
+
+Quat support_palm_in_gun(int side)
+{
+    // The left palm helper's axes (bone 61, the mirror of 83's): +Z along the
+    // forearm (the barrel in a one-hand hold), +Y the thumb side (the gun's
+    // top), -X the palm's normal. Under the barrel: the normal up (+Y), the
+    // forearm forward and toward the gun's right (-X), kSupportYawDeg off the
+    // barrel; +Y = Z × X.
+    const float a = kSupportYawDeg * kPi / 180.0f;
+    const float sa = std::sin(a), ca = std::cos(a);
+    const Vec3 z = {-sa, 0.0f, ca};
+    const Vec3 x = {0.0f, -1.0f, 0.0f};
+    const Quat left = math::quat_from_basis(x, cross(z, x), z);
+    if (side == 0) return left;
+    // S·L·S, S = diag(-1, 1, 1): x and w flip with the y/z components kept.
+    return normalized(Quat{left.x, -left.y, -left.z, left.w});
+}
+
 Quat yaw_of(Quat q)
 {
     const Vec3 f = rotate(q, Vec3{0, 0, 1});
@@ -161,7 +192,8 @@ bool init(const Skeleton &skel, const SmplRest &rest, Rig &rig, const char **rea
     for (int s = 0; s < 2; s++) {
         shape = shape && p[kThigh[s]] == kHips && p[kShin[s]] == kThigh[s] && p[kFoot[s]] == kShin[s] &&
                 p[kToe[s]] == kFoot[s] && p[kShoulder[s]] == kChest && p[kBicep[s]] == kShoulder[s] &&
-                p[kForearm[s]] == kBicep[s] && p[kHand[s]] == kForearm[s] && p[kMiddle1[s]] == kHand[s];
+                p[kForearm[s]] == kBicep[s] && p[kHand[s]] == kForearm[s] && p[kMiddle1[s]] == kHand[s] &&
+                p[kPalm[s]] == kHand[s];
     }
     if (!shape) return fail("hierarchy differs from the mapped player skeleton");
 
@@ -565,18 +597,25 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
     }
     out.eye = eye_now();
 
-    // 4. Arms: the hands onto the grips, relative to the eye.
+    // 4. Arms: the hands onto the grips, relative to the eye. The hand bones'
+    // rotations are the seed's (the grips'); a two-handed grip overrides both
+    // hands' targets.
+    Vec3 target[2];
+    bool arm[2];
     for (int s = 0; s < 2; s++) {
         out.ik[s] = false;
         out.hand_error[s] = 0.0f;
-        const float wgt = in.grip[s].weight;
-        if (!in.grip[s].valid || wgt <= 0.0f) continue;
+        arm[s] = in.grip[s].valid && in.grip[s].weight > 0.0f;
+        if (!arm[s]) continue;
         const Vec3 wrist = grip_wrist_pos(rig, s, in.grip[s].rot, in.grip[s].pos);
-        const Vec3 target = out.eye + rotate(P, (wrist - in.hand_origin) * k);
+        target[s] = out.eye + rotate(P, (wrist - in.hand_origin) * k);
+    }
+    auto arm_ik = [&](int s) {
+        const float wgt = in.grip[s].weight;
         const int bi = kBicep[s], fo = kForearm[s], ha = kHand[s];
         const Vec3 S = pos[bi], E = pos[fo], H = pos[ha];
         Vec3 reached;
-        const Vec3 E2 = two_bone_ik(S, E, H, target, E, &reached);
+        const Vec3 E2 = two_bone_ik(S, E, H, target[s], E, &reached);
         const Quat r1 = math::quat_between(E - S, E2 - S);
         const Vec3 H1 = S + rotate(r1, H - S);
         const Quat r2 = math::quat_between(H1 - E2, reached - E2);
@@ -586,7 +625,46 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
         // FK below the bicep; the hand keeps its target rotation.
         refresh_below(rig, pose, bi);
         out.ik[s] = true;
-        out.hand_error[s] = length(pos[ha] - target);
+        out.hand_error[s] = length(pos[ha] - target[s]);
+    };
+    out.two_hand = false;
+    out.two_hand_correction_deg = 0.0f;
+    out.support_pull = 0.0f;
+    const TwoHand &th = in.two_hand;
+    const int mh = th.main == 0 ? 0 : 1, sh = 1 - mh;
+    const float tw = th.weight < 0.0f ? 0.0f : th.weight > 1.0f ? 1.0f : th.weight;
+    if (tw > 0.0f && arm[mh] && arm[sh]) {
+        out.two_hand = true;
+        // The main hand: the gun (its palm frame) turns about its grip, which
+        // stays where the main grip alone puts it, until the grab point lies
+        // on the line to the support hand's tracked palm (where its grip alone
+        // puts its palm helper).
+        const int ham = kHand[mh], pam = kPalm[mh], has = kHand[sh], pas = kPalm[sh];
+        const Quat gun1 = normalized(G[ham] * rig.ref_q[pam]);
+        const Vec3 grip = target[mh] + rotate(G[ham], rig.ref_t[pam]);
+        const Vec3 support_palm = target[sh] + rotate(G[has], rig.ref_t[pas]);
+        const Quat gun2 = two_hand_aim(gun1, th.grab, support_palm - grip);
+        out.two_hand_correction_deg = angle_deg(gun2 * conj(gun1));
+        const Quat gun = normalized(math::slerp(gun1, gun2, tw));
+        G[ham] = normalized(gun * conj(rig.ref_q[pam]));
+        target[mh] = grip - rotate(G[ham], rig.ref_t[pam]);
+        refresh_below(rig, pose, ham);  // the palm and fingers under the new rotation
+        arm_ik(mh);
+        // The support hand: pinned to the grab point on the gun as posed.
+        const Quat gun_posed = normalized(G[ham] * rig.ref_q[pam]);
+        const Vec3 grip_posed = pos[ham] + rotate(G[ham], rig.ref_t[pam]);
+        const Vec3 pin = grip_posed + rotate(gun_posed, th.grab);
+        out.support_pull = length(pin - support_palm);
+        const Quat hand_pin = normalized(gun_posed * support_palm_in_gun(sh) * conj(rig.ref_q[pas]));
+        const Vec3 target_pin = pin - rotate(hand_pin, rig.ref_t[pas]);
+        G[has] = normalized(math::slerp(G[has], hand_pin, tw));
+        target[sh] = target[sh] + (target_pin - target[sh]) * tw;
+        refresh_below(rig, pose, has);
+        arm_ik(sh);
+    } else {
+        for (int s = 0; s < 2; s++) {
+            if (arm[s]) arm_ik(s);
+        }
     }
 
     // 5. Locals. The Root's translation is locked (hkaBone lockTranslation:

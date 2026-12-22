@@ -20,10 +20,12 @@
 //
 // VR: in first person, first_person::on_human_camera_matrix rewrites the
 // matrix's position (the eye point) where it's final, before the working
-// pose (docs/first_person.md).
+// pose (docs/first_person.md). In first person CamHuman_ComputeLookDeltas gets
+// no lock target (0, its stock untargeted input), so the look assist (aim
+// friction, turn-acceleration damping, yaw pull) is off.
 //
 // Calls (original): PoseStore_GetPoseByHandle, ComponentStore_Find,
-// PhysicsActor_GetKind, FUN_0071c7b0, FUN_0071c1d0, FUN_0071c360,
+// PhysicsActor_GetKind, CamHuman_FindLockTarget, FUN_0071c1d0, FUN_0071c360,
 // FUN_0071bf70, FUN_0071af30, CamHuman_ComputeLookDeltas, FUN_0071d1e0,
 // Angle_LerpWrapped, FUN_0071bc30, Float_Floor, Float_Sqrt, D3DX (quaternion
 // normalize, rotation quaternion/X/Y, transform normal, multiply),

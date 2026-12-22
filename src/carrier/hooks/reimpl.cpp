@@ -26,6 +26,7 @@
 #include "reimpl/camera/cam_human_update.hpp"
 #include "reimpl/camera/slot_settings.hpp"
 #include "reimpl/input/pad_masks.hpp"
+#include "reimpl/player/aim_ray.hpp"
 #include "reimpl/player/context_action.hpp"
 #include "reimpl/render/begin_submit.hpp"
 #include "reimpl/render/bloom_emit_passes.hpp"
@@ -87,6 +88,7 @@ const std::array kReplacements = {
     replace<game::Weapon_UpdateFire, &reimpl::Weapon_UpdateFire>(0x0051b084u),
     replace<game::PadState_UpdateMasks, &reimpl::PadState_UpdateMasks>(0x004fb3aau),
     replace<game::Player_SetContextAction, &reimpl::Player_SetContextAction>(0x006a0dcbu),
+    replace<game::Player_UpdateAimRay, &reimpl::Player_UpdateAimRay>(0x006a2bceu),
     replace<game::Inventory_SwitchPrimary, &reimpl::Inventory_SwitchPrimary>(0x00527b62u),
     replace<game::Inventory_AttachToHardpoint, &reimpl::Inventory_AttachToHardpoint>(0x00527308u),
     replace<game::Inventory_AttachToHolster, &reimpl::Inventory_AttachToHolster>(0x0052a481u),

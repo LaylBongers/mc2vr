@@ -40,3 +40,4 @@ How the on-foot "press Y to …" prompt is chosen, shown and acted on. Static, 2
 
 - Whether the HUD script shows any text under any id (e.g. id 18 with another action's text), and which glyph it draws. Live 2026-12-22: id 18 with action 2's text showed ("Equip assault rifle"). Whether the script's display path (`_GuiInternal.CallFlashScriptFunction`: one expansion in C, maybe a second in Flash; `_GuiInternal.SetTextText` → VM-protected `TextWidget_SetText`) keeps literal text: the VR prompts' live run answers it.
 - `FUN_0069b720`'s role. Its slot resolves to native `0x02508390` (live 2026-12-22, readable statically); calling it from our reimplementation worked through a car enter/exit (no crash).
+- **VR drops** (in `weapons::on_context_action`, the reimplemented `Player_SetContextAction`'s VR hook): ids 2/3 (vanilla pickup; VR grabs instead). Grapple (1) and vehicle hijack (11) stay stock and keep targeting from the look direction (decided 2026-12-22).
