@@ -10,6 +10,7 @@
 #include "game/bloom.hpp"
 #include "game/camera.hpp"
 #include "game/input.hpp"
+#include "game/player.hpp"
 #include "game/clouds.hpp"
 #include "game/render_cmd.hpp"
 #include "game/render_shell.hpp"
@@ -23,6 +24,7 @@
 #include "reimpl/camera/cam_human_update.hpp"
 #include "reimpl/camera/slot_settings.hpp"
 #include "reimpl/input/pad_masks.hpp"
+#include "reimpl/player/context_action.hpp"
 #include "reimpl/render/begin_submit.hpp"
 #include "reimpl/render/bloom_emit_passes.hpp"
 #include "reimpl/render/build_camera_constants.hpp"
@@ -37,6 +39,9 @@
 #include "reimpl/render/submit_to_gpu.hpp"
 #include "reimpl/render/view_objects.hpp"
 #include "reimpl/terrain/quadtree_walk.hpp"
+#include "reimpl/weapons/inventory_draw.hpp"
+#include "reimpl/weapons/inventory_holster.hpp"
+#include "reimpl/weapons/inventory_switch.hpp"
 #include "reimpl/weapons/weapon_update_fire.hpp"
 
 namespace mc2vr::hooks {
@@ -74,6 +79,14 @@ const std::array kReplacements = {
     replace<game::MeshBatch_EmitDepthPrepass, &reimpl::MeshBatch_EmitDepthPrepass>(0x00479330u),
     replace<game::Weapon_UpdateFire, &reimpl::Weapon_UpdateFire>(0x0051b084u),
     replace<game::PadState_UpdateMasks, &reimpl::PadState_UpdateMasks>(0x004fb3aau),
+    replace<game::Player_SetContextAction, &reimpl::Player_SetContextAction>(0x006a0dcbu),
+    replace<game::Inventory_SwitchPrimary, &reimpl::Inventory_SwitchPrimary>(0x00527b62u),
+    replace<game::Inventory_AttachToHardpoint, &reimpl::Inventory_AttachToHardpoint>(0x00527308u),
+    replace<game::Inventory_AttachToHolster, &reimpl::Inventory_AttachToHolster>(0x0052a481u),
+    replace<game::Inventory_EquipWeapon, &reimpl::Inventory_EquipWeapon>(0x0052a719u),
+    replace<game::Inventory_DrawWeapon, &reimpl::Inventory_DrawWeapon>(0x00527a29u),
+    replace<game::Inventory_SetPrimaryInstant, &reimpl::Inventory_SetPrimaryInstant>(0x00527c2au),
+    replace<game::Inventory_DrawPending, &reimpl::Inventory_DrawPending>(0x0052794bu),
 };
 
 std::array<SafetyHookInline, kReplacements.size()> g_hooks;

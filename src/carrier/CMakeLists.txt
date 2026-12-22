@@ -49,6 +49,10 @@ add_library(mc2vr_carrier SHARED
     reimpl/render/view_objects.cpp
     reimpl/terrain/quadtree_walk.cpp
     reimpl/input/pad_masks.cpp
+    reimpl/player/context_action.cpp
+    reimpl/weapons/inventory_draw.cpp
+    reimpl/weapons/inventory_holster.cpp
+    reimpl/weapons/inventory_switch.cpp
     reimpl/weapons/weapon_update_fire.cpp
     # vr/: the VR implementation, plain C++.
     vr/adaptation.cpp

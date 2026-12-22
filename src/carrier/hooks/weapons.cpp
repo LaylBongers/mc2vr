@@ -2,6 +2,8 @@
 
 #include "hooks/weapons.hpp"
 
+#include <cstdint>
+
 #include "hooks/site.hpp"
 #include "log.hpp"
 #include "vr/weapons.hpp"
@@ -24,7 +26,7 @@ void install_weapons()
 {
     create_mid(g_player_mid, kSitePlayerUpdate, player_midhook, "weapons: Player_FrameUpdate call site");
     create_mid(g_camera_mid, kSiteCameraFill, camera_midhook, "weapons: CameraTable_FillLoop call site");
-    MC2VR_LOG("weapons: installed 2 MidHooks (grab/drop before the player update, attachment queue)");
+    MC2VR_LOG("weapons: installed 2 MidHooks (grab/stow/draw before the player update, attachment queue)");
 }
 
 } // namespace mc2vr::hooks

@@ -1,6 +1,6 @@
 // The tracked full body (docs/full_body.md), first slice: in first person
-// with an HMD, the player character takes the pose EgoPoser estimates from
-// the trackers (vr/poser_link), retargeted onto the game skeleton
+// (always on) with an HMD, the player character takes the pose EgoPoser
+// estimates from the trackers (vr/poser_link), retargeted onto the game skeleton
 // (vr/body_retarget), with the head and hands pinned to the HMD and the
 // grips, and the first-person camera at the posed eyes.
 //
@@ -22,8 +22,8 @@
 //   before, and the body and hands are where the real ones are, as seen from
 //   the eyes. In the orbit preview K is the orbit camera's.
 //
-// When it poses: first person (or the preview) with the HMD in use, and the
-// on-foot camera following the character (vehicles, ragdoll and script
+// When it poses: the HMD in use (in first person, always on, or the orbit
+// preview), and the on-foot camera following the character (vehicles, ragdoll and script
 // cameras aren't on foot: the controller sits idle and the game's own pose
 // shows). In those conditions the tracked body is required: a frame it can't
 // pose (no body from the poser server, a stale body, no HMD pose, a skeleton
@@ -35,6 +35,8 @@
 
 #include "game/camera.hpp"
 #include "hooks/body_controller.hpp"
+#include "vr/tracking.hpp"
+#include "vr/vec_math.hpp"
 
 namespace mc2vr::full_body {
 
@@ -59,6 +61,20 @@ bool on_view(const game::Pose &character, float *mtx, bool first_person_view);
 // on-foot camera target with the pose writer attached, in HMD mode; 0 when
 // none. Update thread, after CamHuman_Update.
 uint32_t tracked_character();
+
+// The tracked frame the body was last posed from (update thread): the
+// STAGE poses it used and how STAGE maps onto the world, for code that
+// tests the real hands against the real body (vr/weapons' slot zones).
+struct StageFrame {
+    uint64_t frame = 0;          // hooks::frame_count() it was posed on
+    math::Quat stage_to_world;   // W · P: a STAGE direction -> world
+    float scale = 1.0f;          // the playspace scale k (character metres per player metre)
+    tracking::Pose head;         // STAGE, the HMD the camera renders
+    tracking::Pose grip[2];      // STAGE, located for the head's display time (flags as located)
+};
+// The last posed frame if it was this update's or the previous one; false
+// otherwise (not posed: no HMD, not on foot, an error).
+bool stage_frame(StageFrame *out);
 
 // The controller's OnPose (hooks/body_controller.cpp), update thread.
 void on_pose(uint32_t handle, hooks::body_controller::PoseView &pose);

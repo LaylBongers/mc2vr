@@ -1,8 +1,9 @@
 // First-person camera (docs/first_person.md). The on-foot camera's update
 // (reimpl/camera/cam_human_update.cpp) has a first-person view: rotation from
 // the look input and the camera's own tuning, no orbit placement, obstruction
-// off. This module owns the VR policy it asks for: whether first person is
-// on, and where the eyes are. Head hiding, the head-driven body and room-scale
+// off. First person is always on (body_preview=orbit is the debug view of the
+// orbit camera). This module owns the VR policy it asks for: where the eyes
+// are. Head hiding, the head-driven body and room-scale
 // placement are later increments.
 //
 // Eye point = the character's pose position (its feet) + eye height up + a
@@ -14,14 +15,10 @@
 
 namespace mc2vr::first_person {
 
-// mc2vr.conf first_person=on|off (default off). False on bad input.
-bool set_enabled(const char *value);
 // first_person_eye_height=<metres above the character's pose position> (default 1.65).
 bool set_eye_height(const char *value);
 // first_person_eye_forward=<metres ahead, along the view's horizontal forward> (default 0.15).
 bool set_eye_forward(const char *value);
-
-bool enabled();
 
 // The first-person camera's near plane, m: close enough that the player's
 // own body (chest, arms, hands, about 10-25 cm from the eyes) isn't clipped.

@@ -15,11 +15,11 @@ How a human owns weapons, and what the vanilla pickup does. Static, 2026-12-22; 
 ## Model
 
 - **Weapons are world objects that change owner.** A held, holstered or ground weapon is one object. There is no type-plus-ammo record that respawns it.
-- **Ownership:** relation `RuntimeEquipmentLink` (`0x00df8510`), one record per human↔weapon pair. `+4` = attachment hardpoint (cleared on holster), `+8` flags: 1 = in hand, 2 = temporary (spawned, e.g. a designator). The weapon side is `Weapon_SetOwner` (RuntimeWeapon `+0x18` owner, `+0x1c` owner entry).
+- **Ownership:** relation `RuntimeEquipmentLink` (`0x00df8510`), one 0x0c-byte record per human↔weapon pair (`+0` weapon; generic relation storage: `Relation_Set` and the relation's copy slot `+0x54` memcpy the record size, word `+0x24` = 0x0c). `+4` = the hardpoint the weapon is attached to now (the hand while in hand, the holster's RemoteHardpoint when holstered, 0 when hidden for lack of a slot); every attach writes it, and re-holsters look the slot up by it ([weapon_attachment.md](weapon_attachment.md#holster-slots)). `+8` flags: 1 = in hand, 2 = temporary (spawned, e.g. a designator; destroyed on unequip), 4 = a temporary kept on holster, 0x10 = attach pending (no instance record yet; retried by `FUN_00666190`). `+9..+0xb` is padding (below). The weapon side is `Weapon_SetOwner` (RuntimeWeapon `+0x18` owner, `+0x1c` owner entry).
 - **`RuntimeInventory`** (`0x017be3d8`, per human):
   - `+0` primary in hand; `+4` secondary in hand (category 1 = explosives, not the second gun);
   - `+0xc` / `+0x10` previous (holstered) primary / secondary; `+0x14` previous temporary secondary;
-  - `+0x18` pending pickup; `+0x20` busy weapon; `+0x2c` flags (2 = holster then draw, 4 = switching, 8 = locked).
+  - `+0x18` pending pickup; `+0x20` busy weapon; `+0x24` the equip/stow action playing; `+0x28` visibility mode (`Inventory_SetWeaponVisibility`: 0 all shown, 1 all hidden, 2 holstered primaries hidden); `+0x2c` flags (2 = holster then draw, 4 = switching, 8 = locked).
 - **`RuntimeWeapon`** (`0x017bdc08`, per weapon object): `+0x24` reserve and `+0x30` clip (u16); `+0x26 & 3` class (0 gun, 1 thrown, 2 placed). Fire-related fields: [weapon_fire.md](weapon_fire.md).
 - **Templates:**
   - `Equipment` (`0x017bbdb8`): `+0` Type (0 primary, 1 secondary), `+4` EquipmentClass, `+8` EquipmentName, hardpoints `+0xc..+0x18` ([weapon_attachment.md](weapon_attachment.md)), `+0x1c` bDualWield.
@@ -30,16 +30,42 @@ How a human owns weapons, and what the vanilla pickup does. Static, 2026-12-22; 
 
 ## Operations
 
-- `Inventory_AddWeapon`: set owner, physics off, insert the link. The weapon is left holstered (`Inventory_AttachToHardpoint`).
-- `Inventory_EquipWeapon`: into the hand (inv `+0`, link flag 1). The old gun is re-holstered (`Inventory_AttachToHolster`, plaintext, no animation; [weapon_attachment.md](weapon_attachment.md#holster-slots)) and becomes inv `+0xc`.
-- `Inventory_SwitchPrimary` (RB) → `Inventory_HolsterPrimary` → `Inventory_DrawPending`; the next gun is picked by `Inventory_PickNextPrimary` (native `0x02500f50`).
+- `Inventory_AddWeapon`: set owner, physics off, insert the link. It doesn't attach: the caller holsters (`Inventory_GiveWeapon`, the loadout: `Inventory_AttachToHardpoint`) or equips.
+- `Inventory_EquipWeapon` (cdecl(human, weapon, link) → 1/0; reimplemented, [../reimpl.md](../reimpl.md)): into the hand (inv `+0`, link flag 1), re-linked to the hand hardpoint with `Relation_Set` (replacing any record for the pair), physics actor removed from the world, `Weapon_SetOwner`, weapon event `0x78b68f3b`. The old gun's link `+4` is zeroed and it's re-holstered (`Inventory_AttachToHolster`, plaintext, no animation, so the first free slot; [weapon_attachment.md](weapon_attachment.md#holster-slots)) and becomes inv `+0xc`. A secondary (type 1) goes to inv `+4` (the old one to `+0x10`, or `+0x14` for a temporary link); replacing one clears the in-hand flag of the *primary's* link (an original quirk). Refuses (0) when the inventory is locked or a busy weapon isn't reloading. It doesn't clear the hidden bit: the per-frame visibility pass shows the held gun (below).
+- `Inventory_SwitchPrimary` (cdecl(human, weapon), AL; reimplemented, [../reimpl.md](../reimpl.md)) → `Inventory_HolsterPrimary` → `Inventory_DrawPending`; the next gun is picked by `Inventory_PickNextPrimary` (EAX = human, cdecl(0, 0, current); native `0x02500f50`). Callers: the controller (RB, D-pad right), `Weapon_ExecuteCommand` (command 8), `LuaAirstrike_RemoveDesignator`, `LuaInventory_EquipWeapon`, `Inventory_RemoveTemporaryWeapon` (animated), `FUN_006f9360` (network). `Inventory_DrawPending` is also reached from `Inventory_OnHolsterDone` (flag 2) and `LuaHuman_EquipWeapon`.
   - `Inventory_HolsterPrimary` plays the holster record's stow action (idle/run) and sets inv flag 4, which blocks firing; `Inventory_OnHolsterDone` ends it.
-- **Instant unequip** (no animation): `Inventory_OnHolsterDone(human, 0)` → `Inventory_Unequip` (relocated mutated native code): event `0xd8db0afe`, link flag 1 cleared, holster attach. Result: inv `+0` = 0, inv `+0xc` = the weapon.
-- `Inventory_DropWeapon`: detach (`Inventory_DetachWeapon` → `Inventory_RemoveWeapon`), physics impulse; the object stays as the ground item.
+- **Instant unequip** (no animation): `Inventory_OnHolsterDone(human, weapon | 0)` (cdecl) → `Inventory_Unequip` (EAX = weapon, cdecl human; relocated mutated native code `0x02974000`): event `0xd8db0afe`, link flag 1 cleared; a temporary link (2 without 4, or 4 with 8) is destroyed (`FUN_00528210`); a type-1 (secondary) isn't attached; otherwise `Inventory_AttachToHardpoint(human, link, bHolsterFree = 1, …)`. Result: inv `+0` = 0, inv `+0xc` = the weapon. It does nothing while the inventory is locked (flag 8) or while a busy weapon (inv `+0x20`) isn't reloading; a reloading one has its reload cancelled.
+- `Inventory_DropWeapon`: detach (`Inventory_DetachWeapon`: EAX = weapon, cdecl human, AL; fails while locked → `Inventory_RemoveWeapon`), physics impulse, hidden bit cleared; the object stays as the ground item.
 - **No cap** in add, equip or the link relation. The 2-primary limit exists only in `Human_PickupWeapon`'s replace choice.
 - Native behind lazily patched thunks (targets above): `Weapon_AddAmmo`, `Object_DestroyPickup`, `Inventory_PickNextPrimary`.
 - **Load:** `EquipmentLink_OnLoaded` (system "EquipmentLink", descriptor `0x00bcc4c4` slot 6) resets RuntimeInventory and re-attaches every link: holster if not in hand, equip if in hand. Weapons probably persist as links. The `PrimaryCurrentAmmo` / `HolsteredPrimary*` strings are HUD variables, not save fields.
+- **Enumerating a human's weapons:** `LuaHuman_GetAllWeapons` (Lua `GetAllWeapons`) walks its `RuntimeEquipmentLink` records with `RelationIter_Begin` (EAX = human, ESI = 0x20-byte iterator, stdcall(rel, 0, 1)) / `RelationIter_Next`, reading each child from the relation's `+0x60` table; the caller returns the iterator's pool node (lock `0x00edaaa4`, free list `0x00edaac0`). Layout on the plates and in `game::RelationIter`. The VR starting-gun pass uses the same walk.
 - Lua surface: `Human.Inventory.*` table at `0x00b99f98`, plus `LuaWeapon_*` reserve get/set (plain RuntimeWeapon `+0x24`).
+
+## Give, remove, draw and holster paths (static 2026-12-22)
+
+Who gives, strips, draws and holsters a human's weapons. Per-address detail on the plates; plaintext unless noted. Mod-side design: [../weapons.md](../weapons.md).
+
+- **Give:**
+  - `Inventory_GiveWeapon(weapon, bInHand)` (ESI = human): `Inventory_AddWeapon` + `Inventory_AttachToHardpoint` (first free holster); bInHand → `Inventory_SetPrimaryInstant`. Callers: the loadout `FUN_005284d0` only.
+  - Loadout `FUN_005284d0` ← `FUN_006f8ff0` ← `LuaInventory_SetAllWeapons` (DestroyAllWeapons first) and the net sync `FUN_006f9360`. Holsters each gun, gives one in hand, sets the secondary.
+  - `Human_PickupWeapon` commit (add + `Inventory_EquipWeapon`) ← the Y press, `Human_HandleInventoryMessage`, `LuaInventory_EquipWeapon` (unowned weapon), net `FUN_006f9360`, and `0x0054b56b`/`0x0054b59b` (unidentified).
+  - `Inventory_EquipTemporaryWeapon` (`0x00529e90`): spawn + add (flag 2) + equip in hand. ← the designator (`EquipDesignator`), human state change `FUN_0051c340`, net.
+  - Lua weapon bindings are only `Human.{Enable,Disable}Weapons`, `Human.{Equip,Stow}Weapon`, `Human.Inventory.*` and `EquipDesignator`: no other give binding.
+- **Strip:** `DestroyAllWeapons` (`0x00528250` → native `0x024f1d10`, `Inventory_DetachWeapon` per link) ← `LuaInventory_SetAllWeapons`, the Lua binding, net. `LuaHuman_DisableWeapons` doesn't remove: instant unequip, all hidden (`Inventory_SetWeaponVisibility(1)`), inventory locked (flag 8). `LuaHuman_EnableWeapons` unlocks, shows, and **draws a picked primary instantly** (`Inventory_DrawWeapon(0, h, 1)`). The save starting inside the HQ with guns "removed" then given back on exit fits Disable/Enable (or SetAllWeapons); which one the script uses is OPEN.
+- **Draw (into the hand):** two primitives.
+  - `Inventory_EquipWeapon` ← the pickup commit, `Inventory_EquipTemporaryWeapon` (×2), `EquipmentLink_OnLoaded` (links flagged in hand). That's all, static and in the mutated code.
+  - `Inventory_DrawWeapon` (`0x00527950`, EAX = weapon | 0 = pick, cdecl(human, bAttach); gate `0x0050f6d7`) → `Inventory_PutInHand` (native `0x02976000`: flag 1, owner, hand attach when bAttach). ← `Inventory_DrawPending` (animated: plays the equip action, attaches later through `Inventory_ReattachHeldWeapons`), `Inventory_SetPrimaryInstant`, `LuaHuman_SetWeaponsEnabled`, `Inventory_RemoveTemporaryWeapon` (instant), net `FUN_006fc660`.
+  - `Inventory_SetPrimaryInstant` (`0x00527b70`) writes inv `+0` = weapon after `Inventory_DrawWeapon` without checking it.
+  - The secondary (inv `+4`, explosives) has its own instant switch, `Inventory_SwitchSecondary` (`0x00527d50`).
+- **Holster:** every placement goes through `Inventory_AttachToHardpoint` (holster flags) or `Inventory_AttachToHolster` ([weapon_attachment.md](weapon_attachment.md#holster-slots)). Both, and the four draw primitives above (`Inventory_EquipWeapon`, `Inventory_DrawWeapon`, `Inventory_SetPrimaryInstant`, `Inventory_DrawPending`), are reimplemented ([../reimpl.md](../reimpl.md)).
+  - `Inventory_AttachToHardpoint` ← give and loadout (first free), `Inventory_Unequip` (first free; ← `Inventory_OnHolsterDone`, `Inventory_SwitchSecondary`), `FUN_00666190` (deferred attach, by `+4`).
+  - `Inventory_AttachToHolster` ← `Inventory_EquipWeapon` (the old primary), `EquipmentLink_OnLoaded`.
+  - `Inventory_OnHolsterDone` ← `Inventory_HolsterPrimary` (animated; ← `Inventory_SwitchPrimary`, `LuaHuman_StowWeapon`), the holster-done messages `0x88b9740d` / `0xadd664ac` (data-driven), `Inventory_SetPrimaryInstant`, `LuaHuman_SetWeaponsEnabled` (disable), net `FUN_006fc660`.
+- **Temporary weapons:** `Inventory_RemoveTemporaryWeapon` (`0x0052a1d0` → native `0x03270000`): animated → `Inventory_SwitchPrimary(h, 0)`; instant → destroy + `Inventory_DrawWeapon(0, h, 1)`. Both re-draw a primary. `LuaAirstrike_RemoveDesignator` calls `Inventory_SwitchPrimary` itself.
+- **Visibility per frame:** `WeaponSystem_FrameUpdate` (`0x0051da70`) calls `Inventory_SetWeaponVisibility` (native `0x02975000`) per human with mode 1 when its state record's `+0x20` is set, else mode 2, whenever the mode changed and every frame in mode 2. Per link with `+4` ≠ 0 it calls `Weapon_SetVisible` (`0x0051a580` → native `0x00607230`: hidden bit, message `0x8e6c18e` when hiding), visible = mode ≠ 1 and not (mode 2, Equipment type 0, not inv `+0`); links with `+4` = 0 are left alone. So on foot a held gun is shown every frame and holstered primaries hidden; a gun with no holster (`+4` = 0) keeps its hidden bit.
+- **Draw animation:** `Inventory_DrawPending` plays the equip action of the HolsterSlot record keyed (weapon, link `+4`), run or idle by `0x0051dc60`, only when the human has an action graph (relation `0x00df8990`); without a record the draw attaches at once.
+- **Vehicles:** no inventory call on the vehicle path was found statically. The press (`0x0069d239`) posts an event (`0x00423b30`). Human state changes (`FUN_0051c340`) drive `Inventory_SetWeaponVisibility` (`FUN_0051c280`, and again per frame in `WeaponSystem_FrameUpdate` `0x0051da70`): mode 1 when the new state's record has `+0x20` set. So a vehicle seat probably **hides** the held gun (still inv `+0`, flag 1) rather than holstering it (inferred; OPEN).
 
 ## Ammo and cleanup (static, 2026-12-22)
 
@@ -53,6 +79,14 @@ How a human owns weapons, and what the vanilla pickup does. Static, 2026-12-22; 
   - First, for each player, `SceneObject_ClearDynamicFlagTree(character)` clears `0x02` on the character and its `RuntimePhysicalLink` children.
   - Then every object still carrying `0x02` (except those whose `0x017bdd60` component has `+0x9c & 0x80`) is queued for destruction.
   - So an owned weapon survives as a link child of the player; a weapon that isn't linked and still has `0x02` is destroyed. `Inventory_AddWeapon` / `Weapon_SetOwner` don't touch the flag.
+
+## EquipmentLink padding (static 2026-12-22)
+
+`+9..+0xb` of the `RuntimeEquipmentLink` record carries no engine data, which the VR slots rely on ([../weapons.md](../weapons.md)):
+- The flags at `+8` are a byte-wide bitfield unit: every access in the 65 code references to the relation (`.text` and the relocated native code in `.securom`) is a byte op (`test/and/or byte [rec+8]`).
+- `Inventory_AddWeapon` builds a fresh record writing `+0`, `+4` and the byte `+8` only (`+8` = `(stack & 0xe0) | 0`: bits 5–7 aren't declared fields either); `+9..+0xb` is whatever the stack held (zero there, by a reused event message).
+- The record copy in `FUN_00672fc0` (`0x00673fd3`, `Relation_Set` of a rebuilt record) keeps `+0`/`+4`, rebuilds `+8` as `(old & 1) | (stack & 0xe0)` and leaves `+9..+0xb` as stack garbage. So no reader can depend on those bytes.
+- Every other copy is raw (`Relation_Set`, slot `+0x54`), so the bytes survive inserts and updates. Whether the save keeps them is open; the VR slot record reads as "no slot" when lost.
 
 ## Vanilla pickup
 
@@ -92,4 +126,6 @@ How a human owns weapons, and what the vanilla pickup does. Static, 2026-12-22; 
   - `EquipmentLink_OnLoaded`, which re-holsters through `Inventory_FindFreeHolsterSlot`, so a third gun may end up hidden with no parent.
   
   `EquipmentLink_OnLoaded` runs on hibernation wake / stream-in of the human (Model above).
-- Event `0x8602e37d`, and the replication paths `0x00529e98` / `FUN_006f9360`. (The pickup's non-standard-player replace path ends in `Object_QueueDestroy`.)
+- Event `0x8602e37d`; the net paths `FUN_006f9360` (inventory sync), `FUN_006fc5a0` / `FUN_006fc660` (draw / holster / visibility replication).
+- What the vehicle seat does to the held gun (hidden or holstered), and which HQ script call strips and restores the guns: the VR inventory log line (`weapons: inventory of …`: hand, link flags, hidden, slots, visibility mode `+0x28`, flags `+0x2c`, logged on change; [../weapons.md](../weapons.md)) answers both in a run.
+- Whether the `RuntimeEquipmentLink` record (`+4` and the padding included) is saved raw. `EquipmentLink_OnLoaded` re-holsters by `+4` (through `Inventory_AttachToHolster`), which suggests the record is restored.

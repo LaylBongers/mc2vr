@@ -239,10 +239,6 @@ static void load_conf()
             if (!cull_probe::set_enabled(value)) {
                 MC2VR_LOG("conf: debug_cull_probe=%s not recognized (use on|off)", value);
             }
-        } else if (strcmp(key, "first_person") == 0) {
-            if (!first_person::set_enabled(value)) {
-                MC2VR_LOG("conf: first_person=%s not recognized (use on|off)", value);
-            }
         } else if (strcmp(key, "first_person_eye_height") == 0) {
             if (!first_person::set_eye_height(value)) {
                 MC2VR_LOG("conf: first_person_eye_height=%s not recognized (metres, 0.5..2.5)", value);

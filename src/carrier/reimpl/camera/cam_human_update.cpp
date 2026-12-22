@@ -337,7 +337,7 @@ void CamHuman_Update(CamHuman *self, float dt)
     // sets it on and nothing else writes it, so the orbit leaves it alone.
     float mtx[16];  // the camera matrix (rows = axes, translation +0x30)
     // VR: body_preview=orbit keeps the orbit while the body is posed from the trackers.
-    if (first_person::enabled() && !full_body::preview()) {
+    if (!full_body::preview()) {
         self->cam.obstruction = 0;
         self->cam.settings.lens.near_z = first_person::kNearPlane;  // the own body must not be clipped
         first_person::on_view_camera(self);  // CamSlot_ComposeSettings: this near wins over the slot's layer

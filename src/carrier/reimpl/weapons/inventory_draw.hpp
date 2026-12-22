@@ -1,0 +1,77 @@
+// Inventory_EquipWeapon (0x0052a490), Inventory_DrawWeapon (0x00527950),
+// Inventory_SetPrimaryInstant (0x00527b70), Inventory_DrawPending (0x00527810)
+// — reimplementation: the ways a weapon gets into the hand.
+//
+// STATUS: transcribed (2026-12-22) from the disassembly; not live-verified yet.
+// Ghidra plates: the four names. Notes:
+// docs/reverse_engineering/weapon_inventory.md ("Give, remove, draw and
+// holster paths"), docs/weapons.md.
+//
+// VR: only the player draws a VR slot gun (weapons::place_in_slot's guns:
+// the local player's, Equipment type 0, not a temporary link). The engine's
+// own draws of the VR player's guns become holsters or nothing:
+//   - Inventory_EquipWeapon from game code (the pickup commit): a VR slot gun
+//     not in hand (neither inv +0 nor link flag 1) is holstered through the
+//     placement (a VR slot) instead. A link already flagged in hand
+//     (EquipmentLink_OnLoaded restoring the held gun after a load or a
+//     hibernation wake) goes back into the hand: restoring, not drawing. VR's
+//     grab and slot draw call Inventory_EquipWeaponByPlayer, the stock equip.
+//   - Inventory_DrawWeapon (Lua EnableWeapons, the instant temporary removal,
+//     the network; Inventory_DrawPending and Inventory_SetPrimaryInstant):
+//     no draw for the VR player; its pending-draw / switching flags (2, 4)
+//     are cleared, the picked gun stays where it is.
+//   - Inventory_SetPrimaryInstant (the give's bInHand): nothing for the VR
+//     player (the stock one unequips the hand and writes inv +0
+//     unconditionally); the given gun stays in its VR slot.
+//   - Inventory_DrawPending (after an animated holster, the picker, Lua
+//     EquipWeapon): refused for the VR player before the equip action plays,
+//     flags 2 / 4 cleared.
+// Temporary weapons (the designator) keep the stock in-hand behaviour: their
+// equip is Inventory_EquipTemporaryWeapon's, a temporary link.
+//
+// Inventory_EquipWeapon: cdecl(human, weapon, link) -> AL. Callers: the pickup
+// commit 0x00529a43 (result ignored), Inventory_EquipTemporaryWeapon
+// 0x0052a038 / 0x00529faf (temporary links), EquipmentLink_OnLoaded 0x006672a7
+// (0 -> it clears flag 1 and holsters itself). Entry: game::Inventory_EquipWeapon.
+// Inventory_DrawWeapon: EAX = weapon | 0, cdecl(human, bAttach), void; its
+// prologue jumps through the gate 0x0050f6d7 (ECX = the RuntimeInventory
+// store from 0x024db2c8). Callers: Inventory_DrawPending, Inventory_SetPrimary
+// Instant (ours call it directly), FUN_006fc660 (net), LuaHuman_SetWeapons
+// Enabled (.securom push-call 0x024df151), Inventory_RemoveTemporaryWeapon
+// (.securom tail jmp 0x032700da). Entry: game::Inventory_DrawWeapon.
+// Inventory_SetPrimaryInstant: cdecl(human, weapon | 0), void. Callers:
+// Inventory_GiveWeapon (0x00527cd3, tail jmp 0x00527d00). Entry:
+// game::Inventory_SetPrimaryInstant.
+// Inventory_DrawPending: cdecl(human) -> AL. Callers: Inventory_OnHolsterDone
+// 0x005277ed, Inventory_SwitchPrimary (ours calls it directly),
+// LuaHuman_EquipWeapon 0x005be440. Entry: game::Inventory_DrawPending.
+//
+// Deviations: the equip's local pose starts zeroed (uninitialised stack in
+// the original; only its change serial differs). The equip of a secondary
+// clears the in-hand flag of the PRIMARY's link (inv +0) when replacing
+// another secondary: the original's, kept.
+//
+// Calls (original): ComponentStore_Find, Weapon_ReleaseTrigger,
+// Relation_FindRecord, Inventory_AttachToHolster, Object_GetHardpointLocal
+// Matrix, Matrix_MakeWorldToView, FUN_00823400, FUN_00649bf0, Physics_GetActor
+// (+ vt 0x20), Relation_Set, Weapon_SetOwner, FUN_00520ef0,
+// Inventory_PickNextPrimary, Inventory_PutInHand, Inventory_OnHolsterDone,
+// Inventory_DrawWeapon, FUN_00423f00, thunk_FUN_02560ca0, FUN_00423e50.
+// Writes: RuntimeInventory +0, +4, +0xc, +0x10, +0x14, +0x24, +0x2c;
+// RuntimeWeapon +0x32 (busy); EquipmentLink +4, +8; the RuntimePhysicalLink
+// record; instance +0x10 bit 0; DAT_0198d180.
+#pragma once
+
+#include <cstdint>
+
+namespace mc2vr::reimpl {
+
+bool Inventory_EquipWeapon(uint32_t human, uint32_t weapon, uint8_t *link);
+// The equip the player asks for (VR's grab and slot draw): the stock equip,
+// without the VR holster-instead rule game code's equips get.
+bool Inventory_EquipWeaponByPlayer(uint32_t human, uint32_t weapon, uint8_t *link);
+void Inventory_DrawWeapon(uint32_t weapon, uint32_t human, bool attach);
+void Inventory_SetPrimaryInstant(uint32_t human, uint32_t weapon);
+bool Inventory_DrawPending(uint32_t human);
+
+} // namespace mc2vr::reimpl

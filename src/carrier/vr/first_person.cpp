@@ -13,7 +13,6 @@ namespace mc2vr::first_person {
 
 namespace {
 
-bool g_enabled = false;
 float g_eye_height = 1.65f;
 float g_eye_forward = 0.15f;
 
@@ -35,15 +34,6 @@ bool parse_metres(const char *value, float lo, float hi, float *out)
 
 } // namespace
 
-bool set_enabled(const char *value)
-{
-    if (strcmp(value, "on") == 0) g_enabled = true;
-    else if (strcmp(value, "off") == 0) g_enabled = false;
-    else return false;
-    MC2VR_LOG("fp: first_person=%s", value);
-    return true;
-}
-
 bool set_eye_height(const char *value)
 {
     if (!parse_metres(value, 0.5f, 2.5f, &g_eye_height)) return false;
@@ -57,8 +47,6 @@ bool set_eye_forward(const char *value)
     MC2VR_LOG("fp: first_person_eye_forward=%.2f m", g_eye_forward);
     return true;
 }
-
-bool enabled() { return g_enabled; }
 
 void eye_position(const float character[3], const float *view_matrix, float out[3])
 {
@@ -102,7 +90,7 @@ bool is_view_camera(const void *camera)
 
 void report_window()
 {
-    if (!g_enabled) return;
+    if (g_frames == 0) return;
     MC2VR_LOG("fp: window frames=%llu | last character (%.2f, %.2f, %.2f) eye (%.2f, %.2f, %.2f)",
               (unsigned long long)g_frames, g_last_char[0], g_last_char[1], g_last_char[2], g_last_eye[0],
               g_last_eye[1], g_last_eye[2]);

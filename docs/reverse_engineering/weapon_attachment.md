@@ -10,7 +10,8 @@ How a held or holstered weapon gets its world pose, and how weapon physics turns
 
 ## Attachment system
 
-- **Link:** relation `RuntimePhysicalLink` (`0x00df8110`), record 0x28 bytes: `+0` parent hardpoint hash (on the parent), `+4` child handle, `+8` local pose `{pos3, serial, quat4}`. Written with `Relation_Set(relation, parent, child, key = child, &record)`, by the equip and holster attaches and by `Weapon_Fire`'s muzzle-flash FX.
+- **Link:** relation `RuntimePhysicalLink` (`0x00df8110`), record 0x28 bytes: `+0` parent hardpoint hash (on the parent), `+4` child handle, `+8` local pose `{pos3, serial, quat4}`. Written with `Relation_Set(relation, parent, child, key = child, &record)` (stdcall, `ret 0x14`; insert-or-update), by the equip and holster attaches and by `Weapon_Fire`'s muzzle-flash FX. The attaches also write the EquipmentLink's `+4` (the parent hash).
+- **Hidden bit:** u16 `+0x10` bit 0 of the object's instance record (`FUN_00649bf0`, EAX = handle). Set by a parent-0 attach (no free holster) and by an equip with no hand hardpoint; cleared by `Inventory_DropWeapon`, `LuaObject_SetVisible` and others. Neither the equip nor a later holster attach clears it, so a hidden gun stays hidden until something does.
 - **Equip:** `Inventory_AttachToHardpoint` sets parent = `Equipment+0x10` EquipRemoteHardpoint (human side), and local = inverse of the weapon-local `Equipment+0xc` EquipLocalHardpoint (the weapon's grip). **The weapon's grip lands on the human's hand hardpoint.**
 - **Per frame:**
   - Listeners on `SceneObject` (`SceneObject_SetPose`) and on the link relation queue the root ancestor (`AttachSys_QueueRoot`).
@@ -31,14 +32,16 @@ How a held or holstered weapon gets its world pose, and how weapon physics turns
   - **EquipLocal and Offhand Local are 0** (no weapon-side grip hardpoint): the weapon's origin is its grip, and its pose-store pose equals the hand hardpoint exactly.
   - Muzzle `B1486EF3` (rifles) at (0.005, 0.097, 0.619) in weapon space.
 - **Muzzle:** `Weapon_GetMuzzlePose`, from the weapon component (`0x017bdc58`) `+0x34` hash. `MuzzleFlashHardpoint` / `ShellEjectHardpoint` are template fields.
-- **Holster slots:** relation `0x00df6988`, record 0x1c bytes: `+0` Priority, `+4` LocalHardpoint (weapon), `+8` RemoteHardpoint (human), `+0xc..+0x18` stow/equip idle/run human actions. `Inventory_FindFreeHolsterSlot` returns the first one whose remote hardpoint is free and exists on the rig.
-- **`Inventory_AttachToHolster(human, link)`**, EDI = weapon (plaintext body, gate `0x004adbd0`):
-  - Slot = the holster by current hardpoint (`0x00526a70` → native `0x025022d0`), else `Inventory_FindFreeHolsterSlot`.
-  - Local = inverse(the weapon's `slot.LocalHardpoint`); parent = `slot.RemoteHardpoint`.
-  - **No free slot:** identity pose, parent 0, and the weapon is hidden (`0x00649bf0(w)+0x10 |= 1`).
-  - Then `Relation_Set` and `Weapon_SetOwner`.
-  - **No animation.** The stow/equip actions play only in `Inventory_HolsterPrimary`.
-- **Our own links:** any `Relation_Set(RuntimePhysicalLink, human, weapon, weapon, &{parentHash, weapon, localPose})` gets composed every frame. Shoulder slots = an existing player hardpoint (e.g. a holster RemoteHardpoint) plus our offset as the local pose.
+- **Holster slots** (static 2026-12-22): relation `0x00df6988`, **one set per weapon** (the iterators run on the weapon handle), record 0x1c bytes: `+0` Priority, `+4` LocalHardpoint (weapon), `+8` RemoteHardpoint (human), `+0xc..+0x18` stow/equip idle/run human actions. A gun's holster place is the weapon's data: rifles and the RPG name different remote hardpoints.
+  - **Occupancy is by link parent only:** a slot is taken when any `RuntimePhysicalLink` child of the human has parent == its RemoteHardpoint. Links parented elsewhere (our `Bone_Chest` shoulder links) don't block a stock holster.
+  - `Inventory_FindFreeHolsterSlot` (EAX = weapon, cdecl(human); plaintext, the prologue jump only computes the relation pointer): the first slot that is free and exists on the rig (`0x00688710`).
+  - `Inventory_FindHolsterSlotByHardpoint` (`0x00526a70` → native `0x025022d0`, cdecl(human, weapon, hash)): the slot whose RemoteHardpoint == hash, if free of other children and on the rig. With hash = EquipmentLink `+4` it keeps a re-holstered gun where it was.
+- **Two placement functions, same rule** (both reimplemented; for the VR player's guns the VR slots replace the holster slots, [../weapons.md](../weapons.md)): slot → local = inverse(the weapon's `slot.LocalHardpoint`), parent = `slot.RemoteHardpoint`, EquipmentLink `+4` = parent, `Relation_Set`. **No slot:** identity pose, parent 0, hidden (`0x00649bf0(w)+0x10 |= 1`). No animation (the stow/equip actions play only in `Inventory_HolsterPrimary`).
+  - **`Inventory_AttachToHolster(human, link)`**, EDI = weapon (plaintext body, gate `0x004adbd0`): a temporary link (flag 2 without 4) is destroyed instead. Slot = by hardpoint (`+4`), else first free. Then `Weapon_SetOwner`. ← `Inventory_EquipWeapon` (old primary), `EquipmentLink_OnLoaded`.
+  - **`Inventory_AttachToHardpoint`** (EAX = Equipment | 0, EDI = weapon, cdecl(human, link | 0, bHolsterFree, bReholster)): bHolsterFree → first free; bReholster (ignored for a link in hand) → by `+4`, first free only when `+4` is 0, and an unmatched `+4` hides the gun. Neither → the hand. ← give/loadout (first free), `Inventory_Unequip` (first free), `FUN_00666190` (bReholster), and the hand attaches.
+- **What reads the placement later:** the re-holster lookups (by `+4`); `Inventory_SetWeaponVisibility`, every frame on foot (shows / hides only links with `+4` ≠ 0, so a parent-0 gun keeps its hidden bit; [weapon_inventory.md](weapon_inventory.md#give-remove-draw-and-holster-paths-static-2026-12-22)); `Inventory_DrawPending` (the equip action of the slot keyed by `+4`); `EquipmentLink_OnLoaded` (re-holsters by `+4`). The HUD reads inv `+0`/`+0xc`.
+- **Bone hashes work as link parents** (live 2026-12-22): a `RuntimePhysicalLink` record with parent = `Bone_Chest`'s hash kept a gun within 0.00–0.06 m of its target point while the tracked body moved (an earlier, visible form of the VR slots).
+- **Our own links:** any `Relation_Set(RuntimePhysicalLink, human, weapon, weapon, &{parentHash, weapon, localPose})` gets composed every frame (not used now: the VR slots are invisible, [../weapons.md](../weapons.md)).
 
 ## Physics
 
@@ -59,4 +62,4 @@ How a held or holstered weapon gets its world pose, and how weapon physics turns
 
 - Whether `+0x84` on a removed-from-world actor updates the pose that rendering and the muzzle read.
 - **The player is not queued every frame.** Live, the human was among the queued roots in 331–896 of ~900 frames per window, and in 0 for one window. Presumably it's queued only when its SceneObject pose changes. Whether bone motion alone (idle animation, our IK) re-poses an attached weapon without a queue is open. For VR, queue the player's root every frame (`AttachSys_QueueRoot`) unless a run shows the weapon following the hand anyway.
-- Whether a bone-name hash works as a **link's** parent hash (it does as a hardpoint lookup, so likely; a shoulder slot on a bone).
+- VR stowed guns: hidden, EquipmentLink hardpoint 0, PhysicalLink parent `Bone_Chest` (identity local) — an attached child that the visibility pass ignores ([../weapons.md](../weapons.md)).

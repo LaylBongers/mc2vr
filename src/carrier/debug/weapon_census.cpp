@@ -33,7 +33,7 @@ bool g_enabled = false;
 // ---- sites (all plaintext; docs/weapons.md frame placement) -----------------
 constexpr uintptr_t kSiteContextAction = 0x006a093eu;  // call Player_SetContextAction: ESI player, EAX target, [esp] id
 constexpr uintptr_t kSiteWeaponFire = 0x0051e690u;     // Weapon_Fire entry: [esp+4] weapon handle
-constexpr uintptr_t kSiteOnLoaded = 0x00667160u;       // EquipmentLink_OnLoaded entry
+constexpr uintptr_t kSiteOnLoaded = 0x00667160u;       // EquipmentLink_OnLoaded entry: [esp] return, [esp+4] human
 constexpr uintptr_t kSiteAttachDispatch = 0x004c99bbu; // call AttachSys_DispatchTasks (FramePipeline)
 constexpr uintptr_t kSiteWeaponSystem = 0x004c99cdu;   // call WeaponSystem_FrameUpdate (after AttachSys_Flush)
 
@@ -418,9 +418,10 @@ void fire_mid(safetyhook::Context &ctx)
 
 void loaded_mid(safetyhook::Context &ctx)
 {
+    const uint32_t *sp = reinterpret_cast<const uint32_t *>(ctx.esp);
     char where[96];
-    describe_code_address((void *)(uintptr_t) * reinterpret_cast<const uint32_t *>(ctx.esp), where, sizeof(where));
-    MC2VR_LOG("weapons: EquipmentLink_OnLoaded ran, caller %s, frame %llu", where,
+    describe_code_address((void *)(uintptr_t)sp[0], where, sizeof(where));
+    MC2VR_LOG("weapons: EquipmentLink_OnLoaded ran for %08X, caller %s, frame %llu", sp[1], where,
               (unsigned long long)hooks::frame_count());
 }
 

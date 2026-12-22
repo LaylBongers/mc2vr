@@ -14,7 +14,6 @@
 #include "vr/body_retarget.hpp"
 #include "vr/body_timing.hpp"
 #include "vr/camera_table.hpp"
-#include "vr/first_person.hpp"
 #include "vr/poser_link.hpp"
 #include "vr/render_size.hpp"
 #include "vr/tracking.hpp"
@@ -64,6 +63,7 @@ float g_base_rows[12];
 
 // This frame's posed result, for the camera.
 uint64_t g_posed_frame = 0;
+StageFrame g_stage;  // the last posed frame's tracked inputs (stage_frame)
 Vec3 g_eye_model;
 
 // The served bodies, evaluated at each frame's display time, and the grips
@@ -145,8 +145,6 @@ struct Window {
 };
 Window w;
 bool g_error_logged[kSkipCount];  // this window
-
-bool wanted() { return first_person::enabled() || g_preview; }
 
 void skip(Skip why)
 {
@@ -286,9 +284,17 @@ bool set_preview(const char *value)
 
 bool preview() { return g_preview; }
 
+bool stage_frame(StageFrame *out)
+{
+    const uint64_t now = hooks::frame_count();
+    if (g_stage.frame == 0 || now - g_stage.frame > 1) return false;
+    *out = g_stage;
+    return true;
+}
+
 uint32_t tracked_character()
 {
-    if (!wanted() || !g_cam_on_foot || g_cam_handle == 0 || !render_size::hmd_in_use()) return 0;
+    if (!g_cam_on_foot || g_cam_handle == 0 || !render_size::hmd_in_use()) return 0;
     if (hooks::frame_count() - g_cam_frame > 1) return 0;
     if (bc::attached_handle() != g_cam_handle) return 0;
     return g_cam_handle;
@@ -300,7 +306,7 @@ void on_camera_target(uint32_t handle, bool on_foot)
     g_cam_handle = handle;
     g_cam_frame = now;
     g_cam_on_foot = on_foot;
-    if (!wanted() || handle == 0 || !render_size::hmd_in_use()) return;
+    if (handle == 0 || !render_size::hmd_in_use()) return;
 
     const uint32_t attached = bc::attached_handle();
     if (attached == handle) {
@@ -338,7 +344,7 @@ void on_pose_undecodable(uint32_t) { skip(kUndecodable); }  // nothing to write 
 void on_pose(uint32_t handle, bc::PoseView &v)
 {
     const uint64_t now = hooks::frame_count();
-    if (!wanted() || !render_size::hmd_in_use()) return skip(kNoHmd);
+    if (!render_size::hmd_in_use()) return skip(kNoHmd);
     if (handle != g_cam_handle || now - g_cam_frame > 2 || !g_cam_on_foot) return skip(kNotOnFoot);
     if (!ensure_rig(v)) return hold(v, kNoBody);  // a skeleton mismatch is fatal in ensure_rig
 
@@ -523,6 +529,15 @@ void on_pose(uint32_t handle, bc::PoseView &v)
         w.hand_err_sum[side] += out.hand_error[side];
         if (out.hand_error[side] > w.hand_err_max[side]) w.hand_err_max[side] = out.hand_error[side];
     }
+    g_stage.frame = now;
+    g_stage.stage_to_world = math::normalized(wq * P);
+    g_stage.scale = scale;
+    g_stage.head.pos = head.pos;
+    g_stage.head.rot = head.rot;
+    g_stage.head.flags = tracking::kValid;
+    g_stage.grip[0] = located.pose[tracking::kGripLeft];
+    g_stage.grip[1] = located.pose[tracking::kGripRight];
+
     w.last_eye_y = out.eye.y;
     w.last_hmd_y = head.pos.y;
     const Vec3 f = rotate(P, Vec3{0, 0, 1});
@@ -547,7 +562,6 @@ bool on_view(const game::Pose &character, float *mtx, bool first_person_view)
 
 void report_window()
 {
-    if (!wanted()) return;
     const Window win = w;
     w = Window{};
     std::memset(g_error_logged, 0, sizeof(g_error_logged));

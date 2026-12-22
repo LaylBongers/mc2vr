@@ -54,6 +54,7 @@ Code: one file per group in `src/carrier/hooks/`, installed in the order of `hoo
 | `GuiRenderer_BeginDisplay` view-rect copy | `0x004af05a` (EDI = renderer, rect at +0x6c048) | MidHook (attach) | Scaleform's display rect = the HUD layer's screen ([hud.md](hud.md)) |
 | camera-table fill | `0x0070AEF8` | MidHook | union HMD-pose injection ([camera.md](camera.md)) |
 | camera clearance | `0x007107F9` | MidHook | culling alignment ([culling.md](culling.md)) |
+| VR weapons (`hooks/weapons.cpp`) | `0x004c9811` (call `Player_FrameUpdate`) / `0x004c993a` (call `CameraTable_FillLoop`) | MidHook ×2 (attach) | grab, stow, draw, drop, the hand's prompt and the inventory log before the player update; the attachment queue. The VR slots themselves are in the reimplemented inventory functions ([reimpl.md](reimpl.md), [weapons.md](weapons.md)); the `EquipmentLink_OnLoaded` wrap is gone (the weapon census MidHooks its entry when on) |
 | occlusion-query ring: `RenderShell_InitDrawRecordTables` pointer set / `LtiRenderer_ReleaseRenderTargets` entry / emitter id mask | `0x0085405F` / `0x0074A850` / `0x0046FA0D` | MidHook ×2 + byte patch (attach) | `g_OcclusionQueryArray` → the carrier's 4096-slot per-eye ring, released with the engine's; ids widened to 12 bits ([occluder_boxes.md](occluder_boxes.md)) |
 
 ## Frame-level strategy

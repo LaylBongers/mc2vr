@@ -4,6 +4,8 @@
 // (2026-12-22); per-address detail on the Ghidra plates.
 #pragma once
 
+#include <windows.h>
+
 #include <cstddef>
 #include <cstdint>
 
@@ -27,6 +29,7 @@ inline constexpr uintptr_t g_Store_Equipment = 0x017bbdb8u;             // templ
 inline constexpr uintptr_t g_Store_WeaponProjectileBase = 0x017bb778u;  // template
 inline constexpr uintptr_t g_Store_HumanState = 0x017be9c8u;            // per human: stance, aim-ready, aim mode
 inline constexpr uintptr_t g_Store_SceneObject = 0x017bf2d8u;           // per object instance
+inline constexpr uintptr_t g_Store_DisplayName = 0x017bc768u;           // record +0: the name's localization hash
 
 namespace runtime_inventory {
 inline constexpr uintptr_t kPrimary = 0x00;           // u32 handle: the gun in hand
@@ -178,15 +181,224 @@ inline constexpr uintptr_t g_Rel_RuntimeEquipmentLink = 0x00df8510u;
 // Adds a weapon object to a human: owner, physics off, an EquipmentLink record (holstered).
 inline constexpr Function<void(uint32_t weapon, uint32_t human)> Inventory_AddWeapon{
     "Inventory_AddWeapon", 0x00527530u, {EAX, STK}};
-// Makes an owned weapon the one in hand (link = its EquipmentLink record).
-inline constexpr Function<void(uint32_t human, uint32_t weapon, void *link)> Inventory_EquipWeapon{
+// Makes an owned weapon the one in hand (link = its EquipmentLink record):
+// inv +0, link flag 1, re-links it to the hand (Equipment +0x10) with
+// Relation_Set (a link record keyed (human, weapon) is overwritten). Doesn't
+// clear the hidden bit. False (0) when the inventory is locked (flag 8) or a
+// busy weapon isn't reloading. cdecl (reimplemented:
+// reimpl/weapons/inventory_draw.hpp).
+inline constexpr Function<bool(uint32_t human, uint32_t weapon, uint8_t *link)> Inventory_EquipWeapon{
     "Inventory_EquipWeapon", 0x0052a490u, {STK, STK, STK}};
 // Detaches and drops a weapon into the world (physics on, a (0, 2, 0) impulse, SceneObject +0x1a |= 2).
 inline constexpr Function<void(uint32_t human, uint32_t weapon)> Inventory_DropWeapon{
     "Inventory_DropWeapon", 0x00528330u, {STK, STK}};
+// Instant unequip (no animation), cdecl(human, weapon | 0 = inv +0): returns
+// early when the inventory is locked (flag 8) or a busy weapon (inv +0x20)
+// isn't reloading; otherwise cancels the busy reload, Inventory_Unequip
+// (EAX = weapon, cdecl human; event 0xd8db0afe, link flag 1 cleared, the stock
+// holster attach: Inventory_FindFreeHolsterSlot, else parent 0 + hidden;
+// inv +0 = 0, inv +0xc = weapon), clears inv flag 4, and draws the pending
+// weapon if flag 2.
+inline constexpr Function<void(uint32_t human, uint32_t weapon)> Inventory_OnHolsterDone{
+    "Inventory_OnHolsterDone", 0x00527750u, {STK, STK}};
+// Removes a weapon from a human (EAX = weapon, cdecl human; through the
+// relocated mutated 0x03280000): clears it from inv +0/+4/+0xc/+0x10/+0x14/
+// +0x20, Inventory_RemoveWeapon (owner cleared, EquipmentLink and
+// RuntimePhysicalLink records deleted). False when the inventory is locked.
+inline constexpr Function<bool(uint32_t weapon, uint32_t human)> Inventory_DetachWeapon{
+    "Inventory_DetachWeapon", 0x00528180u, {EAX, STK}};
+// reserve = clamp(reserve + magazines, 0, max incl. the owner's upgrade
+// level); clip untouched. cdecl; thunk lazily patched to native 0x006bc540.
+// The owner must be a player or none (its controller store isn't null-checked).
+inline constexpr Function<bool(uint32_t weapon, int magazines)> Weapon_AddAmmo{
+    "Weapon_AddAmmo", 0x0051fec0u, {STK, STK}};
+// Queues a local object for deferred destruction (EAX = handle; thunk lazily
+// patched to native 0x024e8b70). No inventory or link cleanup: detach first.
+inline constexpr Function<void(uint32_t handle)> Object_DestroyPickup{"Object_DestroyPickup", 0x00528850u, {EAX}};
+// Generic insert-or-update of a relation record, stdcall (relation, parent,
+// child, key, record*), ret 0x14. RuntimePhysicalLink: key = child, record =
+// PhysicalLinkRecord.
+inline constexpr Function<void(const void *rel, uint32_t parent, uint32_t child, uint32_t key, const void *record)>
+    Relation_Set{"Relation_Set", 0x00649110u, {STK, STK, STK, STK, STK}};
+// The object's instance record (EAX = handle) or null; its u16 +0x10 bit 0 is
+// the hidden bit (the holster attach sets it for a gun with no free slot,
+// Inventory_DropWeapon / LuaObject_SetVisible clear it).
+inline constexpr Function<uint8_t *(uint32_t handle)> FUN_00649bf0{"FUN_00649bf0", 0x00649bf0u, {EAX}};
+inline constexpr uintptr_t kInstanceFlags = 0x10;  // u16, bit 0 hidden
+
+// RuntimePhysicalLink record (weapon_attachment.md): composed every frame as
+// child world = parent hardpoint (on the parent object) x local.
+struct PhysicalLinkRecord {
+    uint32_t parent_hash;  // +0 hardpoint (or bone-name) hash on the parent
+    uint32_t child;        // +4 handle
+    Pose local;            // +8
+};
+static_assert(sizeof(PhysicalLinkRecord) == 0x28);
+
+// RuntimeEquipmentLink record (relation 0x00df8510, 0x0c bytes; generic
+// relation storage, copied raw by Relation_Set / the record copy slot).
+namespace equipment_link {
+inline constexpr uintptr_t kWeapon = 0x00;     // u32 handle
+inline constexpr uintptr_t kHardpoint = 0x04;  // u32: the attachment hardpoint (parent hash), 0 = none (hidden)
+inline constexpr uintptr_t kFlags = 0x08;      // u8 bitfield unit: 1 in hand, 2 temporary, 4 temporary kept on holster,
+                                               // 8 (Inventory_Unequip), 0x10 attach pending
+// +0x09..+0x0b: padding. No engine code initialises or reads it: the flags
+// are a byte-wide bitfield unit (every access is a byte op), Inventory_AddWeapon
+// builds a fresh record writing +0/+4/+8 only, and the record copy in
+// FUN_00672fc0 rebuilds +8 and leaves +9..+0xb as stack garbage
+// (docs/reverse_engineering/weapon_inventory.md#equipmentlink-padding).
+inline constexpr uintptr_t kPadding = 0x09;
+inline constexpr uint8_t kInHand = 1, kTemporary = 2, kAttachPending = 0x10;
+}  // namespace equipment_link
+
+// ---- holster placement and the draw / equip primitives (weapon_inventory.md
+// "Give, remove, draw and holster paths"; weapon_attachment.md#holster-slots).
+// The six below are reimplemented (reimpl/weapons/inventory_holster.hpp,
+// inventory_draw.hpp); these declare their entries.
+
+// Attaches an owned weapon: holster (bHolsterFree: the first free holster
+// slot; bReholster: the slot its link +4 names, the first free when +4 is 0)
+// or, neither, the hand. EAX = Equipment | 0, EDI = weapon, cdecl(human,
+// link | 0, bHolsterFree, bReholster); void.
+inline constexpr Function<void(const uint8_t *equipment, uint32_t weapon, uint32_t human, uint8_t *link,
+                               bool holster_free, bool reholster)>
+    Inventory_AttachToHardpoint{"Inventory_AttachToHardpoint", 0x00527110u, {EAX, EDI, STK, STK, STK, STK}};
+// Holsters a weapon by its link's +4, else the first free slot (a temporary
+// link is destroyed instead), then Weapon_SetOwner. EDI = weapon, cdecl(human,
+// link); AL = 1. Prologue `jmp [0x024d2da4]` stands in for the stolen
+// `sub esp,0xd8` (gate 0x004adbd0); the body follows at 0x0052a2a2.
+inline constexpr Function<bool(uint32_t weapon, uint32_t human, uint8_t *link)> Inventory_AttachToHolster{
+    "Inventory_AttachToHolster", 0x0052a290u, {EDI, STK, STK}};
+// The primary draw funnel: weapon | 0 (= pick), EAX; cdecl(human, bAttach);
+// void. Its prologue jumps through the gate 0x0050f6d7 (loads ECX = the
+// RuntimeInventory store from 0x024db2c8) back into the body.
+inline constexpr Function<void(uint32_t weapon, uint32_t human, bool attach)> Inventory_DrawWeapon{
+    "Inventory_DrawWeapon", 0x00527950u, {EAX, STK, STK}};
+// Instant primary switch (the give's bInHand): cdecl(human, weapon | 0); void.
+inline constexpr Function<void(uint32_t human, uint32_t weapon)> Inventory_SetPrimaryInstant{
+    "Inventory_SetPrimaryInstant", 0x00527b70u, {STK, STK}};
+
+// Their callees.
+// HolsterSlot records: relation 0x00df6988, one set per weapon (+0 Priority,
+// +4 LocalHardpoint on the weapon, +8 RemoteHardpoint on the human, +0xc..+0x18
+// stow/equip idle/run actions).
+inline constexpr uintptr_t g_Rel_HolsterSlot = 0x00df6988u;
+namespace holster_slot {
+inline constexpr uintptr_t kLocalHardpoint = 0x04, kRemoteHardpoint = 0x08, kEquipIdle = 0x14, kEquipRun = 0x18;
+}  // namespace holster_slot
+// The slot whose RemoteHardpoint == hash, free of other children and on the
+// rig, or null. cdecl(human, weapon, hash); thunk lazily patched to native 0x025022d0.
+inline constexpr Function<const uint8_t *(uint32_t human, uint32_t weapon, uint32_t hash)>
+    Inventory_FindHolsterSlotByHardpoint{"Inventory_FindHolsterSlotByHardpoint", 0x00526a70u, {STK, STK, STK}};
+// The first free holster slot on the rig, or null. EAX = weapon, cdecl(human).
+inline constexpr Function<const uint8_t *(uint32_t weapon, uint32_t human)> Inventory_FindFreeHolsterSlot{
+    "Inventory_FindFreeHolsterSlot", 0x00526d50u, {EAX, STK}};
+// The rigid inverse of a 4x4 matrix (ECX) into ESI; returns ESI.
+inline constexpr Function<float *(const float *m, float *out)> Matrix_MakeWorldToView{
+    "Matrix_MakeWorldToView", 0x004017d0u, {ECX, ESI}};
+// RuntimeWeapon +0x18 owner / +0x1c owner entry; cdecl(weapon, owner).
+inline constexpr Function<void(uint32_t weapon, uint32_t owner)> Weapon_SetOwner{
+    "Weapon_SetOwner", 0x00520020u, {STK, STK}};
+// Destroys a temporary weapon (EAX = human, ECX = weapon). A file-level VM
+// stub (slot 0x024dcec4 -> 0x02561280 -> VM entry), never seen patched.
+inline constexpr Function<void(uint32_t human, uint32_t weapon)> FUN_00528210{
+    "FUN_00528210", 0x00528210u, {EAX, ECX}};
+// EDI = handle -> its PhysicsActor (vt +0x20 RemoveFromWorld), or null.
+inline constexpr Function<void *(uint32_t handle)> Physics_GetActor{"Physics_GetActor", 0x00432750u, {EDI}};
+inline constexpr Method<void(void *actor)> PhysicsActor_RemoveFromWorld{"PhysicsActor_RemoveFromWorld", 0x20, {ECX}};
+// Puts a weapon in the hand (flag 1, owner, event 0x78b68f3b, the hand
+// attach when bAttach): EAX = weapon, cdecl(human, bAttach); relocated native 0x02976000.
+inline constexpr Function<void(uint32_t weapon, uint32_t human, bool attach)> Inventory_PutInHand{
+    "Inventory_PutInHand", 0x005273c0u, {EAX, STK, STK}};
+// Posts a 16-byte weapon message {handle, id, 0, arg} (ESI) to the weapon
+// event queue (Inventory_AddWeapon: 0x8602e37d, the equip: 0x78b68f3b).
+inline constexpr Function<void(const uint32_t *msg)> FUN_00520ef0{"FUN_00520ef0", 0x00520ef0u, {ESI}};
+// Posts a 12-byte animation message {human, action, 0} (ESI): plays a human action.
+inline constexpr Function<void(const uint32_t *msg)> FUN_00423e50{"FUN_00423e50", 0x00423e50u, {ESI}};
+// EAX = human -> AL: picks the run (true) or idle equip action
+// (Inventory_DrawPending); thunk lazily patched to native 0x024f2b60.
+inline constexpr Function<bool(uint32_t human)> thunk_FUN_02560ca0{"thunk_FUN_02560ca0", 0x0051dc60u, {EAX}};
+// The human's action-graph relation (FUN_00423f00(rel, human) -> slot; *slot
+// == 0: no equip action plays, the draw attaches at once).
+inline constexpr uintptr_t g_Rel_00df8990 = 0x00df8990u;
+// A function-local static's init guard the attaches set (bit 0).
+using g_StaticGuard_0198d180 = Global<uint32_t, 0x0198d180u>;
+inline constexpr uint32_t kEventWeaponEquipped = 0x78b68f3bu;
+
+// The weapon picker: switch the primary (human, weapon | 0 = cycle), cdecl,
+// AL (reimplemented: reimpl/weapons/inventory_switch.hpp).
+inline constexpr Function<bool(uint32_t human, uint32_t weapon)> Inventory_SwitchPrimary{
+    "Inventory_SwitchPrimary", 0x00527a30u, {STK, STK}};
+// Its callees. Holster with the stow animation (sets the switching state),
+// cdecl(human), AL.
+inline constexpr Function<bool(uint32_t human)> Inventory_HolsterPrimary{
+    "Inventory_HolsterPrimary", 0x00527620u, {STK}};
+// Draw the pending primary (inv +0xc), else the next, playing its holster
+// slot's equip action; cdecl(human), AL (reimplemented:
+// reimpl/weapons/inventory_draw.hpp).
+inline constexpr Function<bool(uint32_t human)> Inventory_DrawPending{"Inventory_DrawPending", 0x00527810u, {STK}};
+// The next primary to draw: EAX = human, cdecl(0, 0, current); thunk lazily
+// patched to native 0x02500f50.
+inline constexpr Function<uint32_t(uint32_t human, uint32_t a1, uint32_t a2, uint32_t current)>
+    Inventory_PickNextPrimary{"Inventory_PickNextPrimary", 0x00527010u, {EAX, STK, STK, STK}};
+// EDI = human -> AL: a player object's +0x20 is this human (inferred).
+inline constexpr Function<bool(uint32_t human)> FUN_006cda20{"FUN_006cda20", 0x006cda20u, {EDI}};
+
+// EquipmentLink system slot 6 (thiscall(system, human), ret 4): resets the
+// human's RuntimeInventory and re-attaches every EquipmentLink: holster
+// (Inventory_AttachToHolster) if not in hand, equip (Inventory_EquipWeapon) if
+// in hand. Runs from Object_OnRestored (0x004f833a, `call [vt+0x18]`) when a
+// human is restored. Not called by the carrier (the census observes it).
+inline constexpr Function<void(void *system, uint32_t human)> EquipmentLink_OnLoaded{
+    "EquipmentLink_OnLoaded", 0x00667160u, {ECX, STK}, Pops{4}};
+
 // The relation's record for (parent, child), or null.
 inline constexpr Function<void *(const void *rel, uint32_t child, uint32_t parent)> Relation_FindRecord{
     "Relation_FindRecord", 0x006493d0u, {EAX, ECX, STK}};
+// Relation iteration (static 2026-12-22, from LuaHuman_GetAllWeapons
+// 0x005bed50, the Lua "GetAllWeapons" binding): a 0x20-byte iterator over one
+// key's records. RelationIter_Begin takes a visited-set node from the pool at
+// 0x00edaac0 (lock 0x00edaaa4) and steps to the first record; the caller
+// returns the node when done (RelationIter_End, inlined in the original).
+struct RelationIter {
+    const uint8_t *rel;          // +0x00 the relation object
+    int32_t index;               // +0x04 position in the key's index list, < 0 = done
+    uint32_t key;                // +0x08 current key (walks to the template when include_template)
+    uint32_t first_key;          // +0x0c
+    int32_t step;                // +0x10
+    uint8_t include_template;    // +0x14 also the key's template ancestors' records
+    uint8_t pad15[3];
+    const uint8_t *index_list;   // +0x18 rel +0x34 (by_parent) or +0x50; its +0x14 = the row array
+    uint8_t *visited;            // +0x1c the pool node
+};
+static_assert(sizeof(RelationIter) == 0x20 && offsetof(RelationIter, index_list) == 0x18);
+// EAX = key, ESI = iterator, stdcall(rel, include_template, by_parent), ret 0xc; returns the iterator.
+inline constexpr Function<RelationIter *(uint32_t key, RelationIter *it, const void *rel, uint32_t include_template,
+                                         uint32_t by_parent)>
+    RelationIter_Begin{"RelationIter_Begin", 0x00649980u, {EAX, ESI, STK, STK, STK}, Pops{12}};
+// stdcall(iterator), ret 4: the next record (index < 0 at the end).
+inline constexpr Function<void(RelationIter *it)> RelationIter_Next{"RelationIter_Next", 0x00649a10u, {STK}, Pops{4}};
+inline constexpr uintptr_t g_RelationIterPoolLock = 0x00edaaa4u;  // CRITICAL_SECTION
+inline constexpr uintptr_t g_RelationIterPool = 0x00edaac0u;      // free list head; a node's +0x18 = next
+// The current record's other side (the child when iterating by parent): rel
+// +0x60 handle table indexed by the row.
+inline uint32_t RelationIter_Child(const RelationIter &it)
+{
+    const uint32_t row = reinterpret_cast<const uint32_t *const *>(it.index_list + 0x14)[0][it.index];
+    return reinterpret_cast<const uint32_t *const *>(it.rel + 0x60)[0][row];
+}
+// Returns the iterator's node to the pool, as the original's epilogue does.
+inline void RelationIter_End(RelationIter &it)
+{
+    auto *lock = reinterpret_cast<CRITICAL_SECTION *>(g_RelationIterPoolLock);
+    auto *&head = *reinterpret_cast<uint8_t **>(g_RelationIterPool);
+    EnterCriticalSection(lock);
+    *reinterpret_cast<uint8_t **>(it.visited + 0x18) = head;
+    head = it.visited;
+    LeaveCriticalSection(lock);
+    it.visited = nullptr;
+}
+
 // Clears SceneObject +0x1a bit 0x02 (the dynamic-object sweep's mark) on the object and its link children.
 inline constexpr Function<void(uint32_t handle)> SceneObject_ClearDynamicFlagTree{
     "SceneObject_ClearDynamicFlagTree", 0x004bc010u, {STK}};

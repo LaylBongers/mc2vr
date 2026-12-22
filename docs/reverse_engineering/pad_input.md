@@ -18,8 +18,8 @@ How XInput becomes the logical button state the game queries. Static, 2026-12-22
 
 | id | button | on-foot use |
 |---|---|---|
-| 1–4 | D-pad up/down/left/right | 4 = weapon switch when 1/2 aren't down |
-| 5 | Y | context action (pickup press, inferred) |
+| 1–4 | D-pad up/down/left/right | 4 = weapon switch when 1–3 aren't down |
+| 5 | Y | context action ([context_action.md](context_action.md)) |
 | 6 | A | jump |
 | 7 | X | reload |
 | 8 | B | message `0xbc11e4b7` (melee?) |

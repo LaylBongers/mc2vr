@@ -38,7 +38,7 @@ How the source is organized, and the reasoning behind the split. It describes th
 - `common/` depends on nothing. The carrier (`vr/poser_link`) and `poser/` include it; `poser/` uses nothing else of the project and the carrier nothing of `poser/` — they meet only through `common/`.
 - `hooks/` uses `vr/`, `reimpl/`, `game/` and the root.
 - `reimpl/` uses `vr/`, `game/` and the root.
-- `vr/` uses `game/`, the root and those hook services.
+- `vr/` uses `game/`, the root and those hook services, and the reimplemented engine operations it invokes as the player (`reimpl/weapons/inventory_draw.hpp`: the player's equip, which differs from game code's).
 - `debug/` uses anything.
 - Only `hooks/` and `debug/` use SafetyHook. `grep -rl 'safetyhook\|SafetyHook' src/carrier | grep -v 'hooks/\|debug/'` lists only `CMakeLists.txt`.
 - Debug taps appear in `hooks/`, `reimpl/` and `vr/`.

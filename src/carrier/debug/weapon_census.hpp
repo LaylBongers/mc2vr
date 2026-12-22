@@ -21,7 +21,8 @@
 //   - Weapon_Fire callers: return address and weapon handle per window.
 //   - Attachment queue: whether the player's human is among the queued roots
 //     at AttachSys_DispatchTasks each frame.
-//   - EquipmentLink_OnLoaded: logged with frame and caller when it runs.
+//   - EquipmentLink_OnLoaded: logged with frame, subject and caller when it
+//     runs (MidHook on its entry).
 //
 // Observe-only apart from the hardpoint getters it calls (read-only engine
 // queries, on the update thread before WeaponSystem_FrameUpdate).
