@@ -1,6 +1,6 @@
 # Player input → movement intent
 
-How controller input becomes character movement, and where the aim ray comes from. Mapped statically 2026-11-10. The names and plates are in Ghidra. Physics side: [human_physics.md](human_physics.md). Camera and player modes: [camera_classes.md](camera_classes.md). Mod-side use: [../first_person.md](../first_person.md).
+How controller input becomes character movement, and where the aim ray comes from. Mapped statically 2026-11-10. The names and plates are in Ghidra. Physics side: [human_physics.md](human_physics.md). Camera and player modes: [camera_classes.md](camera_classes.md). Mod-side use: [../first_person.md](../first_person.md), [../weapons.md](../weapons.md).
 
 ## Frame order (`InGameShellState_FramePipeline`)
 
@@ -18,7 +18,7 @@ The controller and the aim ray read the camera before it updates this frame, so 
 
 1. `ControllerPlayer_UpdateOnFoot`: the on-foot mode's helper, using the `ControllerPlayer` component.
    - Reads the move stick (axis pairs `9/10`, `0xb/0xc`) and rotates it into the world by the camera heading.
-   - Posts **character commands** with `CharCmdQueue_Post`: `{target handle, id, vec3}`, where id 1 = move vector, 2 = facing, 3 = zero/stop.
+   - Posts **character commands** with `CharCmdQueue_Post`: `{target handle, id, vec3}`, where id 1 = move vector, 2 = facing, 3 = **set stance** (record `+0x14` & 3 → human-state component `0x017be9c8 +0x3c` bits 0–1; 2 = weapon raised, [weapon_fire.md](weapon_fire.md#aim-and-animation-coupling)).
 2. `g_CharCmdQueue` is a multi-consumer queue (1024 × 0x18). Each consumer pops its channel with `CharCmdQueue_Pop`.
 3. `PhysicsActor_DispatchMessages` hands human targets to `HumanPhysics_ApplyCommand`, which writes the intent fields that `HumanPhysics_ComputeMoveAndTurn` consumes.
 
@@ -41,29 +41,22 @@ The look stick (`0xf/0x10`, `0xe/0xd`) goes through the **VM-virtualized** thunk
 
 ## Fire site
 
-Live-verified (2026-11-11) with `debug_watch=player:13c+player:124` (the gameplay census supplies the player object):
+The chain from the trigger to the projectile is in [weapon_fire.md](weapon_fire.md). The aim point (`+0x124`) is last frame's async raycast hit along this ray (or the 200 m point). The controller hands it to the weapon (`Weapon_SetAimPoint`) while the stance is raised, and `Weapon_UpdateFire` aims from the muzzle at it. No aim assist touches the ray, the aim point or the shot; aim assist is target selection (`+0x11c`, sticky `+0x15c`) plus the camera modifier.
 
-- **`Weapon_ComputeShotTarget`** reads the shooter's **aim point** (`+0x124`), only in firing windows. Its caller `FUN_00531964` spawns the shot.
-  - With weapon flag `0x1000` it also reads the aim origin and the weapon's world pose, and places the target **along the weapon's own forward axis at the muzzle-to-aim-point distance**. So the barrel sets the direction and the aim point the range.
-- Other readers of the aim point, while aiming or firing:
-  - `FUN_0051ffb0`, called from `FUN_00697700` (a 3.4 KB function in the animation module) and `FUN_0056a9d0`; roles not read;
-  - `CamHuman`'s pivot logic `FUN_0071c7b0` (the aim-mode camera).
-- The aim direction (`+0x13c`) is read every frame by the target collection and the aim code, but not by the shot itself.
+- Other readers of the aim point: `VehicleSeat_UpdateWeapon` (seat weapons), `FUN_0056a9d0` (AI), and `CamHuman`'s pivot logic `FUN_0071c7b0`.
 
 ## Weapon model (schemas; values in the data archives)
 
 - `WeaponProjectileBase`:
   - `FireType` (projectile type), `RateOfFire`, `iBulletsPerShot`;
   - **`FireFromReticle`**: per weapon, whether shots go along the reticle ray or from the muzzle;
-  - **`MaxAimAngle`** / `MaxAimAngleAi`: probably how far the shot may deviate from the body or weapon.
+  - **`MaxAimAngle`** / `MaxAimAngleAi`: the cone around the muzzle's forward axis that gates and clamps the shot ([weapon_fire.md](weapon_fire.md)).
 - `WeaponScatter`: `ScatterMin/Max` and **`ScatterAimModeMin/Max`** (spread while aiming), `ScatterPerShot`, `CenterBias`, `LowSkillScatter`.
 - `ProjectilePhysics`: `Damage` with dropoff, `GravityScale` (ballistic rounds).
-- Muzzle and shell-eject hardpoints (`MuzzleFlashHardpoint`): effects only, as far as the schema shows.
+- Muzzle and shell-eject hardpoints (`MuzzleFlashHardpoint`); the shot origin is the weapon component's muzzle hardpoint ([weapon_attachment.md](weapon_attachment.md)).
 - Human camera modifier (matched by content): horizontal/vertical **aim assist** (close/far), yaw/pitch speeds, **crouch yaw/pitch speed and `CrouchFov`**, `CameraShakeScale`, `AimDisruptScale`. The crouch fields point to a stock player crouch.
 
 ## OPEN
 
-- The fire site's branch without weapon flag `0x1000` (does it aim straight at the aim point?), what that flag is (`FireFromReticle`?), and where `MaxAimAngle` / scatter apply.
 - What `HumanPhysics_ApplyCommand` does per command id, and the ids beyond 1–3.
 - How the look stick gets from the VM thunk into the camera's `+0x610`/`+0x614` (the camera event `0x574220ac`?); the census logs the fields.
-- Fire direction: muzzle versus aim ray ([../first_person.md](../first_person.md) aim item).

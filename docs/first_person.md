@@ -108,6 +108,6 @@ The rendered eye is `base + K · p` ([camera.md](camera.md)): `base` the camera 
 - **Heading:** whether body facing follows the head yaw (dead zone) or the stick, and what gameplay "camera heading" (`Player.GetCameraXZHeading`, aim) should follow.
 - **Aim** ([player_input.md](reverse_engineering/player_input.md#aim-ray)). The stock aim ray is cast from the `g_CameraTable` slot through the reticle, so in first person it follows the HMD camera, one frame late, and the reticle belongs at the view centre. Shooting in first person is not tested yet.
   - For the motion controllers ([input_injection.md](input_injection.md)), the substitution point is `Player_UpdateAimRay`: write the controller's ray into the player's aim origin/direction.
-  - The shot takes the player's aim point; for flag-`0x1000` weapons the direction is the weapon's own forward axis at that range ([player_input.md](reverse_engineering/player_input.md#fire-site)). Not read: the no-flag branch, `MaxAimAngle`, aim assist.
+  - The shot leaves the muzzle hardpoint toward the weapon's aim point, gated and clamped by `MaxAimAngle` around the barrel; no aim assist on the shot ([weapon_fire.md](reverse_engineering/weapon_fire.md), VR plan in [weapons.md](weapons.md)).
 - **Mode coverage:** vehicles, turrets, binoculars and script shots keep their own classes; decide which get first-person variants, and how seated/standing work in a vehicle seat.
 - Near-camera fade/hide logic for the player model, if any.

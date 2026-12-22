@@ -62,5 +62,5 @@ The order question: `BodyBoneTracker` (25) samples 12 body bones from the pose (
 - The target bones of the priority-10 controllers (`0x00bcd270` ×10, `0x00bcd2b8` ×2).
 - Whether the other playable characters share this skeleton.
 - Live-confirm that the pose writer's edits move the rendered mesh and the published records the same frame.
-- Attachment bones 99–115: which carry the weapon, and whether they should follow our hands.
+- Attachment bones 99–115: which carry the weapon, and whether they should follow our hands. Hardpoints resolve against the published bones ([weapon_attachment.md](weapon_attachment.md)).
 - Hit bodies vs pose (above).
