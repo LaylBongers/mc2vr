@@ -55,6 +55,11 @@ void on_camera_target(uint32_t handle, bool on_foot);
 // returns true; false = not posed (no HMD, or an error already logged).
 bool on_view(const game::Pose &character, float *mtx, bool first_person_view);
 
+// The character whose body (and hands) follow the trackers this frame: the
+// on-foot camera target with the pose writer attached, in HMD mode; 0 when
+// none. Update thread, after CamHuman_Update.
+uint32_t tracked_character();
+
 // The controller's OnPose (hooks/body_controller.cpp), update thread.
 void on_pose(uint32_t handle, hooks::body_controller::PoseView &pose);
 void on_pose_undecodable(uint32_t handle);

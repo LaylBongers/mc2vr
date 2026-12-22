@@ -7,8 +7,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <atomic>
+#include <unordered_map>
 #include <vector>
 
+#include "debug/pe_image.hpp"
+#include "hooks/frame_tick.hpp"
 #include "log.hpp"
 
 namespace mc2vr::vmdump {
@@ -20,73 +24,6 @@ bool g_enabled = false;
 constexpr uint32_t SLOT_THUNK = 0x024dc4ecu;  // [0x0046ab80] jmp target slot
 constexpr uint32_t SLOT_HANDLER = 0x02299230u; // [0x01b950a0] jmp target slot
 constexpr DWORD SECOND_READ_DELAY_MS = 15000;
-
-// ---- on-disk image (VA -> file bytes) -----------------------------------------
-struct Section {
-    uint32_t va, vsize, raw_off, raw_size;
-};
-std::vector<Section> g_sections;
-FILE *g_exe = nullptr;
-
-bool open_image()
-{
-    wchar_t path[MAX_PATH];
-    if (GetModuleFileNameW(nullptr, path, MAX_PATH) == 0) return false;
-    g_exe = _wfopen(path, L"rb");
-    if (!g_exe) return false;
-
-    uint8_t hdr[4096];
-    if (fread(hdr, 1, sizeof(hdr), g_exe) != sizeof(hdr)) return false;
-    auto *dos = reinterpret_cast<IMAGE_DOS_HEADER *>(hdr);
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
-    auto *nt = reinterpret_cast<IMAGE_NT_HEADERS32 *>(hdr + dos->e_lfanew);
-    if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
-    const uint32_t base = nt->OptionalHeader.ImageBase;
-    auto *sec = IMAGE_FIRST_SECTION(nt);
-    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; i++) {
-        g_sections.push_back({base + sec[i].VirtualAddress, sec[i].Misc.VirtualSize,
-                              sec[i].PointerToRawData, sec[i].SizeOfRawData});
-    }
-    return true;
-}
-
-// Fill out[0..len) with the file image of [va, va+len). Bytes past a
-// section's raw data read as zero (as the loader maps them). Returns false if
-// va is outside every section.
-bool read_file_image(uint32_t va, uint8_t *out, uint32_t len)
-{
-    for (const auto &s : g_sections) {
-        if (va < s.va || va + len > s.va + (s.vsize > s.raw_size ? s.vsize : s.raw_size)) {
-            continue;
-        }
-        memset(out, 0, len);
-        const uint32_t rel = va - s.va;
-        if (rel < s.raw_size) {
-            const uint32_t n = (rel + len <= s.raw_size) ? len : s.raw_size - rel;
-            if (fseek(g_exe, (long)(s.raw_off + rel), SEEK_SET) != 0) return false;
-            if (fread(out, 1, n, g_exe) != n) return false;
-        }
-        return true;
-    }
-    return false;
-}
-
-// ---- runtime memory -------------------------------------------------------------
-bool read_runtime(uint32_t va, uint8_t *out, uint32_t len)
-{
-    uint32_t done = 0;
-    while (done < len) {
-        MEMORY_BASIC_INFORMATION mbi;
-        if (VirtualQuery((void *)(uintptr_t)(va + done), &mbi, sizeof(mbi)) == 0) return false;
-        if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return false;
-        const uintptr_t end = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
-        uint32_t n = (uint32_t)(end - (va + done));
-        if (n > len - done) n = len - done;
-        memcpy(out + done, (void *)(uintptr_t)(va + done), n);
-        done += n;
-    }
-    return true;
-}
 
 void log_hex(uint32_t va, const uint8_t *b, uint32_t len)
 {
@@ -108,13 +45,13 @@ std::vector<Snap> g_prev;
 void dump_region(int pass, const char *label, uint32_t va, uint32_t len, std::vector<Snap> &cur)
 {
     std::vector<uint8_t> rt(len), fi(len);
-    if (!read_runtime(va, rt.data(), len)) {
+    if (!pe_image::read_runtime(va, rt.data(), len)) {
         MC2VR_LOG("vmdump: [%d] %s @%08X +%u: NOT READABLE at runtime", pass, label, va, len);
         return;
     }
     cur.push_back({va, rt});
 
-    const bool have_file = read_file_image(va, fi.data(), len);
+    const bool have_file = pe_image::read_file(va, fi.data(), len);
     uint32_t diffs = 0;
     if (have_file) {
         for (uint32_t i = 0; i < len; i++) diffs += (rt[i] != fi[i]);
@@ -145,7 +82,7 @@ void dump_region(int pass, const char *label, uint32_t va, uint32_t len, std::ve
 uint32_t read_u32(uint32_t va)
 {
     uint32_t v = 0;
-    read_runtime(va, reinterpret_cast<uint8_t *>(&v), 4);
+    pe_image::read_runtime(va, reinterpret_cast<uint8_t *>(&v), 4);
     return v;
 }
 
@@ -171,25 +108,20 @@ void dump_chain(int pass)
 
 
 // ---- thunk-slot census ------------------------------------------------------------
-// Every `jmp [slot]` (FF 25 <slot32>) in .text whose slot lies in the SecuROM
-// range, with the target the FILE image names vs the target the slot holds NOW.
-// A patched slot pointing back into .text means the "VM thunk" is native at
-// runtime (found for 0x0046ab80, see docs/reverse_engineering/vm_thunk_patches.md).
-constexpr uint32_t TEXT_LO = 0x00401000u, TEXT_HI = 0x00b04fffu;
-constexpr uint32_t SROM_LO = 0x01a48000u, SROM_HI = 0x03771f0fu;
-
-const char *region_of(uint32_t a)
-{
-    if (a >= TEXT_LO && a <= TEXT_HI) return "text";
-    if (a >= SROM_LO && a <= SROM_HI) return "securom";
-    return "other";
-}
+// Every `jmp [slot]` in .text whose slot lies in the SecuROM range, with the
+// target the FILE image names vs the target the slot holds NOW. A patched slot
+// pointing back into .text means the "VM thunk" is native at runtime (found
+// for 0x0046ab80, see docs/reverse_engineering/vm_thunk_patches.md).
+// Slots are patched lazily, on first use (vm_thunk_patches.md): after the
+// first census, report_window rescans every window, logs the newly patched
+// count and rewrites the CSV, with the frame each slot was first seen patched.
+std::unordered_map<uint32_t, uint64_t> g_first_patched;  // thunk -> frame (scan thread / poller, serialized)
+std::atomic<bool> g_initial_done{false};
 
 void scan_thunks()
 {
-    const uint32_t len = TEXT_HI - TEXT_LO + 1;
-    std::vector<uint8_t> text(len);
-    if (!read_runtime(TEXT_LO, text.data(), len)) {
+    std::vector<pe_image::Thunk> thunks;
+    if (!pe_image::scan_thunks(thunks)) {
         MC2VR_LOG("vmdump: thunk scan: .text not readable");
         return;
     }
@@ -207,43 +139,45 @@ void scan_thunks()
             csv = _wfopen(path, L"w");
         }
     }
-    if (csv) fprintf(csv, "thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned16\n");
+    if (csv) {
+        fprintf(csv, "thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned16,"
+                     "first_patched_frame\n");
+    }
+    const uint64_t frame = hooks::frame_count();
+    uint32_t newly = 0;
 
     uint32_t total = 0, patched = 0, to_text = 0, unreadable = 0;
     uint32_t matrix[3][3] = {}; // [file region][runtime region]
     const char *const names[3] = {"text", "securom", "other"};
     auto idx = [](const char *r) { return r[0] == 't' ? 0 : r[0] == 's' ? 1 : 2; };
 
-    for (uint32_t i = 0; i + 6 <= len; i++) {
-        if (text[i] != 0xFF || text[i + 1] != 0x25) continue;
-        uint32_t slot;
-        memcpy(&slot, &text[i + 2], 4);
-        if (slot < SROM_LO || slot > SROM_HI) continue;
-
-        const uint32_t thunk = TEXT_LO + i;
-        uint32_t file_t = 0, run_t = 0;
-        uint8_t b[4];
-        const bool have_file = read_file_image(slot, b, 4);
-        if (have_file) memcpy(&file_t, b, 4);
-        const bool have_run = read_runtime(slot, reinterpret_cast<uint8_t *>(&run_t), 4);
+    for (const pe_image::Thunk &t : thunks) {
         total++;
-        if (!have_run) { unreadable++; continue; }
-        const bool pat = have_file && file_t != run_t;
-        const char *fr = have_file ? region_of(file_t) : "?";
-        const char *rr = region_of(run_t);
-        if (pat) patched++;
+        if (!t.have_runtime) { unreadable++; continue; }
+        const bool pat = t.have_file && t.file_target != t.runtime_target;
+        const char *fr = t.have_file ? pe_image::region_of(t.file_target) : "?";
+        const char *rr = pe_image::region_of(t.runtime_target);
+        uint64_t first = 0;
+        if (pat) {
+            patched++;
+            auto [it, inserted] = g_first_patched.try_emplace(t.thunk, frame);
+            if (inserted) newly++;
+            first = it->second;
+        }
         if (rr[0] == 't') to_text++;
-        if (have_file) matrix[idx(fr)][idx(rr)]++;
+        if (t.have_file) matrix[idx(fr)][idx(rr)]++;
         if (csv) {
-            fprintf(csv, "%08X,%08X,%08X,%08X,%s,%s,%d,%d\n", thunk, slot, file_t, run_t,
-                    fr, rr, pat ? 1 : 0, (thunk & 0xF) == 0 ? 1 : 0);
+            fprintf(csv, "%08X,%08X,%08X,%08X,%s,%s,%d,%d,%llu\n", t.thunk, t.slot, t.file_target,
+                    t.runtime_target, fr, rr, pat ? 1 : 0, (t.thunk & 0xF) == 0 ? 1 : 0, (unsigned long long)first);
         }
     }
     if (csv) fclose(csv);
 
-    MC2VR_LOG("vmdump: thunk scan: %u thunks (jmp [slot in SecuROM range]); %u slots patched vs file; "
-              "%u resolve into .text now; %u slots unreadable; csv=%s",
-              total, patched, to_text, unreadable, csv ? "vm_thunks.csv" : "(not written)");
+    MC2VR_LOG("vmdump: thunk scan frame %llu: %u thunks (jmp [slot in SecuROM range]); %u slots patched vs file "
+              "(%u newly); %u resolve into .text now; %u slots unreadable; csv=%s",
+              (unsigned long long)frame, total, patched, newly, to_text, unreadable,
+              csv ? "vm_thunks.csv" : "(not written)");
+    if (g_initial_done.load()) return;  // the region matrix once, at the first census
     for (int f = 0; f < 3; f++) {
         for (int r = 0; r < 3; r++) {
             if (matrix[f][r]) {
@@ -256,14 +190,14 @@ void scan_thunks()
 
 DWORD WINAPI thread_main(void *)
 {
-    if (!open_image()) {
+    if (!pe_image::open()) {
         fatal("vmdump: cannot open/parse the exe image");
     }
     dump_chain(0);
     Sleep(SECOND_READ_DELAY_MS);
     dump_chain(1);
     scan_thunks();
-    if (g_exe) fclose(g_exe);
+    g_initial_done.store(true);
     MC2VR_LOG("vmdump: done");
     return 0;
 }
@@ -275,6 +209,12 @@ bool set_enabled(const char *value)
     if (strcmp(value, "on") == 0) { g_enabled = true; return true; }
     if (strcmp(value, "off") == 0) { g_enabled = false; return true; }
     return false;
+}
+
+void report_window()
+{
+    if (!g_enabled || !g_initial_done.load()) return;
+    scan_thunks();
 }
 
 void install()

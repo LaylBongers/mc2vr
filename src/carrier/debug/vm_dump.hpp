@@ -15,4 +15,9 @@ bool set_enabled(const char *value);
 // Start the dump thread (no-op when disabled).
 void install();
 
+// 10 s window (render_dump's poller): after the first census, rescan every
+// thunk slot and rewrite vm_thunks.csv (slots are patched lazily on first use;
+// merge runs into the docs with tools/merge_vm_thunks.py).
+void report_window();
+
 } // namespace mc2vr::vmdump

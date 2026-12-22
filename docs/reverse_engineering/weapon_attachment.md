@@ -2,7 +2,11 @@
 
 How a held or holstered weapon gets its world pose, and how weapon physics turns on and off. Static, 2026-12-22; per-address detail on the Ghidra plates (`AttachSys_*`, `Inventory_AttachTo*`, `Object_GetHardpoint*`, `Physics_GetActor`). Mod-side use: [../weapons.md](../weapons.md). Ownership: [weapon_inventory.md](weapon_inventory.md).
 
-**"VM" in this note** (checked 2026-12-22) means the `jmp [slot]` thunk's **file** slot value points to a stub that enters the VM entry `0x01b950a0` (plain `push blob; call` or the obfuscated `push; push; push; pushfd; sub [esp+4],k; popfd; ret` form). The **runtime** slot values are not read yet. The loader can patch such slots to native forwarders, and `vm_thunks_runtime.csv`'s "unpatched" is known to be wrong at least once ([securom_vm.md](securom_vm.md)). OPEN: read them live with `debug_vm_dump`. Functions whose slot only replaces a stolen prologue instruction are plaintext and not labelled VM ([securom_vm.md](securom_vm.md), stolen-instruction slots).
+**Slots are lazily patched to native code** ([vm_thunk_patches.md](vm_thunk_patches.md#lazy-patching-live-2026-12-22-debug_weapon_census)). Runtime targets seen live (2026-12-22), all plain in the file image and statically readable:
+- `Object_GetHardpointWorldMatrix` → `0x005fa400`;
+- `Object_GetHardpointLocalMatrix` → `0x006a2260`;
+- `Hardpoint_Find` → `0x02507df0`;
+- the `AttachSys_ComposeChildren` and `Inventory_AttachToHolster` prologues → their gates `0x004cc7bd` / `0x004adbd0`.
 
 ## Attachment system
 
@@ -19,12 +23,17 @@ How a held or holstered weapon gets its world pose, and how weapon physics turns
 
 - Named with `Lti_LazyNameHash`, the same hash as bones (`game::bone_name_hash`). The string "PgHardpoints::FindTransforms(): Pose has no root node index" suggests nodes resolved against the pose.
 - **Lookups read the published bones** (`Hardpoint_Find(out, rig, worldRecord|0, animPoseRecord, rig+8)`, EAX = hash). A hardpoint follows whatever the bone controllers publish, including ours ([character_pose.md](character_pose.md)).
-- Callable (file-level VM stubs behind plaintext thunks): `Object_GetHardpointWorldMatrix`, `Object_GetHardpointLocalMatrix`, `Hardpoint_Find`. This is the native path behind the VM-protected Lua `GetHardpointPosition`.
-- **`Equipment` hardpoints:** `+0xc` EquipLocal (weapon grip: **the VR grab point**), `+0x10` EquipRemote (human hand), `+0x14` / `+0x18` Offhand Local / Remote (**the second-hand grip**).
+- Callable, native behind lazily patched thunks (targets above): `Object_GetHardpointWorldMatrix`, `Object_GetHardpointLocalMatrix`, `Hardpoint_Find`. This is the native path behind the VM-protected Lua `GetHardpointPosition`.
+- **`Equipment` hardpoints:** `+0xc` EquipLocal (weapon grip), `+0x10` EquipRemote (human hand), `+0x14` / `+0x18` Offhand Local / Remote (second-hand grip).
+- **Live (2026-12-22, `debug_weapon_census`; every rifle and launcher seen):**
+  - **Hardpoints are bones**, resolved by bone-name hash. EquipRemote `F450ED0D` = **bone 83** (the right palm helper, child of `Bone_RHand` 82). Offhand Remote `FA761573` = **bone 61** (the left palm helper). Bone names work as hardpoint hashes (`Bone_RHand`, `Bone_Head` … resolve; made-up names don't).
+  - The hand hardpoint rides rigidly on the hand: a constant (0.096, −0.021, −0.002) m in `Bone_RHand`'s frame across poses.
+  - **EquipLocal and Offhand Local are 0** (no weapon-side grip hardpoint): the weapon's origin is its grip, and its pose-store pose equals the hand hardpoint exactly.
+  - Muzzle `B1486EF3` (rifles) at (0.005, 0.097, 0.619) in weapon space.
 - **Muzzle:** `Weapon_GetMuzzlePose`, from the weapon component (`0x017bdc58`) `+0x34` hash. `MuzzleFlashHardpoint` / `ShellEjectHardpoint` are template fields.
 - **Holster slots:** relation `0x00df6988`, record 0x1c bytes: `+0` Priority, `+4` LocalHardpoint (weapon), `+8` RemoteHardpoint (human), `+0xc..+0x18` stow/equip idle/run human actions. `Inventory_FindFreeHolsterSlot` returns the first one whose remote hardpoint is free and exists on the rig.
 - **`Inventory_AttachToHolster(human, link)`**, EDI = weapon (plaintext body, gate `0x004adbd0`):
-  - Slot = the holster by current hardpoint (`0x00526a70`, VM stub), else `Inventory_FindFreeHolsterSlot`.
+  - Slot = the holster by current hardpoint (`0x00526a70` → native `0x025022d0`), else `Inventory_FindFreeHolsterSlot`.
   - Local = inverse(the weapon's `slot.LocalHardpoint`); parent = `slot.RemoteHardpoint`.
   - **No free slot:** identity pose, parent 0, and the weapon is hidden (`0x00649bf0(w)+0x10 |= 1`).
   - Then `Relation_Set` and `Weapon_SetOwner`.
@@ -48,7 +57,6 @@ How a held or holstered weapon gets its world pose, and how weapon physics turns
 
 ## OPEN
 
-- **Live:** which bones the player's EquipRemoteHardpoint resolves to (the right hand, bone 82, or a helper bone 99–115), plus the weapon's grip and muzzle hashes.
 - Whether `+0x84` on a removed-from-world actor updates the pose that rendering and the muzzle read.
-- Whether a standing human is re-queued every frame.
-- Whether a raw bone-name hash works as a link's parent hash (a shoulder slot on a bone).
+- **The player is not queued every frame.** Live, the human was among the queued roots in 331–896 of ~900 frames per window, and in 0 for one window. Presumably it's queued only when its SceneObject pose changes. Whether bone motion alone (idle animation, our IK) re-poses an attached weapon without a queue is open. For VR, queue the player's root every frame (`AttachSys_QueueRoot`) unless a run shows the weapon following the hand anyway.
+- Whether a bone-name hash works as a **link's** parent hash (it does as a hardpoint lookup, so likely; a shoulder slot on a bone).

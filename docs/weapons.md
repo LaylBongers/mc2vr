@@ -26,9 +26,11 @@ Everything goes through the game's own operations. Vanilla's two-weapon cap exis
 - **Stow** = our own `Inventory_VrStow`, modelled on the engine's instant unequip (`Inventory_OnHolsterDone(h, 0)` → `Inventory_Unequip`): link flag 1 cleared, inv `+0` = 0, inv `+0xc` = weapon, event `0xd8db0afe`, then our shoulder link. This avoids `Inventory_FindFreeHolsterSlot`, which would stack both slotted guns on one hardpoint or hide the third.
 - **Draw** = `Inventory_EquipWeapon` on the slotted weapon, then our hand attach. Never the picker paths (`Inventory_SwitchPrimary`, `Inventory_HolsterPrimary`, `Inventory_DrawPending`): those play the stow animation, set inv flag 4 (which blocks firing) and pick an arbitrary gun.
 - **Release** = `Inventory_DropWeapon`, then our impulse from the controller's velocity (actor vt `+0x90`) in place of the stock (0, 2, 0).
-- **Same-type stow** = add the stowed object's clip plus reserve to the carried weapon's reserve (RuntimeWeapon `+0x24`, capped at the template max plus the upgrade modifier), then `Object_DestroyPickup` (decided 2026-12-22: the real ammo, not vanilla's fixed AmmoValue).
+- **Same-type stow** = `Weapon_AddAmmo(carried, stowed reserve + its clip as magazines)` (the reserve counts magazines; AddAmmo caps at the max including upgrades), then `Inventory_DetachWeapon` and `Object_DestroyPickup` on the stowed object (decided 2026-12-22: the real ammo, not vanilla's fixed AmmoValue). The clip counts as a magazine only when full (clip == max clip); a partial clip is dropped (decided 2026-12-22: no sorting half-empty mags, matching vanilla discarding leftover rounds on reload).
 - **Ground weapon ammo:** a weapon carries what vanilla would give on a "take" pickup (decided 2026-12-22). Vanilla's take copies the ground object's own clip and reserve, and `Inventory_DropWeapon` sets an AI dropper's reserve to a fraction of max. So enemy drops need no change: the stock drop already fills in the ammo.
-- **Pose in hand:** the engine already puts the weapon's grip hardpoint on the hand hardpoint, through the published bones, which our full-body IK pins to the controller. If the hand hardpoint is under the hand bone, posing is free; if it's on a helper bone (99–115), our pose writer drives that bone too. Muzzle, firing and rendering agree within the frame.
+- **Pose in hand:** the engine puts the weapon's origin (its grip; weapons have no grip hardpoint) on the hand hardpoint, **bone 83**, the right palm helper under `Bone_RHand`. That bone is inside the subtree our pose writer drives, so the weapon follows the tracked hand through the engine's own attachment. Muzzle, firing and rendering agree within the frame.
+  - One addition: the player's root isn't queued for the attachment pass every frame (only when its pose changes, live), so we queue it each frame (`AttachSys_QueueRoot`) unless a run shows the weapon follows anyway.
+  - The off-hand grip hardpoint is bone 61, the left palm helper.
 - **Fire:**
   - **Trigger:** the RT byte at the pad-state layer. The controller does pull/release, auto-reload and dry fire as stock.
   - **Reimplement `Weapon_UpdateFire`** (plaintext, `__stdcall(rw, weapon, dt)`, one call site `0x0051d0e9`). For the VR player's held weapon:
@@ -43,6 +45,11 @@ Everything goes through the game's own operations. Vanilla's two-weapon cap exis
 - **Reload:** a VR gesture or button → the X byte, or `Weapon_Reload` directly.
 - **Suppressed in VR:** RB (0x15) and D-pad right (4) (not emitted at the pad layer); the Y pickup prompt and press (ids 2/3 filtered at the `Player_SetContextAction` call `0x006a093e`; the press reads player `+0x88`/`+0x8c`, so both go).
 
+## Built
+
+- **`Weapon_UpdateFire` reimplemented** (2026-12-22, [reimpl.md](reimpl.md)) with the barrel aim for the weapon of the character whose hands follow the controllers (`vr/weapons.cpp`, `full_body::tracked_character`). Not live-verified yet. Live (2026-12-22): shots leave the gun in the hand along its aim; trigger → first shot 1 frame (stock 7). A later window averaged 9 (max 34) with the body posed throughout: presses during reloads, when the gun can't fire (confirmed by play).
+- **The controller trigger fires** (2026-12-22, live-verified): right trigger → RT through the pad layer ([input_injection.md](input_injection.md)). Trigger → first shot 1 frame in every window; an empty gun dry-fires (clicks) as stock. The controller still raises the stance and calls `Weapon_PullTrigger` from the second held frame.
+
 ## Frame placement (all plaintext `E8` call sites)
 
 `Input_FrameUpdate` `0x004c9702` → `Player_FrameUpdate` `0x004c9811` → command drain `0x004c982b` → `HumanPhysics_FrameStep` → `AnimSystem_FrameUpdate` `0x004c990c` → `CameraTable_FillLoop` → `AttachSys_DispatchTasks` `0x004c99bb` → `AttachSys_Flush` `0x004c99c0` → `WeaponSystem_FrameUpdate` `0x004c99cd` → render.
@@ -55,7 +62,8 @@ Everything goes through the game's own operations. Vanilla's two-weapon cap exis
 | Aim ray | `Player_UpdateAimRay` call `0x006a09f6` | after the controller; uses last frame's muzzle |
 | Fire direction | reimplemented `Weapon_UpdateFire`, call site `0x0051d0e9` | runs after `AttachSys_Flush`: this frame's muzzle |
 | Release + throw impulse | after `0x004c99c0` (wrap `0x004c99cd`) | this frame's hand pose and controller velocity |
-| Re-apply shoulder links | after `EquipmentLink_OnLoaded` / `SetAllWeapons` | both re-holster every link through the stock path |
+| Queue the player's attachments | before `AttachSys_DispatchTasks` (`0x004c99bb`) | the hand moves with our IK every frame; the stock queue follows the character's pose only |
+| Re-apply shoulder links | after `EquipmentLink_OnLoaded` (when it runs for the player) / `SetAllWeapons` | both re-holster every link through the stock path |
 
 Hazards:
 - A grab placed after `0x004c9811` costs a frame without fire.
@@ -64,13 +72,10 @@ Hazards:
 
 ## OPEN
 
-1. **Live census:**
-   - the 12 + 4 weapon `jmp [slot]` runtime values (list in [weapon_fire.md](reverse_engineering/weapon_fire.md), [weapon_inventory.md](reverse_engineering/weapon_inventory.md), [weapon_attachment.md](reverse_engineering/weapon_attachment.md)), read in gameplay after firing, reloading and a pickup;
-   - which bones the player's EquipRemoteHardpoint, a weapon's grip and its muzzle resolve to;
-   - whether a bone hash works as a link parent;
-   - whether a standing human re-queues its attachments every frame;
-   - when `EquipmentLink_OnLoaded` runs.
-2. **Kept objects and cleanup:** a dropped weapon carries instance record `+0x1a` bit 2 (guess: cleanup-eligible; no reader found). Find the reader and check that it can't despawn an owned (held or stowed) weapon. If it can, clear the bit on grab and restore it on release.
+1. **Live census results** (2026-12-22, `debug_weapon_census`):
+   - **Done:** hardpoints are bones (hand = 83, off-hand = 61) and bone names resolve as hardpoints; `Weapon_FireShot` reaches `Weapon_Fire`; vanilla trigger latency is 7 frames on average (the aim-ready gate); every weapon slot touched in the run is native after first use (all statically readable).
+   - **Still open:** whether a bone hash works as a *link* parent; whether the weapon follows bone motion without an attachment queue; `EquipmentLink_OnLoaded`'s subject (it runs often, for streamed objects); reserve units.
+2. **Kept objects and cleanup:** enemy drops are class-1 handles, which vanilla adds without cloning. They carry `0x02` (dynamic), which a despawn sweep reads ([weapon_inventory.md](reverse_engineering/weapon_inventory.md#ammo-and-cleanup-static-2026-12-22)). Held and stowed weapons are link children of the player, which the sweep spares. To be safe regardless of the link state, clear the flag on grab with the engine's own `SceneObject_ClearDynamicFlagTree` and set it again on release. When the sweep runs is open.
 3. **Crate / level-placed weapons:** what ammo they carry, and whether the take-vs-ammo semantics differ for them. Schedule after the base system works.
 4. **Shoulder slot parent:** which player hardpoint (or bone) to hang the slots on, and their offsets.
 5. **HUD** with three primaries (`HudWeapons_PollChanged` shows one holstered gun): replace with the VR intent icon / own display.

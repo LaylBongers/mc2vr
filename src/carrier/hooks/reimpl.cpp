@@ -9,6 +9,7 @@
 
 #include "game/bloom.hpp"
 #include "game/camera.hpp"
+#include "game/input.hpp"
 #include "game/clouds.hpp"
 #include "game/render_cmd.hpp"
 #include "game/render_shell.hpp"
@@ -18,8 +19,10 @@
 #include "hooks/entry.hpp"
 #include "log.hpp"
 #include "game/view_context.hpp"
+#include "game/weapons.hpp"
 #include "reimpl/camera/cam_human_update.hpp"
 #include "reimpl/camera/slot_settings.hpp"
+#include "reimpl/input/pad_masks.hpp"
 #include "reimpl/render/begin_submit.hpp"
 #include "reimpl/render/bloom_emit_passes.hpp"
 #include "reimpl/render/build_camera_constants.hpp"
@@ -34,6 +37,7 @@
 #include "reimpl/render/submit_to_gpu.hpp"
 #include "reimpl/render/view_objects.hpp"
 #include "reimpl/terrain/quadtree_walk.hpp"
+#include "reimpl/weapons/weapon_update_fire.hpp"
 
 namespace mc2vr::hooks {
 
@@ -68,6 +72,8 @@ const std::array kReplacements = {
     replace<game::ObjectOcclusionQueries_PollAndMarkVisible, &reimpl::ObjectOcclusionQueries_PollAndMarkVisible>(
         0x00468cfau),
     replace<game::MeshBatch_EmitDepthPrepass, &reimpl::MeshBatch_EmitDepthPrepass>(0x00479330u),
+    replace<game::Weapon_UpdateFire, &reimpl::Weapon_UpdateFire>(0x0051b084u),
+    replace<game::PadState_UpdateMasks, &reimpl::PadState_UpdateMasks>(0x004fb3aau),
 };
 
 std::array<SafetyHookInline, kReplacements.size()> g_hooks;

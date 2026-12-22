@@ -28,6 +28,7 @@
 #include "debug/cull_probe.hpp"
 #include "debug/camera_census.hpp"
 #include "debug/gameplay_census.hpp"
+#include "debug/weapon_census.hpp"
 #include "debug/skeleton_dump.hpp"
 #include "debug/watch.hpp"
 #include "vr/view_rewrite.hpp"
@@ -264,6 +265,12 @@ static void load_conf()
             // camera classes, player modes, look input (debug/gameplay_census.hpp).
             if (!gameplay_census::set_enabled(value)) {
                 MC2VR_LOG("conf: debug_gameplay_census=%s not recognized (use on|off)", value);
+            }
+        } else if (strcmp(key, "debug_weapon_census") == 0) {
+            // VR weapon runtime facts: slot watch, inventory, hardpoints,
+            // trigger latency, fire callers (debug/weapon_census.hpp).
+            if (!weapon_census::set_enabled(value)) {
+                MC2VR_LOG("conf: debug_weapon_census=%s not recognized (use on|off)", value);
             }
         } else if (strcmp(key, "debug_skeleton_dump") == 0) {
             // The player's skeleton, logged once in gameplay (debug/skeleton_dump.hpp).

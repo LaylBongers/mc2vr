@@ -47,6 +47,8 @@ add_library(mc2vr_carrier SHARED
     reimpl/render/submit_to_gpu.cpp
     reimpl/render/view_objects.cpp
     reimpl/terrain/quadtree_walk.cpp
+    reimpl/input/pad_masks.cpp
+    reimpl/weapons/weapon_update_fire.cpp
     # vr/: the VR implementation, plain C++.
     vr/adaptation.cpp
     vr/atlas_once.cpp
@@ -57,6 +59,8 @@ add_library(mc2vr_carrier SHARED
     vr/foot_plant.cpp
     vr/first_person.cpp
     vr/full_body.cpp
+    vr/weapons.cpp
+    vr/controls.cpp
     vr/device_params.cpp
     vr/eye_replay.cpp
     vr/eye_share.cpp
@@ -83,6 +87,8 @@ add_library(mc2vr_carrier SHARED
     debug/census_hooks.cpp
     debug/cull_probe.cpp
     debug/gameplay_census.cpp
+    debug/pe_image.cpp
+    debug/weapon_census.cpp
     debug/prof.cpp
     debug/prof_gpu.cpp
     debug/prof_samples.cpp

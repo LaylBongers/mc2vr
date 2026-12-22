@@ -104,6 +104,10 @@ bool tracking_in_local(Pose *out);
 // Samples produced so far (any thread).
 uint64_t produced();
 
+// Any thread: the hand's (0 left, 1 right) trigger, 0..1, as of the latest
+// begun frame; 0 while the action is inactive (no input focus, no controller).
+float trigger(int hand);
+
 // ---- session hooks (xr_session.cpp) ------------------------------------------------------
 
 // Render thread, session setup, before the frame thread starts: creates the

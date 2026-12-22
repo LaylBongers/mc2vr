@@ -11,6 +11,7 @@ How XInput becomes the logical button state the game queries. Static, 2026-12-22
   1. `Input_PollDevices`: XInput into the raw pad records (stride 0x390, XINPUT_STATE at `+0x35c`);
   2. `PadState_ReadDevice`: the bytes, id i ← binding byte `pad[0x374 + T[i]]`, `T` at `0x00b92a10`, presets at `0x00cf1720 + n*0x19` (XInput preset n = 9, inferred);
   3. `PadState_UpdateMasks` (ESI = pad state, one call site `0x004fb723`): masks from the bytes.
+- `PadState_UpdateMasks` is reimplemented (the VR buttons merge there, [../input_injection.md](../input_injection.md)).
 - **Queries** (EAX = binding `{+8 pad*, +0x10/+0x14 enable mask}`, ECX = id): `Input_WasPressed`, `Input_IsDown`, `Input_WasReleased`. The player's binding is player `+0x38`. `Player_FrameUpdate` merges the enable mask from the PlayerMode list.
 
 ## Logical ids (XInput preset)

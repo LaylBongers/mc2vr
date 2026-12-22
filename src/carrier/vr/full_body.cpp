@@ -286,6 +286,14 @@ bool set_preview(const char *value)
 
 bool preview() { return g_preview; }
 
+uint32_t tracked_character()
+{
+    if (!wanted() || !g_cam_on_foot || g_cam_handle == 0 || !render_size::hmd_in_use()) return 0;
+    if (hooks::frame_count() - g_cam_frame > 1) return 0;
+    if (bc::attached_handle() != g_cam_handle) return 0;
+    return g_cam_handle;
+}
+
 void on_camera_target(uint32_t handle, bool on_foot)
 {
     const uint64_t now = hooks::frame_count();

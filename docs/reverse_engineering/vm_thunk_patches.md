@@ -4,7 +4,30 @@ Found 2026-10-03 (carrier `debug_vm_dump=on`, `src/carrier/debug/vm_dump.cpp`). 
 
 The file image of a `jmp [slot]` thunk names a `.securom` VM stub, but the SecuROM loader rewrites the slot at startup. Static analysis of the file therefore shows the DEFAULT target; the live target can differ.
 
-## Census
+## Lazy patching (live 2026-12-22, `debug_weapon_census`)
+
+**Slots are patched lazily, most likely on first call**, not at startup.
+- A rescan of all 2448 thunk slots every 10 s through a gameplay run: 138 patched at the first scan (frame ~840), then 295, 433, 656, 1011 … **1454 patched (1047 into `.text`)** after about 4 minutes, still growing slowly.
+- Each weapon-path slot flipped in the window its feature first ran:
+  - `Weapon_FireShot`'s on the first shots;
+  - `Weapon_Reload`'s on the first reload;
+  - `Weapon_AddAmmo`, `Object_DestroyPickup` and `Human_PickupWeapon`'s right after the first take-ammo.
+  
+  Inferred mechanism: the stub runs once, resolves the native target and rewrites its slot.
+- **The targets are native code that is plain in the file image:**
+  - stolen-instruction gates in `.text` ([securom_vm.md](securom_vm.md));
+  - native bodies in `.text`;
+  - native functions inside `.securom` (e.g. `Weapon_PullTrigger` → `0x024e6a10`), byte-identical to the file.
+  
+  So the code behind such a "VM stub" is statically readable once its runtime target is known.
+- **Consequence:** the startup census below says little; "unpatched" means "not called yet".
+- **The accumulated table:** [data/vm_thunks_runtime.csv](data/vm_thunks_runtime.csv) merges every run (`observed` column: the run that resolved the slot).
+  - **Look a slot up there before planning a live check.** A patched row's `runtime_target` is the native code to read statically.
+  - An unpatched row only means no merged run has exercised that code yet.
+  - 2026-12-22: see the merge tool's summary line for the current count (1408+ of 2448 after the October census, the weapon census log and two full `debug_vm_dump` gameplay runs).
+- **Adding runs:** `debug_vm_dump=on` rescans every 10 s window after its first census and rewrites `vm_thunks.csv` (next to the carrier DLL, with `first_patched_frame`). After a run, `tools/merge_vm_thunks.py --label "<date> <what ran>" <GAME_DIR>/mc2vr/vm_thunks.csv` folds it in. A patched target is never overridden by an unpatched observation; conflicting targets are reported. Leave it on in runs that exercise new features. Weapon-path targets: [weapon_fire.md](weapon_fire.md), [weapon_inventory.md](weapon_inventory.md), [weapon_attachment.md](weapon_attachment.md).
+
+## Census (startup snapshot)
 
 (~15 s after attach; 2448 thunks = every `FF 25 <slot in 0x01a48000..0x03771f0f>` in `.text`; per-thunk data in [data/vm_thunks_runtime.csv](data/vm_thunks_runtime.csv)):
 

@@ -11,6 +11,7 @@
 
 #include "vr/cull_frustum.hpp"
 #include "vr/first_person.hpp"
+#include "vr/controls.hpp"
 #include "vr/full_body.hpp"
 #include "vr/tracking.hpp"
 #include "vr/poser_link.hpp"
@@ -36,6 +37,8 @@
 #include "debug/camera_census.hpp"
 #include "debug/cull_probe.hpp"
 #include "debug/gameplay_census.hpp"
+#include "debug/vm_dump.hpp"
+#include "debug/weapon_census.hpp"
 #include "debug/gui_census.hpp"
 #include "debug/material_census.hpp"
 #include "debug/depth_census.hpp"
@@ -260,6 +263,7 @@ void report_window()
     cull_probe::report_window();
     first_person::report_window();
     full_body::report_window();
+    controls::report_window();
     tracking::report_window();
     poser_link::report_window();
     occlusion_queries::report_window();
@@ -271,6 +275,8 @@ void report_window()
     watch::report_window();
     camera_census::report_window();
     gameplay_census::report_window();
+    weapon_census::report_window();
+    vmdump::report_window();
 }
 
 
@@ -353,6 +359,8 @@ void install_early()
     cull_probe::install();
     // Optional gameplay census (mc2vr.conf debug_gameplay_census=on).
     gameplay_census::install();
+    // Optional weapon census (mc2vr.conf debug_weapon_census=on).
+    weapon_census::install();
 }
 
 void install_late()

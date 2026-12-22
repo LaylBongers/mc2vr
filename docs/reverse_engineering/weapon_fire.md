@@ -2,13 +2,21 @@
 
 From the trigger to the projectile. Static, 2026-12-22, except where marked live. Per-address detail is on the Ghidra plates (`Weapon_*`, `Projectile_*`). Input layer: [pad_input.md](pad_input.md). Aim ray: [player_input.md](player_input.md#aim-ray). Mod-side use: [../weapons.md](../weapons.md).
 
-**"VM" in this note** (checked 2026-12-22) means the `jmp [slot]` thunk's **file** slot value points to a stub that enters the VM entry `0x01b950a0` (plain `push blob; call` or the obfuscated `push; push; push; pushfd; sub [esp+4],k; popfd; ret` form). The **runtime** slot values are not read yet. The loader can patch such slots to native forwarders, and `vm_thunks_runtime.csv`'s "unpatched" is known to be wrong at least once ([securom_vm.md](securom_vm.md)). OPEN: read them live with `debug_vm_dump`. Functions whose slot only replaces a stolen prologue instruction are plaintext and not labelled VM ([securom_vm.md](securom_vm.md), stolen-instruction slots).
+**Slots are lazily patched to native code** ([vm_thunk_patches.md](vm_thunk_patches.md#lazy-patching-live-2026-12-22-debug_weapon_census)). Runtime targets seen live (2026-12-22), all plain in the file image and statically readable:
+- `Weapon_PullTrigger` → `0x024e6a10` (native, in `.securom`);
+- `Weapon_Reload` → `0x004bc0c0`;
+- the `Weapon_FireShot` prologue → its gate `0x00563e93`;
+- the FireShot owner event `0x004f2440` → `0x00471ed1`;
+- the human-state getter `0x004246f0` → `0x00632c60`;
+- the `ControllerPlayer_UpdateOnFoot` mid-body `jmp` (`0x0069cda8`) → `0x0047f2f6` (a gate back into the body, so the whole controller is plaintext).
+
+`Weapon_DryFire` wasn't exercised (still unpatched).
 
 ## Chain
 
 1. **Controller** (`ControllerPlayer_UpdateOnFoot`, the plaintext part after its VM `jmp` at `0x0069cda8`, `0x0069cdae–0x0069e664`, readable only in the listing):
    - While RT is held and the gun can fire (`Weapon_CanFire`), it posts character command 3 (arg 2) to **raise the stance**.
-   - From the second held frame it calls `Weapon_PullTrigger(weapon, 0)` (VM); thrown weapons fire at once.
+   - From the second held frame it calls `Weapon_PullTrigger(weapon, 0)` (native `0x024e6a10`); thrown weapons fire at once.
    - Can't fire: auto-reload if `Weapon_CanReload`, else `Weapon_DryFire`. On release: `Weapon_ReleaseTrigger` (clears RuntimeWeapon `+0x26` bit 0x10).
    - While the stance is raised and not in aim mode: `Weapon_SetAimPoint(weapon, player +0x124)`.
    - The weapon is RuntimeInventory `+0` ([weapon_inventory.md](weapon_inventory.md)).
@@ -21,8 +29,8 @@ From the trigger to the projectile. Static, 2026-12-22, except where marked live
      - the direction is within `MaxAimAngle` of the muzzle's forward axis;
      - **the aim-ready bit** (human-state `+0x3c & 0x20`), which only the animation graph sets ([below](#aim-and-animation-coupling)).
      
-     So vanilla fire latency is the stance-raise blend. AI checks the angle only.
-   - Then `Weapon_FireShot(weapon, rw, wcomp, pose|0)`. Plaintext body (stolen-instruction slot, gate `0x00563e93`). It posts an owner event (`0xd3d137bc`, VM stub) and a per-owner fired timer (`FUN_00589640`). For guns it returns `Weapon_Fire(…)` (`0x0051f615`); thrown and placed weapons take their own paths.
+     So vanilla fire latency is the stance-raise blend. AI checks the angle only. **Live:** RT press → first `Weapon_Fire` averaged 7 frames (max 19), tracking RT press → aim-ready (6.3, max 19).
+   - Then `Weapon_FireShot(weapon, rw, wcomp, pose|0)`. Live: `Weapon_Fire`'s only caller seen is `0x0051f626` in `Weapon_FireShot`, for the player's and NPCs' guns. Plaintext body (stolen-instruction slot, gate `0x00563e93`). It posts an owner event (`0xd3d137bc`, VM stub) and a per-owner fired timer (`FUN_00589640`). For guns it returns `Weapon_Fire(…)` (`0x0051f615`); thrown and placed weapons take their own paths.
 3. **`Weapon_Fire`:** origin = the muzzle hardpoint (`Weapon_GetMuzzlePose`, cycled per barrel). Direction = `+0xc`, clamped to `MaxAimAngle` around the muzzle's forward axis (straight along the muzzle if `MaxAimAngle` ≤ 0). Per bullet: `Weapon_ApplyScatter`, then `Projectile_Spawn` → `Projectile_InitFromSpawn`.
    - It also does all the bookkeeping:
      - clip − 1 (`0x0051eaf3`); refire timer += period (`0x0051eb77`); fired event `0x2c49adc9`;
@@ -37,7 +45,7 @@ From the trigger to the projectile. Static, 2026-12-22, except where marked live
 ## State
 
 - **RuntimeWeapon:** `+0` aim point, `+0xc` aim dir, `+0x2c` refire timer; `+0x26` bits 0x10 trigger held, 0x20 aim point dirty; `+0x32` bits 1 reloading, 2 waiting for aim, 4/8 minimum-shot / release-after-shot.
-- **Weapon component** (`0x017bdc58`): `+0x34` muzzle hash, `+0x3c` refire period, `+0x40`/`+0x44` MaxAimAngle/AI, `+0x48` current scatter, `+0x50` flags (bit 3 human-held).
+- **Weapon component** (`0x017bdc58`): `+0x34` muzzle hash, `+0x3c` refire period, `+0x40`/`+0x44` MaxAimAngle/AI **as cosines** (live 0.980 / 0.966, about 11° / 15°), `+0x48` current scatter, `+0x50` flags (bit 3 human-held).
 - **Human-state component** (`0x017be9c8`):
   - `+0x3c` u16 flags: bits 0–1 stance; `0x20` aim-ready; `0x80` subdued/knockdown; `0x800` context/carry gate; `0x4000` disables the direction override.
   - `+0x3e` bit 0: aim mode.
@@ -55,13 +63,13 @@ From the trigger to the projectile. Static, 2026-12-22, except where marked live
 
 ## Reload, aim mode, scatter
 
-- **Reload:** X, plus `Weapon_CanReload` → `Weapon_Reload(weapon, 0)` (cdecl, VM stub, returns bool; callable, as Lua's `Weapon.Reload` does).
+- **Pull trigger** (`Weapon_PullTrigger`, native `0x024e6a10`, `(weapon, bAlt)`): refuses while the trigger is held or the owner's inventory is busy or switching. For guns it refuses on `+0x32 & 8`, sets `+0x32 |= 4` (at least one shot) and cancels a pending auto-reload. For all classes it sets `+0x26 |= 0x10` and inv `+0x20` = weapon. No semi-auto flag exists: fire is continuous at the refire rate while the trigger is held, and a release before the first shot still fires once (`+0x32` bit 8). After the last round, bit 0x10 requests the auto-reload.
+- **Reload:** X, plus `Weapon_CanReload` → `Weapon_Reload(weapon, 0)` (cdecl, native `0x004bc0c0`, returns bool; callable, as Lua's `Weapon.Reload` does).
 - **Aim mode:** LT in idle state `0x12c07b18` posts `0xe861bc73` and camera event `0xf30a4095`; exit posts `0xab3b572b`.
 - **Scatter:** `Weapon_UpdateScatter` clamps `+0x48` to ScatterMin/Max, or to ScatterAimModeMin/Max while the owner is in aim mode.
 
 ## OPEN
 
-- Semi- vs full-auto: inside `Weapon_PullTrigger` (VM stub).
 - Whether stance 2 has effects beyond weapons (movement speed, camera).
 - The `FireFromReticle` consumer (guess: weapon component `+0x50` bit 7 → projectile spawn flag bit 0).
 - The writers of aim mode (`+0x3e`) and of the override (`+0x28`/`+0x2c`): VM handlers, to be checked live.
