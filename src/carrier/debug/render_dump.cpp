@@ -40,11 +40,11 @@
 #include "debug/material_census.hpp"
 #include "debug/depth_census.hpp"
 #include "debug/light_census.hpp"
-#include "debug/occlusion_off.hpp"
 #include "vr/occlusion_queries.hpp"
 #include "reimpl/render/bloom_emit_passes.hpp"
 #include "hooks/linear_scene.hpp"
 #include "reimpl/render/sky_emit.hpp"
+#include "reimpl/render/view_objects.hpp"
 #include "reimpl/render/fit_shadow_cascades.hpp"
 #include "hooks/shader_reimpl.hpp"
 
@@ -251,6 +251,7 @@ void report_window()
     cull_frustum::report_window();
     reimpl::shadow_fit_report_window();
     reimpl::sky_report_window();
+    reimpl::view_objects_report_window();
     reimpl::bloom_report_window();
     adaptation::report_window();
     atlas_once::report_window();
@@ -348,8 +349,6 @@ void install_early()
     build_census::install();
     // debug_trace: scopes inside the scene build (debug/prof_scopes.hpp).
     prof_scopes::install();
-    // Optional occlusion culling off (mc2vr.conf debug_occlusion_off=on).
-    occlusion_off::install();
     // Optional frustum-plane rejection probe (mc2vr.conf debug_cull_probe=on).
     cull_probe::install();
     // Optional gameplay census (mc2vr.conf debug_gameplay_census=on).

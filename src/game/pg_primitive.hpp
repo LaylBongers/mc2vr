@@ -23,8 +23,8 @@ struct PgPrimitive {
     IDirect3DVertexShader9 *vertexShader; // +0x0c
     uint32_t primType;        // +0x10
     uint32_t minIndex;        // +0x14
-    uint32_t r18;             // +0x18
-    uint32_t startVertexIndex;// +0x1c
+    uint32_t maxIndex;        // +0x18  (Submit derives numVertices from it)
+    uint32_t startVertexIndex;// +0x1c  DrawIndexedPrimitive StartIndex (DrawPrimitive StartVertex)
     uint32_t primCount;       // +0x20
     uint32_t numVertices;     // +0x24
     uint32_t streamSetId;     // +0x28
@@ -88,13 +88,14 @@ constexpr uintptr_t g_PerViewInstanceMatrices = 0x018c61e0u;
 constexpr uint32_t kInstanceMatricesPerBuffer = 0x1400;
 using g_InstanceMatrixCount = Global<uint16_t, 0x00ff36ccu>;
 // Current scratch record's instance matrix index (DAT_01163740), set by object
-// emitters before calling sub-mesh emitters (FUN_004787f0 / FUN_00478fd0).
+// emitters before calling their mesh batches (MeshBatch_EmitScene /
+// MeshBatch_EmitDepthPrepass, which cull sub-meshes with it).
 using g_ScratchInstanceMatrixIdx = Global<uint16_t, 0x01163740u>;
 // 6-plane frustum sphere test (FUN_00857740): EAX = world matrix (4x4),
 // ECX = local bounding sphere {x, y, z, radius}, stack = frustum (viewBlock + 0x48).
-// Returns 0 = outside, 1 = intersecting, 2 = inside.
-inline constexpr Function<uint8_t(const void *, const void *, const void *)> Frustum_TestSphere{
-    "FUN_00857740", 0x00857740u, {EAX, ECX, STK}};
+// Returns 0 = outside, 1 = intersecting, 2 = inside (callers test all of EAX).
+inline constexpr Function<uint32_t(const void *, const void *, const void *)> Frustum_TestSphere{
+    "Frustum_TestSphere", 0x00857740u, {EAX, ECX, STK}};
 // A sequence some emitters (the sky, cloud render 2, ViewObject_DrawSubmeshes)
 // increment and pass as Submit's last argument (record +0x3e).
 using g_PrimSortSequence = Global<uint16_t, 0x01169770u>;
@@ -118,19 +119,21 @@ struct Technique {
     ShaderConstParam recordConsts;       // +0xac  <- record.vsConstData (count*3 vec4s, direct device call)
     ShaderConstParam screenConsts;       // +0xb4  <- g_ScreenConstsVS
     ShaderConstParam materialConsts;     // +0xbc  <- material + 0x80
-    uint8_t r0c4[0xcc - 0xc4];
+    ShaderConstParam morphWeights;       // +0xc4  <- MeshBatch_EmitDepthPrepass' morph weights (x of each vec4, max 6)
     ShaderConstParam globalLight;        // +0xcc  <- viewContext.globalLightData
     ShaderConstParam viewContextData;    // +0xd4  <- the viewContext record (the camera block)
     uint8_t r0dc[0xe4 - 0xdc];
     ShaderConstParam atmosphere;         // +0xe4  <- viewContext.atmosphereData
     ShaderConstParam atmosphereVec;      // +0xec  <- atmosphereData + 0x60 (one vec4, direct device call)
     ShaderConstParam materialExtra;      // +0xf4  <- material.vsConst170
-    uint8_t r0fc[0x10c - 0xfc];
+    uint8_t r0fc[0x104 - 0xfc];
+    ShaderConstParam skyConsts;          // +0x104 <- g_GlobalCamCtx->sky->r178 + 0x20 (max 4; start_reg < 0 = none)
     void *shader;                        // +0x10c the shader object its constant names resolve against
     IDirect3DVertexShader9 *vertexShader;// +0x110
 };
 static_assert(offsetof(Technique, tableIdx) == 0x08 && offsetof(Technique, envConsts) == 0x94 &&
               offsetof(Technique, recordConsts) == 0xac && offsetof(Technique, viewContextData) == 0xd4 &&
+              offsetof(Technique, morphWeights) == 0xc4 && offsetof(Technique, skyConsts) == 0x104 &&
               offsetof(Technique, materialExtra) == 0xf4 && offsetof(Technique, shader) == 0x10c &&
               offsetof(Technique, vertexShader) == 0x110);
 static_assert(sizeof(Technique) == 0x114);
@@ -173,8 +176,9 @@ struct PgMaterial {
     float r078;                          // +0x78  (the bloom composite: the grain angle, radians)
     uint8_t r07c[4];
     float vsConsts[2][4];                // +0x80  -> Technique.materialConsts
-    uint8_t flagsA0;                     // +0xa0  0x02: scale rows 0-4 by row5.w; 0x0e: zero atmosphereVec.y
-    uint8_t r0a1[0x170 - 0xa1];
+    uint16_t flagsA0;                    // +0xa0  0x02: scale rows 0-4 by row5.w; 0x0e: zero atmosphereVec.y;
+                                         //        mesh emitters: game/scene_objects.hpp
+    uint8_t r0a2[0x170 - 0xa2];
     const void *vsConst170;              // +0x170
     uint8_t r174[4];
     const void *psConst178;              // +0x178
@@ -235,8 +239,8 @@ using g_ScreenEffectsEnabled = Global<uint8_t, 0x00dfb345u>;
 // on (NULL otherwise). FUN_0074a180 (from SetupRenderTargets) fills it with
 // CreateQuery(D3DQUERYTYPE_OCCLUSION); LtiRenderer_ReleaseRenderTargets
 // releases every entry and NULLs it. Ring ids come from OcclusionBox_EmitPrimRecord
-// only. GetData readers: ObjectOcclusionQueries_PollAndMarkVisible,
-// FUN_004a6730 (both: visible unless S_OK with 0 pixels) and
+// only. GetData readers: the object poll (reimpl/render/view_objects.cpp, stock in
+// ObjectOcclusionQueries_PollAndMarkVisible), FUN_004a6730 (both: visible unless S_OK with 0 pixels) and
 // OcclusionQuery_GetPixelCount (S_OK ? pixels : 0xffffffff; its callers want
 // >= 64 / != 0). None of them waits for a result. Each object keeps its ids in
 // a 3-slot history (obj+0x1c4, write index obj+0x1c2, read index obj+0x1c0,

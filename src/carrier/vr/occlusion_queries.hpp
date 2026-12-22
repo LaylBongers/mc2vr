@@ -22,9 +22,9 @@
 // otherwise the larger eye's pixel count, so an object is hidden only when
 // BOTH eyes saw none of its box. A slot whose queries don't exist (before the
 // device is up, after a release) is never ready, which every reader treats as
-// visible. All three engine readers (the two pollers and
-// OcclusionQuery_GetPixelCount) go through GetData and stay original; none
-// waits. The engine still creates and releases its own 1024 queries; they are
+// visible. All three engine readers (the object poll, now in our
+// ViewObjects_DrawAndEmitOcclusionBoxes, FUN_004a6730 and
+// OcclusionQuery_GetPixelCount) go through GetData; none waits. The engine still creates and releases its own 1024 queries; they are
 // unused. Ours are created at the first submit after the engine's and
 // released with the engine's (LtiRenderer_ReleaseRenderTargets, before a
 // device Reset).
@@ -70,17 +70,6 @@ void on_submit_begin();
 // viewContextData register count. Diagnostic: a box without viewContextData
 // would not get the per-eye camera (counted in the window report).
 void on_box_draw(uint32_t vcd_regs);
-
-// ViewObjects_DrawAndEmitOcclusionBoxes: returns true when `obj` was occluded
-// on previous frames and its oldest occlusion query still reports 0 pixels, so
-// its depth pre-pass emit (vftable[0x1c]) can be skipped (matching
-// ObjectOcclusionQueries_PollAndMarkVisible, which will skip vftable[0x14]).
-bool should_skip_depth_prepass(const void *obj);
-
-// FUN_00478fd0 (mesh depth pre-pass emitter): returns true when `submesh`'s
-// bounding sphere (+0x160) is outside the current view frustum (matching
-// FUN_004787f0's FUN_00857740 test).
-bool should_skip_depth_submesh(const void *submesh);
 
 // 10s window report; resets counters.
 void report_window();

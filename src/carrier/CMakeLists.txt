@@ -39,11 +39,13 @@ add_library(mc2vr_carrier SHARED
     reimpl/render/sky_emit.cpp
     reimpl/render/end_sub_view.cpp
     reimpl/render/fit_shadow_cascades.cpp
+    reimpl/render/mesh_batch.cpp
     reimpl/render/render_cmd.cpp
     reimpl/render/sampler_states.cpp
     reimpl/render/setup_viewports.cpp
     reimpl/render/shadow_surfaces.cpp
     reimpl/render/submit_to_gpu.cpp
+    reimpl/render/view_objects.cpp
     reimpl/terrain/quadtree_walk.cpp
     # vr/: the VR implementation, plain C++.
     vr/adaptation.cpp

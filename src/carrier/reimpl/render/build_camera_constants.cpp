@@ -161,13 +161,13 @@ void ViewContext_BuildCameraConstants(game::ViewContext *ctx)
     ctx->frustumShadow.nearZ = ctx->frustum.nearZ;
     ctx->frustumShadow.farZ = ctx->frustum.nearZ + sum;
     game::Frustum_Build(&ctx->frustumShadow, ctx->cameraWorld, c0, c1, c2, c3);
-    ctx->r950 = 0;
+    ctx->objectMaskIdx = 0;
     game::ViewContext_BuildCascadeFrusta(game::g_CascadeSplitSum::ptr(), ctx, &ctx->frustum, ctx->whole, ctx->wholeB,
                                          ctx->wholeC, 1, c0, c1, c2, c3);
     ctx->r468 = 0;
     game::ViewContext_BuildCascadeFrusta(ctx->cascadeSplits, ctx, &ctx->frustumShadow, ctx->cascades,
                                          ctx->cascadesB, ctx->cascadesC, 4, c0, c1, c2, c3);
-    ctx->ra90 = 0xf;
+    ctx->objectMasks[0] = 0xf;
     ViewContext_FitShadowCascades(ctx);  // reimplemented (stabilized fit)
 
     // ---- this frame's g_ViewContextTable record 0x85973e-0x859882 ----

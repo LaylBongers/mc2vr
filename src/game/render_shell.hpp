@@ -44,7 +44,9 @@ struct RenderShell {
     float uiFactorH;                   // +0x2bd0: the horizontal UI factor
     float renderScale;                 // +0x2bd4
     float saturation;                  // +0x2bd8: -> composite imageParams.z (role inferred)
-    uint8_t x2bdc[0x2d28 - 0x2bdc];
+    uint8_t x2bdc[0x2be4 - 0x2bdc];
+    uint32_t frame;                    // +0x2be4: the frame number visibility is stamped with
+    uint8_t x2be8[0x2d28 - 0x2be8];
     IDirect3DDevice9 *device;          // +0x2d28: BeginSubmit's query device
     uint8_t x2d2c[0x3e8c - 0x2d2c];
     PgMaterial *viewportMaterial;      // +0x3e8c: the material of the view builder's viewport record
@@ -75,7 +77,8 @@ static_assert(offsetof(RenderShell, views) == 0x10 && offsetof(RenderShell, view
               offsetof(RenderShell, sunDirNeg) == 0x2bb0 && offsetof(RenderShell, cascadeBase) == 0x2bc0 &&
               offsetof(RenderShell, aspectMode) == 0x2bc4 && offsetof(RenderShell, fovAspect) == 0x2bc8 &&
               offsetof(RenderShell, tanHScale) == 0x2bcc && offsetof(RenderShell, uiFactorH) == 0x2bd0 &&
-              offsetof(RenderShell, renderScale) == 0x2bd4 && offsetof(RenderShell, saturation) == 0x2bd8);
+              offsetof(RenderShell, renderScale) == 0x2bd4 && offsetof(RenderShell, saturation) == 0x2bd8 &&
+              offsetof(RenderShell, frame) == 0x2be4);
 static_assert(offsetof(RenderShell, device) == 0x2d28 && offsetof(RenderShell, viewportMaterial) == 0x3e8c &&
               offsetof(RenderShell, rt0Surface) == 0x3e90 && offsetof(RenderShell, autoDepth) == 0x3e94 &&
               offsetof(RenderShell, front) == 0x3e98 && offsetof(RenderShell, depthCopySurface) == 0x3e9c &&
@@ -110,9 +113,12 @@ struct SkyParams {
     float colourA[4];          // +0x40
     uint8_t x50[0x70 - 0x50];
     float colourB[4];          // +0x70
+    uint8_t x80[0x178 - 0x80];
+    const uint8_t *r178;       // +0x178: its +0x20 -> Technique::skyConsts (MeshBatch_EmitDepthPrepass)
 };
 static_assert(offsetof(SkyParams, sunDirection) == 0x20 && offsetof(SkyParams, colourA) == 0x40 &&
-              offsetof(SkyParams, colourB) == 0x70);
+              offsetof(SkyParams, colourB) == 0x70 &&
+              offsetof(SkyParams, r178) == 0x178);
 
 struct GlobalCamCtx {
     uint8_t x000[0x104];

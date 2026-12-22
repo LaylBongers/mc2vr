@@ -12,6 +12,7 @@
 #include "game/clouds.hpp"
 #include "game/render_cmd.hpp"
 #include "game/render_shell.hpp"
+#include "game/scene_objects.hpp"
 #include "game/sky.hpp"
 #include "game/terrain.hpp"
 #include "hooks/entry.hpp"
@@ -24,12 +25,14 @@
 #include "reimpl/render/build_camera_constants.hpp"
 #include "reimpl/render/clouds_emit.hpp"
 #include "reimpl/render/end_sub_view.hpp"
+#include "reimpl/render/mesh_batch.hpp"
 #include "reimpl/render/render_cmd.hpp"
 #include "reimpl/render/sampler_states.hpp"
 #include "reimpl/render/setup_viewports.hpp"
 #include "reimpl/render/shadow_surfaces.hpp"
 #include "reimpl/render/sky_emit.hpp"
 #include "reimpl/render/submit_to_gpu.hpp"
+#include "reimpl/render/view_objects.hpp"
 #include "reimpl/terrain/quadtree_walk.hpp"
 
 namespace mc2vr::hooks {
@@ -61,6 +64,10 @@ const std::array kReplacements = {
     replace<game::CamHuman_Update, &reimpl::CamHuman_Update>(0x0071e710u),
     replace<game::CamSlot_ComposeSettings, &reimpl::CamSlot_ComposeSettings>(0x0070afe7u),
     replace<game::Terrain_QuadtreeWalk, &reimpl::Terrain_QuadtreeWalk>(0x004a00edu),
+    replace<game::ViewObjects_DrawAndEmitOcclusionBoxes, &reimpl::ViewObjects_DrawAndEmitOcclusionBoxes>(0x00468f2cu),
+    replace<game::ObjectOcclusionQueries_PollAndMarkVisible, &reimpl::ObjectOcclusionQueries_PollAndMarkVisible>(
+        0x00468cfau),
+    replace<game::MeshBatch_EmitDepthPrepass, &reimpl::MeshBatch_EmitDepthPrepass>(0x00479330u),
 };
 
 std::array<SafetyHookInline, kReplacements.size()> g_hooks;

@@ -28,18 +28,9 @@ uint32_t g_boxes = 0, g_boxes_no_vcd = 0;
 uint32_t g_created = 0, g_released = 0;
 uint32_t g_ring_full = 0;                     // boxes given no id: the ring was full
 std::atomic<uint32_t> g_aliased_reads{0};     // reads of a slot reissued since its owner's issue
-uint32_t g_depth_obj_skipped = 0, g_depth_obj_drawn = 0;
-uint32_t g_depth_submesh_culled = 0, g_depth_submesh_kept = 0;
 
-// The engine's frame number the readers stamp visibility with
-// (ObjectOcclusionQueries_PollAndMarkVisible: [g_RenderShellPtrB + 0x2be4]).
-constexpr uintptr_t kShellFrame = 0x2be4;
-uint32_t frame_now()
-{
-    uint32_t f;
-    std::memcpy(&f, game::g_RenderShellPtrB::get() + kShellFrame, 4);
-    return f;
-}
+// The engine's frame number the readers stamp visibility with.
+uint32_t frame_now() { return game::render_shell_b()->frame; }
 
 // Per slot: the frame its id was last handed out (allocation and reads run
 // in the scene build, render thread).
@@ -141,27 +132,6 @@ public:
         return S_OK;
     }
 
-    // Non-counting peek for ViewObjects_DrawAndEmitOcclusionBoxes: returns true
-    // iff at least one eye was issued and every issued eye has finished (S_OK)
-    // with 0 pixels. Does not touch window counters (PollAndMarkVisible counts
-    // the real poll later in the same Scene_EmitViewPrimitives call).
-    bool peek_hidden() const
-    {
-        bool any = false;
-        for (int e = 0; e < 2; e++) {
-            if (!issued_[e] || eye_[e] == nullptr) continue;
-            DWORD px = 0;
-            if (eye_[e]->GetData(&px, sizeof(DWORD), D3DGETDATA_FLUSH) != S_OK) {
-                return false;
-            }
-            if (px != 0) {
-                return false;
-            }
-            any = true;
-        }
-        return any;
-    }
-
     void create(IDirect3DDevice9 *dev)
     {
         for (int e = 0; e < 2; e++) {
@@ -259,64 +229,6 @@ void on_box_draw(uint32_t vcd_regs)
     }
 }
 
-bool should_skip_depth_prepass(const void *obj)
-{
-    if (obj == nullptr || !g_have_queries) {
-        g_depth_obj_drawn++;
-        return false;
-    }
-    const uint8_t *const lti = game::g_LtiRenderer::get();
-    if (lti == nullptr || game::g_OcclusionQueryArray::get() != ring()) {
-        g_depth_obj_drawn++;
-        return false;
-    }
-    const uint32_t flags = *reinterpret_cast<const uint32_t *>(lti + game::kLtiRendererFlags);
-    if (((flags >> 4) & 1) == 0) {
-        g_depth_obj_drawn++;
-        return false;
-    }
-    const auto *const p = reinterpret_cast<const uint8_t *>(obj);
-    if (((p[0x12] >> 2) & 1) == 0) {
-        g_depth_obj_drawn++;
-        return false;
-    }
-    const uint16_t read_idx = *reinterpret_cast<const uint16_t *>(p + 0x1c0);
-    const uint32_t qid = *reinterpret_cast<const uint32_t *>(p + 0x1c4 + read_idx * 4);
-    const uint32_t last_vis = *reinterpret_cast<const uint32_t *>(p + 0x1d0);
-    if (qid < kRingSize && (frame_now() - last_vis) >= 4 && g_slots[qid].peek_hidden()) {
-        g_depth_obj_skipped++;
-        return true;
-    }
-    g_depth_obj_drawn++;
-    return false;
-}
-
-bool should_skip_depth_submesh(const void *submesh)
-{
-    if (submesh == nullptr) {
-        g_depth_submesh_kept++;
-        return false;
-    }
-    const uint8_t *const shell = game::g_RenderShellPtrB::get();
-    if (shell == nullptr) {
-        g_depth_submesh_kept++;
-        return false;
-    }
-    const uint16_t cur_view = *reinterpret_cast<const uint16_t *>(shell + 0x2b92);
-    const void *const frustum = shell + (uint32_t)cur_view * 0xe80u + 0x48u;
-    const uint32_t mat_idx =
-        game::g_PrimBufferIndex::get() * game::kInstanceMatricesPerBuffer + game::g_ScratchInstanceMatrixIdx::get();
-    const void *const instance_matrix =
-        reinterpret_cast<const void *>(game::g_PerViewInstanceMatrices + (uintptr_t)mat_idx * 0x40u);
-    const void *const sphere = reinterpret_cast<const uint8_t *>(submesh) + 0x160u;
-    if (game::Frustum_TestSphere(instance_matrix, sphere, frustum) == 0) {
-        g_depth_submesh_culled++;
-        return true;
-    }
-    g_depth_submesh_kept++;
-    return false;
-}
-
 void report_window()
 {
     // Oracles: created = 1 once after boot / each render-target setup (0 per
@@ -334,16 +246,13 @@ void report_window()
     s_drift += (int64_t)g_issued[0] - (int64_t)g_issued[1];
     MC2VR_LOG("occlusion: window: ring=%u created=%u released=%u issuedL=%u issuedR=%u "
               "pairDrift=%lld boxes=%u boxesNoVcd=%u ringFull=%u | polls visible=%u hidden=%u pending=%u "
-              "leftOnly=%u aliasedReads=%u | depthPrepass objSkipped=%u objDrawn=%u submeshCulled=%u submeshKept=%u",
+              "leftOnly=%u aliasedReads=%u",
               kRingSize, g_created, g_released, g_issued[0], g_issued[1], (long long)s_drift,
               g_boxes, g_boxes_no_vcd, g_ring_full, g_poll_visible.exchange(0), g_poll_hidden.exchange(0),
-              g_poll_pending.exchange(0), g_poll_left_only.exchange(0), g_aliased_reads.exchange(0),
-              g_depth_obj_skipped, g_depth_obj_drawn, g_depth_submesh_culled, g_depth_submesh_kept);
+              g_poll_pending.exchange(0), g_poll_left_only.exchange(0), g_aliased_reads.exchange(0));
     g_created = g_released = g_ring_full = 0;
     g_issued[0] = g_issued[1] = 0;
     g_boxes = g_boxes_no_vcd = 0;
-    g_depth_obj_skipped = g_depth_obj_drawn = 0;
-    g_depth_submesh_culled = g_depth_submesh_kept = 0;
 }
 
 } // namespace mc2vr::occlusion_queries

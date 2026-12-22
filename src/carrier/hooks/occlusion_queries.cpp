@@ -17,7 +17,7 @@ namespace mc2vr::hooks {
 
 namespace {
 
-SafetyHookMid g_ring_mid, g_release_mid, g_id_mid, g_depth_obj_mid, g_depth_submesh_mid;
+SafetyHookMid g_ring_mid, g_release_mid, g_id_mid;
 
 // RenderShell_InitDrawRecordTables, right after `mov [g_OcclusionQueryArray],
 // edx` (or the branch that skips it while occlusion queries are off).
@@ -39,25 +39,6 @@ void release_midhook(safetyhook::Context &)
 void id_midhook(safetyhook::Context &ctx)
 {
     ctx.eax = occlusion_queries::on_id_allocated(ctx.eax);
-}
-
-// ViewObjects_DrawAndEmitOcclusionBoxes: EDI = object right before
-// obj->vftable[0x1c](scene) (depth pre-pass emit). Skip occluded objects so
-// they aren't drawn into vt1/vt2 when PollAndMarkVisible skips vt5/vt6.
-void depth_prepass_obj_midhook(safetyhook::Context &ctx)
-{
-    if (occlusion_queries::should_skip_depth_prepass(reinterpret_cast<const void *>(ctx.edi))) {
-        ctx.eip = MC2_DEPTH_PREPASS_OBJ_SKIP;
-    }
-}
-
-// FUN_00478fd0 (mesh depth pre-pass emitter): EDI = submesh_ptr (stride 0x1c4).
-// Frustum-cull the sub-mesh's bounding sphere (+0x160) just like FUN_004787f0.
-void depth_prepass_submesh_midhook(safetyhook::Context &ctx)
-{
-    if (occlusion_queries::should_skip_depth_submesh(reinterpret_cast<const void *>(ctx.edi))) {
-        ctx.eip = MC2_DEPTH_PREPASS_SUBMESH_SKIP;
-    }
 }
 
 // `and eax,0x800003ff` -> `and eax,0x80000fff` (kRingSize - 1). The sign
@@ -88,12 +69,7 @@ void install_occlusion_queries()
     create_mid(g_release_mid, MC2_RELEASE_RENDER_TARGETS, release_midhook, "occlusion release MidHook");
     widen_id_mask();
     create_mid(g_id_mid, MC2_RING_ID_READY, id_midhook, "occlusion id-guard MidHook");
-    create_mid(g_depth_obj_mid, MC2_DEPTH_PREPASS_OBJ_CALL, depth_prepass_obj_midhook,
-               "depth-prepass occluded-object skip MidHook");
-    create_mid(g_depth_submesh_mid, MC2_DEPTH_PREPASS_SUBMESH_CHECK, depth_prepass_submesh_midhook,
-               "depth-prepass submesh frustum-cull MidHook");
-    MC2VR_LOG("occlusion: carrier ring installed (%u slots, per-eye queries) + depth-prepass culling",
-              occlusion_queries::kRingSize);
+    MC2VR_LOG("occlusion: carrier ring installed (%u slots, per-eye queries)", occlusion_queries::kRingSize);
 }
 
 } // namespace mc2vr::hooks

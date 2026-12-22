@@ -87,12 +87,14 @@ struct ViewContext {
     uint8_t cascadesB[0x900 - 0x8c0]; // +0x8c0
     uint8_t cascadesC[0x940 - 0x900]; // +0x900
     float cascadeSplits[4];      // +0x940 split distances, base * 3^i
-    uint32_t r950;               // +0x950
+    uint32_t objectMaskIdx;      // +0x950 selects objectMasks[] (0 from the builder)
     uint8_t whole[0xa70 - 0x954];     // +0x954 whole view (ViewContext_BuildCascadeFrusta, count 1)
     uint8_t wholeB[0xa80 - 0xa70];    // +0xa70
     uint8_t wholeC[0xa90 - 0xa80];    // +0xa80
-    uint32_t ra90;               // +0xa90 set to 0xf
-    uint8_t ra94[0xaa0 - 0xa94];
+    // Bits an object's cull mask must share with objectMasks[objectMaskIdx]
+    // for the scene pass to draw it (ObjectOcclusionQueries_PollAndMarkVisible).
+    // The builder sets [0] = 0xf.
+    uint32_t objectMasks[4];     // +0xa90
     float view[16];              // +0xaa0 world -> view (the camera entry, inverted)
     float cameraWorld[16];       // +0xae0 the camera entry (rows; position at +0x30)
     float proj[16];              // +0xb20
@@ -112,7 +114,7 @@ static_assert(offsetof(ViewContext, uiScale) == 0x24 && offsetof(ViewContext, po
 static_assert(offsetof(ViewContext, camera) == 0x28 && offsetof(ViewContext, tanH) == 0x30);
 static_assert(offsetof(ViewContext, frustum) == 0x38 && offsetof(ViewContext, frustumShadow) == 0x250);
 static_assert(offsetof(ViewContext, r468) == 0x468 && offsetof(ViewContext, cascadeSplits) == 0x940);
-static_assert(offsetof(ViewContext, whole) == 0x954 && offsetof(ViewContext, ra90) == 0xa90);
+static_assert(offsetof(ViewContext, whole) == 0x954 && offsetof(ViewContext, objectMasks) == 0xa90);
 static_assert(offsetof(ViewContext, view) == 0xaa0 && offsetof(ViewContext, cameraWorld) == 0xae0);
 static_assert(offsetof(ViewContext, proj) == 0xb20 && offsetof(ViewContext, viewProj) == 0xb60);
 static_assert(offsetof(ViewContext, prevViewProj) == 0xba0 && offsetof(ViewContext, re70) == 0xe70);
@@ -180,8 +182,14 @@ inline constexpr Function<float *(float *out, const float *v, const float *m)> D
 // overwritten before use, ESI is saved).
 inline constexpr Function<void(const void *material)> thunk_FUN_02537cb0{"thunk_FUN_02537cb0", 0x00854740u,
                                                                          {ECX}};
-// PgPrimitiveScratchRecord_Submit(EAX count, EDX first index, primType, ...,
-// materialIdx), cdecl.
+// PgPrimitiveScratchRecord_Submit(EAX primCount, EDX minIndex, primType,
+// maxIndex, startIndex, vertexCount, p5, materialIdx), cdecl. Copies the scratch
+// record into the queue with those draw fields (PgPrimitive +0x20, +0x14,
+// +0x10, +0x18, +0x1c, +0x24); with geometry bound, numVertices becomes
+// min(maxIndex - minIndex + 1, the vertex buffer's count) instead of vertexCount.
+// RenderShell_DrawRecordPrimitives: DrawIndexedPrimitive(primType, 0,
+// minIndex, numVertices, startIndex, primCount), or DrawPrimitive(primType,
+// +0x1c, primCount) without geometry.
 inline constexpr Function<void(uint32_t count, uint32_t first, uint32_t p1, uint32_t p2, uint32_t p3, uint32_t p4,
                                uint32_t p5, uint32_t p6)>
     PgPrimitiveScratchRecord_Submit{"PgPrimitiveScratchRecord_Submit",

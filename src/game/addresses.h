@@ -232,26 +232,6 @@
 #define MC2_CAMCLEAR_FRUSTUM_COPIED ((uintptr_t)0x007107f9u)
 #define MC2_CAMCLEAR_COPY_ESP_OFF ((uintptr_t)0x18u)
 
-// Occluder boxes (docs/occluder_boxes.md): ViewObjects_DrawAndEmitOcclusionBoxes
-// (0x00468ea0) calls OcclusionBox_EmitPrimRecord at two sites (`call rel32`,
-// 5 bytes, no stack args) — per flagged object and for the ctx+0x1430 list.
-// debug_occlusion_off NOPs both (occlusion culling off).
-#define MC2_OCCLUSION_BOX_EMIT ((uintptr_t)0x0046edf0u)
-#define MC2_OCCLUSION_BOX_CALL_A ((uintptr_t)0x00468eedu)
-#define MC2_OCCLUSION_BOX_CALL_B ((uintptr_t)0x00468f12u)
-
-// Depth pre-pass culling fixes:
-// - ViewObjects_DrawAndEmitOcclusionBoxes (0x00468ea0): `mov edx,[edi]; mov eax,[edx+0x1c]`
-//   right before `obj->vftable[0x1c](scene)` (depth pre-pass emit). Skip target
-//   0x00468ee2 lands on `mov cl,[edi+0x12]` (still runs OcclusionBox_EmitPrimRecord).
-// - FUN_00478fd0 (mesh depth pre-pass emitter, vtable 0x00bab1c4/0x00bab260 slot 2):
-//   `mov eax,[edi+0x1c0]` (6 bytes) with EDI = submesh_ptr (stride 0x1c4) and ECX = this.
-//   Skip target 0x0047930a is the loop-continue label (local_20 += 0x1c4; local_10++).
-#define MC2_DEPTH_PREPASS_OBJ_CALL ((uintptr_t)0x00468ed8u)
-#define MC2_DEPTH_PREPASS_OBJ_SKIP ((uintptr_t)0x00468ee2u)
-#define MC2_DEPTH_PREPASS_SUBMESH_CHECK ((uintptr_t)0x00478ff8u)
-#define MC2_DEPTH_PREPASS_SUBMESH_SKIP ((uintptr_t)0x0047930au)
-
 // g_CameraPoseClearBlock (E2b step-3 CORRECTED 2026-10-06, plate there): a
 // STATIC zero template (never written at runtime) — NOT a live pose source
 // (the step-2 "canonical pose global" interpretation is retracted).
