@@ -6,7 +6,7 @@
 
 #include "hooks/site.hpp"
 #include "log.hpp"
-#include "vr/interaction.hpp"
+#include "vr/interaction_game.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::hooks {

@@ -1,93 +1,163 @@
 # VR interactions (OPEN — core and indicators built, live checks pending)
 
-One system for everything the tracked hands grab, hold, use and let go of: weapons today; steering wheels, grenades, the in-world PDA and emplaced guns later. Code: `src/carrier/vr/interaction.{hpp,cpp}` (the core), `vr/interaction_game.cpp` (its game side and the provider list). The first provider is the weapons ([weapons.md](weapons.md)). Body and hands: [full_body.md](full_body.md); controllers: [xr_session.md](xr_session.md#tracking).
+One system for everything the tracked hands grab, hold, use and let go of: weapons today; steering wheels, grenades, the in-world PDA and emplaced guns later. The first provider is the weapons ([weapons.md](weapons.md)). Body and hands: [full_body.md](full_body.md); controllers: [xr_session.md](xr_session.md#tracking).
+
+## Files
+
+- `vr/interaction.{hpp,cpp}`: the core. Engine-agnostic: no game types or calls.
+- `vr/interaction_game.{hpp,cpp}`: the game side. It builds the frame's input, holds the provider list, and hands the prompt to the game (`on_before_player_update`, `on_context_action`).
+- `vr/body_zones.{hpp,cpp}`: where a hand is relative to the head ([Body zones](#body-zones)). Shared by the providers that live on the body.
+- `vr/weapons_provider.cpp`: the weapons provider. Its engine calls are in `vr/weapons.cpp`, through the internal `vr/weapons_engine.hpp` ([weapons.md](weapons.md)).
+- `vr/grab_rings.{hpp,cpp}`: the indicator rings ([Indicators](#indicators-built-2026-12-22-live-check-pending)).
 
 ## Split
 
-- **Providers own the things.** Each frame a provider publishes its interactables and says what each hand holds of its own. It also makes the engine calls behind every decision: grab, draw, stow, drop and fire stay in `vr/weapons.cpp` and the reimplementations.
+- **Providers own the things.** Each frame a provider's one state pass publishes three things: its interactables, what each hand holds of its own (with the release preview), and the hands it suspends. It also makes the engine calls behind every decision.
 - **The core owns the hands.**
-  - The input edges: grab with hysteresis (closes above 0.6, opens below 0.35) and fire (above the pad layer's 0x80).
+  - The input edges: grab with hysteresis (closes above 0.6, opens below 0.35), and fire edges from the game side's boolean ([Input edges](#input-edges)).
   - The hold state machine.
   - Each empty hand's candidate: the highest priority, then the nearest grab point, ties going to publish order.
   - The prompt across both hands: the one that appeared last.
-  - One per-frame `Result`, which the prompt, the logs and the indicators all read; the indicator set is published from it for the render thread.
-- **Layering.** The core (`interaction.cpp`) uses no game types or calls. The game side builds the frame's input (`interaction_game.cpp`): the tracked character (player 0's human while `full_body::tracked_character()` is it), its palm hardpoints in the world (`game::human_hardpoint`), the STAGE head and grip poses the body was posed from (`full_body::stage_frame`), and the action values. It also hands the prompt to the game. Providers live wherever their engine knowledge is (`vr/weapons.cpp`).
+  - One per-frame `Result`, which the prompt, the logs, the indicators and the pad bindings all read. The indicator set is published from it for the render thread.
+- **Layering.** The core uses no game types or calls. The game side builds the frame's input:
+  - the tracked character (player 0's human while `full_body::tracked_character()` is it);
+  - its palm hardpoints in the world (`game::human_hardpoint`);
+  - the STAGE head and grip poses the body was posed from (`full_body::stage_frame`);
+  - the action values, and fire held as a boolean: the pad layer's threshold, byte > 0x80, lives here.
+
+  It also hands the prompt to the game. Providers live wherever their engine knowledge is.
 
 ## Provider contract (`interaction::Provider`)
 
-Update thread, inside `step`, in this order each active frame:
+Six virtuals plus a name (a constructor argument, used by the overflow logs). Update thread, inside `step`:
 
-1. `begin_frame(frame)`. This also runs on inactive frames (`frame.active` false); there, nothing else runs.
-2. `suspended(frame)`: a reason, or none. Any provider's reason suspends every hand. While suspended:
-   - presses are ignored and logged;
-   - nothing is published, so there are no candidates and no prompts;
-   - fire reads as released, so a held trigger gets its release edge;
-   - releases still happen.
+| Call | When | Does |
+|---|---|---|
+| `update(frame, Publisher&)` | Every frame. Again after a hand changed something. | The provider's one state pass. It publishes `add(Interactable)`, `hold(hand, kind, id, prompt_kind, prompt_target)` (prompt_kind 0 = the release would show no prompt) and `suspend(hand mask, Suspension, text)`. On inactive frames (`frame.active` false) the pass still runs, for the provider's own upkeep, and the core takes nothing from it. |
+| `activate(frame, hand, item)` | Grab press of an empty, unsuspended hand. | Take the hand's candidate. |
+| `release(frame, hand, hold)` | Grab release of a holding hand, suspended or not. | Let go. This ends everything the hold was doing, a held trigger included. |
+| `hold_update(frame, hand, hold, HandInput)` | Every active frame, per holding hand. Once on deactivation, for a fire that was down. | The hand's input for what it holds: guns fire; later a grenade is thrown through the game's own throw (decided 2026-12-22: no velocity throw). Returns true if it changed what a hand holds. |
+| `end_frame(frame)` | After the hands, every frame. | Once-per-frame upkeep (stats, logs). |
+| `describe(Text, kind, id, buf, n)` | On demand. | Text: `kKind` (kind name for logs), `kPrompt` (a prompt's display text; id = target), `kHand` (a note on hand id for the grip log, e.g. its zone). Returns a static string or `buf`; nullptr = none. |
+
+**Order of one active step:**
+1. `update` for every provider (the gather).
+2. On the first active frame after inactivity, seed the hands ([Input edges](#input-edges)).
 3. **Grips**, right hand then left. Per hand, on a grab edge:
-   - release while holding → `release(hand, hold)`;
-   - press with an empty hand → `activate(hand, item)` for its candidate;
-   - press with nothing in reach → a log line naming the nearest miss of each kind.
+   - release while holding → `release`;
+   - press with an empty, unsuspended hand → `activate` for its candidate;
+   - press with nothing in reach → a log line naming the nearest miss of each kind;
+   - press on a suspended hand → ignored and logged.
 
-   After a hand changes anything, the core re-gathers (`publish` and `held` again), so the other hand sees the new state in the same frame.
-4. **Fire:** per hand, `use(hand, hold, fire)` with the core's edges (`down`, `pressed`, `released`) for what the hand holds.
-5. `end_frame(frame)`.
-6. **The result:** publish and held once more, then the candidates, then `release_prompt` for holding hands.
+   After `activate` or `release`, the core runs the gather again, so the other hand sees the new state in the same frame.
+4. **Fire:** `hold_update` per holding hand, right then left. If any returned true, the core gathers again.
+5. `end_frame`.
+6. Prompts, the window stats, the indicator set.
 
-Other callbacks:
-- `held(hand)` is the truth for a hand's hold. It is the provider's state, because the engine can put things into or out of a hand: loads, scenes, scripts. The core never caches a hold across frames.
-- `prompt_text(kind, target)`, `kind_name(kind)`, `hand_note(hand)`: extra context for the grip log line.
+**Re-gathers only on change.** Nothing else asks a provider for state, so a provider can cache its walks for the pass. The weapons provider keeps the hands' guns and views from its last `update` for `activate`, `release` and `end_frame`.
+
+**Holds are the provider's truth.** The engine can put things into or out of a hand: loads, scenes, scripts. The core reads the holds from each gather and never caches one as truth. It only remembers the hold it last delivered fire to, for the edges. The first provider to publish a hold for a hand wins.
 
 **`Interactable`:**
 
 | Field | Meaning |
 |---|---|
-| `kind`, `id` | The provider's names for it. |
+| `kind`, `id` | The provider's names for it (kind 0 is reserved). |
 | `priority` | The candidate choice. |
-| `point` | A world grab point, if any: the indicator ring and the 2 m range. When the grab point varies by hand, this is the representative one. |
+| `point` | A world grab point, if any: the indicator ring and the range test. When the grab point varies by hand, this is the representative one. |
 | `indicator` | Whether it gets a ring. |
+| `indicator_when_active` | The ring only while a hand's grab would activate it. The support point uses this. |
 | `prompt` | Whether grabbing it shows a prompt. |
 | `reach` | For logs. |
 | `hand[h]` | The provider's activation test: `ok`, the distance to the grab point (the tie-break), and where hand *h* would grab. |
-| `provider`, `palm_dist`, `active[h]` | Filled by the core: the nearest tracked palm to `point`, and whether this item is hand *h*'s candidate. |
+| `provider`, `palm_dist`, `active[h]` | Filled by the core: the nearest *unsuspended* tracked palm to `point`, and whether this item is hand *h*'s candidate. |
 
-**Release is the holder's decision.** Interactables are what an empty hand can activate. What a release does (drop, stow, ammo add; later throw, let go of a wheel) is decided by the held object's provider, and `release_prompt` previews it. No case so far drops an object into another provider's receptacle; that would be a "socket" kind of interactable tested against the held object (OPEN, only when needed).
+**Release is the holder's decision.** Interactables are what an empty hand can activate. What a release does is decided by the held object's provider, and the published release preview shows it: drop, stow, ammo add today; later throw, or let go of a wheel. No case so far drops an object into another provider's receptacle; that would be a "socket" kind of interactable tested against the held object (OPEN, only when needed).
 
-**Use = the fire action on the held object.** Fire isn't a gamepad trigger in this system: it's the hand's "use" of what it holds. Guns fire, and later a grenade would arm or a PDA would click. A hand holding nothing doesn't use anything.
+**Use = the hand's input on the held object.** Fire isn't a gamepad trigger in this system: it's the hand's input for what it holds (`HandInput`: the fire edges, the analog value; more inputs join it later). Guns fire, and later a grenade would be thrown or a PDA would click. A hand holding nothing uses nothing.
+
+## Per-hand suspension
+
+A provider can suspend hands by mask, with a reason (`Suspension`) and a log text. The first provider's reason for a hand wins. While a hand is suspended:
+- its presses are ignored and logged;
+- it has no candidate and no prompt (its release preview is dropped);
+- its palm doesn't count for the indicator range;
+- its fire reads as released: a held trigger gets its release edge, and after the suspension it waits for a fresh press;
+- a release still goes to the holder.
+
+The other hand carries on. Reasons:
+- `kScene`: a scene with the hands emptied. Weapons: cinematic mode, both hands.
+- `kStockItem`: the hand holds an item the game's own controls drive. Weapons: a temporary weapon in inv `+0` (the airstrike designator) suspends the hand it's in (`link_hand`, the right).
+- `kOther`: weapons with no inventory, both hands.
+
+`Result::hand[h].suspended` carries it for readers. The pad binding table keys on it: right `fire` → RT while the right hand is `kStockItem` ([Input](#input)). Later, an open PDA would suspend the hand it's in.
+
+**The designator beside a gun.** The left hand keeps its gun while the right holds the designator. It fires, stows, drops and grabs. inv `+0` stays the designator throughout (`weapons::temporary_active`: the trigger module's `make_active` and the reimplemented equip don't take it; the window counts `kept temporary active`). So the HUD and the stock controller keep the designator. The left gun's pull is refused while the designator is the busy weapon (RT held): the per-hand busy rule only exempts an in-hand VR gun.
+
+## Input edges
+
+- **Grab:** hysteresis on the analog value, in the core.
+- **Fire:** the game side passes `fire_down` (the pad layer's held threshold) and the analog value. Per hand, the core keeps whether fire is *armed*:
+  - disarmed when the hand's hold changes (a grab, a draw, a support start, the engine's doing), while the hand is suspended, and on reactivation;
+  - re-armed once the trigger is open.
+
+  Fire reaches the hold only while armed. So a trigger held through a grab doesn't fire until it's let go and pressed again. The old hold's trigger is released by `release`, not by an edge to the new hold.
+- **Deactivation** (the hands stop following the controllers: a seat, a load): a fire that was down gets its `released` edge, on the hold it was last delivered for, through `hold_update` (log `interaction: <hand> fire released (the hands stopped following the controllers)`). Then the hands' state resets.
+- **Reactivation:** on the first active frame the grab state is seeded from the current input. A grip still squeezed (above the open threshold) counts as held, not pressed. Fire starts disarmed.
 
 ## Input
 
 - **OpenXR actions are the VR input layer.** The action set is semantic (`tracking::Action`):
   - `grab` (localized "Grab / hold"): Index and Touch squeeze value, Vive squeeze click, none on the simple controller;
   - `fire` ("Fire / use held item"): the trigger value; select click on the simple controller.
-  
+
   The grip and aim poses stay as they are. Rebinding lives in the runtime (SteamVR's binding UI), so the mod has no rebinding of its own. Renamed 2026-12-22 from `grip` / `trigger`: any saved SteamVR rebinding of the old names is gone (none existed).
-- **VR-native interactions read the actions directly.** Grab, hold, stow, draw, the support grip and per-hand fire (later steering, grenades, the PDA, emplaced guns) belong to this system. They call the engine functions that own each decision; nothing goes through the pad.
-- **Game commands with no VR form** (jump, crouch, menu, vehicle controls…) stay on the game's logical pad layer, through one table: semantic action → logical pad id (`kBindings` in `vr/controls.cpp`). The table is merged in the reimplemented `PadState_UpdateMasks` ([input_injection.md](input_injection.md)). Today it has one entry: right `fire` → RT while a temporary weapon (the airstrike designator) is in hand. The weapons provider suspends the hands for exactly that condition, so the two never both act on the trigger. New buttons (jump, use) join the action set and this table.
+- **VR-native interactions read the actions directly.** Grab, hold, stow, draw, the support grip and per-hand fire belong to this system, and later steering, grenades, the PDA and emplaced guns. They call the engine functions that own each decision; nothing goes through the pad.
+- **Game commands with no VR form** stay on the game's logical pad layer: jump, crouch, menu, vehicle controls and so on. They go through one table, semantic action → logical pad id, each entry under a condition (`kBindings` in `vr/controls.cpp`), merged in the reimplemented `PadState_UpdateMasks` ([input_injection.md](input_injection.md)).
+  - Today it has one entry: right `fire` → RT while the interaction result has the right hand suspended by a stock item (the designator).
+  - So the stock controller and the VR trigger never both act on one hand's trigger. The left hand's fire stays VR.
+  - The condition reads the latest step's result, at most one frame old.
+  - New buttons (jump, use) join the action set and this table.
+
+## Body zones
+
+`vr/body_zones.{hpp,cpp}`: the head-relative test for interactions that live on the body. `read_view(frame, hand)` gives the hand's palm, and its controller relative to the HMD in the head's yaw frame (x right, y up, z back; STAGE, real metres, so the playspace scale doesn't enter). `shoulder(view)` is the shoulder zone (constants `kShoulderBelowEyes` 0.30, `kShoulderBehindEyes` 0, `kShoulderReach` 0.85; the side picks right or left). `describe` is the log text. The weapons provider maps right shoulder → slot 1, left → slot 2. Belt or PDA holsters would add their zones here.
 
 ## Per-frame result (`interaction::result()`)
 
-- **Frame:** `active`, `character`, `suspended`.
+- **Frame:** `active`, `character`.
 - **Per hand:**
-  - `grab` / `fire` held;
-  - `held` (provider, kind, id);
+  - `grab` held, and `fire` as the hold sees it (masked: suspension, armed);
+  - `suspended` (`Suspend`: reason and text);
+  - `held` (provider, kind, id) and `release` (its preview);
   - `candidate` (an `items[]` index: what a grab would activate now);
-  - `prompt` (the candidate's, or the held object's release preview).
+  - `prompt` (the candidate's, or the release preview).
 - **Shown prompt:** `prompt` and `prompt_hand`, the newest of the two hands' prompts.
-- **Items:** every published `Interactable`, with `palm_dist` and `active[h]`. `Result::in_range(item)` selects the indicator set: a ring with a point within `kIndicatorRange` (2 m) of a tracked palm.
-- **Prompt out:** `interaction::on_context_action`, called from the reimplemented `Player_SetContextAction`. For the tracked character, the shown prompt replaces the offer under id 18 with the provider's text. A changed prompt re-sends even on the same (id, target) ([weapons.md](weapons.md#intent-prompt)). The weapons provider separately drops the vanilla pickup offer (`weapons::on_context_offer`).
+- **Items:** every published `Interactable`, with `palm_dist` and `active[h]`. `Result::in_range(item)` selects the indicator set: a ring with a point within `kIndicatorFadeRange` (3 m) of an unsuspended tracked palm.
 - **Timing:** once per frame, before `Player_FrameUpdate` (the `0x004c9811` MidHook, `hooks/weapons.cpp`). The hand positions come from the last attachment pass, the stage poses from the previous body update.
+
+## Prompt seam
+
+- `interaction::on_context_action` is called from the reimplemented `Player_SetContextAction` with the game's offer. `weapons::on_context_offer` has already dropped the vanilla weapon pickup (ids 2/3).
+- **The hands' prompt takes the slot only when the game offers nothing** (id 0). It goes in under id 18 with the provider's text ([weapons.md](weapons.md#intent-prompt)).
+- Any game offer wins: enter vehicle, grapple, exit and so on. Its press works as stock. When the offer goes, the hands' prompt is sent again.
+- A changed prompt re-sends even on the same (id, target).
+- **Later option:** in-world labels drawn by the ring renderer at the grab point or the hand, so VR prompts don't compete with the game's slot (OPEN, only if the shared slot proves too limiting).
 
 ## Logs
 
 - **Each grab edge:**
-  - `interaction: <hand> grip press|release (empty | holding <kind> <id>) | <provider notes> | frame N`. The weapons note is the slot zone and the hand's position from the HMD.
+  - `interaction: <hand> grip press|release (empty | holding <kind> <id>) | <provider notes> | frame N`. The weapons note: `zone slot N (side) | hand from HMD right … up … back … dist … m (shoulder: up > …, back > …, dist < …)`.
   - A press that activates: `-> <kind> <id> (priority P, d m)`.
   - A press that finds nothing: `-> nothing in reach (nearest: <kind> <id> d m (reach r), …)`.
   - `interaction: <hand> grip press ignored: <reason>`.
+- `interaction: <hand> fire released (the hands stopped following the controllers)`.
+- **Overflow** (once per table): `interaction: interactables|providers|prompt kinds overflow (…); the rest is dropped (logged once)`.
 - **The provider's own lines follow:** grabbed, drew, stowed, two-hand grip start…
 - **Every 10 s:**
-  - `interaction: frames= suspended= | grip presses R/L= releases= activations= ignored (suspended)= | nothing in reach= (nearest beyond reach d m <kind>) | prompt frames: <kind>=…`;
-  - `controls: player pad frames= merged= | right fire -> RT (temporary weapon) down frames=`.
+  - `interaction: frames= suspended R/L= | grip presses R/L= releases= activations= ignored (suspended)=R/L | nothing in reach= (nearest beyond reach d m <kind>) | fire held awaiting a fresh press R/L= | prompt frames: <kind>=…`;
+  - `controls: player pad frames= merged= | right fire -> RT (right hand: stock item) down frames=`.
+- **Window reports are poller-safe** (`window_report.hpp`). The report poller only asks; the owning thread logs the window at its next frame point: the step for `interaction:`, `on_before_attachments` for `weapons:`, pass 1 for `grab_rings:`. So counters need no atomics, and a window asked for during a pause is logged when the frames resume.
 
 ## Indicators (built 2026-12-22, live check pending)
 
@@ -95,8 +165,8 @@ Rings at the grab points within reach of the hands: `vr/grab_rings.{hpp,cpp}` dr
 
 ### The set (core, update thread)
 
-- At the end of every `step` the core builds an `Indicators` set from the result and publishes it under a seqlock (`interaction::indicators`, single writer, any reader). Inactive and suspended frames publish an empty set.
-- **One ring per `Result::in_range` item** (provider's `indicator` flag + a point + within `kIndicatorRange` = 2 m of a tracked palm), at `point`. The provider decides: the slot guns publish no point and no indicator, so no shoulder rings.
+- At the end of every `step` the core builds an `Indicators` set from the result and publishes it under a seqlock (`interaction::indicators`, single writer, any reader). Inactive frames publish an empty set; a suspended hand neither highlights nor counts for the range (both suspended: empty).
+- **One ring per `Result::in_range` item** (provider's `indicator` flag + a point + within `kIndicatorFadeRange` = 3 m of an unsuspended tracked palm, fading in to full at `kIndicatorRange` = 2 m), at `point`. The provider decides: the slot guns publish no point and no indicator, so no shoulder rings.
 - **Not for held items:** an item equal to a hand's hold (provider, kind, id) gets none. Today that is the support point while the support hand grips it.
 - **The highlight:** `active[h]` (the hand's candidate) moves the ring to where that hand would grab (`hand[h].point`, else `point`), bit *h* in `hands`. Both hands on one item: one ring (`hands = 3`) if their grab points are within 1 cm, else one per hand. So the support ring slides along the barrel segment to the off hand's grab spot once that hand is in reach; out of reach it sits at the segment's middle.
 - Each set carries its step's frame number and a `steady_clock` stamp (the snapshot age).
@@ -117,7 +187,7 @@ Rings at the grab points within reach of the hands: `vr/grab_rings.{hpp,cpp}` dr
 
 - `kRingRadius` = 3.5 cm (outer edge).
 - **In range only:** white, 50 % opaque, a thin ring (inner edge at 0.86 r).
-- **Highlighted:** opaque, thick (inner edge at 0.6 r), a 25–30 % filled disc, 15 % larger. Tinted per hand: left light blue, right light orange, both hands white.
+- **Highlighted:** opaque, thick (inner edge at 0.6 r), a 25–30 % filled disc, 15 % larger. White for either hand (tuning 2026-12-22).
 - A faint dark halo around each ring for contrast on bright scenes.
 - Colours are display-encoded: the front holds LDR display values ([post_modern.md](post_modern.md)).
 
@@ -157,13 +227,27 @@ Every 10 s, while any ring frame happened:
 
 ### Still open
 
-- Live check, the list: rings on nearby ground guns, visible through walls and objects; world-sized with distance; both eyes aligned (no doubled or swimming ring); the highlight follows the hand that would grab (tint per hand); the support ring when one hand holds a two-handed gun and the other is free, sliding to the grab spot in reach; no ring where the support hand grips; no rings at the shoulders; none over the pause menu or loads; no flicker or state glitches in the HUD or the world.
+- Live check, the list: rings on nearby ground guns, visible through walls and objects; world-sized with distance; both eyes aligned (no doubled or swimming ring); the highlight follows the hand that would grab (white for either hand); the support ring when one hand holds a two-handed gun and the other is free, sliding to the grab spot in reach; no ring where the support hand grips; no rings at the shoulders; none over the pause menu or loads; no flicker or state glitches in the HUD or the world.
 - Ring size, opacity and colours are first guesses.
 - A dimmer pass for the occluded part of a ring (bind `render_outputs::depth()`, write the reversed clip z, set the logical ZFUNC; the hook flips it).
 
 ## OPEN
 
-- **Live:** the regression run below, after the move of weapons onto the core ([weapons.md](weapons.md)). Its check list is the weapons behaviour: grab/drop, draw/stow/ammo add per hand, the return rule, two hands, the support grip and its priority, prompts, scenes, saves, the designator.
+- **Live:** the regression run after the move of weapons onto the core and the review refactor below ([weapons.md](weapons.md#open)). Its check list is the weapons behaviour: grab/drop, draw/stow/ammo add per hand, the return rule, two hands, the support grip and its priority, prompts, scenes, saves, the designator. Plus the review's scenarios:
+  - entering a seat mid-burst releases the trigger (the `fire released` line);
+  - resuming tracking with the grip held grabs nothing;
+  - a grab with the trigger held fires nothing until a fresh press (`fire held awaiting a fresh press`);
+  - the designator in the right hand doesn't block the left hand's gun, and inv `+0` stays the designator (`kept temporary active`);
+  - near a car with a gun over the shoulder, "enter vehicle" shows and works.
 - **Indicators:** built, live check pending ([Still open](#still-open)).
-- **Reviewer check** (user, 2026-12-22): whether this design fits what got built, or shows pain points that point at a better one.
+- **Reviewer check** (user, 2026-12-22): done. The changes, user-approved:
+  - the input-edge fixes ([Input edges](#input-edges));
+  - per-hand suspension;
+  - the contract collapsed to one state pass and six virtuals;
+  - shared body zones, and weapons split into engine glue + provider;
+  - the prompt seam (game offers win);
+  - overflow logs and poller-safe windows.
+
+  Kept as before: releasing the main hand while the support hand grips drops the gun; the support grip beats a shoulder draw.
 - **Tuning (2026-12-22, user):** one highlight colour for either hand (white, opaque, filled, a little larger); rings fade in from 3 m to full opacity at 2 m of the nearest palm (`kIndicatorFadeRange` / `kIndicatorRange`; highlighted rings are always full); an interactable can show its ring only while a hand's grab would activate it (`Interactable::indicator_when_active`) — the two-hand support point uses it, so it appears only once the free hand is in reach.
+- **Grenades (decided 2026-12-22):** thrown with the trigger (a held grenade's "use", through the game's own throw), not with hand velocity.

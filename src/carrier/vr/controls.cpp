@@ -11,7 +11,7 @@
 #include "log.hpp"
 #include "vr/full_body.hpp"
 #include "vr/tracking.hpp"
-#include "vr/weapons.hpp"
+#include "vr/interaction.hpp"
 
 namespace mc2vr::controls {
 
@@ -27,12 +27,19 @@ struct Binding {
     const char *label;  // the window log's name
 };
 
-// The designator (a temporary weapon in hand) is fired by the stock
-// controller's RT block; VR slot guns are fired per hand by the interaction
-// system (vr/weapons.cpp), and feeding RT for them would make the stock
+// The right hand is suspended by a stock item: the interaction system left it
+// to the game's own controls (the airstrike designator, a temporary weapon,
+// vr/weapons_provider.cpp). VR slot guns are fired per hand by the
+// interaction system, and feeding RT for them would make the stock
 // controller also pull inv +0's trigger (docs/weapons.md "Two hands").
+bool right_hand_stock_item()
+{
+    const interaction::Result &r = interaction::result();
+    return r.active && r.hand[interaction::kRight].suspended.why == interaction::Suspension::kStockItem;
+}
+
 constexpr Binding kBindings[] = {
-    {tracking::Action::kFire, 1, game::pad_id::kRT, weapons::stock_trigger, "right fire -> RT (temporary weapon)"},
+    {tracking::Action::kFire, 1, game::pad_id::kRT, right_hand_stock_item, "right fire -> RT (right hand: stock item)"},
 };
 constexpr int kCount = static_cast<int>(sizeof kBindings / sizeof kBindings[0]);
 

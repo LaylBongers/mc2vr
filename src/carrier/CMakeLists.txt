@@ -74,6 +74,8 @@ add_library(mc2vr_carrier SHARED
     vr/interaction_game.cpp
     vr/grab_rings.cpp
     vr/weapons.cpp
+    vr/weapons_provider.cpp
+    vr/body_zones.cpp
     vr/controls.cpp
     vr/device_params.cpp
     vr/eye_replay.cpp

@@ -62,9 +62,13 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source, int ha
                 primary = 0;
             }
         }
-        // VR: the gun just put into a hand is the active one (inv +0).
-        if (two_hands && primary != weapon) weapons::on_active_changed(human, primary, weapon, "equip");
-        primary = weapon;
+        // VR: the gun just put into a hand is the active one (inv +0), except
+        // beside a temporary weapon (the designator, the stock controller's),
+        // which keeps it.
+        if (!two_hands || !weapons::temporary_active(human, inv)) {
+            if (two_hands && primary != weapon) weapons::on_active_changed(human, primary, weapon, "equip");
+            primary = weapon;
+        }
         link[equipment_link::kFlags] |= equipment_link::kInHand;
         if (two_hands) weapons::set_link_hand(link, hand);
         break;

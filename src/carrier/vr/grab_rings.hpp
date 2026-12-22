@@ -35,7 +35,7 @@ void draw(uint32_t pass);
 // dropped; the new ones are created on first use.
 void on_device();
 
-// 10 s window report (render_dump.cpp poller); resets counters.
+// 10 s window report (render_dump.cpp poller: asks; the next pass 1 logs it).
 void report_window();
 
 } // namespace mc2vr::grab_rings

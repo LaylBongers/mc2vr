@@ -1,6 +1,8 @@
-// VR interactions, the game side — see interaction.hpp: each frame's input
-// from tracking and the tracked character, the provider list, and the prompt
-// out through the game's context-action prompt.
+// VR interactions, the game side — see interaction_game.hpp: each frame's
+// input from tracking and the tracked character, the provider list, and the
+// prompt out through the game's context-action prompt.
+
+#include "vr/interaction_game.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -22,7 +24,11 @@ using namespace game;
 // The palm hardpoints the hands' world positions come from (index = hand).
 constexpr uint32_t kPalm[kHands] = {human_hardpoint::kLeftPalm, human_hardpoint::kRightPalm};
 
-// The providers, in the order the core asks them (suspensions, holds, logs).
+// Fire held: the pad layer's "held" threshold (byte > 0x80), as the stock
+// controller would read the trigger.
+constexpr float kFireDown = 128.5f / 255.0f;
+
+// The providers, in the order the core asks them (holds, suspensions, logs).
 Provider *const *providers(int *n)
 {
     static Provider *const list[] = {
@@ -63,6 +69,7 @@ void on_before_player_update()
             if (f.stage) hand.grip = sf.grip[h];
             hand.grab = tracking::action(tracking::Action::kGrab, h);
             hand.fire = tracking::action(tracking::Action::kFire, h);
+            hand.fire_down = hand.fire > kFireDown;
         }
     }
     int n = 0;
@@ -76,11 +83,16 @@ bool on_context_action(const uint8_t *player, int *id, uint32_t *target, char *t
     const Result &r = result();
     const uint32_t human = human_of(player);
     if (human == 0 || !r.active || human != r.character) return false;
-    if (r.prompt.none() || !r.prompt.provider->prompt_text(r.prompt.kind, r.prompt.target, text, text_size)) {
+    // The game's own offer wins (enter vehicle, grapple...): the hands' prompt
+    // only fills an empty slot. Re-sent when it comes back.
+    const char *s = *id == 0 && !r.prompt.none()
+                        ? r.prompt.provider->describe(Text::kPrompt, r.prompt.kind, r.prompt.target, text, text_size)
+                        : nullptr;
+    if (s == nullptr) {
         g_sent = Prompt{};
         return false;
     }
-    // The hand's prompt wins over any other offer while it's up.
+    if (s != text) snprintf(text, text_size, "%s", s);
     *id = context_action::kStowHvt;
     *target = r.prompt.target;
     if (!(r.prompt == g_sent)) {

@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "log.hpp"
+#include "window_report.hpp"
 
 namespace mc2vr::interaction {
 
@@ -22,68 +23,91 @@ constexpr int kMaxKinds = 8;
 
 // The hands' own state, across frames.
 struct HandState {
-    bool grab;            // the grab action held (hysteresis)
-    bool fire;            // the fire action held last frame (masked while suspended)
-    Prompt prompt;        // its prompt and the frame it appeared (the newest one is shown)
+    bool grab;      // the grab action held (hysteresis)
+    bool fire;      // fire as delivered to the hold last frame
+    bool armed;     // fire may go down: the trigger opened since the hold changed, a suspension or reactivation
+    Hold hold;      // the hold fire was last delivered for (its edges; a release edge on deactivation)
+    Prompt prompt;  // its prompt and the frame it appeared (the newest one is shown)
     uint64_t since;
 };
 HandState g_hand[kHands] = {};
+bool g_was_active = false;  // the previous step was active (else the next active one seeds the hands)
 
 Result g_result{};
 Provider *const *g_providers = nullptr;
 int g_n_providers = 0;
 
-// Window stats (update thread).
+// Window stats (update thread; logged from step when the poller asks).
 struct Window {
-    uint32_t presses[kHands], releases[kHands], ignored, nothing;
+    uint32_t presses[kHands], releases[kHands], ignored[kHands], nothing;
     float nearest_miss;  // closest grab point beyond reach at a press that activated nothing (m), 0 = none
     const char *nearest_kind;
     uint32_t activations[kHands];
     uint32_t prompt_frames[kMaxProviders][kMaxKinds];
-    uint32_t active_frames, suspended_frames;
+    uint32_t active_frames, suspended_frames[kHands], fire_held_unarmed[kHands];
 };
-Window w{};
+WindowReport<Window> g_window;
+Window &w = g_window.w;
+
+// Overflow of a fixed table: logged once per table.
+void overflow_once(bool &logged, const char *what, const char *detail)
+{
+    if (logged) return;
+    logged = true;
+    MC2VR_LOG("interaction: %s overflow (%s); the rest is dropped (logged once)", what, detail);
+}
+bool g_over_items = false, g_over_providers = false, g_over_kinds = false;
 
 int provider_index(const Provider *p)
 {
-    for (int i = 0; i < g_n_providers && i < kMaxProviders; i++) {
+    for (int i = 0; i < g_n_providers; i++) {
         if (g_providers[i] == p) return i;
     }
     return -1;
 }
 
+const char *kind_name(const Provider *p, uint16_t kind)
+{
+    char buf[32];
+    const char *s = p != nullptr ? p->describe(Text::kKind, kind, 0, buf, sizeof buf) : nullptr;
+    // Kind names are static strings by contract; a buffered one isn't kept.
+    return s != nullptr && s != buf ? s : "?";
+}
+
+// One provider's pass publishes into the result.
 class Collector final : public Publisher {
 public:
     Provider *provider = nullptr;
-    const Frame *frame = nullptr;
+    bool discard = false;  // inactive frame: the pass runs, nothing is taken
     void add(const Interactable &item) override
     {
-        if (g_result.count >= kMaxItems) return;
+        if (discard) return;
+        if (g_result.count >= kMaxItems) {
+            overflow_once(g_over_items, "interactables", provider->name());
+            return;
+        }
         Interactable &it = g_result.items[g_result.count++];
         it = item;
         it.provider = provider;
         it.palm_dist = -1.0f;
+        for (bool &a : it.active) a = false;
+    }
+    void hold(int hand, uint16_t kind, uint32_t id, uint16_t prompt_kind, uint32_t prompt_target) override
+    {
+        if (discard || hand < 0 || hand >= kHands) return;
+        Result::Hand &rh = g_result.hand[hand];
+        if (!rh.held.empty()) return;  // the first provider claiming the hand wins
+        rh.held = {provider, kind, id};
+        rh.release = prompt_kind != 0 ? Prompt{provider, prompt_kind, prompt_target} : Prompt{};
+    }
+    void suspend(uint8_t hands, Suspension why, const char *text) override
+    {
+        if (discard || why == Suspension::kNone) return;
         for (int h = 0; h < kHands; h++) {
-            it.active[h] = false;
-            if (!it.has_point || !frame->hand[h].palm_ok) continue;
-            const float d = math::distance(it.point, frame->hand[h].palm);
-            if (it.palm_dist < 0.0f || d < it.palm_dist) it.palm_dist = d;
+            if ((hands & (1u << h)) && !g_result.hand[h].suspended.on()) g_result.hand[h].suspended = {why, text};
         }
     }
 };
-
-// What hand h holds: the first provider claiming it.
-Hold claim(const Frame &f, int h)
-{
-    Hold hold;
-    for (int i = 0; i < g_n_providers; i++) {
-        if (g_providers[i]->held(f, h, &hold)) {
-            hold.provider = g_providers[i];
-            return hold;
-        }
-    }
-    return Hold{};
-}
 
 // The empty hand's candidate: the highest priority among the items its test
 // accepts, then the nearest grab point (publish order breaks a tie).
@@ -106,23 +130,37 @@ int choose(int h)
     return best;
 }
 
-// Publishes every provider's interactables and settles the hands' holds and
-// candidates. Suspended: nothing is offered.
+// The providers' state pass: interactables, holds, release previews and
+// suspensions, then each item's nearest unsuspended palm and the hands'
+// candidates. Inactive frames: the pass runs, nothing is taken.
 void gather(const Frame &f)
 {
     g_result.count = 0;
-    if (f.suspended == nullptr) {
-        Collector c;
-        c.frame = &f;
-        for (int i = 0; i < g_n_providers; i++) {
-            c.provider = g_providers[i];
-            g_providers[i]->publish(f, c);
+    for (Result::Hand &rh : g_result.hand) {
+        rh.held = Hold{};
+        rh.release = Prompt{};
+        rh.suspended = Suspend{};
+        rh.candidate = -1;
+    }
+    Collector c;
+    c.discard = !f.active;
+    for (int i = 0; i < g_n_providers; i++) {
+        c.provider = g_providers[i];
+        g_providers[i]->update(f, c);
+    }
+    if (!f.active) return;
+    for (int i = 0; i < g_result.count; i++) {
+        Interactable &it = g_result.items[i];
+        for (int h = 0; h < kHands; h++) {
+            if (!it.has_point || !f.hand[h].palm_ok || g_result.hand[h].suspended.on()) continue;
+            const float d = math::distance(it.point, f.hand[h].palm);
+            if (it.palm_dist < 0.0f || d < it.palm_dist) it.palm_dist = d;
         }
     }
     for (int h = 0; h < kHands; h++) {
         Result::Hand &rh = g_result.hand[h];
-        rh.held = claim(f, h);
-        rh.candidate = rh.held.empty() && f.suspended == nullptr ? choose(h) : -1;
+        if (rh.suspended.on()) rh.release = Prompt{};
+        rh.candidate = rh.held.empty() && !rh.suspended.on() ? choose(h) : -1;
         if (rh.candidate >= 0) g_result.items[rh.candidate].active[h] = true;
     }
 }
@@ -130,20 +168,20 @@ void gather(const Frame &f)
 const char *hold_text(const Hold &hold, char *buf, size_t n)
 {
     if (hold.empty()) return "empty";
-    snprintf(buf, n, "holding %s %08X", hold.provider->kind_name(hold.kind), hold.id);
+    snprintf(buf, n, "holding %s %08X", kind_name(hold.provider, hold.kind), hold.id);
     return buf;
 }
 
 // The providers' notes on the hand (e.g. its slot zone), " | "-separated.
-void hand_notes(const Frame &f, int h, char *out, size_t n)
+void hand_notes(int h, char *out, size_t n)
 {
     size_t len = 0;
     out[0] = 0;
     for (int i = 0; i < g_n_providers && len + 4 < n; i++) {
         char note[192];
-        g_providers[i]->hand_note(f, h, note, sizeof note);
-        if (note[0] == 0) continue;
-        const int k = snprintf(out + len, n - len, " | %s", note);
+        const char *s = g_providers[i]->describe(Text::kHand, 0, (uint32_t)h, note, sizeof note);
+        if (s == nullptr || s[0] == 0) continue;
+        const int k = snprintf(out + len, n - len, " | %s", s);
         if (k > 0) len += (size_t)k < n - len ? (size_t)k : n - len - 1;
     }
 }
@@ -165,7 +203,7 @@ void describe_misses(int h, char *out, size_t n)
         else if (it.hand[h].dist < nearest[k].it->hand[h].dist) nearest[k].it = &it;
         if (w.nearest_miss == 0.0f || it.hand[h].dist < w.nearest_miss) {
             w.nearest_miss = it.hand[h].dist;
-            w.nearest_kind = it.provider->kind_name(it.kind);
+            w.nearest_kind = kind_name(it.provider, it.kind);
         }
     }
     size_t len = 0;
@@ -173,7 +211,7 @@ void describe_misses(int h, char *out, size_t n)
     for (int k = 0; k < kinds && len + 4 < n; k++) {
         const Interactable &it = *nearest[k].it;
         const int m = snprintf(out + len, n - len, "%s%s %08X %.2f m (reach %.2f)", k ? ", " : "",
-                               it.provider->kind_name(it.kind), it.id, it.hand[h].dist, it.reach);
+                               kind_name(it.provider, it.kind), it.id, it.hand[h].dist, it.reach);
         if (m > 0) len += (size_t)m < n - len ? (size_t)m : n - len - 1;
     }
     if (kinds == 0) snprintf(out, n, "none measured");
@@ -189,8 +227,9 @@ bool grip(const Frame &f, int h)
     const Result::Hand &rh = g_result.hand[h];
     char held[48], notes[256];
     hold_text(rh.held, held, sizeof held);
-    hand_notes(f, h, notes, sizeof notes);
+    hand_notes(h, notes, sizeof notes);
     if (!st.grab) {
+        // A release goes to the holder, suspended or not.
         w.releases[h]++;
         MC2VR_LOG("interaction: %s grip release (%s)%s | frame %llu", hand_name(h), held, notes,
                   (unsigned long long)f.number);
@@ -199,10 +238,9 @@ bool grip(const Frame &f, int h)
         hold.provider->release(f, h, hold);
         return true;
     }
-    if (f.suspended != nullptr) {
-        // Suspended (a scene started with the hands emptied): they stay empty.
-        w.ignored++;
-        MC2VR_LOG("interaction: %s grip press ignored: %s | frame %llu", hand_name(h), f.suspended,
+    if (rh.suspended.on()) {
+        w.ignored[h]++;
+        MC2VR_LOG("interaction: %s grip press ignored: %s | frame %llu", hand_name(h), rh.suspended.text,
                   (unsigned long long)f.number);
         return false;
     }
@@ -223,10 +261,34 @@ bool grip(const Frame &f, int h)
     const Interactable item = g_result.items[rh.candidate];
     w.activations[h]++;
     MC2VR_LOG("interaction: %s grip press (empty) -> %s %08X (priority %d, %.2f m)%s | frame %llu", hand_name(h),
-              item.provider->kind_name(item.kind), item.id, item.priority, item.hand[h].dist, notes,
+              kind_name(item.provider, item.kind), item.id, item.priority, item.hand[h].dist, notes,
               (unsigned long long)f.number);
     item.provider->activate(f, h, item);
     return true;
+}
+
+// One hand's fire for what it holds; true if the hold changed a hold.
+bool fire(const Frame &f, int h)
+{
+    HandState &st = g_hand[h];
+    const Result::Hand &rh = g_result.hand[h];
+    const bool raw = f.hand[h].fire_down;
+    if (!(rh.held == st.hold)) {
+        // A new hold (grab, draw, support, or the engine's doing): its fire
+        // starts up and waits for a fresh press. The old hold's trigger was
+        // let go by its release (Provider::release).
+        st.hold = rh.held;
+        st.fire = false;
+        st.armed = false;
+    }
+    if (rh.suspended.on()) st.armed = false;
+    else if (!raw) st.armed = true;
+    const bool down = raw && st.armed;
+    if (raw && !down && !rh.held.empty()) w.fire_held_unarmed[h]++;
+    const HandInput in{{down, down && !st.fire, !down && st.fire}, f.hand[h].fire};
+    st.fire = down;
+    g_result.hand[h].fire = down;
+    return !rh.held.empty() && rh.held.provider->hold_update(f, h, rh.held, in);
 }
 
 // ---- grab indicators ----
@@ -302,6 +364,54 @@ void publish_indicators()
     g_ind_seq.store(s + 2, std::memory_order_release);
 }
 
+void log_window(const Window &s)
+{
+    if (s.active_frames == 0) return;
+    char prompts[160] = "";
+    size_t len = 0;
+    for (int p = 0; p < g_n_providers; p++) {
+        for (int k = 0; k < kMaxKinds; k++) {
+            if (s.prompt_frames[p][k] == 0 || len + 4 >= sizeof prompts) continue;
+            const int m = snprintf(prompts + len, sizeof prompts - len, " %s=%u", kind_name(g_providers[p], (uint16_t)k),
+                                   s.prompt_frames[p][k]);
+            if (m > 0) len += (size_t)m < sizeof prompts - len ? (size_t)m : sizeof prompts - len - 1;
+        }
+    }
+    MC2VR_LOG("interaction: frames=%u suspended R/L=%u/%u | grip presses R/L=%u/%u releases=%u/%u activations=%u/%u "
+              "ignored (suspended)=%u/%u | nothing in reach=%u (nearest beyond reach %.2f m %s) | fire held awaiting a "
+              "fresh press R/L=%u/%u | prompt frames:%s",
+              s.active_frames, s.suspended_frames[kRight], s.suspended_frames[kLeft], s.presses[kRight],
+              s.presses[kLeft], s.releases[kRight], s.releases[kLeft], s.activations[kRight], s.activations[kLeft],
+              s.ignored[kRight], s.ignored[kLeft], s.nothing, s.nearest_miss,
+              s.nearest_kind != nullptr ? s.nearest_kind : "-", s.fire_held_unarmed[kRight],
+              s.fire_held_unarmed[kLeft], len ? prompts : " none");
+}
+
+// An inactive step: a held fire gets its release edge (on the hold it was
+// last delivered for), the hands start afresh, the providers' pass and
+// end_frame run, the result is empty.
+void step_inactive(const Frame &f)
+{
+    for (int h = 0; h < kHands; h++) {
+        HandState &st = g_hand[h];
+        if (st.fire && !st.hold.empty()) {
+            MC2VR_LOG("interaction: %s fire released (the hands stopped following the controllers) | frame %llu",
+                      hand_name(h), (unsigned long long)f.number);
+            const HandInput in{{false, false, true}, f.hand[h].fire};
+            st.hold.provider->hold_update(f, h, st.hold, in);
+        }
+        st = HandState{};
+    }
+    g_was_active = false;
+    gather(f);
+    for (int i = 0; i < g_n_providers; i++) g_providers[i]->end_frame(f);
+    g_result.count = 0;
+    for (Result::Hand &rh : g_result.hand) rh = Result::Hand{};
+    g_result.prompt = Prompt{};
+    g_result.prompt_hand = -1;
+    publish_indicators();
+}
+
 }  // namespace
 
 bool indicators(Indicators *out)
@@ -325,61 +435,64 @@ bool indicators(Indicators *out)
 
 void step(const Frame &in, Provider *const *providers, int n)
 {
+    if (n > kMaxProviders) {
+        overflow_once(g_over_providers, "providers", "more than kMaxProviders");
+        n = kMaxProviders;
+    }
     g_providers = providers;
     g_n_providers = n;
+    {
+        Window s;
+        if (g_window.take(&s)) log_window(s);
+    }
     g_result.frame = in.number;
     g_result.active = in.active;
     g_result.character = in.character;
-    g_result.suspended = nullptr;
-    for (int i = 0; i < n; i++) providers[i]->begin_frame(in);
     if (!in.active) {
-        // Re-armed when the hands follow the controllers again (nothing is
-        // released: the provider's state stays the truth).
-        for (HandState &st : g_hand) {
-            st.grab = false;
-            st.prompt = Prompt{};
-        }
-        g_result.count = 0;
-        for (Result::Hand &rh : g_result.hand) rh = Result::Hand{};
-        g_result.prompt = Prompt{};
-        g_result.prompt_hand = -1;
-        publish_indicators();
+        step_inactive(in);
         return;
     }
     w.active_frames++;
-    Frame f = in;
-    for (int i = 0; i < n && f.suspended == nullptr; i++) f.suspended = providers[i]->suspended(f);
-    g_result.suspended = f.suspended;
-    if (f.suspended != nullptr) w.suspended_frames++;
+    const Frame &f = in;
+
+    // The providers' pass. On the first active frame the hands start from
+    // the current input: a grip still squeezed isn't a press, a trigger
+    // still held waits for a fresh press.
+    gather(f);
+    if (!g_was_active) {
+        g_was_active = true;
+        for (int h = 0; h < kHands; h++) {
+            HandState &st = g_hand[h];
+            st = HandState{};
+            st.grab = f.hand[h].grab > kGrabOpen;
+            st.hold = g_result.hand[h].held;
+        }
+    }
+    for (int h = 0; h < kHands; h++) {
+        if (g_result.hand[h].suspended.on()) w.suspended_frames[h]++;
+    }
 
     // Grips, right then left; after a change the next hand sees the new state.
-    gather(f);
     for (int h = kHands - 1; h >= 0; h--) {
         if (grip(f, h)) gather(f);
     }
 
-    // Fire: each hand's action, for what it holds.
+    // Fire: each hand's input, for what it holds.
+    bool changed = false;
     for (int h = kHands - 1; h >= 0; h--) {
-        HandState &st = g_hand[h];
-        const bool down = f.suspended == nullptr && f.hand[h].fire > kFireDown;
-        const Fire fire{down, down && !st.fire, !down && st.fire};
-        st.fire = down;
-        g_result.hand[h].grab = st.grab;
-        g_result.hand[h].fire = down;
-        const Hold hold = claim(f, h);
-        if (!hold.empty()) hold.provider->use(f, h, hold, fire);
+        g_result.hand[h].grab = g_hand[h].grab;
+        changed |= fire(f, h);
     }
+    if (changed) gather(f);
     for (int i = 0; i < n; i++) providers[i]->end_frame(f);
 
-    // The result: final holds, candidates, prompts.
-    gather(f);
+    // The prompts.
     for (int h = 0; h < kHands; h++) {
         Result::Hand &rh = g_result.hand[h];
         Prompt p;
-        if (f.suspended == nullptr) {
+        if (!rh.suspended.on()) {
             if (!rh.held.empty()) {
-                if (rh.held.provider->release_prompt(f, h, rh.held, &p)) p.provider = rh.held.provider;
-                else p = Prompt{};
+                p = rh.release;
             } else if (rh.candidate >= 0 && g_result.items[rh.candidate].prompt) {
                 const Interactable &it = g_result.items[rh.candidate];
                 p = {it.provider, it.kind, it.id};
@@ -397,37 +510,15 @@ void step(const Frame &in, Provider *const *providers, int n)
     g_result.prompt = left ? l.prompt : r.prompt;
     g_result.prompt_hand = g_result.prompt.none() ? -1 : left ? kLeft : kRight;
     if (!g_result.prompt.none()) {
-        char text[8];
         const int pi = provider_index(g_result.prompt.provider);
-        if (pi >= 0 && g_result.prompt.kind < kMaxKinds &&
-            g_result.prompt.provider->prompt_text(g_result.prompt.kind, g_result.prompt.target, text, sizeof text))
-            w.prompt_frames[pi][g_result.prompt.kind]++;
+        if (g_result.prompt.kind >= kMaxKinds) overflow_once(g_over_kinds, "prompt kinds", "kind >= kMaxKinds (stats)");
+        else if (pi >= 0) w.prompt_frames[pi][g_result.prompt.kind]++;
     }
     publish_indicators();
 }
 
 const Result &result() { return g_result; }
 
-void report_window()
-{
-    const Window s = w;
-    w = Window{};
-    if (s.active_frames == 0) return;
-    char prompts[160] = "";
-    size_t len = 0;
-    for (int p = 0; p < g_n_providers && p < kMaxProviders; p++) {
-        for (int k = 0; k < kMaxKinds; k++) {
-            if (s.prompt_frames[p][k] == 0 || len + 4 >= sizeof prompts) continue;
-            const int m = snprintf(prompts + len, sizeof prompts - len, " %s=%u", g_providers[p]->kind_name((uint16_t)k),
-                                   s.prompt_frames[p][k]);
-            if (m > 0) len += (size_t)m < sizeof prompts - len ? (size_t)m : sizeof prompts - len - 1;
-        }
-    }
-    MC2VR_LOG("interaction: frames=%u suspended=%u | grip presses R/L=%u/%u releases=%u/%u activations=%u/%u ignored "
-              "(suspended)=%u | nothing in reach=%u (nearest beyond reach %.2f m %s) | prompt frames:%s",
-              s.active_frames, s.suspended_frames, s.presses[kRight], s.presses[kLeft], s.releases[kRight],
-              s.releases[kLeft], s.activations[kRight], s.activations[kLeft], s.ignored, s.nothing, s.nearest_miss,
-              s.nearest_kind != nullptr ? s.nearest_kind : "-", len ? prompts : " none");
-}
+void report_window() { g_window.request(); }
 
 } // namespace mc2vr::interaction

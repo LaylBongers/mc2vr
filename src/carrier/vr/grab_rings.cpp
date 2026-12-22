@@ -18,6 +18,7 @@
 #include "vr/reversed_z.hpp"
 #include "vr/view_rewrite.hpp"
 #include "vr/vp_camera.hpp"
+#include "window_report.hpp"
 
 namespace mc2vr::grab_rings {
 
@@ -70,7 +71,7 @@ IDirect3DPixelShader9 *g_ps = nullptr;
 interaction::Indicators g_snap;
 bool g_snap_ok = false;
 
-// Window counters (render thread; read by the report poller).
+// Window counters (render thread; logged from pass 1 when the poller asks).
 struct Window {
     uint64_t frames;               // pass-1 frames that had a snapshot to draw
     uint64_t draws[2];             // eye passes drawn
@@ -79,7 +80,9 @@ struct Window {
     uint64_t no_pose, no_camera, stale, no_snapshot, failures;
     double age_sum, age_max;       // snapshot age at pass 1, ms
 };
-Window w{};
+WindowReport<Window> g_window;
+Window &w = g_window.w;
+void log_window(const Window &s);
 
 DWORD color_of(const Look &l)
 {
@@ -145,6 +148,10 @@ void take_snapshot()
 void draw(uint32_t pass)
 {
     if (pass != 1 && pass != 2) return;
+    if (pass == 1) {
+        Window s;
+        if (g_window.take(&s)) log_window(s);
+    }
     if (view_rewrite::current_pose_id() == 0) {
         // Not a headset frame (desktop, debug camera): no rings.
         if (pass == 1) {
@@ -260,10 +267,12 @@ void on_device()
     g_ps = nullptr;
 }
 
-void report_window()
+void report_window() { g_window.request(); }
+
+namespace {
+
+void log_window(const Window &s)
 {
-    const Window s = w;
-    w = Window{};
     if (s.frames == 0 && s.no_camera == 0 && s.failures == 0) return;
     const double fl = s.draws[0] ? (double)s.rings[0] / (double)s.draws[0] : 0.0;
     const double fr = s.draws[1] ? (double)s.rings[1] / (double)s.draws[1] : 0.0;
@@ -276,5 +285,7 @@ void report_window()
               (unsigned long long)s.stale, (unsigned long long)s.no_snapshot, (unsigned long long)s.no_pose,
               (unsigned long long)s.failures);
 }
+
+} // namespace
 
 } // namespace mc2vr::grab_rings

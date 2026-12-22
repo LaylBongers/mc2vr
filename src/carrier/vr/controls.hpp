@@ -6,9 +6,10 @@
 // (vr/interaction.hpp): it reads the semantic actions directly and calls the
 // engine functions that own each decision. Everything else reaches the game
 // through its own logical pad layer, by a table of semantic action ->
-// logical pad id (kBindings in controls.cpp). Today one entry: the right
-// fire action -> RT while a temporary weapon (the airstrike designator) is
-// the weapon in hand, until it gets a VR interaction.
+// logical pad id (kBindings in controls.cpp), each under a condition. Today
+// one entry: the right fire action -> RT while the interaction system has the
+// right hand suspended by a stock item (the airstrike designator, a temporary
+// weapon), until it gets a VR interaction.
 #pragma once
 
 #include "game/input.hpp"

@@ -83,11 +83,11 @@ void on_busy_released(uint32_t human, uint8_t *inv);
 // inv +0 (the active gun) changed from -> to in a reimplemented engine
 // function (log).
 void on_active_changed(uint32_t human, uint32_t from, uint32_t to, const char *why);
-// The pad binding table (vr/controls.cpp): whether the right fire action
-// still drives RT through the stock controller: only while the active weapon
-// in hand isn't a VR slot gun (the airstrike designator, a temporary weapon);
-// VR slot guns are fired per hand through the interaction system.
-bool stock_trigger();
+// The VR player's active weapon (inv +0) is a temporary weapon (the airstrike
+// designator), which the stock controller drives: a VR slot gun put into or
+// fired by the other hand doesn't take inv +0 from it (the reimplemented
+// equip, the trigger module). False for every other human.
+bool temporary_active(uint32_t human, const uint8_t *inv);
 
 // Inventory_EquipWeapon from game code holstered a VR slot gun instead of
 // drawing it (log).
@@ -154,31 +154,34 @@ void on_cinematic_mode(const uint8_t *player, bool enable, const char *site);
 bool on_list_primaries(uint32_t human, uint32_t *primaries, int n, int *in_hand);
 
 // The hands' weapon interactions, as a provider of the VR interaction system
-// (vr/interaction.hpp; docs/weapons.md, docs/interaction.md). Update thread.
+// (vr/interaction.hpp; docs/weapons.md, docs/interaction.md), in
+// weapons_provider.cpp; its engine calls are weapons.cpp's
+// (vr/weapons_engine.hpp). Update thread.
 //   - Interactables: the other hand's gun at its support geometry (its
 //     off-hand point, else its barrel segment; none for one-handed classes,
 //     vr/support_grip.hpp), priority 30; the gun in each VR slot, active for
-//     a hand in that slot's zone, priority 20; each unowned ground gun at its
-//     grip, active within kReach of the palm, priority 10 (the nearest wins).
-//     The slot zones (draw and stow alike) test the hand's tracked controller
-//     against the tracked head: above roughly shoulder height and behind the
-//     eyes' plane, the side picking slot 1 (right) or 2 (left), whichever hand.
+//     a hand in that slot's shoulder zone (vr/body_zones.hpp: right shoulder
+//     slot 1, left slot 2, whichever hand), priority 20; each unowned ground
+//     gun at its grip, active within kReach of the palm, priority 10 (the
+//     nearest wins).
 //   - Activate: grip the other hand's gun with both hands (two_hand_grip),
 //     draw the slot's gun into the hand, or grab the ground gun.
-//   - Holds: the VR slot gun in a hand; a support grip.
+//   - Holds: the VR slot gun in a hand, with its release preview; a support
+//     grip.
 //   - Release while holding a gun: in a zone, add its ammo to a same-type
 //     slotted gun (consuming it), else stow it into the zone's slot if that's
 //     empty; anywhere else (or the slot taken by another type) drop it.
 //     Releasing a support grip ends it.
-//   - Use (the hand's fire action): fires that hand's gun through the
+//   - hold_update (the hand's fire): fires that hand's gun through the
 //     engine's own trigger functions, as the stock controller's RT block does
 //     for inv +0 (stance raise, Weapon_PullTrigger from the second held frame,
 //     which makes the gun the active one; instant auto-reload; dry fire;
 //     Weapon_ReleaseTrigger on release).
 //   - Prompts: "Grab <gun>", "Draw <gun>"; releasing: "Stow <gun>", "Take ammo".
-//   - Suspends every interaction in cinematic mode (player +0x1b4: the scene
-//     started with the hands emptied, on_cinematic_mode) and while a temporary
-//     weapon (the designator) is in hand (the stock controller's).
+//   - Suspends both hands in cinematic mode (player +0x1b4: the scene started
+//     with the hands emptied, on_cinematic_mode), and the hand holding a
+//     temporary weapon (the designator, the stock controller's) as a stock
+//     item (vr/controls.cpp feeds that hand's fire to RT).
 //   - Logs the VR player's inventory on change (both hands, the active and
 //     busy guns, slots, unslotted guns, visibility mode inv +0x28, flags inv
 //     +0x2c), every frame.
@@ -216,7 +219,7 @@ uint32_t offhand_point(uint32_t gun, float out[3], const char **source);
 // stock queue follows the character's world pose only).
 void on_before_attachments();
 
-// 10 s window report.
+// 10 s window report (poller: asks; the next on_before_attachments logs it).
 void report_window();
 
 } // namespace mc2vr::weapons
