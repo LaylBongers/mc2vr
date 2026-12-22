@@ -206,10 +206,10 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00459A30,024DD3C8,02566520,0061CE00,securom,text,1,1,2026-10-03 startup
 0045D650,024DC890,02566500,024DF750,securom,securom,1,1,2026-12-22 gameplay (partial: log)
 0045D7B0,024D63E8,0256A6C0,00685D70,securom,text,1,1,2026-12-22 gameplay (partial: log)
-0045D870,024D7520,0256F4F0,0256F4F0,securom,securom,0,1,2026-10-03 startup
-0045D8C0,024DB9B4,02562670,02562670,securom,securom,0,1,2026-10-03 startup
+0045D870,024D7520,0256F4F0,024FDC50,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
+0045D8C0,024DB9B4,02562670,00429E00,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 0045D910,024DCBDC,025664D0,00459A40,securom,text,1,1,2026-12-22 gameplay (partial: log)
-0045DFD0,024D7328,0256A690,0256A690,securom,securom,0,1,2026-10-03 startup
+0045DFD0,024D7328,0256A690,024FBEC0,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 0045E250,024D6EC4,0256F4C0,0256F4C0,securom,securom,0,1,2026-10-03 startup
 0045E2A0,024D8070,02562640,02562640,securom,securom,0,1,2026-10-03 startup
 0045E2E0,024DC4B0,025664A0,025664A0,securom,securom,0,1,2026-10-03 startup
@@ -218,7 +218,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0045E540,024D7204,0256F490,024FAF60,securom,securom,1,1,2026-12-22 gameplay (partial: log)
 0045F060,024DC208,0298A000,0298A000,securom,securom,0,1,2026-10-03 startup
 0045F0B0,024DD290,0256A650,006021A0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
-0045F350,024D6FE0,0256F460,0256F460,securom,securom,0,1,2026-10-03 startup
+0045F350,024D6FE0,0256F460,024F8CA0,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 0045FB2B,024CD4CC,02536220,0051510D,securom,text,1,0,2026-12-22 gameplay (partial: log)
 0045FB60,024DC4A8,02562610,005A0DB0,securom,text,1,1,2026-12-22 gameplay (partial: log)
 0045FBD0,024DD4E4,02566450,024E8240,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
@@ -299,11 +299,11 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00480310,024D63D8,0256AFB0,005FFEA0,securom,text,1,1,2026-10-03 startup
 00480516,024D29DC,02536810,00521596,securom,text,1,0,2026-10-03 startup
 00481080,024CD9AC,02538B60,004F5B56,securom,text,1,1,2026-12-22 gameplay (partial: log)
-00481240,024D7310,0255E2F0,0255E2F0,securom,securom,0,1,2026-10-03 startup
-00481CC0,024D6414,02566C00,02566C00,securom,securom,0,1,2026-10-03 startup
+00481240,024D7310,0255E2F0,024FBD80,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
+00481CC0,024D6414,02566C00,00589390,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 00482B00,024D7308,0256AF90,0256AF90,securom,securom,0,1,2026-10-03 startup
 00483540,024D7648,0255E2C0,024FF120,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
-00483F60,024DCCA4,02562CA0,02562CA0,securom,securom,0,1,2026-10-03 startup
+00483F60,024DCCA4,02562CA0,006720A0,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 00488DF0,024D6500,02566BE0,006909C0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0048A430,024D64DC,0256AF70,006C19F0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0048A490,024D7570,0255E290,024FE0D0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
@@ -321,7 +321,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0048E500,024DCBFC,02566B70,024E18B0,securom,securom,1,1,2026-10-03 startup
 004905A0,024D663C,0256AED0,024EE950,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 00490620,024D7770,0255E200,004B2A10,securom,text,1,1,"2026-12-22 gameplay: VR trigger, empty clip, dry fire"
-00491700,024DBCA4,02562C30,02562C30,securom,securom,0,1,2026-10-03 startup
+00491700,024DBCA4,02562C30,0059E9A0,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 0049236A,024D3330,025367D0,00406F08,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 00493580,024DCC2C,02566B40,004B2810,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 00493690,024D672C,0256AEB0,0045E460,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
@@ -330,7 +330,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004936F0,024DCD0C,02566B20,00430DB0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 00493710,024D67A8,0256AE90,004AA7F0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 00493840,024D68C8,0256AE70,0050D600,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
-004939F0,024D7AE0,0255E1A0,0255E1A0,securom,securom,0,1,2026-10-03 startup
+004939F0,024D7AE0,0255E1A0,02505BC0,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 00494400,024DB9C8,02562BE0,004ACF10,securom,text,1,1,2026-10-03 startup
 00494460,024DCB3C,02566B00,0058B6C0,securom,text,1,1,2026-10-03 startup
 004944C0,024D6548,0256AE40,024EDA00,securom,securom,1,1,2026-10-03 startup
@@ -364,7 +364,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004A1910,024DC128,025630E0,00531470,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 004A2954,024D2DB4,02534850,004E5BF0,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 004A3580,024D67BC,0256B560,024F0350,securom,securom,1,1,2026-12-22 gameplay (partial: log)
-004A3600,024D68BC,0256B540,0256B540,securom,securom,0,1,2026-10-03 startup
+004A3600,024D68BC,0256B540,00502500,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 004A3640,024D79E4,0255E860,0255E860,securom,securom,0,1,2026-10-03 startup
 004A3690,024DBDD0,032E0000,032E0000,securom,securom,0,1,2026-10-03 startup
 004A39C0,024DD210,02567080,00630C70,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
@@ -382,10 +382,10 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004A459C,024D3108,02536790,00505392,securom,text,1,0,2026-10-03 startup
 004A5240,024D6520,0256B4B0,024ED920,securom,securom,1,1,2026-12-22 gameplay (partial: log)
 004A6936,024CD9E0,02536080,00544342,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
-004A8360,024D6640,0256AB50,0256AB50,securom,securom,0,1,2026-10-03 startup
+004A8360,024D6640,0256AB50,024EEA40,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 004A8650,024D79FC,0255DDC0,02504850,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 004A89D0,024DC160,02987000,02987000,securom,securom,0,1,2026-10-03 startup
-004A8B00,024D651C,02566FE0,02566FE0,securom,securom,0,1,2026-10-03 startup
+004A8B00,024D651C,02566FE0,006D6400,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 004A9730,024D69F0,0256B480,024F2D80,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 004AA7E0,024D7B00,0255E7C0,0255E7C0,securom,securom,0,1,2026-10-03 startup
 004ACF00,024D68F4,02566FC0,024F1A00,securom,securom,1,1,2026-10-03 startup
@@ -446,7 +446,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004BC440,024D7828,0255EA90,0255EA90,securom,securom,0,1,2026-10-03 startup
 004BCC85,024CDC10,02538A70,02538A70,securom,securom,0,0,2026-10-03 startup
 004BDD50,024D3530,02533190,00460F47,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
-004BE070,024DB864,025632F0,025632F0,securom,securom,0,1,2026-10-03 startup
+004BE070,024DB864,025632F0,004132A0,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 004BE0A0,024DC9EC,02567220,00591520,securom,text,1,1,2026-10-03 startup
 004BE970,024DC1F8,025632D0,00551810,securom,text,1,1,2026-10-03 startup
 004BEA00,024D649C,02567200,02567200,securom,securom,0,1,2026-10-03 startup
@@ -473,11 +473,11 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004CC7A0,024D6AE8,0256BB50,00506C50,securom,text,1,1,2026-10-03 startup
 004CC7E0,024D7BE0,0255EF90,025072D0,securom,securom,1,1,2026-10-03 startup
 004CC830,024DC118,02563630,00527020,securom,text,1,1,2026-10-03 startup
-004CC8E0,024DD20C,02567590,02567590,securom,securom,0,1,2026-10-03 startup
+004CC8E0,024DD20C,02567590,0062E550,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 004CC970,024D6D44,0256BB30,024F61F0,securom,securom,1,1,2026-10-03 startup
 004CCA10,024DB9F8,0255EF60,004CEB70,securom,text,1,1,2026-10-03 startup
 004CCAB0,024D653C,02567560,00697920,securom,text,1,1,2026-10-03 startup
-004CCB50,024D768C,0256BB00,0256BB00,securom,securom,0,1,2026-10-03 startup
+004CCB50,024D768C,0256BB00,024FF3F0,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 004CCBF0,024DBAF8,0255EF30,004E4530,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 004CCC90,024DCCC0,02563610,0059ECB0,securom,text,1,1,2026-10-03 startup
 004CCD90,024D67B8,02567540,00501120,securom,text,1,1,2026-10-03 startup
@@ -638,7 +638,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004EF5F0,024D7E6C,0255FE40,0255FE40,securom,securom,0,1,2026-10-03 startup
 004EF8F0,024D60A4,02568090,02568090,securom,securom,0,1,2026-10-03 startup
 004F00D0,024D6800,0256C740,024F0B10,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
-004F0160,024D7A0C,0255FE20,0255FE20,securom,securom,0,1,2026-10-03 startup
+004F0160,024D7A0C,0255FE20,025048F0,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 004F02E0,024DBF50,02564210,004E52F0,securom,text,1,1,2026-10-03 startup
 004F0370,024DD10C,02568060,006062D0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 004F03F0,024D6B90,0256C710,00602EF0,securom,text,1,1,2026-12-22 gameplay (partial: log)
@@ -664,7 +664,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004F2B70,024DCFDC,02564160,006BBD00,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 004F2BF0,024D6A4C,02567FB0,004A3650,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 004F2C20,024D7C20,0256C660,0256C660,securom,securom,0,1,2026-10-03 startup
-004F2C50,024D7C18,0256C640,0256C640,securom,securom,0,1,2026-10-03 startup
+004F2C50,024D7C18,0256C640,00633490,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 004F2DA0,024DC1E8,0255FD40,0051DD10,securom,text,1,1,2026-10-03 startup
 004F2E60,024D6DB0,02567F90,024F65B0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 004F2F00,024D8034,0256C610,0250C820,securom,securom,1,1,2026-10-03 startup
@@ -672,7 +672,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004F3190,024DCEE8,02567F70,024E3A90,securom,securom,1,1,2026-10-03 startup
 004F32C1,024CD468,02536880,004E3A68,securom,text,1,0,2026-12-22 gameplay (partial: log)
 004F3360,024D6B54,0256C5E0,0059DC20,securom,text,1,1,2026-10-03 startup
-004F34A0,024D7D2C,0255FCF0,0255FCF0,securom,securom,0,1,2026-10-03 startup
+004F34A0,024D7D2C,0255FCF0,006CDD20,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 004F3500,024DC2E0,034C0000,034C0000,securom,securom,0,1,2026-10-03 startup
 004F3580,024DD39C,02567F50,00696DE0,securom,text,1,1,2026-10-03 startup
 004F3FF0,024D8050,0256C5C0,0256C5C0,securom,securom,0,1,2026-10-03 startup
@@ -808,7 +808,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00515030,024DC9DC,02560810,00634200,securom,text,1,1,2026-10-03 startup
 005150E0,024D63FC,02564A50,00588C10,securom,text,1,1,2026-10-03 startup
 00515130,024CD7A8,02538CB0,00401FC6,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
-005152C0,024D7650,025687B0,025687B0,securom,securom,0,1,2026-10-03 startup
+005152C0,024D7650,025687B0,024FF1C0,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 00515750,024DBF7C,03390000,03390000,securom,securom,0,1,2026-10-03 startup
 005157C0,024DD060,025607E0,0059DFD0,securom,text,1,1,"2026-12-22 gameplay: VR trigger, empty clip, dry fire"
 00515970,024D6C6C,02564A20,006BE860,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
@@ -826,7 +826,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00518650,024DD304,02560D10,00690DF0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 00518C20,024D7A7C,02564EF0,02564EF0,securom,securom,0,1,2026-10-03 startup
 00518C60,024DBEBC,03330000,03330000,securom,securom,0,1,2026-10-03 startup
-00518E70,024DD19C,0256D6A0,0256D6A0,securom,securom,0,1,2026-10-03 startup
+00518E70,024DD19C,0256D6A0,024E5AE0,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 00518F90,024DD330,0256D670,024E6C20,securom,securom,1,1,2026-10-03 startup
 00519070,024DCCBC,02560CF0,02560CF0,securom,securom,0,1,2026-10-03 startup
 005191C0,024D7888,02568BA0,02501DC0,securom,securom,1,1,2026-10-03 startup
@@ -1122,7 +1122,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0058B4A0,024D70F8,02565930,02565930,securom,securom,0,1,2026-10-03 startup
 0058B560,024DB6CC,02F30000,02F30000,securom,securom,0,1,2026-10-03 startup
 0058B5D0,024DC7E0,0256E6D0,00531680,securom,text,1,1,2026-10-03 startup
-0058B6B0,024DC8DC,0256E6A0,0256E6A0,securom,securom,0,1,2026-10-03 startup
+0058B6B0,024DC8DC,0256E6A0,00632EF0,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 0058C6B0,024D6320,02561C10,004DBEA0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0058C6E1,024D32B4,02536C80,00581DE6,securom,text,1,0,2026-10-03 startup
 0058C830,024DB9A0,03110000,03110000,securom,securom,0,1,2026-10-03 startup
@@ -1456,7 +1456,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 006187E0,024D667C,0256B120,024EED00,securom,securom,1,1,2026-10-03 startup
 006188F0,024D77F0,0255E420,006C7660,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 00618940,024DBCEC,02961000,02961000,securom,securom,0,1,2026-10-03 startup
-006189A0,024D67D4,0256B100,0256B100,securom,securom,0,1,2026-10-03 startup
+006189A0,024D67D4,0256B100,006EC200,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 00618A30,024DB528,0255E400,00460110,securom,text,1,1,2026-10-03 startup
 00619A93,024CCFF8,02531C70,00587BE6,securom,text,1,0,2026-10-03 startup
 00619B40,024DC748,036C0000,036C0000,securom,securom,0,1,2026-10-03 startup
@@ -1467,7 +1467,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0061C0C0,024DC538,035C0000,035C0000,securom,securom,0,1,2026-10-03 startup
 0061C310,024D6280,0256B0A0,00636160,securom,text,1,1,2026-10-03 startup
 0061C470,024CD508,02534EC0,0045F0D9,securom,text,1,1,2026-10-03 startup
-0061CDF0,024DB82C,0255E3A0,0255E3A0,securom,securom,0,1,2026-10-03 startup
+0061CDF0,024DB82C,0255E3A0,004A3CB0,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 0061D280,024DB614,02E80000,02E80000,securom,securom,0,1,2026-10-03 startup
 0061D640,024DCB50,02566CE0,02566CE0,securom,securom,0,1,2026-10-03 startup
 00620A00,024CD584,02531C40,02531C40,securom,securom,0,1,2026-10-03 startup
@@ -1525,29 +1525,29 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00631FC0,024D767C,0256B940,024FF310,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 00632050,024D7038,0255ECF0,00495CD0,securom,text,1,1,"2026-12-22 gameplay: VR trigger, empty clip, dry fire"
 00632230,024DB6E4,02F60000,02F60000,securom,securom,0,1,2026-10-03 startup
-00632600,024D65D8,0256B920,0256B920,securom,securom,0,1,2026-10-03 startup
+00632600,024D65D8,0256B920,024EE5D0,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 00632730,024D7778,0255ECD0,025007F0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 006327B0,024DBBB4,031F0000,031F0000,securom,securom,0,1,2026-10-03 startup
-00632B20,024D6260,025673D0,025673D0,securom,securom,0,1,2026-10-03 startup
+00632B20,024D6260,025673D0,006C86A0,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 00632C50,024D73B0,0256B900,024FC420,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 00632CD0,024DB800,03060000,03060000,securom,securom,0,1,2026-10-03 startup
 00633480,024DB8EC,0294C000,0294C000,securom,securom,0,1,2026-10-03 startup
 006334F7,024D362C,02531BF0,02531BF0,securom,securom,0,0,2026-10-03 startup
-00633980,024D6894,0256B8E0,0256B8E0,securom,securom,0,1,2026-10-03 startup
+00633980,024D6894,0256B8E0,024F1600,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 00633A90,024DB5CC,02E50000,02E50000,securom,securom,0,1,2026-10-03 startup
 00633AF0,024DB608,02E70000,02E70000,securom,securom,0,1,2026-10-03 startup
 00633B50,024DC814,029BA000,029BA000,securom,securom,0,1,2026-10-03 startup
-00633BB0,024D6270,025673A0,025673A0,securom,securom,0,1,2026-10-03 startup
-00633C50,024D73A4,0256B8C0,0256B8C0,securom,securom,0,1,2026-10-03 startup
+00633BB0,024D6270,025673A0,0054EFF0,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
+00633C50,024D73A4,0256B8C0,006D30D0,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 00633F6A,024CCF44,025335D0,004ACF9E,securom,text,1,0,2026-10-03 startup
 00633FA0,024DBAEC,02959000,02959000,securom,securom,0,1,2026-10-03 startup
 00634120,024DB5C0,0293A000,0293A000,securom,securom,0,1,2026-10-03 startup
 006341F0,024D6190,0256B8A0,0256B8A0,securom,securom,0,1,2026-10-03 startup
-00634330,024D739C,0255EBB0,0255EBB0,securom,securom,0,1,2026-10-03 startup
+00634330,024D739C,0255EBB0,024FC280,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 006345E0,024DCB44,02567370,024E0F00,securom,securom,1,1,2026-10-03 startup
 00634D70,024D747C,0256B880,024FD1E0,securom,securom,1,1,"2026-12-22 gameplay: slots, driving, NPC fights, emplaced gun"
 00635BC6,024CD768,02531BD0,004ADBC5,securom,text,1,0,2026-10-03 startup
-00636150,024D7140,0255EB90,0255EB90,securom,securom,0,1,2026-10-03 startup
+00636150,024D7140,0255EB90,024FA650,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 00636480,024DB8E8,02563390,02563390,securom,securom,0,1,2026-10-03 startup
 00636A46,024D2CF8,02534E50,00521087,securom,text,1,0,2026-10-03 startup
 00636C00,024D634C,02567350,005FD450,securom,text,1,1,"2026-12-22 gameplay: slots, driving, NPC fights, emplaced gun"
@@ -1650,7 +1650,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0068D170,024DBA98,02955000,02955000,securom,securom,0,1,2026-10-03 startup
 0068D200,024DCC84,02567A00,0059E3B0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0068D470,024D686C,0256BFF0,0256BFF0,securom,securom,0,1,2026-10-03 startup
-0068E460,024D7960,0255F500,0255F500,securom,securom,0,1,2026-10-03 startup
+0068E460,024D7960,0255F500,02503470,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 0068EBA0,024DBB7C,0255F4E0,004A0C20,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0068F102,024D2D90,02534FF0,004ADFBC,securom,text,1,0,"2026-12-22 gameplay: slots, driving, NPC fights, emplaced gun"
 0068F590,024DBE94,0296F000,0296F000,securom,securom,0,1,2026-10-03 startup
@@ -1692,7 +1692,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0069FCD0,024DBCFC,02962000,02962000,securom,securom,0,1,2026-10-03 startup
 006A03A0,024DBEFC,02973000,02973000,securom,securom,0,1,2026-10-03 startup
 006A0450,024DD0A8,02567E40,02567E40,securom,securom,0,1,2026-10-03 startup
-006A04C0,024D6ABC,0256C4A0,0256C4A0,securom,securom,0,1,2026-10-03 startup
+006A04C0,024D6ABC,0256C4A0,0060A0B0,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 006A0518,024D2D74,02531D10,00495A89,securom,text,1,0,"2026-12-22 gameplay: slots, car enter/exit"
 006A0F50,024D2B3C,02533760,004A361E,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 006A1080,024D77A0,0255FB60,0255FB60,securom,securom,0,1,2026-10-03 startup
@@ -1714,7 +1714,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 006A5490,024D6AB4,0256C400,0256C400,securom,securom,0,1,2026-10-03 startup
 006A5580,024D7CAC,0255FAB0,0255FAB0,securom,securom,0,1,2026-10-03 startup
 006A74D9,024D3558,02531CF0,02531CF0,securom,securom,0,0,2026-10-03 startup
-006A79E7,024D35CC,025351C0,025351C0,securom,securom,0,0,2026-10-03 startup
+006A79E7,024D35CC,025351C0,00521036,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
 006A94E0,024D7BEC,0255FA80,0255FA80,securom,securom,0,1,2026-10-03 startup
 006A9580,024DC150,03430000,03430000,securom,securom,0,1,2026-10-03 startup
 006A95F0,024DD228,02567DB0,02567DB0,securom,securom,0,1,2026-10-03 startup
@@ -2063,9 +2063,9 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0075914F,024CCF78,02531FE0,004F8606,securom,text,1,0,2026-10-03 startup
 0075AF88,024CDAAC,02535390,02535390,securom,securom,0,0,2026-10-03 startup
 0075BD23,024CD140,02537470,004DE06B,securom,text,1,0,2026-10-03 startup
-0075CB75,024CD370,02535360,02535360,securom,securom,0,0,2026-10-03 startup
-0075DA61,024D3780,02537440,02537440,securom,securom,0,0,2026-10-03 startup
-0075E9CD,024CD940,025339C0,025339C0,securom,securom,0,0,2026-10-03 startup
+0075CB75,024CD370,02535360,004B114B,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
+0075DA61,024D3780,02537440,004A3613,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
+0075E9CD,024CD940,025339C0,00534890,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
 0076027E,024CCFEC,02535330,0057ECCC,securom,text,1,0,2026-10-03 startup
 00760B20,024D308C,02537410,0048C99B,securom,text,1,1,2026-10-03 startup
 00761777,024CD2F0,02531FC0,0051DDF6,securom,text,1,0,2026-10-03 startup
@@ -2107,7 +2107,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00787CDD,024D35C8,025321B0,025321B0,securom,securom,0,0,2026-10-03 startup
 00788B52,024CD280,02535550,02535550,securom,securom,0,0,2026-10-03 startup
 00789F2E,024CDB98,02537680,00500184,securom,text,1,0,2026-10-03 startup
-0078BEC2,024CD200,02532180,02532180,securom,securom,0,0,2026-10-03 startup
+0078BEC2,024CD200,02532180,0050B476,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
 0078E51B,024D35B8,02533B10,02533B10,securom,securom,0,0,2026-10-03 startup
 0078ED14,024D32F0,02535530,004A05AE,securom,text,1,0,2026-10-03 startup
 0078F724,024CD2E8,02532150,004F337C,securom,text,1,0,2026-10-03 startup
@@ -2159,7 +2159,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 007D94CB,024D2BD8,02535860,005651A2,securom,text,1,0,2026-10-03 startup
 007DA663,024D3798,025379C0,025379C0,securom,securom,0,0,2026-10-03 startup
 007DB5B1,024D37B8,02533D10,0050A2A6,securom,text,1,0,2026-10-03 startup
-007DBF39,024CD908,02535830,02535830,securom,securom,0,0,2026-10-03 startup
+007DBF39,024CD908,02535830,0050B4C6,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
 007DCD80,024D2CB4,02532440,004F4B34,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 007DD3F2,024D3740,02535810,00560606,securom,text,1,0,2026-10-03 startup
 007DEBD7,024D29C0,025379A0,0051637B,securom,text,1,0,2026-10-03 startup
@@ -2181,8 +2181,8 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 007EC74D,024CDD5C,02532540,02532540,securom,securom,0,0,2026-10-03 startup
 007ED35E,024D3510,025359D0,025359D0,securom,securom,0,0,2026-10-03 startup
 007ED9E1,024D33DC,02537BE0,02537BE0,securom,securom,0,0,2026-10-03 startup
-007EE41F,024D3720,02532520,02532520,securom,securom,0,0,2026-10-03 startup
-007EF095,024D37DC,02533E30,02533E30,securom,securom,0,0,2026-10-03 startup
+007EE41F,024D3720,02532520,0050F6B6,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
+007EF095,024D37DC,02533E30,0052FDBF,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
 007F0BAE,024D2C54,025359B0,025359B0,securom,securom,0,0,2026-10-03 startup
 007F24FF,024D35EC,02533E10,0056AA56,securom,text,1,0,2026-10-03 startup
 007F3215,024D2E54,02537BB0,004CC7A6,securom,text,1,0,2026-10-03 startup
@@ -2192,7 +2192,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 007F85FB,024CDA84,025324D0,004E1286,securom,text,1,0,2026-10-03 startup
 007FAFEA,024D2F40,02535980,00401B16,securom,text,1,0,2026-10-03 startup
 007FD1B8,024CD2E0,02537B50,02537B50,securom,securom,0,0,2026-10-03 startup
-007FE560,024CD184,02535950,02535950,securom,securom,0,1,2026-10-03 startup
+007FE560,024CD184,02535950,00538EED,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 008000E2,024CDB88,02537B30,004F2888,securom,text,1,0,2026-10-03 startup
 008020D5,024CD8B4,025324B0,005798E1,securom,text,1,0,2026-10-03 startup
 00805097,024D3308,02533DF0,02533DF0,securom,securom,0,0,2026-10-03 startup
@@ -2205,8 +2205,8 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00816A30,024CD844,02535BC0,004E5B86,securom,text,1,1,2026-10-03 startup
 0081837B,024CDD28,02532760,005515F5,securom,text,1,0,2026-10-03 startup
 008188B0,024CD5A0,02533F50,00410971,securom,text,1,1,2026-10-03 startup
-0081A458,024D2AE0,02535BA0,02535BA0,securom,securom,0,0,2026-10-03 startup
-0081AABD,024D34E0,02537EC0,02537EC0,securom,securom,0,0,2026-10-03 startup
+0081A458,024D2AE0,02535BA0,00528136,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
+0081AABD,024D34E0,02537EC0,005799C1,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
 0081BBF8,024D36BC,02535B70,0057A7EC,securom,text,1,0,2026-10-03 startup
 0081C2A2,024D2FA4,02537EA0,00506A08,securom,text,1,0,2026-10-03 startup
 0081EC5C,024D3760,02537E70,0056F378,securom,text,1,0,2026-10-03 startup
@@ -2220,7 +2220,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0082DDC2,024CD648,025326E0,00460F26,securom,text,1,0,2026-10-03 startup
 0082EBF0,024CD1BC,02533F30,004A89D6,securom,text,1,1,2026-10-03 startup
 008350E5,024CCF40,02533F10,004B6E36,securom,text,1,0,2026-10-03 startup
-00835924,024CD49C,02535B00,02535B00,securom,securom,0,0,2026-10-03 startup
+00835924,024CD49C,02535B00,0050539D,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
 008380C0,024D2C98,02537DE0,004E5926,securom,text,1,1,"2026-12-22 gameplay: VR trigger, empty clip, dry fire"
 00838AF6,024CD994,025326B0,004D4A4E,securom,text,1,0,2026-10-03 startup
 00839A8D,024D3360,02535AD0,00521016,securom,text,1,0,2026-10-03 startup
@@ -2228,7 +2228,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0083A6B9,024D331C,02532680,004D97C1,securom,text,1,0,2026-10-03 startup
 00840A23,024D31A4,02532650,00472654,securom,text,1,0,2026-10-03 startup
 0084224A,024CDA80,02535AB0,00403143,securom,text,1,0,2026-10-03 startup
-008427C4,024CD400,02537D80,02537D80,securom,securom,0,0,2026-10-03 startup
+008427C4,024CD400,02537D80,00540534,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
 008432A0,024D3220,02537D50,004EA660,securom,text,1,1,2026-10-03 startup
 00845A33,024CDA3C,02532630,02532630,securom,securom,0,0,2026-10-03 startup
 00846B56,024CCF98,02533EF0,02533EF0,securom,securom,0,0,2026-10-03 startup

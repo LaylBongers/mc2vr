@@ -29,10 +29,12 @@ bool slot_gun(uint32_t human, const uint8_t *equipment, const uint8_t *link);
 
 // The holster placement (reimplemented Inventory_AttachToHardpoint's holster
 // branch, Inventory_AttachToHolster), update thread: for a VR slot gun being
-// holstered, chooses its VR slot and records it in the link: the slot the
-// link already names if no other holstered gun is in it, else the first free
-// one (1, then 2), else none (0, the record cleared). The caller then gives it
-// the stock no-slot attach. -1 = not a VR slot gun: stock placement.
+// holstered, chooses its VR slot by the return rule and records it in the
+// link: a gun whose link names a slot (its "taken from" tag, kept while held;
+// an explicit stow names the zone's slot) goes only to that slot if it's
+// free, else none; an untagged gun takes the first free slot (1, then 2),
+// else none (0, the record cleared). The caller then gives it the stock
+// no-slot attach. -1 = not a VR slot gun: stock placement.
 int place_in_slot(uint32_t human, uint32_t weapon, const uint8_t *equipment, uint8_t *link);
 
 // The parent hardpoint a stowed (invisible) gun stays linked to: the chest
@@ -56,6 +58,37 @@ bool barrel_aim(uint32_t owner);
 // airstrike designator) is in hand, so its removal can put it away.
 bool picker_locked(uint32_t human);
 
+// No gun in hand through a scene (docs/weapons.md#scenes). When a scene
+// starts for the VR player while it holds a VR slot gun, the gun goes into a
+// VR slot by the return rule (place_in_slot; the normal stow): its own slot
+// if tagged and free, the first free one if untagged; else it's dropped
+// (Inventory_DropWeapon). A temporary weapon in hand (the designator) is left
+// to the engine. The scene starts are the engine's own:
+//   - Lua Human.DisableWeapons (the reimplemented LuaHuman_DisableWeapons,
+//     before its body's instant unequip): the HQ, scripted sequences;
+//   - Player_SetCinematicMode entering cinematic mode (the script PlayerMode;
+//     its two call sites, before the call): cutscenes. Logged only (what it
+//     would do) until a live run shows the vehicle-hijack QTE doesn't enter
+//     it (kCinematicModeEmptiesHand).
+// Vehicle seats call neither (a seat only changes the weapons' visibility).
+void on_weapons_disabled(uint32_t human);
+// player: the player record the call is for (EAX); enable: its first argument.
+void on_cinematic_mode(const uint8_t *player, bool enable, const char *site);
+
+// The save (docs/weapons.md#saves): LuaHuman_GetAllWeapons (reimplemented),
+// the save script's only read of the player's weapons, lists primaries[0, n)
+// (0 = empty) in the walk's order with *in_hand the held one's index (-1 =
+// none), and the load gives list position 1 then 2 (slot 1, then slot 2).
+// For the VR player this rewrites the list in slot order: slot 1's gun, then
+// slot 2's, the held VR slot gun where the return rule would put it (its own
+// slot if tagged and free, the first free one if untagged) or left out (lost,
+// like a drop); unslotted guns
+// are left out (unreachable, the same rule); weapons that aren't VR slot
+// guns (temporary links) follow in stock order. *in_hand becomes -1.
+// Returns false (list untouched) for every other human. Live state isn't
+// changed.
+bool on_list_primaries(uint32_t human, uint32_t *primaries, int n, int *in_hand);
+
 // Update thread, before Player_FrameUpdate.
 //   - Logs the VR player's inventory on change (hand, slots, unslotted guns,
 //     visibility mode inv +0x28, flags inv +0x2c, the held link's flags).
@@ -69,6 +102,8 @@ bool picker_locked(uint32_t human);
 //       slotted gun (consuming it), else stow it into the zone's slot if
 //       that's empty; anywhere else (or the slot taken by another type) drop it.
 //   - Decides this frame's weapon prompt (on_context_action).
+//   - In cinematic mode (player +0x1b4) the hand doesn't draw or grab: the
+//     scene started with it emptied (on_cinematic_mode).
 void on_before_player_update();
 
 // Player_SetContextAction (reimplemented), update thread, for each player

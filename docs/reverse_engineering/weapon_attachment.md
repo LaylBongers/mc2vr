@@ -43,6 +43,14 @@ How a held or holstered weapon gets its world pose, and how weapon physics turns
 - **Bone hashes work as link parents** (live 2026-12-22): a `RuntimePhysicalLink` record with parent = `Bone_Chest`'s hash kept a gun within 0.00–0.06 m of its target point while the tracked body moved (an earlier, visible form of the VR slots).
 - **Our own links:** any `Relation_Set(RuntimePhysicalLink, human, weapon, weapon, &{parentHash, weapon, localPose})` gets composed every frame (not used now: the VR slots are invisible, [../weapons.md](../weapons.md)).
 
+## A gun in the left hand
+
+Static 2026-12-22, for the planned second hand ([../weapons.md](../weapons.md#two-hands-planned-open)):
+- The hand attach is all in the reimplemented `Inventory_AttachToHardpoint` / `Inventory_EquipWeapon` (ours): parent = a human hardpoint hash, local = the inverse of the weapon's grip hardpoint, `Relation_Set` on `RuntimePhysicalLink`, link `+4` = parent. A left-hand attach is the same call with parent = bone 61's hash (`FA761573`, the left palm helper, the guns' Offhand Remote) and a left grip pose: nothing in the engine assumes the right hand there.
+- The left palm helper's frame relative to the right one (mirrored axes?) isn't known: the identity local that works on bone 83 may flip the gun on bone 61. Measure both helpers live before choosing the left grip pose.
+- **The visibility pass would hide it:** `Inventory_SetWeaponVisibility` (thunk `0x00529ce0` → relocated `0x02975000`; callers `0x0051da70`, `0x0051c328`, net `0x006fc686`/`0x006fc6a8`) hides in mode 2 (on foot) every type-0 link with `+4` ≠ 0 that isn't inv `+0`, so a second in-hand gun is hidden every frame unless that pass changes.
+- Muzzle and fire are per weapon (`Weapon_GetMuzzlePose`, the hardpoint on the weapon itself): nothing per hand.
+
 ## Physics
 
 `Physics_GetActor(handle)` → actor vtable:

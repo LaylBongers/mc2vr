@@ -60,6 +60,14 @@ constexpr int kMaxOwned = 16;
 
 bool g_grip_down = false;
 
+// Entering cinematic mode (the script PlayerMode) empties the hand like Lua
+// DisableWeapons does. Off until a live run shows whether the vehicle-hijack
+// QTE enters it: its `script` camera class is built by the script PlayerMode
+// and by one other, unidentified owner (docs/weapons.md#scenes), and
+// vehicles must not take the gun out of the hand. Until then entering it is
+// logged with what it would do.
+constexpr bool kCinematicModeEmptiesHand = false;
+
 // This frame's weapon prompt (on_before_player_update -> on_context_action).
 enum class PromptKind : uint8_t { kNone, kStow, kDraw, kAmmo, kGrab };
 struct Prompt {
@@ -75,6 +83,7 @@ struct Window {
     uint32_t presses, releases, grabs, drops, no_candidate;
     float nearest_miss;  // closest gun beyond reach at a press with nothing in reach (m), 0 = none seen
     uint32_t stows, draws, ammo_adds, refused;
+    uint32_t scene_stows, scene_drops, scene_presses_ignored;
     uint32_t placements[kSlots + 1];  // VR placements into no slot, slot 1, slot 2
     uint32_t engine_equips_holstered;
     uint32_t zone_frames[kSlots], no_stage;
@@ -160,18 +169,79 @@ int owned_weapons(uint32_t human, uint32_t *out, int max)
     return n;
 }
 
-// The gun in VR slot `slot` (1, 2) of the human, 0 = empty. except: a gun
-// that doesn't count (the one being placed).
-uint32_t slot_weapon(uint32_t human, int slot, uint32_t except = 0)
+// The gun in VR slot `slot` (1, 2) of the human, 0 = empty. except[0, n):
+// guns that don't count (the ones being placed / returned).
+uint32_t slot_weapon(uint32_t human, int slot, const uint32_t *except, int n_except)
 {
     uint32_t owned[kMaxOwned];
     const int n = owned_weapons(human, owned, kMaxOwned);
     for (int k = 0; k < n && k < kMaxOwned; k++) {
-        if (owned[k] == except) continue;
+        bool skip = false;
+        for (int e = 0; e < n_except && !skip; e++) skip = owned[k] == except[e];
+        if (skip) continue;
         const uint8_t *link = equipment_link(owned[k], human);
         if (link != nullptr && in_slot(link, slot)) return owned[k];
     }
     return 0;
+}
+
+uint32_t slot_weapon(uint32_t human, int slot, uint32_t except = 0) { return slot_weapon(human, slot, &except, 1); }
+
+// ---- the return-to-slot rule (docs/weapons.md: VR slots) ----------------------
+
+// Where an automatic return puts a gun: slot (1, 2; 0 = none) and the slot
+// its link's tag names (0 = untagged).
+struct SlotReturn {
+    int slot;
+    int own;
+};
+
+// Every automatic return of guns to the slots (the holster placement, a
+// scene start, the save list), for the guns returned together, guns[0, n):
+//   - a gun whose link carries a slot tag (the slot it was taken from, kept
+//     while it's held) returns only to that slot, if it's free; else none
+//     (it never takes the other slot);
+//   - an untagged gun (grabbed from the ground) takes the first free slot
+//     (1, then 2) that no tagged gun of the batch returns to; else none.
+// Tagged guns are served first, so each returns to its own slot whatever
+// the order; two guns tagged with the same slot: the first wins.
+void return_slots(uint32_t human, const uint32_t *guns, int n, SlotReturn *out)
+{
+    bool taken[kSlots];
+    for (int s = 0; s < kSlots; s++) taken[s] = slot_weapon(human, s + 1, guns, n) != 0;
+    for (int i = 0; i < n; i++) {
+        const uint8_t *link = equipment_link(guns[i], human);
+        out[i] = {0, link != nullptr ? recorded_slot(link) : 0};
+        if (out[i].own != 0 && !taken[out[i].own - 1]) {
+            out[i].slot = out[i].own;
+            taken[out[i].own - 1] = true;
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        for (int s = 0; s < kSlots && out[i].own == 0 && out[i].slot == 0; s++) {
+            if (!taken[s]) {
+                out[i].slot = s + 1;
+                taken[s] = true;
+            }
+        }
+    }
+}
+
+SlotReturn return_slot(uint32_t human, uint32_t weapon)
+{
+    SlotReturn r;
+    return_slots(human, &weapon, 1, &r);
+    return r;
+}
+
+// The rule that applied, for the logs: "own slot N", "own slot N taken",
+// "first free N", "no free slot".
+const char *return_rule(const SlotReturn &r, char *buf, size_t n)
+{
+    if (r.own != 0) snprintf(buf, n, r.slot != 0 ? "own slot %d" : "own slot %d taken", r.own);
+    else if (r.slot != 0) snprintf(buf, n, "first free %d", r.slot);
+    else snprintf(buf, n, "no free slot");
+    return buf;
 }
 
 // The human's VR inventory: the hand, the slots, and the slot guns in
@@ -407,6 +477,53 @@ void release(uint32_t human, uint8_t *inv, const Frame &f, uint32_t held)
     drop(human, held);
 }
 
+// A scene starts (on_weapons_disabled, on_cinematic_mode): the VR slot gun in
+// hand returns to a slot by the return rule (return_slots; the normal stow),
+// else to the ground.
+// A held trigger is released first (Weapon_ReleaseTrigger, as the stock
+// switch does), since the unequip refuses while the gun is the busy weapon;
+// if the stow is refused anyway, the gun is dropped (the detach clears the
+// busy weapon): never left in hand.
+void empty_hand_for_scene(uint32_t human, const char *trigger)
+{
+    uint8_t *inv = find(g_Store_RuntimeInventory, human);
+    if (inv == nullptr) return;
+    const uint32_t held = u32(inv, runtime_inventory::kPrimary);
+    const unsigned long long frame = hooks::frame_count();
+    if (held == 0) {
+        MC2VR_LOG("weapons: scene start (%s): hand empty | frame %llu", trigger, frame);
+        return;
+    }
+    const uint8_t *link = equipment_link(held, human);
+    if (!slot_gun(human, find(g_Store_Equipment, held), link)) {
+        MC2VR_LOG("weapons: scene start (%s): %08X in hand isn't a VR slot gun (link flags %02X), left to the "
+                  "engine | frame %llu",
+                  trigger, held, link != nullptr ? link[equipment_link::kFlags] : 0, frame);
+        return;
+    }
+    const auto *rw = reinterpret_cast<const RuntimeWeapon *>(find(g_Store_RuntimeWeapon, held));
+    if (rw != nullptr && (rw->flags26 & 0x10) != 0) {
+        Weapon_ReleaseTrigger(held, g_WeaponFloat_MinusOne::get(), 0);
+    }
+    const SlotReturn r = return_slot(human, held);
+    char rule[32];
+    return_rule(r, rule, sizeof rule);
+    if (r.slot != 0 && stow(human, inv, r.slot, held)) {
+        w.scene_stows++;
+        MC2VR_LOG("weapons: scene start (%s): %s -> stowed %08X into slot %d | frame %llu", trigger, rule, held, r.slot,
+                  frame);
+        return;
+    }
+    drop(human, held);
+    w.scene_drops++;
+    MC2VR_LOG("weapons: scene start (%s): %s -> dropped %08X%s, hand %08X, visibility mode %u | frame %llu", trigger,
+              rule, held, r.slot != 0 ? " (stow refused)" : "", u32(inv, runtime_inventory::kPrimary), u32(inv, 0x28),
+              frame);
+}
+
+// The player is in cinematic mode (the script PlayerMode, player +0x1b4).
+bool in_cinematic_mode(const uint8_t *player) { return player != nullptr && u32(player, player::kCinematicMode) != 0; }
+
 const char *zone_name(int zone) { return zone == 1 ? "slot 1 (right)" : zone == 2 ? "slot 2 (left)" : "none"; }
 
 void log_grip(const char *what, const Frame &f, uint32_t held)
@@ -495,20 +612,13 @@ uint32_t stow_parent()
 int place_in_slot(uint32_t human, uint32_t weapon, const uint8_t *equipment, uint8_t *link)
 {
     if (!slot_gun(human, equipment, link)) return -1;
-    const int named = recorded_slot(link);
-    int slot = 0;
-    if (named != 0 && slot_weapon(human, named, weapon) == 0) {
-        slot = named;
-    } else {
-        for (int i = 1; i <= kSlots && slot == 0; i++) {
-            if (slot_weapon(human, i, weapon) == 0) slot = i;
-        }
-    }
-    record_slot(link, slot);
-    w.placements[slot]++;
-    MC2VR_LOG("weapons: holster %08X -> %s%d (named %d) | frame %llu", weapon, slot != 0 ? "slot " : "no slot ", slot,
-              named, (unsigned long long)hooks::frame_count());
-    return slot;
+    const SlotReturn r = return_slot(human, weapon);
+    char rule[32];
+    record_slot(link, r.slot);
+    w.placements[r.slot]++;
+    MC2VR_LOG("weapons: holster %08X -> %s%d (%s) | frame %llu", weapon, r.slot != 0 ? "slot " : "no slot ", r.slot,
+              return_rule(r, rule, sizeof rule), (unsigned long long)hooks::frame_count());
+    return r.slot;
 }
 
 void on_engine_equip_holstered(uint32_t human, uint32_t weapon)
@@ -521,6 +631,88 @@ void on_engine_equip_holstered(uint32_t human, uint32_t weapon)
 bool barrel_aim(uint32_t owner)
 {
     return owner != 0 && owner == full_body::tracked_character();
+}
+
+void on_weapons_disabled(uint32_t human)
+{
+    const bool vr = is_vr_player(human);
+    MC2VR_LOG("weapons: Lua DisableWeapons(%08X)%s | frame %llu", human, vr ? " (the VR player)" : "",
+              (unsigned long long)hooks::frame_count());
+    if (vr) empty_hand_for_scene(human, "Lua DisableWeapons");
+}
+
+void on_cinematic_mode(const uint8_t *player, bool enable, const char *site)
+{
+    if (player == nullptr) return;
+    const bool local = player == Player_GetByIndex(0);
+    const bool entering = enable && !in_cinematic_mode(player);
+    MC2VR_LOG("weapons: Player_SetCinematicMode(%s) at %s, player %s (character %08X)%s | frame %llu",
+              enable ? "on" : "off", site, local ? "0" : "other", u32(player, player::kHuman),
+              enable && !entering ? ", already in it" : "", (unsigned long long)hooks::frame_count());
+    if (!local || !entering) return;
+    const uint32_t human = u32(player, player::kHuman);
+    if (kCinematicModeEmptiesHand) {
+        empty_hand_for_scene(human, "cinematic mode");
+        return;
+    }
+    // Pending the live check (docs/weapons.md#scenes): what it would do.
+    const uint8_t *inv = find(g_Store_RuntimeInventory, human);
+    const uint32_t held = inv != nullptr ? u32(inv, runtime_inventory::kPrimary) : 0;
+    const SlotReturn r = held != 0 ? return_slot(human, held) : SlotReturn{};
+    char rule[32];
+    MC2VR_LOG("weapons: cinematic mode entered (not acted on yet): hand %08X would %s (%s), visibility mode %u, inv "
+              "flags %02X",
+              held, held == 0 ? "stay empty" : r.slot == 1 ? "stow into slot 1" : r.slot == 2 ? "stow into slot 2" : "drop",
+              held != 0 ? return_rule(r, rule, sizeof rule) : "-", inv != nullptr ? u32(inv, 0x28) : 0,
+              inv != nullptr ? inv[runtime_inventory::kFlags] : 0);
+}
+
+bool on_list_primaries(uint32_t human, uint32_t *primaries, int n, int *in_hand)
+{
+    if (!is_vr_player(human)) return false;
+    const uint8_t *inv = find(g_Store_RuntimeInventory, human);
+    const uint32_t held = inv != nullptr ? u32(inv, runtime_inventory::kPrimary) : 0;
+    uint32_t slot[kSlots] = {slot_weapon(human, 1), slot_weapon(human, 2)};
+    const bool held_slot_gun = held != 0 && slot_gun(human, find(g_Store_Equipment, held), equipment_link(held, human));
+    // The held gun is saved where a return would put it (0 = lost / none).
+    const SlotReturn held_to = held_slot_gun ? return_slot(human, held) : SlotReturn{};
+    if (held_to.slot != 0) slot[held_to.slot - 1] = held;
+    char rule[32];
+    auto other = [&](uint32_t weapon) {
+        return weapon != 0 && !slot_gun(human, find(g_Store_Equipment, weapon), equipment_link(weapon, human));
+    };
+    if (n > kMaxOwned) n = kMaxOwned;
+    uint32_t out[kMaxOwned] = {};
+    int k = 0;
+    for (int i = 0; i < kSlots; i++) {
+        if (slot[i] != 0 && k < n) out[k++] = slot[i];
+    }
+    int unslotted = 0;
+    // The rest: weapons that aren't VR slot guns, the stock in-hand one first.
+    if (*in_hand >= 0 && *in_hand < n && other(primaries[*in_hand]) && k < n) out[k++] = primaries[*in_hand];
+    for (int i = 0; i < n; i++) {
+        const uint32_t weapon = primaries[i];
+        if (weapon == 0 || (i == *in_hand && other(weapon))) continue;
+        if (other(weapon)) {
+            if (k < n) out[k++] = weapon;
+        } else if (weapon != slot[0] && weapon != slot[1] && weapon != held) {
+            unslotted++;
+        }
+    }
+    for (int i = 0; i < n; i++) primaries[i] = out[i];
+    *in_hand = -1;
+    MC2VR_LOG("weapons: save list: slot 1 %08X, slot 2 %08X; hand %08X %s%s%s%s; %d unslotted left out; %d listed | "
+              "frame %llu",
+              slot[0], slot[1], held,
+              held == 0             ? "(empty)"
+              : !held_slot_gun      ? "(not a VR slot gun: stock)"
+              : held_to.slot == 1   ? "saved as slot 1"
+              : held_to.slot == 2   ? "saved as slot 2"
+                                    : "left out",
+              held_slot_gun ? " (" : "", held_slot_gun ? return_rule(held_to, rule, sizeof rule) : "",
+              held_slot_gun ? ")" : "", unslotted, k,
+              (unsigned long long)hooks::frame_count());
+    return true;
 }
 
 bool picker_locked(uint32_t human)
@@ -558,7 +750,11 @@ void on_before_player_update()
     if (g_grip_down != was) {
         const uint32_t held = u32(inv, runtime_inventory::kPrimary);
         log_grip(g_grip_down ? "press" : "release", f, held);
-        if (g_grip_down) {
+        if (g_grip_down && in_cinematic_mode(player)) {
+            // The scene started with the hand emptied; it stays empty.
+            w.scene_presses_ignored++;
+            MC2VR_LOG("weapons: grip press ignored: cinematic mode");
+        } else if (g_grip_down) {
             w.presses++;
             if (held == 0) {
                 const uint32_t slotted = f.zone != 0 ? slot_weapon(human, f.zone) : 0;
@@ -583,7 +779,9 @@ void on_before_player_update()
 
     // What releasing (or gripping) would do now, for the context-action prompt.
     const uint32_t held = u32(inv, runtime_inventory::kPrimary);
-    if (held != 0) {
+    if (in_cinematic_mode(player)) {
+        // No prompt in a scene.
+    } else if (held != 0) {
         if (f.zone != 0) {
             uint32_t slotted = 0;
             if (same_type_slot(human, held, f.zone, &slotted) != 0) {
@@ -647,13 +845,16 @@ void report_window()
 {
     const Window s = w;
     w = Window{};
-    if (s.presses == 0 && s.releases == 0 && s.queued == 0 && s.placements[0] + s.placements[1] + s.placements[2] == 0)
+    if (s.presses == 0 && s.releases == 0 && s.queued == 0 && s.placements[0] + s.placements[1] + s.placements[2] == 0 &&
+        s.scene_stows + s.scene_drops + s.scene_presses_ignored == 0)
         return;
     MC2VR_LOG("weapons: grip presses=%u releases=%u | grabs=%u drops=%u nothing in reach=%u (nearest beyond reach "
               "%.2f m) | stows=%u draws=%u ammo adds=%u refused=%u | placements: slot 1=%u slot 2=%u no slot=%u, game "
               "equips holstered=%u | attachment queued frames=%u",
               s.presses, s.releases, s.grabs, s.drops, s.no_candidate, s.nearest_miss, s.stows, s.draws, s.ammo_adds,
               s.refused, s.placements[1], s.placements[2], s.placements[0], s.engine_equips_holstered, s.queued);
+    MC2VR_LOG("weapons: scene starts: stowed=%u dropped=%u | grip presses ignored in cinematic mode=%u", s.scene_stows,
+              s.scene_drops, s.scene_presses_ignored);
     MC2VR_LOG("weapons: slot 1 %08X (hand in zone %u frames) | slot 2 %08X (zone %u frames) | no tracked frame %u | "
               "prompt frames: stow %u draw %u ammo %u grab %u",
               g_inv_log.c.slot[0], s.zone_frames[0], g_inv_log.c.slot[1], s.zone_frames[1], s.no_stage,

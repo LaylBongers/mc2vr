@@ -205,6 +205,19 @@ inline constexpr Function<void(uint32_t human, uint32_t weapon)> Inventory_OnHol
 // relocated mutated 0x03280000): clears it from inv +0/+4/+0xc/+0x10/+0x14/
 // +0x20, Inventory_RemoveWeapon (owner cleared, EquipmentLink and
 // RuntimePhysicalLink records deleted). False when the inventory is locked.
+// Lua Human.EnableWeapons / DisableWeapons (cdecl(L), the human handle at
+// argument 1): both call the shared body LuaHuman_SetWeaponsEnabled (cdecl(L,
+// bEnable); thunk, slot 0x024dc578 -> mutated native 0x024def30). Disable:
+// Inventory_OnHolsterDone(human, 0) (the instant unequip of the gun in hand),
+// all weapons hidden (visibility mode 1), inventory locked (flag 8).
+// LuaHuman_DisableWeapons is reimplemented (reimpl/weapons/lua_disable_weapons.hpp).
+inline constexpr Function<int(void *lua, int enable)> LuaHuman_SetWeaponsEnabled{
+    "LuaHuman_SetWeaponsEnabled", 0x005be040u, {STK, STK}};
+inline constexpr Function<int(void *lua)> LuaHuman_DisableWeapons{"LuaHuman_DisableWeapons", 0x005be220u, {STK}};
+// Lua Human.Inventory.GetAllWeapons(human [, bSkipTemporary]) -> table of
+// weapon handles (docs/reverse_engineering/savegame.md); cdecl(L) -> int.
+// Reimplemented (reimpl/weapons/lua_get_all_weapons.hpp).
+inline constexpr Function<int(void *lua)> LuaHuman_GetAllWeapons{"LuaHuman_GetAllWeapons", 0x005bed50u, {STK}};
 inline constexpr Function<bool(uint32_t weapon, uint32_t human)> Inventory_DetachWeapon{
     "Inventory_DetachWeapon", 0x00528180u, {EAX, STK}};
 // reserve = clamp(reserve + magazines, 0, max incl. the owner's upgrade
@@ -386,6 +399,20 @@ inline uint32_t RelationIter_Child(const RelationIter &it)
 {
     const uint32_t row = reinterpret_cast<const uint32_t *const *>(it.index_list + 0x14)[0][it.index];
     return reinterpret_cast<const uint32_t *const *>(it.rel + 0x60)[0][row];
+}
+// The current record (the original's inline paged-storage lookup): row <
+// rel +0x18 (count) -> page rel +0x70[row >> rel +0x26] + (row & (rel +0x20
+// - 1)) * (s16) rel +0x24; null past the count.
+inline uint8_t *RelationIter_Record(const RelationIter &it)
+{
+    const int32_t row = reinterpret_cast<const int32_t *const *>(it.index_list + 0x14)[0][it.index];
+    const uint8_t *rel = it.rel;
+    if (row >= *reinterpret_cast<const int32_t *>(rel + 0x18)) return nullptr;
+    const uint32_t mask = *reinterpret_cast<const uint32_t *>(rel + 0x20) - 1;
+    const int16_t stride = *reinterpret_cast<const int16_t *>(rel + 0x24);
+    const uint8_t shift = rel[0x26];
+    uint8_t *const *pages = *reinterpret_cast<uint8_t *const *const *>(rel + 0x70);
+    return pages[row >> shift] + static_cast<int32_t>(static_cast<uint32_t>(row) & mask) * stride;
 }
 // Returns the iterator's node to the pool, as the original's epilogue does.
 inline void RelationIter_End(RelationIter &it)

@@ -23,10 +23,19 @@
 //     at AttachSys_DispatchTasks each frame.
 //   - EquipmentLink_OnLoaded: logged with frame, subject and caller when it
 //     runs (MidHook on its entry).
+//   - Savegame weapon path (docs/reverse_engineering/savegame.md): each
+//     Lua GetAllWeapons (tap from the reimplementation: the human, the Lua
+//     caller's chunk:line, the walk's lists and the returned handles with
+//     their Equipment kind, link flags and VR slot record) and Lua
+//     SetAllWeapons (MidHook on its entry: return address, Lua caller,
+//     arguments with a table's array part), bracketed by SaveGame_Load and
+//     SaveGame_WriteSaveSingletonText (MidHooks on their entries).
 //
 // Observe-only apart from the hardpoint getters it calls (read-only engine
 // queries, on the update thread before WeaponSystem_FrameUpdate).
 #pragma once
+
+#include <cstdint>
 
 namespace mc2vr::weapon_census {
 
@@ -35,6 +44,13 @@ bool set_enabled(const char *value);
 
 // Installs the MidHooks when enabled.
 void install();
+
+// Debug tap (reimplemented LuaHuman_GetAllWeapons, before the pack): stock =
+// the walk's 12-slot lists (primaries 0-5, secondaries 6-11) before the VR
+// order, stock_in_hand the in-hand primary's index; result = the count
+// pushed Lua values. Logs one line; nothing while off.
+void on_get_all_weapons(void *lua, uint32_t human, bool skip_temporary, const uint32_t *stock, int stock_in_hand,
+                        bool vr, const void *result, int count);
 
 // 10 s window report (render_dump's poller).
 void report_window();

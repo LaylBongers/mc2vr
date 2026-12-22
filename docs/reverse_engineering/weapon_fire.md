@@ -64,12 +64,32 @@ From the trigger to the projectile. Static, 2026-12-22, except where marked live
 ## Reload, aim mode, scatter
 
 - **Pull trigger** (`Weapon_PullTrigger`, native `0x024e6a10`, `(weapon, bAlt)`): refuses while the trigger is held or the owner's inventory is busy or switching. For guns it refuses on `+0x32 & 8`, sets `+0x32 |= 4` (at least one shot) and cancels a pending auto-reload. For all classes it sets `+0x26 |= 0x10` and inv `+0x20` = weapon. No semi-auto flag exists: fire is continuous at the refire rate while the trigger is held, and a release before the first shot still fires once (`+0x32` bit 8). After the last round, bit 0x10 requests the auto-reload.
-- **Reload:** X, plus `Weapon_CanReload` → `Weapon_Reload(weapon, 0)` (cdecl, native `0x004bc0c0`, returns bool; callable, as Lua's `Weapon.Reload` does).
+- **Reload:** X, plus `Weapon_CanReload` → `Weapon_Reload(weapon, 0)` (cdecl, native `0x004bc0c0` = `Weapon_Reload_Native`, returns bool; callable, as Lua's `Weapon.Reload` does). Full clip or no reserve (not infinite) → true, nothing done. A human-held gun without bForce starts the animated reload: refused while inv flag 4 or another busy weapon; `+0x32 |= 1`, inv `+0x20` = weapon, event `0xe8b72721`; the reload animation's message finishes it (`Human_HandleInventoryMessage` → `Weapon_FinishReload(inv +0x20, 0, 0)`). **bForce = 1** (or a non-human-held gun) finishes at once: `Weapon_FinishReload` → `Weapon_CompleteReload`.
 - **Aim mode:** LT in idle state `0x12c07b18` posts `0xe861bc73` and camera event `0xf30a4095`; exit posts `0xab3b572b`.
 - **Scatter:** `Weapon_UpdateScatter` clamps `+0x48` to ScatterMin/Max, or to ScatterAimModeMin/Max while the owner is in aim mode.
 
+## Controller RT block (static 2026-12-22)
+
+Exact logic at `0x0069d845–0x0069daa8` (pre-comment there), for the gun in hand (EDI = inv `+0`, ESI = its RuntimeWeapon) and the per-player controller state (`[esp+0x54]`: `+0x25` "could fire while held", `+0x10`/`+0x14` a timestamp from `0x00dcaad4` per held gun frame):
+- **RT held** (thunk `0x004be0a0`, id 0x14), unless `FUN_004be0e0(player)` and store `0x017bd348`(weapon) `+0x20` == 1, or the frame's gate `[esp+0x17]` is clear:
+  - `Weapon_CanFire(weapon)` → `+0x25` = 1; for a gun: reloading (`+0x32 & 1`) → anim event `0xfa39962e`; stance raise (`CharCmdQueue_Post` id 3, extra 2); on the press frame (`Input_WasPressed`) it stops there. Then `Weapon_PullTrigger(weapon, 0)` (thrown / placed: at once).
+  - Can't fire → `Weapon_CanReload` → `Weapon_Reload(weapon, 0)`; else if `FUN_0051de40(weapon)`: on the press or with `+0x25` set → `+0x25` = 0, `Weapon_DryFire(EAX = weapon)`; then the stance raise and the event `0x4997b44a` (`FUN_004b7ba0` → `FUN_004f1260`) every such frame.
+- **RT released** (`Input_WasReleased`): `FUN_0069b930` (the aim) → `Weapon_ReleaseTrigger(weapon, <float from it>, 0)`.
+- **X** (id 7, `0x0069d5b2`): `Weapon_CanReload` → `Weapon_Reload(weapon, 0)`. **LB** (0x12, `0x0069dc24`): the same shape for the secondary (`[esp+0xe4]`, inv `+4`).
+- Inventory fields read on the way: inv `+0` only; the busy / switching / locked checks are inside `Weapon_PullTrigger`, `Weapon_Reload` and `Weapon_ReleaseTrigger` (below).
+
+## One busy weapon per inventory
+
+inv `+0x20` (static 2026-12-22, plates `Weapon_PullTrigger`, `Weapon_ReleaseTrigger`, `Weapon_Reload_Native`, `Inventory_OnHolsterDone`):
+- `Weapon_PullTrigger` refuses while inv `+0x20` holds **any** weapon, or inv flags 4 / 8 (flag 0x10: event `0x1958ad94`, refused); it sets inv `+0x20` = weapon.
+- `Weapon_ReleaseTrigger` refuses unless inv `+0x20` is its weapon and the inventory isn't locked. Guns: with a minimum shot pending it sets `+0x32 |= 8` (release after the shot) instead; otherwise inv `+0x20` = 0 unless reloading. It clears `+0x26` bit 0x10 (posting `0x603e7b14`) and rw `+0x20`.
+- `Weapon_Reload` refuses while another weapon is busy and makes its weapon busy; the reload animation finishes inv `+0x20`.
+- Every inventory operation refuses while a non-reloading busy weapon exists (`Inventory_OnHolsterDone`, the equip / draw / switch reimplementations' `ready()`).
+- So the engine can't fire or reload two guns of one human at once. Per-gun state is on the weapon (`+0x26` bit 0x10, `+0x32` bit 1). Mod-side: [../weapons.md](../weapons.md#two-hands-planned-open).
+
 ## OPEN
 
+- `FUN_0051de40` (the dry-fire condition: empty clip?) and `FUN_004be0e0` / store `0x017bd348` `+0x20` (the RT skip).
 - Whether stance 2 has effects beyond weapons (movement speed, camera).
 - The `FireFromReticle` consumer (guess: weapon component `+0x50` bit 7 → projectile spawn flag bit 0).
 - The writers of aim mode (`+0x3e`) and of the override (`+0x28`/`+0x2c`): VM handlers, to be checked live.

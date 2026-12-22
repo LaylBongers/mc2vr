@@ -54,7 +54,7 @@ The video cutscenes (Bink) use no game camera. Fixed-camera in-engine cutscenes 
 - The game updates every player slot each frame, including the unused co-op slot, which has no character (`+0x20` = 0).
 - Mode code reads the controller input (`ControllerInput`, `RightAnalogX/Y` in `FUN_006ab250`) and posts UI events (`BinocularsEnter/Update/Exit`, `nZoomLevel`).
 - `PlayerModeOnFoot_CreateCameras` builds a `CamHuman` with pivot offset **(0, 1.75, 0)** and a `CamRagdoll`.
-- Some mode constructors have no static caller: e.g. the script mode's constructor at `0x006b41b0` is mutated plaintext that is reached only from VM/runtime code. The camera classes themselves are plaintext.
+- The script mode is **cinematic mode**: its constructor at `0x006b41b0` is the body of `Player_SetCinematicMode` (thunk `0x006a2250`, reached through a lazily patched slot; callers Lua `Player.SetCinematicMode` and a network mirror), which stores it at player `+0x1b4` ([weapon_inventory.md](weapon_inventory.md#scene-starts-static-2026-12-22)). Its OnEnter builds the `script` camera; one other owner builds that camera too (`0x0046b530`, no static caller), so a `script` camera alone doesn't prove cinematic mode. The camera classes themselves are plaintext.
 
 ## CamHuman (on-foot)
 

@@ -42,6 +42,8 @@
 #include "reimpl/weapons/inventory_draw.hpp"
 #include "reimpl/weapons/inventory_holster.hpp"
 #include "reimpl/weapons/inventory_switch.hpp"
+#include "reimpl/weapons/lua_disable_weapons.hpp"
+#include "reimpl/weapons/lua_get_all_weapons.hpp"
 #include "reimpl/weapons/weapon_update_fire.hpp"
 
 namespace mc2vr::hooks {
@@ -87,6 +89,8 @@ const std::array kReplacements = {
     replace<game::Inventory_DrawWeapon, &reimpl::Inventory_DrawWeapon>(0x00527a29u),
     replace<game::Inventory_SetPrimaryInstant, &reimpl::Inventory_SetPrimaryInstant>(0x00527c2au),
     replace<game::Inventory_DrawPending, &reimpl::Inventory_DrawPending>(0x0052794bu),
+    replace<game::LuaHuman_DisableWeapons, &reimpl::LuaHuman_DisableWeapons>(0x005be230u),
+    replace<game::LuaHuman_GetAllWeapons, &reimpl::LuaHuman_GetAllWeapons>(0x005bf14cu),
 };
 
 std::array<SafetyHookInline, kReplacements.size()> g_hooks;

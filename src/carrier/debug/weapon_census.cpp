@@ -17,6 +17,7 @@
 #include "debug/pe_image.hpp"
 #include "game/animation.hpp"
 #include "game/camera.hpp"
+#include "game/lua.hpp"
 #include "game/weapons.hpp"
 #include "hooks/frame_tick.hpp"
 #include "hooks/site.hpp"
@@ -36,6 +37,10 @@ constexpr uintptr_t kSiteWeaponFire = 0x0051e690u;     // Weapon_Fire entry: [es
 constexpr uintptr_t kSiteOnLoaded = 0x00667160u;       // EquipmentLink_OnLoaded entry: [esp] return, [esp+4] human
 constexpr uintptr_t kSiteAttachDispatch = 0x004c99bbu; // call AttachSys_DispatchTasks (FramePipeline)
 constexpr uintptr_t kSiteWeaponSystem = 0x004c99cdu;   // call WeaponSystem_FrameUpdate (after AttachSys_Flush)
+// The savegame's weapon path (docs/reverse_engineering/savegame.md).
+constexpr uintptr_t kSiteSetAllWeapons = 0x005bf150u;  // LuaInventory_SetAllWeapons entry: [esp+4] L
+constexpr uintptr_t kSiteSaveText = 0x005a3c30u;       // SaveGame_WriteSaveSingletonText entry (the SaveSingleton call)
+constexpr uintptr_t kSiteLoad = 0x005a4510u;           // SaveGame_Load entry: [esp+8] name
 
 // AttachSys_QueueRoot's queue (weapon_attachment.md).
 constexpr uintptr_t kAttachQueueCount = 0x01174d58u;
@@ -450,7 +455,127 @@ void weapons_mid(safetyhook::Context &)
     if (player) sample_inventory(player);
 }
 
+
+// ---- savegame weapon path ---------------------------------------------------------
+
+// The Lua caller's "chunk:line: " (luaL_where(L, 1)), popped again.
+void lua_where(LuaState *L, char *out, size_t n)
+{
+    out[0] = 0;
+    LuaValue *const top = L->top;
+    luaL_where(L, 1);
+    if (L->top == top + 1 && top->tt == kLuaString && top->value != 0) {
+        snprintf(out, n, "%s", reinterpret_cast<const char *>(top->value + kLuaStringChars));
+    }
+    L->top = top;
+}
+
+// One value: a handle (light userdata) with its Equipment type and in-hand /
+// VR slot state for the human, a number, a table's array part (one level).
+void append_value(char *buf, size_t n, const LuaValue &v, uint32_t human, bool nested)
+{
+    const size_t len = strlen(buf);
+    if (len + 1 >= n) return;
+    char *p = buf + len;
+    const size_t room = n - len;
+    switch (v.tt) {
+    case kLuaNil: snprintf(p, room, " nil"); break;
+    case kLuaBoolean: snprintf(p, room, " %s", v.value ? "true" : "false"); break;
+    case kLuaNumber: {
+        float f;
+        memcpy(&f, &v.value, sizeof(f));
+        snprintf(p, room, " %g", f);
+        break;
+    }
+    case kLuaLightUserdata: {
+        const uint8_t *eq = find(g_Store_Equipment, v.value);
+        const uint8_t *link =
+            human != 0 ? static_cast<const uint8_t *>(Relation_FindRecord(
+                             reinterpret_cast<const void *>(g_Rel_RuntimeEquipmentLink), v.value, human))
+                       : nullptr;
+        char extra[48] = "";
+        if (link != nullptr) {
+            const bool vr = rd<uint16_t>(link, equipment_link::kPadding + 1) == 0x5652;
+            snprintf(extra, sizeof(extra), ",flags %02X%s%d", link[equipment_link::kFlags], vr ? ",vr slot " : ",slot? ",
+                     vr ? link[equipment_link::kPadding] : 0);
+        }
+        snprintf(p, room, " %08X(%s%s)", v.value, eq == nullptr ? "no equipment" : rd<uint32_t>(eq, 0) == 0 ? "primary" : "secondary",
+                 extra);
+        break;
+    }
+    case kLuaTable: {
+        if (nested || v.value == 0) {
+            snprintf(p, room, " {table}");
+            break;
+        }
+        const auto *t = reinterpret_cast<const uint8_t *>(v.value);
+        const int size = rd<int>(t, lua_table::kSizeArray);
+        const auto *arr = rd<const LuaValue *>(t, lua_table::kArray);
+        snprintf(p, room, " {[%d]", size);
+        for (int i = 0; i < size && i < 16 && arr != nullptr; i++) append_value(buf, n, arr[i], human, true);
+        const size_t l2 = strlen(buf);
+        if (l2 + 2 < n) snprintf(buf + l2, n - l2, " }");
+        break;
+    }
+    default: snprintf(p, room, " tt%d:%08X", v.tt, v.value); break;
+    }
+}
+
+void lmid_set_all_weapons(safetyhook::Context &ctx)
+{
+    auto *L = *reinterpret_cast<LuaState **>(ctx.esp + 4);
+    const uint32_t ra = *reinterpret_cast<const uint32_t *>(ctx.esp);
+    char where[128], caller[96], args[1024] = "";
+    lua_where(L, where, sizeof(where));
+    describe_code_address((void *)(uintptr_t)ra, caller, sizeof(caller));
+    const int nargs = static_cast<int>(L->top - L->base);
+    const uint32_t human = nargs >= 1 && L->base[0].tt == kLuaLightUserdata ? L->base[0].value : 0;
+    for (int i = 0; i < nargs && i < 8; i++) append_value(args, sizeof(args), L->base[i], 0, false);
+    MC2VR_LOG("weapons: Lua SetAllWeapons(%d args:%s) human %08X, script %s, caller %s | frame %llu", nargs, args,
+              human, where[0] ? where : "?", caller, (unsigned long long)hooks::frame_count());
+}
+
+void lmid_save_text(safetyhook::Context &ctx)
+{
+    char caller[96];
+    describe_code_address((void *)(uintptr_t) * reinterpret_cast<const uint32_t *>(ctx.esp), caller, sizeof(caller));
+    MC2VR_LOG("weapons: SaveGame_WriteSaveSingletonText (save table built now), caller %s | frame %llu", caller,
+              (unsigned long long)hooks::frame_count());
+}
+
+void lmid_load(safetyhook::Context &ctx)
+{
+    char caller[96];
+    describe_code_address((void *)(uintptr_t) * reinterpret_cast<const uint32_t *>(ctx.esp), caller, sizeof(caller));
+    const char *name = *reinterpret_cast<const char *const *>(ctx.esp + 8);
+    MC2VR_LOG("weapons: SaveGame_Load(\"%s\"), caller %s | frame %llu", name != nullptr ? name : "(null)", caller,
+              (unsigned long long)hooks::frame_count());
+}
+
+SafetyHookMid g_mid_set_all, g_mid_save_text, g_mid_load;
+
 } // namespace
+
+void on_get_all_weapons(void *lua, uint32_t human, bool skip_temporary, const uint32_t *stock, int stock_in_hand,
+                        bool vr, const void *result, int count)
+{
+    if (!g_enabled) return;
+    auto *L = static_cast<LuaState *>(lua);
+    char where[128], before[256] = "", after[1024] = "";
+    lua_where(L, where, sizeof(where));
+    for (int i = 0; i < 12; i++) {
+        if (stock[i] == 0) continue;
+        const size_t len = strlen(before);
+        snprintf(before + len, sizeof(before) - len, " %s%d:%08X%s", i < 6 ? "p" : "s", i < 6 ? i : i - 6, stock[i],
+                 i == stock_in_hand ? "*" : "");
+    }
+    const auto *v = static_cast<const LuaValue *>(result);
+    for (int i = 0; i < count && i < 16; i++) append_value(after, sizeof(after), v[i], human, false);
+    MC2VR_LOG("weapons: Lua GetAllWeapons(%08X%s)%s, script %s: walk [%s ] -> returned [%s ] | frame %llu", human,
+              skip_temporary ? ", skip temporary" : "", vr ? " (VR player: slot order)" : "", where[0] ? where : "?",
+              before, after, (unsigned long long)hooks::frame_count());
+}
+
 
 bool set_enabled(const char *value)
 {
@@ -471,7 +596,10 @@ void install()
     hooks::create_mid(g_mid_loaded, kSiteOnLoaded, loaded_mid, "weapons: EquipmentLink_OnLoaded entry");
     hooks::create_mid(g_mid_dispatch, kSiteAttachDispatch, dispatch_mid, "weapons: AttachSys_DispatchTasks call site");
     hooks::create_mid(g_mid_weapons, kSiteWeaponSystem, weapons_mid, "weapons: WeaponSystem_FrameUpdate call site");
-    MC2VR_LOG("weapons: 5 MidHooks installed");
+    hooks::create_mid(g_mid_set_all, kSiteSetAllWeapons, lmid_set_all_weapons, "weapons: LuaInventory_SetAllWeapons entry");
+    hooks::create_mid(g_mid_save_text, kSiteSaveText, lmid_save_text, "weapons: SaveGame_WriteSaveSingletonText entry");
+    hooks::create_mid(g_mid_load, kSiteLoad, lmid_load, "weapons: SaveGame_Load entry");
+    MC2VR_LOG("weapons: 8 MidHooks installed");
 }
 
 void report_window()
