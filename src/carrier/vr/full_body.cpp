@@ -134,7 +134,7 @@ struct Window {
     // Stepping: frames per mode, steps begun by reason (distance, turn,
     // reach), a planted foot's slide in the world (0 by construction while it
     // is reachable), the pelvis's speed, EgoPoser's knee hint.
-    uint64_t planted[2] = {}, stepping[2] = {}, steps[2][3] = {};
+    uint64_t planted[2] = {}, stepping[2] = {}, steps[2][4] = {};
     double slide_sum[2] = {};
     float slide_max[2] = {};
     double speed_sum = 0;
@@ -147,6 +147,10 @@ struct Window {
     double gap_sum[2] = {};
     float gap_max[2] = {-1e9f, -1e9f};
     double drop_wanted_sum = 0, drop_applied_sum = 0;
+    // The gait cycle: frames on, its frequency and duty, frames with both
+    // feet in the air, landings kept from crossing.
+    uint64_t gait_frames = 0, flight_frames = 0, crossing_fixed = 0;
+    double cycle_hz_sum = 0, duty_sum = 0;
     uint64_t drop_capped = 0;
     // Timing: the hand targets' age (the display time minus the time of the
     // poses the latched grips came from; 0 while tracked), the body's target
@@ -572,6 +576,15 @@ void on_pose(uint32_t handle, bc::PoseView &v)
         w.slide_sum[side] += out.slide[side];
         w.slide_max[side] = std::fmax(w.slide_max[side], out.slide[side]);
     }
+    if (out.gait) {
+        w.gait_frames++;
+        w.cycle_hz_sum += out.cycle_hz;
+        w.duty_sum += out.duty;
+        if (out.foot_mode[0] == br::FootMode::kStep && out.foot_mode[1] == br::FootMode::kStep) w.flight_frames++;
+    }
+    for (int side = 0; side < 2; side++) {
+        if (out.crossing_fixed[side]) w.crossing_fixed++;
+    }
     w.drop_wanted_sum += out.drop_wanted;
     w.drop_applied_sum += out.drop_applied;
     if (out.drop_capped) w.drop_capped++;
@@ -664,11 +677,12 @@ void report_window()
     {
         const double n = win.posed ? (double)win.posed : 1.0;
         auto u = [](uint64_t v) { return (unsigned long long)v; };
-        MC2VR_LOG("body: feet planted/step frames L %llu/%llu (steps distance %llu turn %llu reach %llu) R %llu/%llu "
-                  "(steps distance %llu turn %llu reach %llu) | planted slide L avg %.2f max %.2f R avg %.2f max %.2f mm | "
+        MC2VR_LOG("body: feet planted/step frames L %llu/%llu (steps distance %llu turn %llu reach %llu gait %llu) R "
+                  "%llu/%llu (steps distance %llu turn %llu reach %llu gait %llu) | planted slide L avg %.2f max %.2f R avg %.2f max %.2f mm | "
                   "pelvis speed avg %.2f max %.2f m/s | knee hint L avg %.1f max %.1f R avg %.1f max %.1f deg",
                   u(win.planted[0]), u(win.stepping[0]), u(win.steps[0][0]), u(win.steps[0][1]), u(win.steps[0][2]),
-                  u(win.planted[1]), u(win.stepping[1]), u(win.steps[1][0]), u(win.steps[1][1]), u(win.steps[1][2]),
+                  u(win.steps[0][3]), u(win.planted[1]), u(win.stepping[1]), u(win.steps[1][0]), u(win.steps[1][1]),
+                  u(win.steps[1][2]), u(win.steps[1][3]),
                   win.planted[0] ? win.slide_sum[0] / (double)win.planted[0] * 1000.0 : 0.0, win.slide_max[0] * 1000.0f,
                   win.planted[1] ? win.slide_sum[1] / (double)win.planted[1] * 1000.0 : 0.0, win.slide_max[1] * 1000.0f,
                   win.speed_sum / n, win.speed_max, win.knee_hint_sum[0] / n, win.knee_hint_max[0],
@@ -679,6 +693,10 @@ void report_window()
                   u(win.planted_off[0]), u(win.planted_off[1]), win.gap_sum[0] / n * 100.0, win.gap_max[0] * 100.0f,
                   win.gap_sum[1] / n * 100.0, win.gap_max[1] * 100.0f, win.drop_wanted_sum / n * 100.0,
                   win.drop_applied_sum / n * 100.0, u(win.drop_capped));
+        const double g = win.gait_frames ? (double)win.gait_frames : 1.0;
+        MC2VR_LOG("body: gait | cycle frames %llu, frequency avg %.2f Hz, duty avg %.2f, both feet in the air %llu frames | "
+                  "landings kept from crossing %llu",
+                  u(win.gait_frames), win.cycle_hz_sum / g, win.duty_sum / g, u(win.flight_frames), u(win.crossing_fixed));
     }
     if (win.two_hand == 0) return;
     MC2VR_LOG("body: two-hand grip frames %llu (blending %llu) | main-hand aim correction avg %.1f max %.1f deg | "

@@ -29,16 +29,22 @@ float OnFoot_MoveAxis(game::InputBinding *binding, int id_pos, int id_neg)
     return v;
 }
 
-bool Use_WasPressed(game::InputBinding *binding, int id)
+bool Button_WasPressed(game::InputBinding *binding, int id)
 {
     if (game::Input_WasPressed(binding, id)) return true;
-    return id == game::pad_id::kY && controls::is_vr_player(binding) && enabled(binding, id) && controls::use_pressed();
+    return controls::is_vr_player(binding) && enabled(binding, id) && controls::button_pressed(id);
 }
 
-bool Use_WasReleased(game::InputBinding *binding, int id)
+bool Button_WasReleased(game::InputBinding *binding, int id)
 {
     if (game::Input_WasReleased(binding, id)) return true;
-    return id == game::pad_id::kY && controls::is_vr_player(binding) && enabled(binding, id) && controls::use_released();
+    return controls::is_vr_player(binding) && enabled(binding, id) && controls::button_released(id);
+}
+
+bool Button_IsDown(game::InputBinding *binding, int id)
+{
+    if (game::thunk_Input_IsDown(binding, id)) return true;
+    return controls::is_vr_player(binding) && enabled(binding, id) && controls::button_down(id);
 }
 
 } // namespace mc2vr::hooks

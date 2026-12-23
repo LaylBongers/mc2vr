@@ -524,6 +524,9 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
     }
     out.pelvis_speed = 0.0f;
     out.leg_gap[0] = out.leg_gap[1] = 0.0f;
+    out.gait = false;
+    out.cycle_hz = out.duty = 0.0f;
+    out.crossing_fixed[0] = out.crossing_fixed[1] = false;
     out.drop_wanted = out.drop_applied = 0.0f;
     out.drop_capped = false;
     for (float &d : out.spine_bend_deg) d = 0.0f;
@@ -639,7 +642,7 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
             reach[s] = leg[s].reach();
             out.leg_gap[s] = (hip[s].y - ground_ankle[s]) - reach[s];
         }
-        foot_plant::decide(rig, in, plant, st, ground_ankle, hip, reach, leg_length, out.step_why);
+        foot_plant::decide(rig, in, plant, st, ground_ankle, hip, reach, leg_length, out.step_why, &out);
         for (int s = 0; s < 2; s++) {
             FootPlant &f = plant.foot[s];
             float foot_yaw = 0.0f, pitch = 0.0f;

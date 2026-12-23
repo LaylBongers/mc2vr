@@ -55,13 +55,23 @@ constexpr float kSnapPress = 0.7f;
 constexpr float kSnapRelease = 0.3f;
 float g_snap_deg = 45.0f;  // conf snap_turn_deg
 
+// A one-axis command as a button: down above kDown, its edges this frame.
+struct Button {
+    bool down = false, pressed = false, released = false;
+    void sample(float v)
+    {
+        const bool was = down;
+        down = v > kDown;
+        pressed = down && !was;
+        released = !down && was;
+    }
+};
+
 // Update thread: this frame's sample (Input_FrameUpdate), read by the
 // player's controllers and the camera later in the frame.
 struct Sample {
     tracking::Vec2 move;       // past the dead zone, x right, y forward
-    bool use_down = false;
-    bool use_pressed = false;  // this frame
-    bool use_released = false;
+    Button use, sprint;        // the use button (id 5, Y), the sprint button (id 0x13, L3)
     float snap = 0.0f;         // this frame's turn, radians (taken once)
 };
 Sample g_sample;
@@ -69,7 +79,10 @@ int g_snap_side = 0;  // the side held past kSnapPress (0: re-armed)
 
 // Window stats (update thread writes, poller reads).
 std::atomic<uint32_t> g_frames{0}, g_rt_down{0}, g_move_frames{0}, g_move_answered{0}, g_use_presses{0},
-    g_use_answered{0}, g_snaps{0}, g_snaps_taken{0}, g_snaps_gated{0};
+    g_use_answered{0}, g_sprint_presses{0}, g_sprint_answered{0}, g_snaps{0}, g_snaps_taken{0}, g_snaps_gated{0};
+
+// The button standing in for a logical pad id, or none.
+const Button *button_for(int pad_id);
 
 tracking::Vec2 dead_zone(tracking::Vec2 v)
 {
@@ -81,13 +94,12 @@ tracking::Vec2 dead_zone(tracking::Vec2 v)
 
 void sample()
 {
-    const bool was_down = g_sample.use_down;
     g_sample.move = dead_zone(tracking::command(tracking::Command::kMove));
-    g_sample.use_down = tracking::command(tracking::Command::kUse).x > kDown;
-    g_sample.use_pressed = g_sample.use_down && !was_down;
-    g_sample.use_released = !g_sample.use_down && was_down;
+    g_sample.use.sample(tracking::command(tracking::Command::kUse).x);
+    g_sample.sprint.sample(tracking::command(tracking::Command::kSprint).x);
     if (g_sample.move.x != 0.0f || g_sample.move.y != 0.0f) g_move_frames.fetch_add(1, std::memory_order_relaxed);
-    if (g_sample.use_pressed) g_use_presses.fetch_add(1, std::memory_order_relaxed);
+    if (g_sample.use.pressed) g_use_presses.fetch_add(1, std::memory_order_relaxed);
+    if (g_sample.sprint.pressed) g_sprint_presses.fetch_add(1, std::memory_order_relaxed);
 
     // Snap turn: an edge with hysteresis. A right turn is a smaller yaw:
     // CamHuman's rotation is RotationY(yaw + π) in a right-handed world with
@@ -146,13 +158,38 @@ float move_axis(int id_pos, int id_neg)
     return v;
 }
 
-bool use_pressed()
+namespace {
+const Button *button_for(int pad_id)
 {
-    if (g_sample.use_pressed) g_use_answered.fetch_add(1, std::memory_order_relaxed);
-    return g_sample.use_pressed;
+    if (pad_id == game::pad_id::kY) return &g_sample.use;
+    if (pad_id == game::pad_id::kL3) return &g_sample.sprint;
+    return nullptr;
+}
+void count_answer(int pad_id)
+{
+    (pad_id == game::pad_id::kY ? g_use_answered : g_sprint_answered).fetch_add(1, std::memory_order_relaxed);
+}
+} // namespace
+
+bool button_pressed(int pad_id)
+{
+    const Button *b = button_for(pad_id);
+    if (b == nullptr || !b->pressed) return false;
+    count_answer(pad_id);
+    return true;
 }
 
-bool use_released() { return g_sample.use_released; }
+bool button_released(int pad_id)
+{
+    const Button *b = button_for(pad_id);
+    return b != nullptr && b->released;
+}
+
+bool button_down(int pad_id)
+{
+    const Button *b = button_for(pad_id);
+    return b != nullptr && b->down;
+}
 
 float take_snap_turn()
 {
@@ -176,9 +213,10 @@ void report_window()
     const uint32_t frames = g_frames.exchange(0);
     if (frames == 0) return;
     MC2VR_LOG("controls: frames=%u | move out of dead zone %u, answered on-foot reads %u | use presses %u, answered %u "
-              "| snap turns %u (taken %u, gated %u, %.0f deg) | right fire -> RT (right hand: stock item) down %u",
+              "| sprint presses %u, answered %u | snap turns %u (taken %u, gated %u, %.0f deg) | right fire -> RT (right "
+              "hand: stock item) down %u",
               frames, g_move_frames.exchange(0), g_move_answered.exchange(0), g_use_presses.exchange(0),
-              g_use_answered.exchange(0), g_snaps.exchange(0), g_snaps_taken.exchange(0), g_snaps_gated.exchange(0),
+              g_use_answered.exchange(0), g_sprint_presses.exchange(0), g_sprint_answered.exchange(0), g_snaps.exchange(0), g_snaps_taken.exchange(0), g_snaps_gated.exchange(0),
               g_snap_deg, g_rt_down.exchange(0));
 }
 

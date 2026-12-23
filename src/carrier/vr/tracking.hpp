@@ -128,8 +128,11 @@ float action(Action a, int hand);
 //   - kTurn: two-axis, x right (the right thumbstick; Vive: its trackpad);
 //     snap turn reads x;
 //   - kUse: the game's context action (enter or exit a vehicle, leave the HQ,
-//     take); x = 0..1 (the right A; Vive: the right menu button).
-enum class Command : uint32_t { kMove, kTurn, kUse, kCount };
+//     take); x = 0..1 (the right A; Vive: the right menu button);
+//   - kSprint: run; a click latches it, as the game's own L3 does, until
+//     stopping or raising the weapon; x = 0..1 (the left stick click; Vive:
+//     the left trackpad click).
+enum class Command : uint32_t { kMove, kTurn, kUse, kSprint, kCount };
 struct Vec2 {
     float x = 0.0f, y = 0.0f;
 };

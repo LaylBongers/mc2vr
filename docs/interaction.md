@@ -116,11 +116,11 @@ Cinematic mode is no longer a suspension: the engine's gate disables grab and fi
   - `grab` (localized "Grab / hold"): Index and Touch squeeze value, Vive squeeze click, none on the simple controller;
   - `fire` ("Fire / use held item"): the trigger value; select click on the simple controller.
 
-  Beside them, hand-agnostic game commands (`tracking::Command`, created without subaction paths, so the runtime may bind them to either hand): `move` and `turn` (two-axis; suggested on the left and right thumbsticks, the trackpads on Vive) and `use` ("Use (context action: enter, exit, take)"; the right A, the right menu button on Vive) ([input_injection.md](input_injection.md)).
+  Beside them, hand-agnostic game commands (`tracking::Command`, created without subaction paths, so the runtime may bind them to either hand): `move` and `turn` (two-axis; suggested on the left and right thumbsticks, the trackpads on Vive) `use` ("Use (context action: enter, exit, take)"; the right A, the right menu button on Vive) and `sprint` ("Sprint (click: run until you stop)"; the left stick click, the left trackpad click on Vive) ([input_injection.md](input_injection.md)).
 
   The grip and aim poses stay as they are. Rebinding lives in the runtime (SteamVR's binding UI), so the mod has no rebinding of its own. Renamed 2026-12-22 from `grip` / `trigger`: any saved SteamVR rebinding of the old names is gone (none existed).
 - **VR-native interactions read the actions directly.** Grab, hold, stow, draw, the support grip and per-hand fire belong to this system, and later steering, grenades, the PDA and emplaced guns. They call the engine functions that own each decision; nothing goes through the pad.
-- **Game commands** (`move`, `use`, `turn`) answer the engine's queries at the call sites where those already mean the command, gated by the binding mask, not through the pad bytes ([input_injection.md](input_injection.md)).
+- **Game commands** (`move`, `use`, `sprint`, `turn`) answer the engine's queries at the call sites where those already mean the command, gated by the binding mask, not through the pad bytes ([input_injection.md](input_injection.md)).
 - **One pad binding** remains, merged in the reimplemented `PadState_UpdateMasks` (`vr/controls.cpp`): right `fire` → RT while the interaction result has the right hand suspended by a stock item (the designator).
   - So the stock controller and the VR trigger never both act on one hand's trigger. The left hand's fire stays VR.
   - The condition reads the latest step's result, at most one frame old.

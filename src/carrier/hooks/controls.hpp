@@ -14,9 +14,11 @@ namespace mc2vr::hooks {
 // pad's axis plus the move command, clamped to -1..1.
 float OnFoot_MoveAxis(game::InputBinding *binding, int id_pos, int id_neg);
 
-// Input_WasPressed / Input_WasReleased of id 5 where it means "use": the
-// pad's edge or the use command's.
-bool Use_WasPressed(game::InputBinding *binding, int id);
-bool Use_WasReleased(game::InputBinding *binding, int id);
+// Input_WasPressed / Input_WasReleased / Input_IsDown of the ids the VR button
+// commands stand in for, at the sites where the id means that command (id 5:
+// use; id 0x13: sprint): the pad's state or the command's.
+bool Button_WasPressed(game::InputBinding *binding, int id);
+bool Button_WasReleased(game::InputBinding *binding, int id);
+bool Button_IsDown(game::InputBinding *binding, int id);
 
 } // namespace mc2vr::hooks

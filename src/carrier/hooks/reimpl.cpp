@@ -123,11 +123,14 @@ const std::array kCallSites = {
               {0x0069c5fbu, 0x0069c621u, 0x0069c71fu, 0x0069c732u}},
     // Id 5 (use): on foot while carrying, the carrying "any button" run, the
     // context action; VehicleSeat_UpdateWeapon's seat exit; the dismounting
-    // seat (vtable 0x00bcdcf0); PlayerInput_PostButtonEvents' press.
-    CallSites{replace<game::Input_WasPressed, &Use_WasPressed>(0x004b86d0u),
-              {0x0069cdc8u, 0x0069cec3u, 0x0069d0c4u, 0x006977f4u, 0x0069a91fu, 0x0053d713u}},
+    // seat (vtable 0x00bcdcf0); PlayerInput_PostButtonEvents' press. Id 0x13
+    // (sprint): ControllerPlayer_UpdateOnFoot's L3 press.
+    CallSites{replace<game::Input_WasPressed, &Button_WasPressed>(0x004b86d0u),
+              {0x0069cdc8u, 0x0069cec3u, 0x0069d0c4u, 0x006977f4u, 0x0069a91fu, 0x0053d713u, 0x0069d343u}},
     // PlayerInput_PostButtonEvents' release of id 5.
-    CallSites{replace<game::Input_WasReleased, &Use_WasReleased>(0x004b8710u), {0x0053d74cu}},
+    CallSites{replace<game::Input_WasReleased, &Button_WasReleased>(0x004b8710u), {0x0053d74cu}},
+    // ControllerPlayer_UpdateOnFoot's L3 held (sprint).
+    CallSites{replace<game::thunk_Input_IsDown, &Button_IsDown>(0x004be0a0u), {0x0069d353u}},
 };
 
 // A redirected call site as a Replacement range (for the guard).

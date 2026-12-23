@@ -10,6 +10,9 @@
 //   - use answers the player's use-button queries (Input_WasPressed /
 //     Input_WasReleased of id 5 at the sites that mean "use": the on-foot
 //     context action, carrying, a seat's exit, the script button events);
+//   - sprint answers the on-foot controller's L3 queries (Input_WasPressed
+//     and Input_IsDown of id 0x13: the sprint, which a click latches until
+//     stopping or raising the weapon);
 //   - turn is snap turn, taken by the first-person view
 //     (reimpl/camera/cam_human_update.cpp), gated by the look ids' mask.
 // The pad binding: the right fire action -> RT while the interaction system
@@ -34,9 +37,11 @@ bool is_vr_player(const game::InputBinding *binding);
 // (9, 0xa): left − right; (0xb, 0xc): up − down; -1..1), 0 for other pairs.
 float move_axis(int id_pos, int id_neg);
 
-// This frame's use command edges.
-bool use_pressed();
-bool use_released();
+// This frame's state of the button command standing in for a logical pad id
+// (id 5: use; id 0x13: sprint); false for other ids.
+bool button_pressed(int pad_id);
+bool button_released(int pad_id);
+bool button_down(int pad_id);
 
 // The camera (CamHuman's first-person view), once per frame after the player
 // update: this frame's snap turn as a yaw delta in radians, 0 for none or

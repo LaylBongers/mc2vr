@@ -1,21 +1,27 @@
-// Procedural stepping for the body solve (docs/full_body.md "Legs"): where
-// each ankle stands, and which way the foot points. Internal to
-// body_retarget::solve (the state is body_retarget::Plant).
+// The legs' feet for the body solve (docs/full_body.md "Legs"): where each
+// ankle stands, which way the foot points and how far its heel is lifted.
+// Internal to body_retarget::solve (the state is body_retarget::Plant).
 //
 // EgoPoser's legs are not used: the feet follow the placed pelvis. Each foot
 // is either
-//   planted: locked at a place in the world on the ground, flat, at a locked
-//            yaw; when the leg can't reach it, the heel lifts (toe-off,
-//            pivoting about the toe) before it steps;
-//   step:    moving from where it was planted to its rest spot in an arc, then
-//            planting there.
-// The rest spot is the character's reference stance under the pelvis (turned
-// by the pelvis's yaw), led by the pelvis's world velocity over half a step,
-// so the same rule steps for walking in the room, stick locomotion and turns.
-// A planted foot steps when it is farther than kStepDist from its spot,
-// turned more than kStepTurnDeg from the pelvis, or out of the leg's reach;
-// one foot at a time, except for reach (the leg would drag the foot). A step
-// goes to the spot even when the leg can't reach the ground there.
+//   planted: locked at a place in the world on the ground, at a locked yaw;
+//            when the leg can't reach it, the heel lifts (toe-off, pivoting
+//            about the toe) before it steps;
+//   step:    moving from where it was planted to where it lands, in an arc,
+//            the heel striking first, then planting there.
+// Two modes decide when a foot steps and where it lands:
+//   - the stepper (standing, shuffling, turning; slower than kGaitExit): a
+//     planted foot steps when farther than kStepDist from its rest spot under
+//     the pelvis (led by the velocity), turned more than kStepTurnDeg from the
+//     pelvis, or out of reach; one foot at a time, except for reach;
+//   - the gait cycle (moving faster than kGaitEnter): one phase for both
+//     feet, half a cycle apart, at a frequency from the speed (human cadence,
+//     raised where the legs' reach on the floor demands it); each foot stands
+//     for the duty factor's share of the cycle (walking about 0.6, running
+//     under 0.5) and swings for the rest, landing ahead of the hip by half
+//     the stance's travel.
+// A landing never crosses the other foot. The velocity is the pelvis's in
+// the world, so walking in the room, the stick and turns go the same way.
 #pragma once
 
 #include "vr/body_retarget.hpp"
@@ -24,7 +30,8 @@ namespace mc2vr::body_retarget::foot_plant {
 
 // This frame's rest stance (model space).
 struct Stance {
-    Vec3 spot[2];        // each ankle's rest place, on the ground, led by the velocity
+    Vec3 rest[2];        // each ankle's rest place under the pelvis, on the ground (no lead)
+    Vec3 spot[2];        // where a step goes: rest led by the velocity (a gait swing: its landing)
     float yaw[2] = {};   // each foot's rest yaw (model, radians, away from the reference pose)
     float step_s = 0;    // a step begun this frame takes this long
 };
@@ -53,17 +60,18 @@ Vec3 nearest_ankle(const Rig &rig, const Inputs &in, const FootPlant &f, const S
 // included).
 Vec3 desired(const Inputs &in, const FootPlant &f, const Stance &st, int side, float ground_ankle);
 
-// After the drop: the spots pulled into the legs' reach, each planted foot's
-// toe-off (the heel lift that keeps it in reach), then which planted feet
-// step (hip: the hip joints, reach and leg_length: the legs'). Returns why
-// each began a step this frame.
+// After the drop (hip: the hip joints, reach and leg_length: the legs'): the
+// mode; then the cycle's phase, lift-offs, touchdowns and landings, or the
+// stepper's spots pulled into reach and which planted feet step; each planted
+// foot's toe-off (the heel lift that keeps it in reach). Returns why each
+// began a step this frame; fills out's gait and crossing fields.
 void decide(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, const float ground_ankle[2],
-            const Vec3 hip[2], const float reach[2], const float leg_length[2], StepWhy began[2]);
+            const Vec3 hip[2], const float reach[2], const float leg_length[2], StepWhy began[2], Output *out);
 
 // This frame's target (desired + the step's arc, or a planted foot's toe-off)
 // and the foot's model yaw and heel lift (radians about its lateral axis,
-// positive lifts the heel); advances a step by Inputs::dt, and a finished
-// step plants.
+// positive lifts the heel); advances a stepper step by Inputs::dt, and a
+// finished one plants (a gait swing's progress is the cycle's).
 Vec3 advance(const Rig &rig, const Inputs &in, FootPlant &f, const Stance &st, int side, float ground_ankle,
              float *yaw, float *pitch);
 

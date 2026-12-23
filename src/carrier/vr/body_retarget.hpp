@@ -250,9 +250,9 @@ struct Inputs {
 // Stepping state (vr/foot_plant.cpp), kept across frames per character.
 enum class FootMode : uint8_t { kPlanted, kStep };
 // Why a step began: too far from its spot, turned too far from the pelvis,
-// out of the leg's reach.
-// (Reach: even with the heel lifted, foot_plant's toe-off.)
-enum class StepWhy : uint8_t { kNone, kDistance, kTurn, kReach };
+// out of the leg's reach (even with the heel lifted, foot_plant's toe-off),
+// or the gait cycle's lift-off.
+enum class StepWhy : uint8_t { kNone, kDistance, kTurn, kReach, kGait };
 struct FootPlant {
     FootMode mode = FootMode::kPlanted;
     Vec3 lock;              // planted: the ankle's place in the world (its height: the ground's)
@@ -267,6 +267,7 @@ struct FootPlant {
     float step_u = 0.0f;    // stepping: progress 0..1
     float step_s = 0.0f;    // stepping: its duration, s
     float step_arc = 0.0f;  // stepping: the ankle's peak lift, m
+    bool phase_driven = false;  // stepping: a gait-cycle swing (its progress is the cycle's phase)
     Vec3 target;            // the last target, model space
     bool settled = false;   // planted last frame (the slide is measured from there)
     Vec3 ankle_world;       // the posed ankle last frame, world
@@ -276,6 +277,12 @@ struct Plant {
     Vec3 root_world;        // the Root last frame, world (the velocity)
     Vec3 velocity;          // the Root's horizontal world velocity, smoothed, m/s
     float drop = 0;         // the pelvis drop applied last frame, m (eased: body_retarget::solve)
+    // The gait cycle (foot_plant: moving faster than a walk's start): on, its
+    // phase (0..1; the left foot at it, the right half a cycle on) and its
+    // frequency (Hz, smoothed).
+    bool gait = false;
+    float phase = 0;
+    float cycle_hz = 0;
     FootPlant foot[2];
     void reset() { *this = Plant{}; }
 };
@@ -312,6 +319,12 @@ struct Output {
     // ground there); the pelvis drop the planted feet wanted, the drop
     // applied (m), and whether the straight-spine cap limited it.
     float leg_gap[2] = {};
+    // The gait cycle: on this frame, its frequency (Hz) and duty factor (the
+    // share of a cycle each foot stands); a landing kept from crossing the
+    // other foot.
+    bool gait = false;
+    float cycle_hz = 0, duty = 0;
+    bool crossing_fixed[2] = {};
     float drop_wanted = 0, drop_applied = 0;
     bool drop_capped = false;
     // The two-handed grip (0 when not applied): whether it was applied, the

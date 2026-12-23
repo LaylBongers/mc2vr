@@ -22,6 +22,8 @@ The controller and the aim ray read the camera before it updates this frame, so 
 2. `g_CharCmdQueue` is a multi-consumer queue (1024 × 0x18). Each consumer pops its channel with `CharCmdQueue_Pop`.
 3. `PhysicsActor_DispatchMessages` hands human targets to `HumanPhysics_ApplyCommand`, which writes the intent fields that `HumanPhysics_ComputeMoveAndTurn` consumes.
 
+**Sprint** (static, 2026-12-23): L3 (id 0x13) pressed (`Input_WasPressed`) or held (`thunk_Input_IsDown`, `0x004be0a0`, runtime target `Input_IsDown`), in the state whose hash (`+8`) is `0xb4da003b`, with RT, LB and LT neither held nor pressed: command 5 (the sprint flag, latched until stopping or raising the weapon, [human_physics.md](human_physics.md#movement-intent)) and command 3 with stance 0 (weapon lowered). Running needs this: the stick's deflection alone tops out below it (keyboard Shift is the same id in the keyboard's bindings, presumably). The only other speed input is id 0x19 (`thunk_Input_IsDown`): held, the stick's forward axis is scaled by 0.4 (a walk key; unbound on the XInput presets).
+
 AI presumably posts the same commands. That's unverified, but it's why the queue is keyed by target handle.
 
 ## Look path
@@ -77,5 +79,5 @@ The chain from the trigger to the projectile is in [weapon_fire.md](weapon_fire.
 
 ## OPEN
 
-- What `HumanPhysics_ApplyCommand` does per command id, and the ids beyond 1–3.
+- What `HumanPhysics_ApplyCommand`'s commands 1, 4 and 6 do (2, 3 and 5 are read, [human_physics.md](human_physics.md#movement-intent)); ids beyond 8.
 - How the look stick gets from the VM thunk into the camera's `+0x610`/`+0x614` (the camera event `0x574220ac`?); the census logs the fields.

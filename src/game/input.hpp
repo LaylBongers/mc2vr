@@ -69,6 +69,11 @@ inline constexpr Function<bool(InputBinding *binding, int id)> Input_WasPressed{
     "Input_WasPressed", 0x004b86d0u, {EAX, ECX}};
 inline constexpr Function<bool(InputBinding *binding, int id)> Input_WasReleased{
     "Input_WasReleased", 0x004b8710u, {EAX, ECX}};
+// The id's held bit (pad +0x28) when the pad exists and the id is enabled.
+// Called through its thunk (jmp [0x024dc9ec], runtime target Input_IsDown
+// 0x00591520, whose body is mutated).
+inline constexpr Function<bool(InputBinding *binding, int id)> thunk_Input_IsDown{
+    "thunk_Input_IsDown", 0x004be0a0u, {EAX, ECX}};
 
 // PadState_UpdateMasks (0x004fb2b0, ESI = pad state; reimplemented:
 // reimpl/input/pad_masks.hpp). One call site, 0x004fb723 in Input_FrameUpdate.

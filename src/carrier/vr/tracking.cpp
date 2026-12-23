@@ -198,6 +198,7 @@ constexpr CommandInfo kCommandInfo[kCommands] = {
     {"move", "Move", XR_ACTION_TYPE_VECTOR2F_INPUT},
     {"turn", "Turn (snap)", XR_ACTION_TYPE_VECTOR2F_INPUT},
     {"use", "Use (context action: enter, exit, take)", XR_ACTION_TYPE_FLOAT_INPUT},
+    {"sprint", "Sprint (click: run until you stop)", XR_ACTION_TYPE_FLOAT_INPUT},
 };
 
 // Binding suggestions. Every profile binds the same pose inputs; each
@@ -213,19 +214,23 @@ struct Profile {
 // plus force), Touch's the grip trigger, Vive's the grip click. Fire: the
 // trigger.
 // Move: the left thumbstick (Vive: trackpad); turn: the right one; use: the
-// right A (Vive: the right menu button).
+// right A (Vive: the right menu button); sprint: the left thumbstick click
+// (Vive: the left trackpad click).
 const Profile kProfiles[] = {
     {"/interaction_profiles/valve/index_controller",
      {"/input/squeeze/value", "/input/trigger/value"},
-     {"/user/hand/left/input/thumbstick", "/user/hand/right/input/thumbstick", "/user/hand/right/input/a/click"}},
+     {"/user/hand/left/input/thumbstick", "/user/hand/right/input/thumbstick", "/user/hand/right/input/a/click",
+      "/user/hand/left/input/thumbstick/click"}},
     {"/interaction_profiles/oculus/touch_controller",
      {"/input/squeeze/value", "/input/trigger/value"},
-     {"/user/hand/left/input/thumbstick", "/user/hand/right/input/thumbstick", "/user/hand/right/input/a/click"}},
+     {"/user/hand/left/input/thumbstick", "/user/hand/right/input/thumbstick", "/user/hand/right/input/a/click",
+      "/user/hand/left/input/thumbstick/click"}},
     {"/interaction_profiles/htc/vive_controller",
      {"/input/squeeze/click", "/input/trigger/value"},
-     {"/user/hand/left/input/trackpad", "/user/hand/right/input/trackpad", "/user/hand/right/input/menu/click"}},
+     {"/user/hand/left/input/trackpad", "/user/hand/right/input/trackpad", "/user/hand/right/input/menu/click",
+      "/user/hand/left/input/trackpad/click"}},
     // The spec's fallback, every runtime has it.
-    {"/interaction_profiles/khr/simple_controller", {nullptr, "/input/select/click"}, {nullptr, nullptr, nullptr}},
+    {"/interaction_profiles/khr/simple_controller", {nullptr, "/input/select/click"}, {nullptr, nullptr, nullptr, nullptr}},
 };
 
 XrPath hand_input(int hand, const char *input)
