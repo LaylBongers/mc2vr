@@ -3,6 +3,8 @@
 // the player's modes (situation, per-action enables), the provider list, and
 // the prompt out through the game's context-action prompt.
 
+#include "vr/steering_wheel.hpp"
+#include "vr/steering_wheel_object.hpp"
 #include "vr/interaction_game.hpp"
 
 #include <cstdint>
@@ -36,6 +38,7 @@ Provider *const *providers(int *n)
 {
     static Provider *const list[] = {
         &weapons::interaction_provider(),
+        &steering_wheel::interaction_provider(),
     };
     *n = static_cast<int>(sizeof list / sizeof list[0]);
     return list;
@@ -313,7 +316,9 @@ void on_player_update(uint8_t *player)
     // The VR player (player 0's character) while its hands follow the
     // controllers (VR-only: the body is posed from the trackers).
     const uint32_t human = human_of(player);
-    f.active = human != 0 && human == full_body::tracked_character();
+    // Seated in a first-person seat the upper body follows the trackers too
+    // (the steering wheel).
+    f.active = human != 0 && (human == full_body::tracked_character() || human == full_body::seated_character());
     if (f.active) {
         f.character = human;
         full_body::StageFrame sf;
@@ -333,6 +338,8 @@ void on_player_update(uint8_t *player)
         }
     }
     run(f);
+    // The visible steering wheel follows this frame's wheel angle.
+    steering_wheel_object::on_frame();
 }
 
 bool on_context_action(const uint8_t *player, int *id, uint32_t *target, char *text, size_t text_size, bool *resend)

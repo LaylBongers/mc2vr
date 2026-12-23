@@ -57,10 +57,39 @@ bool active_for(const game::CamCar *camera);
 // the rider in vehicle. False = no seat frame (the caller falls back to stock).
 bool seat_camera(uint32_t vehicle, uint32_t rider, float *mtx);
 
+// full_body: whether the rider is posed seated (the seat view runs for it
+// with a baseline and the HMD in use), and the seated frame: the eye the
+// camera renders for the HMD position hp_local (LOCAL), in model space (the
+// rider's root is the seat frame), and the facing P (STAGE -> model yaw: the
+// recorded torso heading onto the seat's forward; W·P = K·Q with the seat
+// view's base K).
+bool pose_seated(uint32_t character);
+bool seated_frame(math::Vec3 hp_local, math::Vec3 *eye_model, math::Quat *stage_to_model);
+
 // full_body (the controller's OnPose for the tracked character while it's a
-// rider), model space: the animated pelvis, the animated eyes' midpoint, and
-// the reference pose's pelvis -> eyes midpoint (the upright torso).
-void on_rider_pose(uint32_t character, math::Vec3 pelvis, math::Vec3 eyes, math::Vec3 upright_pelvis_to_eyes);
+// rider), model space (the rider's root is the seat frame), as animated.
+struct RiderPose {
+    math::Vec3 pelvis;   // the effective pelvis (from Bone_Hips)
+    math::Vec3 eyes;     // the eyes' midpoint
+    math::Vec3 upright;  // the reference pose's pelvis -> eyes midpoint (the upright torso)
+    math::Vec3 palm[2];  // the palm helpers (left, right): the hands on the wheel in the steer poses
+    math::Vec3 chest;
+};
+void on_rider_pose(uint32_t character, const RiderPose &pose);
+
+// The seat space (the seat frame = the rider's model space) for the
+// first-person seat the player sits in, update thread:
+//   - the seat view runs (seated in a first-person seat, the seat frame
+//     composed within the last 2 frames) and the seat is a driver's;
+bool running();
+bool driver_seat();
+//   - the vehicle and the rider the seat frame was last composed for (while running);
+bool seat_objects(uint32_t *vehicle, uint32_t *rider);
+//   - a STAGE point (player metres) in seat space, as the seat view maps the
+//     tracked space (the camera's and the seated body's mapping);
+bool stage_to_seat(math::Vec3 stage, math::Vec3 *seat);
+//   - a seat-space point in the world (the last composed seat frame).
+bool seat_to_world(math::Vec3 seat, math::Vec3 *world);
 
 // 10 s window report (render_dump's poller).
 void report_window();

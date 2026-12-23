@@ -10,6 +10,8 @@
 #include <cstring>
 
 #include "vr/seat_view.hpp"
+#include "vr/steering_wheel.hpp"
+#include "vr/steering_wheel_object.hpp"
 #include "vr/view_fade.hpp"
 #include "vr/cull_frustum.hpp"
 #include "vr/first_person.hpp"
@@ -278,6 +280,8 @@ void report_window()
     eye_replay::report_window();
     render_outputs::report_window();
     seat_view::report_window();
+    steering_wheel::report_window();
+    steering_wheel_object::report_window();
     view_fade::report_window();
     reversed_z::report_window();
     render_size::report_window();

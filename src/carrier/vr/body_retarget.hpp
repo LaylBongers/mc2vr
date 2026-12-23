@@ -38,7 +38,9 @@
 //      reaches the target, by damped Gauss-Newton on that minimum-norm
 //      problem. A body already in the character's proportions needs no
 //      change, and the bend shears over the chain instead of one joint.
-//   3. Legs: procedural (vr/foot_plant.cpp, Plant below); EgoPoser's legs
+//   (Seated: the Root is pinned to the seat animation's pelvis instead, and
+//   the spine fit alone reaches for the head; Inputs::Seated.)
+//   3. Legs: procedural (vr/foot_plant.cpp, Plant below; seated: as animated); EgoPoser's legs
 //      don't enter, except its knee swivel as a weak hint for which way the
 //      knees point. A planted foot is locked in the world on the ground
 //      (Inputs::ground_y), flat, at its locked yaw; a foot too far from its
@@ -255,6 +257,28 @@ struct Inputs {
     // A two-handed grip (weight 0: none). Applied only while both grips are
     // valid with weight > 0.
     TwoHand two_hand;
+    // Seated (a vehicle seat, docs/vehicle_first_person.md "Seated body"):
+    // the pelvis and legs are the seat animation's, the upper body is solved
+    // onto the head and grips from there.
+    //   - the Root, Bone_Hips and the legs keep the animation's model
+    //     rotations (anim_q), the Root its animated position (root_t);
+    //   - step 2 pins the Root there instead of hanging it from the head; the
+    //     spine fit reaches for the head target from it (out of reach, as close
+    //     as the chain gets: eye_error);
+    //   - no stepping (step 3): the legs stay as animated.
+    // A hand pinned to a point (a held vehicle control: the steering wheel's
+    // rim): its palm helper goes there (model space), the hand keeps its
+    // target rotation; weight blends it in.
+    struct HandPin {
+        float weight = 0.0f;
+        Vec3 palm;
+    } hand_pin[2];
+    struct Seated {
+        bool on = false;
+        const Quat *anim_q = nullptr;  // model rotations as animated, per bone (kMaxBones)
+        Vec3 root_t;                   // the Root's effective model position (Bone_Hips' animated
+                                       // place minus its reference offset; the Root's own translation is locked)
+    } seated;
 };
 
 // Stepping state (vr/foot_plant.cpp), kept across frames per character.

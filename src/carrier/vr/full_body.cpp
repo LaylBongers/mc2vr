@@ -19,6 +19,7 @@
 #include "vr/player_calibration.hpp"
 #include "vr/render_size.hpp"
 #include "vr/seat_view.hpp"
+#include "vr/steering_wheel.hpp"
 #include "vr/tracking.hpp"
 #include "vr/view_rewrite.hpp"
 #include "vr/weapons.hpp"
@@ -55,6 +56,7 @@ uint32_t g_cam_handle = 0;
 uint64_t g_cam_frame = 0;
 bool g_cam_on_foot = false;
 uint64_t g_attach_frame = 0, g_retry_frame = 0;
+bool g_seated = false;  // the last posed frame was seated (br::Inputs::Seated)
 uint32_t g_attaches = 0, g_attach_fails = 0;
 
 // The rig, per skeleton.
@@ -265,6 +267,43 @@ void model_of(const bc::PoseView &v, int i, Quat *q, Vec3 *t, int depth = 0)
 }
 
 // The rig for this skeleton (built once per skeleton pointer).
+// The pelvis as the animation places it. The Root's translation is locked
+// (skeleton.md), so an animation moves the hips through Bone_Hips' (and
+// Bone_Spine1's) translation: the effective Root is where the Root would be
+// with Bone_Hips on its reference offset. The same displacement rule as the
+// solve's locals (body_retarget step 5), which writes it back into Bone_Hips.
+Vec3 effective_pelvis(const bc::PoseView &v, Quat root_q, Vec3 hips)
+{
+    const game::QsTransform &h = v.ref[br::bone::kHips];
+    return hips - rotate(root_q, Vec3{h.t[0], h.t[1], h.t[2]});
+}
+
+// Every bone's model transform as the animation left it (model_of for all,
+// parents first).
+void anim_model_all(const bc::PoseView &v, Quat *q, Vec3 *t)
+{
+    const int n = v.bones < br::kMaxBones ? v.bones : br::kMaxBones;
+    for (int i = 0; i < n; i++) {
+        if ((v.flags[i] & game::hka_pose::kFlagLocalDirty) != 0) {  // model authoritative
+            const game::QsTransform &m = v.model[i];
+            q[i] = math::normalized({m.q[0], m.q[1], m.q[2], m.q[3]});
+            t[i] = {m.t[0], m.t[1], m.t[2]};
+            continue;
+        }
+        const game::QsTransform &l = v.local[i];
+        const Quat lq = math::normalized({l.q[0], l.q[1], l.q[2], l.q[3]});
+        const Vec3 lt = {l.t[0], l.t[1], l.t[2]};
+        const int p = v.parent[i];
+        if (p < 0 || p >= i) {
+            q[i] = lq;
+            t[i] = lt;
+        } else {
+            q[i] = math::normalized(q[p] * lq);
+            t[i] = t[p] + rotate(q[p], lt);
+        }
+    }
+}
+
 // A bone's model transform in the skeleton's reference pose (FK of its locals).
 void ref_model_of(const bc::PoseView &v, int i, Quat *q, Vec3 *t, int depth = 0)
 {
@@ -355,6 +394,14 @@ bool stage_frame(StageFrame *out)
     return true;
 }
 
+uint32_t seated_character()
+{
+    if (!g_seated || g_cam_handle == 0 || !render_size::hmd_in_use()) return 0;
+    if (hooks::frame_count() - g_posed_frame > 1) return 0;
+    if (bc::attached_handle() != g_cam_handle) return 0;
+    return g_cam_handle;
+}
+
 uint32_t tracked_character()
 {
     if (!g_cam_on_foot || g_cam_handle == 0 || !render_size::hmd_in_use()) return 0;
@@ -408,26 +455,46 @@ void on_pose_undecodable(uint32_t) { skip(kUndecodable); }  // nothing to write 
 void on_pose(uint32_t handle, bc::PoseView &v)
 {
     const uint64_t now = hooks::frame_count();
-    // A rider (entering, seated, getting out) is never posed: the seat and its
-    // animations are the game's (docs/full_body.md). Its animated pelvis and
+    bool seated = false;
+    // A rider (entering, getting out, an enclosed seat) is never posed: the
+    // seat and its animations are the game's (docs/full_body.md); seated in a
+    // first-person seat only its upper body is ours. Its animated pelvis and
     // the reference pose's upright pelvis -> eyes give the seat view its eye
     // (vr/seat_view.hpp).
     if (handle == g_cam_handle && game::Rider_GetSeat(handle) != 0) {
         if (v.bones > br::bone::kEyeR) {
-            Quat q;
-            Vec3 pelvis, l, r, ref_pelvis, ref_l, ref_r;
-            model_of(v, br::bone::kRoot, &q, &pelvis);
+            Quat q, root_q, hips_q;
+            Vec3 pelvis, hips, l, r, ref_pelvis, ref_l, ref_r;
+            model_of(v, br::bone::kRoot, &root_q, &pelvis);
+            model_of(v, br::bone::kHips, &hips_q, &hips);
+            pelvis = effective_pelvis(v, root_q, hips);
             model_of(v, br::bone::kEyeL, &q, &l);
             model_of(v, br::bone::kEyeR, &q, &r);
             ref_model_of(v, br::bone::kRoot, &q, &ref_pelvis);
             ref_model_of(v, br::bone::kEyeL, &q, &ref_l);
             ref_model_of(v, br::bone::kEyeR, &q, &ref_r);
-            seat_view::on_rider_pose(handle, pelvis, (l + r) * 0.5f, (ref_l + ref_r) * 0.5f - ref_pelvis);
+            seat_view::RiderPose rp;
+            rp.pelvis = pelvis;
+            rp.eyes = (l + r) * 0.5f;
+            rp.upright = (ref_l + ref_r) * 0.5f - ref_pelvis;
+            for (int s = 0; s < 2; s++) model_of(v, br::bone::kPalm[s], &q, &rp.palm[s]);
+            model_of(v, br::bone::kChest, &q, &rp.chest);
+            seat_view::on_rider_pose(handle, rp);
         }
-        return skip(kNotOnFoot);
+        // Seated in a first-person seat: the upper body follows the trackers
+        // from the seat animation's pelvis (br::Inputs::Seated).
+        seated = seat_view::pose_seated(handle);
+        if (!seated) return skip(kNotOnFoot);
     }
     if (!render_size::hmd_in_use()) return skip(kNoHmd);
-    if (handle != g_cam_handle || now - g_cam_frame > 2 || !g_cam_on_foot) return skip(kNotOnFoot);
+    if (!seated && (handle != g_cam_handle || now - g_cam_frame > 2 || !g_cam_on_foot)) return skip(kNotOnFoot);
+    if (seated != g_seated) {
+        // Standing <-> seated: the held pose belongs to the other posture.
+        g_seated = seated;
+        g_have_last = false;
+        g_plant.reset();
+        MC2VR_LOG("body: %s", seated ? "seated: the upper body from the seat animation's pelvis" : "standing");
+    }
     if (!ensure_rig(v)) return hold(v, kNoBody);  // a skeleton mismatch is fatal in ensure_rig
 
     static poser_link::Body body;  // update thread
@@ -489,10 +556,17 @@ void on_pose(uint32_t handle, bc::PoseView &v)
 
     // Facing: W · P = K · Q (full_body.hpp), K = the camera base's LOCAL ->
     // world rotation, last frame's (the camera runs after the animation).
-    const float *r = g_base_rows;
-    const Vec3 R = {-r[0], -r[1], -r[2]}, U = {r[4], r[5], r[6]}, F = {r[8], r[9], r[10]};
-    const Quat K = math::quat_from_basis(R, U, -F);
-    const Quat P = br::yaw_of(conj(wq) * K * q_ls);
+    // Seated: the seat view's mapping (vr/seat_view.hpp), exact this frame.
+    Quat P;
+    Vec3 seated_eye;
+    if (seated) {
+        if (!seat_view::seated_frame(hp_local, &seated_eye, &P)) return hold(v, kNoHead);
+    } else {
+        const float *r = g_base_rows;
+        const Vec3 R = {-r[0], -r[1], -r[2]}, U = {r[4], r[5], r[6]}, F = {r[8], r[9], r[10]};
+        const Quat K = math::quat_from_basis(R, U, -F);
+        P = br::yaw_of(conj(wq) * K * q_ls);
+    }
     // The eyes' target: where the camera puts the HMD (the fill's offset along
     // the camera base, relative to the character origin as the first-person
     // camera has it), in model space.
@@ -506,6 +580,7 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     Vec3 ground_t;
     model_of(v, 0, &ground_q, &ground_t);
     eye_target.y = ground_t.y + head.pos.y * scale;  // the HMD's height above the STAGE floor, from the ground
+    if (seated) eye_target = seated_eye;  // where the seat view renders the eyes
 
     static br::Inputs in;
     static br::Output out;
@@ -541,6 +616,22 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     model_of(v, v.parent[br::bone::kRoot], &in.root_parent_q, &in.root_parent_t);
     in.world_q = wq;
     in.world_t = {world.pos[0], world.pos[1], world.pos[2]};
+    // Seated: the seat animation's pelvis and legs (model space).
+    static Quat anim_q[br::kMaxBones];
+    static Vec3 anim_t[br::kMaxBones];
+    in.seated.on = seated;
+    for (int s = 0; s < 2; s++) {
+        Vec3 palm;
+        const bool pinned = seated && steering_wheel::hand_pin(s, &palm);
+        in.hand_pin[s].weight = pinned ? 1.0f : 0.0f;
+        if (pinned) in.hand_pin[s].palm = palm;
+    }
+    if (seated) {
+        anim_model_all(v, anim_q, anim_t);
+        in.seated.anim_q = anim_q;
+        in.seated.root_t = effective_pelvis(v, anim_q[br::bone::kRoot], anim_t[br::bone::kHips]);
+        g_plant.reset();  // no stepping: the feet restart when standing
+    }
     LARGE_INTEGER now_qpc, freq;
     QueryPerformanceCounter(&now_qpc);
     QueryPerformanceFrequency(&freq);

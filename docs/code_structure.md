@@ -12,11 +12,11 @@ How the source is organized, and the reasoning behind the split. It describes th
 - **`src/carrier/`**: the injected DLL; layout below.
 - **`src/poser/`** (64-bit, build/win64): the poser server, EgoPoser on the CPU ([poser_server.md](poser_server.md)). `mc2vr_poser_core` (files, feature builder, forward pass, FK; no Windows process code) plus `main.cpp` (the process, the shared memory, the log).
 - **`src/common/`**: headers compiled by both architectures — today the carrier ↔ server shared-memory protocol (`poser_shm.hpp`). Fixed-width POD, layout `static_assert`ed, no dependencies.
-- **`tools/`**: offline tools (`securom_trace.py`, `analyze_dumps.py`, `egoposer_export.py`) and the tests in `tools/test/` ([reimpl.md](reimpl.md#tests)).
+- **`tools/`**: offline tools (`securom_trace.py`, `analyze_dumps.py`, `egoposer_export.py`, `mc2vr_wad.py`: builds the mod's own wad, [mod_assets.md](mod_assets.md)) and the tests in `tools/test/` ([reimpl.md](reimpl.md#tests)).
 
 ## `src/carrier/`
 
-- **(root):** infrastructure: `dllmain`, `init` (conf parsing, install order), `log`, `crash_log` (the always-on crash report, [debugging.md](debugging.md#crash-reports)), `build_lock`, `window_report.hpp` (a 10 s stats window its owning thread logs when the poller asks).
+- **(root):** infrastructure: `dllmain`, `init` (conf parsing, install order), `log`, `mod_data` (the carrier's directory and the mod's own data files), `crash_log` (the always-on crash report, [debugging.md](debugging.md#crash-reports)), `build_lock`, `window_report.hpp` (a 10 s stats window its owning thread logs when the poller asks).
 - **`hooks/`:** the attachments to game code: hook objects, the callbacks that decode registers and stack, code patches, the D3D9 vtable hooks, and engine objects we register with the game (`body_controller`: a bone controller with a hand-built vtable; it decodes the engine's pose and hands it to `vr/full_body`). `vr/` may call such a registration as a hook service.
   - `install.cpp` lists them in install order.
   - `site.hpp` creates hooks and refuses sites inside replaced originals, where a hook would silently never fire.

@@ -20,6 +20,7 @@
 #include "vr/adaptation.hpp"
 #include "game/addresses.h"
 #include "log.hpp"
+#include "mod_data.hpp"
 
 #include "crash_log.hpp"
 #include "debug/render_dump.hpp"
@@ -46,6 +47,7 @@
 #include "vr/pacing.hpp"
 #include "vr/poser_link.hpp"
 #include "vr/player_calibration.hpp"
+#include "vr/steering_wheel.hpp"
 #include "vr/xr_session.hpp"
 #include "reimpl/render/sampler_states.hpp"
 #include "reimpl/render/shadow_surfaces.hpp"
@@ -88,22 +90,10 @@ static bool parse_count(const char *key, const char *value, uint32_t *out)
 // deployed with the DLL (launch.sh): missing is fatal.
 static void load_conf()
 {
-    HMODULE self = nullptr;
-    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                          (LPCWSTR)&load_conf, &self) == 0 ||
-        self == nullptr) {
-        fatal("conf: cannot locate own module (%lu)", GetLastError());
-    }
     wchar_t wpath[MAX_PATH];
-    if (GetModuleFileNameW(self, wpath, MAX_PATH) == 0) {
-        fatal("conf: GetModuleFileNameW failed (%lu)", GetLastError());
+    if (swprintf(wpath, MAX_PATH, L"%lsmc2vr.conf", mod_data::carrier_dir()) < 0) {
+        fatal("conf: the conf path is too long");
     }
-    wchar_t *slash = wcsrchr(wpath, L'\\');
-    if (slash == nullptr) {
-        fatal("conf: the DLL path %ls has no directory", wpath);
-    }
-    wcscpy(slash + 1, L"mc2vr.conf");
 
     FILE *f = _wfopen(wpath, L"rb");
     if (f == nullptr) {
@@ -257,6 +247,15 @@ static void load_conf()
         } else if (strcmp(key, "snap_turn_deg") == 0) {
             if (!controls::set_snap_turn(value)) {
                 MC2VR_LOG("conf: snap_turn_deg=%s not recognized (degrees, 10..90)", value);
+            }
+        } else if (strcmp(key, "wheel_lock_deg") == 0) {
+            // The VR steering wheel's turn to full lock (vr/steering_wheel.hpp).
+            if (!steering_wheel::set_lock(value)) {
+                MC2VR_LOG("conf: wheel_lock_deg=%s not recognized (degrees, 20..540)", value);
+            }
+        } else if (strcmp(key, "wheel_tilt_deg") == 0) {
+            if (!steering_wheel::set_tilt(value)) {
+                MC2VR_LOG("conf: wheel_tilt_deg=%s not recognized (degrees, -10..80)", value);
             }
         } else if (strcmp(key, "player_eye_height") == 0) {
             // The player's standing eye height (vr/player_calibration.hpp).

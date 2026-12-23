@@ -7,7 +7,7 @@ Static, 2026-12-23. Reader: `tools/tdb_dump.py <wad> <exe> list | dump <Componen
 
 ## UCFX
 
-- Header: "UCFX", u32 data base, 0, 0, u32 entry count. Then 20-byte entries `{tag, offset from the base, size, siblings left, child count}`; an entry with children (`COMP`) has offset −1, and its children follow it.
+- Header: "UCFX", u32 data base, 0, 0, u32 entry count. Then 20-byte entries `{tag, offset from the base, size, siblings left, child count}`; an entry with children (`COMP`) has offset −1 and size 0, and its children follow it ("child count" counts all descendants; "siblings left" counts down to 0 within each parent). Leaf data back to back in entry order, unaligned. The file ends with `"CSUM", u32 crc`: CRC-32 (reflected, init 0, no final xor) of everything before the tag (every Model and Texture checked; the engine never compares the tag).
 - TDB top level: `CHDR` (8 bytes), `enum` (enum types: name, hash, value count, then {name, hash, value} per value), `UNIQ` (a template id list), one `COMP` per component, `flgt` / `flgs` (unread).
 
 ## A component (`COMP`)

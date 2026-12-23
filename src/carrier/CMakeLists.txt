@@ -7,6 +7,7 @@ add_library(mc2vr_carrier SHARED
     dllmain.cpp
     init.cpp
     log.cpp
+    mod_data.cpp
     sha256.c
     # hooks/: every attachment to game code (docs/code_structure.md).
     hooks/adaptation.cpp
@@ -33,6 +34,8 @@ add_library(mc2vr_carrier SHARED
     hooks/site.cpp
     # reimpl/: reimplemented game systems (docs/reimpl.md).
     reimpl/camera/cam_car_update.cpp
+    reimpl/vehicle/car_wheel_steer.cpp
+    reimpl/vehicle/seat_controller_car.cpp
     reimpl/camera/cam_human_update.cpp
     reimpl/camera/slot_settings.cpp
     reimpl/render/begin_submit.cpp
@@ -50,6 +53,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/render/shadow_surfaces.cpp
     reimpl/render/submit_to_gpu.cpp
     reimpl/render/view_objects.cpp
+    reimpl/resources/frontend_packages.cpp
     reimpl/terrain/quadtree_walk.cpp
     reimpl/input/pad_masks.cpp
     reimpl/physics/human_commands.cpp
@@ -92,6 +96,8 @@ add_library(mc2vr_carrier SHARED
     vr/pacing.cpp
     vr/player_calibration.cpp
     vr/seat_view.cpp
+    vr/steering_wheel.cpp
+    vr/steering_wheel_object.cpp
     vr/view_fade.cpp
     vr/poser_link.cpp
     vr/render_outputs.cpp

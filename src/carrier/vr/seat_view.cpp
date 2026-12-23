@@ -11,11 +11,13 @@
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
 #include "qpc.hpp"
+#include "vr/body_retarget.hpp"
 #include "vr/camera_table.hpp"
 #include "vr/full_body.hpp"
 #include "vr/player_calibration.hpp"
 #include "vr/poser_link.hpp"
 #include "vr/render_size.hpp"
+#include "vr/steering_wheel.hpp"
 #include "vr/tracking.hpp"
 #include "vr/view_fade.hpp"
 
@@ -39,7 +41,9 @@ constexpr uint64_t kEyeMaxAge = 10;
 // (the seat moment) while the body is still on its way in (live 2026-12-23:
 // the head 22 cm toward the door at 0.2 s, settled by 2 s). Settled = the
 // pelvis moved less than kEyeStillM per frame for kEyeStillFrames frames; the
-// cut waits for it in black, at most kSettleMaxS.
+// cut waits for it in black, at most kSettleMaxS. The pelvis is the effective
+// one (full_body: from Bone_Hips; the Root bone itself never moves, so a
+// check on it passed at once and the get-in's tail showed in the seated body).
 constexpr float kEyeStillM = 0.0015f;
 constexpr int kEyeStillFrames = 12;
 constexpr float kSettleMaxS = 1.5f;
@@ -111,6 +115,11 @@ struct State {
     const void *seat_mode = nullptr;  // the PlayerModeVehicle the seat was taken under
     uint32_t human = 0, seat = 0;
     bool invisible = false;           // the seat's bIsRiderInvisible: the stock camera stays
+    bool driver = false;              // the seat's bIsDriverSeat
+    // The last composed seat frame (seat_camera): axes (s0 left, s1 up, s2 forward), origin.
+    Vec3 frame_s[3], frame_o;
+    uint64_t frame_frame = 0;
+    uint32_t frame_vehicle = 0, frame_rider = 0;  // the seat_camera call that composed it
     float alpha = 0.0f, target = 0.0f;
     int black_polls = 0;              // consecutive polls at full black
     float black_s = 0.0f;             // seconds at full black in this transition
@@ -125,6 +134,7 @@ struct State {
     Baseline baseline;
     // The rider's pose, last sample (model space).
     Vec3 anim_pelvis, anim_eye, upright;  // upright: the reference pelvis -> eyes
+    RiderPose anim_pose;
     uint32_t anim_eye_character = 0;
     uint64_t anim_eye_frame = 0;
     int anim_eye_still = 0;           // consecutive samples with the pelvis within kEyeStillM of the previous
@@ -185,6 +195,7 @@ void take_seat(const Situation &s)
     g.seat = s.seat;
     const game::SeatParameters *sp = s.seat != 0 ? game::SeatParameters_Find(s.seat) : nullptr;
     g.invisible = sp != nullptr && (sp->flags & game::kSeatRiderInvisible) != 0;
+    g.driver = sp != nullptr && (sp->flags & game::kSeatDriver) != 0;
     const uint64_t now = hooks::frame_count();
     if (g.anim_eye_character == s.human && now - g.anim_eye_frame <= kEyeMaxAge) {
         g.eye_model = g.anim_pelvis + g.upright;  // the seated hips, an upright torso
@@ -198,6 +209,9 @@ void take_seat(const Situation &s)
     }
     if (!record_baseline(&g.baseline)) w.no_baseline++;
     w.cuts++;
+    // The steering wheel: fitted from the driver's hands once they settle in
+    // the steer pose (vr/steering_wheel.hpp).
+    steering_wheel::on_seat_taken(g.driver && !g.invisible, s.base);
     MC2VR_LOG("seat: taken seat %08X flags %08X (%s) eye model (%.3f, %.3f, %.3f) = pelvis (%.3f, %.3f, %.3f) + upright "
               "(%.3f, %.3f, %.3f) [animated eyes (%.3f, %.3f, %.3f)] after %.2f s in black (%s) | baseline %s standing "
               "(%.2f, %.2f, %.2f) head now y %.2f (%+.2f m from standing) forward (%.2f, %.2f) from %s",
@@ -302,10 +316,12 @@ void advance(const Situation &s)
         if (in_seat_mode && s.base != g.seat_mode) {
             g.frozen = g.have_base;
             g.target = 1.0f;
+            steering_wheel::on_seat_left();
             set_phase(Phase::ToSeat, s, "seat change");
         } else if (!in_seat_mode) {
             g.frozen = g.have_base;
             g.target = 1.0f;
+            steering_wheel::on_seat_left();
             set_phase(Phase::Exiting, s, entering ? "re-entering" : "exit start");
         }
         break;
@@ -323,6 +339,7 @@ void advance(const Situation &s)
             g.hold_after_cut = kBlackHold;
             g.seat_mode = nullptr;
             g.seat = 0;
+            steering_wheel::on_seat_left();
             set_phase(Phase::OnFoot, s, "cut");
         }
         break;
@@ -365,6 +382,38 @@ void check_frame(uint32_t rider, Vec3 origin, Vec3 s0, Vec3 s1, Vec3 s2, Vec3 ey
               g.anim_pelvis.y, g.anim_pelvis.z, d_pelvis.x, d_pelvis.y, d_pelvis.z, d_eye.x, d_eye.y, d_eye.z);
 }
 
+// The seat view's base rotation for a seat with axes s0 (its left), s1 (up),
+// s2 (forward): LOCAL's recorded torso heading onto the seat's forward, LOCAL
+// up onto the seat's up (rows = the camera's axes, as the fill reads them:
+// right = -row0). True with *p0_local = the standing point in LOCAL when the
+// baseline applies; false: LOCAL's forward onto the seat's, no offset.
+bool base_rows(Vec3 s0, Vec3 s1, Vec3 s2, float *mtx, Vec3 *p0_local)
+{
+    Vec3 t = {0, 0, -1};
+    *p0_local = {0, 0, 0};
+    tracking::Pose t2l;
+    const bool baseline = g.baseline.valid && tracking::tracking_in_local(&t2l);
+    if (baseline) {
+        const Quat q_ls = math::normalized(t2l.rot);
+        t = rotate(q_ls, g.baseline.forward);
+        t.y = 0.0f;
+        const float n = math::length(t);
+        t = n > 1e-3f ? t * (1.0f / n) : Vec3{0, 0, -1};
+        *p0_local = rotate(q_ls, g.baseline.standing) + t2l.pos;
+    }
+    const Vec3 up = {0, 1, 0};
+    const Vec3 right_t = math::cross(t, up);
+    const Vec3 seat_right = s0 * -1.0f, seat_up = s1, seat_fwd = s2;
+    const auto M = [&](Vec3 v) {
+        return seat_right * math::dot(v, right_t) + seat_up * math::dot(v, up) + seat_fwd * math::dot(v, t);
+    };
+    math::store3(&mtx[0], M(Vec3{1, 0, 0}) * -1.0f);
+    math::store3(&mtx[4], M(Vec3{0, 1, 0}));
+    math::store3(&mtx[8], M(Vec3{0, 0, -1}));
+    mtx[3] = mtx[7] = mtx[11] = 0.0f;
+    return baseline;
+}
+
 } // namespace
 
 void poll()
@@ -404,6 +453,27 @@ bool active_for(const game::CamCar *camera)
            g.human != 0;
 }
 
+bool pose_seated(uint32_t character)
+{
+    poll();
+    return g.phase == Phase::Seated && !g.invisible && !full_body::preview() && character == g.human &&
+           g.human != 0 && g.baseline.valid && render_size::hmd_in_use();
+}
+
+bool seated_frame(Vec3 hp_local, Vec3 *eye_model, Quat *stage_to_model)
+{
+    if (!g.baseline.valid) return false;
+    // The seat view's mapping with the seat's axes as the model's (the rider's
+    // root is the seat frame): the eye the camera renders, in model space.
+    float rows[16];
+    Vec3 p0_local;
+    if (!base_rows(Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}, rows, &p0_local)) return false;
+    *eye_model = g.eye_model + camera_table::union_offset(rows, hp_local - p0_local);
+    // The facing: the recorded torso heading onto the seat's forward (model +Z).
+    *stage_to_model = body_retarget::yaw_onto_z(g.baseline.forward);
+    return true;
+}
+
 bool seat_camera(uint32_t vehicle, uint32_t rider, float *mtx)
 {
     // The seat frame: the hardpoint the rider is linked to on the vehicle.
@@ -441,33 +511,17 @@ bool seat_camera(uint32_t vehicle, uint32_t rider, float *mtx)
     }
     const Vec3 eye_world = origin + s0 * g.eye_model.x + s1 * g.eye_model.y + s2 * g.eye_model.z;
     check_frame(rider, origin, s0, s1, s2, eye_world);
+    g.frame_s[0] = s0;
+    g.frame_s[1] = s1;
+    g.frame_s[2] = s2;
+    g.frame_o = origin;
+    g.frame_frame = hooks::frame_count();
+    g.frame_vehicle = vehicle;
+    g.frame_rider = rider;
 
-    // The base: LOCAL's recorded torso heading onto the seat's forward
-    // (model +X is the seat's left, so its right is -s0).
-    Vec3 t = {0, 0, -1};
-    Vec3 p0_local = {0, 0, 0};
-    tracking::Pose t2l;
-    const bool baseline = g.baseline.valid && tracking::tracking_in_local(&t2l);
-    if (baseline) {
-        const Quat q_ls = math::normalized(t2l.rot);
-        t = rotate(q_ls, g.baseline.forward);
-        t.y = 0.0f;
-        const float n = math::length(t);
-        t = n > 1e-3f ? t * (1.0f / n) : Vec3{0, 0, -1};
-        p0_local = rotate(q_ls, g.baseline.standing) + t2l.pos;
-    }
-    const Vec3 up = {0, 1, 0};
-    const Vec3 right_t = math::cross(t, up);
-    const Vec3 seat_right = s0 * -1.0f, seat_up = s1, seat_fwd = s2;
-    const auto M = [&](Vec3 v) {
-        return seat_right * math::dot(v, right_t) + seat_up * math::dot(v, up) + seat_fwd * math::dot(v, t);
-    };
-    const Vec3 row0 = M(Vec3{1, 0, 0}) * -1.0f, row1 = M(Vec3{0, 1, 0}), row2 = M(Vec3{0, 0, -1});
-    math::store3(&mtx[0], row0);
-    math::store3(&mtx[4], row1);
-    math::store3(&mtx[8], row2);
-    mtx[3] = mtx[7] = mtx[11] = 0.0f;
     // base + the fill's HMD offset = the seat eye when the head is at the standing point.
+    Vec3 p0_local;
+    const bool baseline = base_rows(s0, s1, s2, mtx, &p0_local);
     const Vec3 pos = baseline ? eye_world - camera_table::union_offset(mtx, p0_local) : eye_world;
     math::store3(&mtx[12], pos);
     mtx[15] = 1.0f;
@@ -475,13 +529,51 @@ bool seat_camera(uint32_t vehicle, uint32_t rider, float *mtx)
     return true;
 }
 
-void on_rider_pose(uint32_t character, Vec3 pelvis, Vec3 eyes, Vec3 upright_pelvis_to_eyes)
+bool running()
+{
+    poll();
+    return g.phase == Phase::Seated && !g.invisible && hooks::frame_count() - g.frame_frame <= 2;
+}
+
+bool driver_seat() { return g.driver; }
+
+bool seat_objects(uint32_t *vehicle, uint32_t *rider)
+{
+    if (!running() || g.frame_vehicle == 0 || g.frame_rider == 0) return false;
+    *vehicle = g.frame_vehicle;
+    *rider = g.frame_rider;
+    return true;
+}
+
+bool stage_to_seat(Vec3 stage, Vec3 *seat)
+{
+    tracking::Pose t2l;
+    if (!g.baseline.valid || !tracking::tracking_in_local(&t2l)) return false;
+    float rows[16];
+    Vec3 p0_local;
+    if (!base_rows(Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}, rows, &p0_local)) return false;
+    const Vec3 p_local = rotate(math::normalized(t2l.rot), stage) + t2l.pos;
+    *seat = g.eye_model + camera_table::union_offset(rows, p_local - p0_local);
+    return true;
+}
+
+bool seat_to_world(Vec3 seat, Vec3 *world)
+{
+    if (g.frame_frame == 0 || hooks::frame_count() - g.frame_frame > 2) return false;
+    *world = g.frame_o + g.frame_s[0] * seat.x + g.frame_s[1] * seat.y + g.frame_s[2] * seat.z;
+    return true;
+}
+
+void on_rider_pose(uint32_t character, const RiderPose &pose)
 {
     const bool same = character == g.anim_eye_character && hooks::frame_count() - g.anim_eye_frame <= 2;
-    g.anim_eye_still = same && math::distance(pelvis, g.anim_pelvis) < kEyeStillM ? g.anim_eye_still + 1 : 0;
-    g.anim_pelvis = pelvis;
-    g.anim_eye = eyes;
-    g.upright = upright_pelvis_to_eyes;
+    g.anim_eye_still = same && math::distance(pose.pelvis, g.anim_pelvis) < kEyeStillM ? g.anim_eye_still + 1 : 0;
+    g.anim_pelvis = pose.pelvis;
+    g.anim_eye = pose.eyes;
+    g.upright = pose.upright;
+    g.anim_pose = pose;
+    // The steering wheel fits once the driver's hands settle (vr/steering_wheel.hpp).
+    if (g.phase == Phase::Seated && character == g.human) steering_wheel::on_rider_pose(pose.palm, pose.chest);
     g.anim_eye_character = character;
     g.anim_eye_frame = hooks::frame_count();
 }

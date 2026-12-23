@@ -579,10 +579,13 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
         return false;
     };
     const float pelvis_yaw = ego.pelvis_yaw;
+    const bool seated = in.seated.on && in.seated.anim_q != nullptr;
     for (int b = kRoot; b < rig.bones; b++) {
         if (!rig.in_root[b]) continue;
         const int j = rig.joint_of[b];
-        if (j >= 0 && is_leg(b)) {
+        if (seated && (b == kRoot || b == kHips || is_leg(b))) {
+            G[b] = normalized(in.seated.anim_q[b]);  // the seat animation's
+        } else if (j >= 0 && is_leg(b)) {
             G[b] = normalized(math::quat_yaw(pelvis_yaw) * rig.ref_model_q[b]);
         } else if (j >= 0) {
             Quat r = ego.rot[j];  // the seed (EgoFeatures::rot)
@@ -621,7 +624,22 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
     out.pelvis_offset = 0.0f;
 
     if (!in.head.valid) {
-        fk_from(rig, pose, rig.ref_model_t[kRoot]);
+        fk_from(rig, pose, seated ? in.seated.root_t : rig.ref_model_t[kRoot]);
+    } else if (seated) {
+        // 2 (seated). The Root on the seat animation's pelvis; the chain onto
+        // the head target from there. The legs keep their animated rotations.
+        const Vec3 head_target = in.eye_target - rotate(G[kHead], eye_offset(rig));
+        fk_from(rig, pose, in.seated.root_t);
+        Quat seed[kSpineJoints + 1];
+        for (int c = 0; c <= kSpineJoints; c++) seed[c] = G[kSpineChain[c]];
+        fit_spine(rig, pose, head_target);
+        for (int c = 0; c <= kSpineJoints; c++) {
+            const int b = kSpineChain[c];
+            const Quat seed_parent = c == 0 ? G[kRoot] : seed[c - 1];
+            out.spine_bend_deg[c] = local_change_deg(seed_parent, seed[c], G[rig.parent[b]], G[b]);
+        }
+        refresh_below(rig, pose, kSpine1);
+        out.eye_error = length(eye_now() - in.eye_target);
     } else {
         // 2a. The head bone's target, and the Root along EgoPoser's head ->
         // pelvis direction where the seeded Spine1 -> Head chain spans to it.
@@ -876,7 +894,14 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
         arm_ik(sh);
     } else {
         for (int s = 0; s < 2; s++) {
-            if (arm[s]) arm_ik(s);
+            if (!arm[s]) continue;
+            // A held control: the palm helper onto the pin, the hand's rotation kept.
+            const float pw = in.hand_pin[s].weight < 0.0f ? 0.0f : in.hand_pin[s].weight > 1.0f ? 1.0f : in.hand_pin[s].weight;
+            if (pw > 0.0f) {
+                const Vec3 pinned = in.hand_pin[s].palm - rotate(G[kHand[s]], rig.ref_t[kPalm[s]]);
+                target[s] = target[s] + (pinned - target[s]) * pw;
+            }
+            arm_ik(s);
         }
     }
 

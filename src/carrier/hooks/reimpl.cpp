@@ -16,6 +16,7 @@
 #include "game/clouds.hpp"
 #include "game/render_cmd.hpp"
 #include "game/render_shell.hpp"
+#include "game/resource_package.hpp"
 #include "game/scene_objects.hpp"
 #include "game/sky.hpp"
 #include "game/terrain.hpp"
@@ -26,6 +27,8 @@
 #include "game/view_context.hpp"
 #include "game/weapons.hpp"
 #include "reimpl/camera/cam_car_update.hpp"
+#include "reimpl/vehicle/car_wheel_steer.hpp"
+#include "reimpl/vehicle/seat_controller_car.hpp"
 #include "reimpl/camera/cam_human_update.hpp"
 #include "reimpl/camera/slot_settings.hpp"
 #include "reimpl/input/pad_masks.hpp"
@@ -44,6 +47,7 @@
 #include "reimpl/render/sky_emit.hpp"
 #include "reimpl/render/submit_to_gpu.hpp"
 #include "reimpl/render/view_objects.hpp"
+#include "reimpl/resources/frontend_packages.hpp"
 #include "reimpl/terrain/quadtree_walk.hpp"
 #include "reimpl/weapons/inventory_draw.hpp"
 #include "reimpl/weapons/inventory_holster.hpp"
@@ -83,6 +87,8 @@ const std::array kReplacements = {
     replace<game::RenderShell_ApplyViewSamplerStates, &reimpl::RenderShell_ApplyViewSamplerStates>(0x007512fbu),
     replace<game::CamHuman_Update, &reimpl::CamHuman_Update>(0x0071e710u),
     replace<game::CamCar_Update, &reimpl::CamCar_Update>(0x00717c19u),
+    replace<game::VehicleSeatControllerCar_Update, &reimpl::VehicleSeatControllerCar_Update>(0x00698f1cu),
+    replace<game::CarWheel_UpdateSteer, &reimpl::CarWheel_UpdateSteer>(0x0044fc44u),
     replace<game::CamSlot_ComposeSettings, &reimpl::CamSlot_ComposeSettings>(0x0070afe7u),
     replace<game::Terrain_QuadtreeWalk, &reimpl::Terrain_QuadtreeWalk>(0x004a00edu),
     replace<game::ViewObjects_DrawAndEmitOcclusionBoxes, &reimpl::ViewObjects_DrawAndEmitOcclusionBoxes>(0x00468f2cu),
@@ -105,6 +111,7 @@ const std::array kReplacements = {
     replace<game::Weapon_ReleaseTrigger, &reimpl::Weapon_ReleaseTrigger>(0x0051e27cu),
     replace<game::Weapon_CanFire, &reimpl::Weapon_CanFire>(0x0051e3e1u),
     replace<game::Inventory_OnHolsterDone, &reimpl::Inventory_OnHolsterDone>(0x0052780du),
+    replace<game::GameState2_Frontend_Update, &reimpl::GameState2_Frontend_Update>(0x004bfbf3u),
 };
 
 // Originals replaced at their plaintext call sites (`call rel32` to the

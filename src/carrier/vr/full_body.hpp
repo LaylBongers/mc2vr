@@ -25,7 +25,10 @@
 // When it poses: the HMD in use (in first person, always on, or the orbit
 // preview), and the on-foot camera following the character (vehicles, ragdoll and script
 // cameras aren't on foot: the controller sits idle and the game's own pose
-// shows). In those conditions the tracked body is required: a frame it can't
+// shows). Seated in a first-person seat (vr/seat_view.hpp pose_seated) it
+// poses the upper body: the pelvis and legs stay the seat animation's, the
+// facing and the eye target are the seat view's (body_retarget::Inputs::Seated).
+// A rider entering, getting out or in an enclosed seat isn't posed. In those conditions the tracked body is required: a frame it can't
 // pose (no body from the poser server, a stale body, no HMD pose, a skeleton
 // that isn't the mapped one, an undecodable pose) is an error, logged as
 // "body: ERROR" / "body: FATAL" and counted in the 10 s line.
@@ -62,6 +65,10 @@ bool on_view(const game::Pose &character, float *mtx, bool first_person_view);
 // none. Update thread, after CamHuman_Update.
 uint32_t tracked_character();
 
+// The character posed seated (a first-person vehicle seat: its upper body
+// follows the trackers), 0 when none. Not tracked_character(): the on-foot
+// users of that (the weapons) don't apply to a rider.
+uint32_t seated_character();
 // The tracked frame the body was last posed from (update thread): the
 // STAGE poses it used and how STAGE maps onto the world, for code that
 // tests the real hands against the real body (vr/weapons' slot zones).
