@@ -18,6 +18,6 @@ The game has no strafe animations: with the stock animation A/D turns the charac
 - **Heading:** whether the body facing follows the head yaw (dead zone) or the stick, and what gameplay "camera heading" (`Player.GetCameraXZHeading`, aim) should follow.
 - **Aim** ([reverse_engineering/player_input.md](reverse_engineering/player_input.md#aim-ray)): empty-handed, the aim ray is the head ray from the HMD camera, one frame late, with the reticle at the view centre. With a VR gun in hand it's the gun's barrel ([weapons.md](weapons.md#aim-ray)); the shot leaves the muzzle toward the aim point, clamped by `MaxAimAngle`, with no aim assist ([reverse_engineering/weapon_fire.md](reverse_engineering/weapon_fire.md)).
 - **Movement** ([reverse_engineering/human_physics.md](reverse_engineering/human_physics.md)): the player's stock crouch and the stance indices 2–6; how a room-scale displacement would enter `HumanPhysics_IntegrateProxy` (velocity field, substep split).
-- **Mode coverage:** vehicles, turrets, binoculars and script shots keep their own camera classes; which get first-person variants, and how seated and standing play work in a vehicle seat.
+- **Mode coverage:** vehicles: planned ([vehicle_first_person.md](vehicle_first_person.md)); binoculars and script shots keep their own camera classes.
 - **Seated play:** a `play_mode=standing|seated` conf key and the seated eye origin ([vr_play_practice.md](vr_play_practice.md)).
 - Near-camera fade or hide logic for the player model, if any.

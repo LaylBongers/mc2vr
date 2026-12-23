@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "vr/seat_view.hpp"
+#include "vr/view_fade.hpp"
 #include "vr/cull_frustum.hpp"
 #include "vr/first_person.hpp"
 #include "vr/controls.hpp"
@@ -275,6 +277,8 @@ void report_window()
     build_census::report_window();
     eye_replay::report_window();
     render_outputs::report_window();
+    seat_view::report_window();
+    view_fade::report_window();
     reversed_z::report_window();
     render_size::report_window();
     watch::report_window();

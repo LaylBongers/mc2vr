@@ -155,7 +155,7 @@ struct alignas(64) Shm {
 
     // ---- carrier -> server
     uint32_t carrier_pid;
-    float player_eye_height;  // the player's standing eye height, m (conf poser_eye_height, required)
+    float player_eye_height;  // the player's standing eye height, m (conf player_eye_height, required)
     uint32_t samples_written; // ring[i % kRingSize] holds sample i once this passes i
     uint32_t reserved1[13];
     Sample ring[kRingSize];

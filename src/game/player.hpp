@@ -64,7 +64,7 @@ inline constexpr uintptr_t kPdaMenuVtbl = 0x00bce5f0u;
 inline constexpr uintptr_t kBinocularsVtbl = 0x00bce6f8u;
 inline constexpr uintptr_t kNullVtbl = 0x00bce858u;
 inline constexpr uintptr_t kScriptVtbl = 0x00bce6a0u;   // cinematic mode (Player_SetCinematicMode)
-inline constexpr uintptr_t kVehicle = 0x0c;        // u32: PlayerModeVehicle's vehicle handle
+inline constexpr uintptr_t kSubscription = 0x0c;   // PlayerModeVehicle's event subscription (not the vehicle: docs/reverse_engineering/player_modes.md)
 inline constexpr uintptr_t kSeatController = 0x14; // ControllerPlayer*: PlayerModeVehicle's seat controller (VehicleSeatController_Create)
 // The ids PlayerModeOnFoot_UpdateControls keeps while player +0x463 (in the
 // PMC): all but A, X, B, LT, LB, RT, RB, R3 (ANDed into the binding's mask

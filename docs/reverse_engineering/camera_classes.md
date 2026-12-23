@@ -68,9 +68,24 @@ The video cutscenes (Bink) use no game camera. Fixed-camera in-engine cutscenes 
 
 ## CamCar
 
-- `CamCar_Update` (`0x00717ba0`, slot 4) has a view toggle: a request flag `+0x618` flips the view mode `+0x61c`.
-- In mode 1 (the in-car view) it turns obstruction off (`+0x4fc = 0`) and computes the view with `FUN_00716480`. Otherwise it turns obstruction on and orbits (`FUN_00716f50`). Either way it then calls `Cam_Update`.
+- `CamCar_Update` (`0x00717ba0`, slot 4, thiscall(cam, dt)) has a view toggle: a request flag `+0x618` flips the view mode `+0x61c`, then `CamCar_Reset` (re-seeds the orbit, clears `+0x618`, the inputs and `+0x6c8`).
+- In mode 1 (the in-car view) it turns obstruction off (`+0x4fc = 0`) and computes the view with `CamCar_UpdateInCarView` and zeroes `+0x514`, cancelling a switch blend. Otherwise it turns obstruction on and orbits (`CamCar_UpdateOrbitView`). Field map: the `CamCar_Ctor` / `CamCar_Update` plates. Either way it then calls `Cam_Update`.
 - `+0x4fc` is per-camera configuration, not a detection result. Constructors set it (`CamHuman_Ctor`: on), and only `CamCar_Update` changes it per frame. The CamHuman first-person view follows the same pattern ([../first_person.md](../first_person.md)).
+- **The in-car view is a hood camera** (static 2026-12-23): rigid to the vehicle pose (`+0x20`), rotation vehicle · RotationX(`+0x69c`), position vehicle + rotated `+0x690`; with `+0x6c8` (look back, momentary) RotationX(`+0x6ac`) · RotationY(π) at `+0x6a0`. No look input. The offsets are the seat's `CameraCarPreset` `FirstPersonOffset`/`Pitch`/`ReverseOffset`/`ReversePitch`; in the shipped data every one sits on the vehicle's centre line (x = 0 but one), usually ahead of the driver (Austin (0, 2.65, 2.6), the boats metres up): not the driver's eye.
+- **Events** (`CamCar_HandleEvent`, only for its character `+0x6bc`): `0xa4df446d` → `+0x618` (toggle), `0xaa535a9f` → `+0x6c8` (look back), `0x5d4c76bf` reset, the stick (`+0x610/+0x614`), the mouse (`+0x10/+0x14`), `0xdd8fbbcf` pitch (`LuaCamera_SetPitch`). The toggle, look-back and reset are posted only by `VehicleSeat_UpdateWeapon` (every seat variant): logical id 4 pressed (presumably D-pad right) toggles, R3 held looks back, R3 released resets. So the in-car view is reachable in the shipped game (not live-checked).
+- The speed fov: slot 19 (`CamCar_UpdateSpeedFov`) blends `DefaultFov`/`MaxFov`/`FovMaxSpeed` (`+0x6b0..+0x6b8`) into `+0x5e8`.
+
+## Vehicle camera presets
+
+`PlayerModeVehicle_CreateCamera` (static 2026-12-23) builds the camera from the player's seat (relation `SeatLink`): the first preset component owned by the seat picks the class — `CameraTank` → CamTank, `CameraHelicopter` → CamHeli, `CameraTurret` → CamTurret (on the `TurretName` hardpoint), `CameraCarPresetLink` (SeatName, PresetTemplate → a `CameraCarPreset`) → CamCar. Without one, the seat's controller component decides: Car, Boat, LW (`livingworld`) and none → CamCar, Tank → CamTank, Helicopter → CamHeli, Ladder → CamHuman (pivot (0, −1, 0)). Every vehicle camera gets the character handle; CamCar's pose target `+0x20` is the vehicle. Only CamCar has an in-car view; CamHeli is a lagged chase camera, CamTank an orbit, CamTurret a clamped yaw/pitch view over the turret. The class follows the seat, not the vehicle type: the LAV and the APC passenger seat have car presets. Field lists: the schema loaders `0x0065e140` (car), `0x0065e370` (heli), `0x0065e570` (turret), `0x0065e7d0` (tank); data: `tools/tdb_dump.py … dump CameraCarPreset` ([tdb_format.md](tdb_format.md)).
+
+## Camera switch blend
+
+Static 2026-12-23. When the player's view owner changes (`Player_SelectViewMode` → `CamSlot_SetCamera`), the new camera blends from the slot's last rendered pose: `Cam_BeginSwitchBlend` stores it relative to the new camera's focus point, and `Cam_UpdateSwitchBlend` (base slot 18, at the end of `Cam_Update`) moves the output pose from it by yaw/pitch about the focus. Blend time by old → new class (slot 11 class ids: human 6, heli 7, car 8, turret 9, tank 10): human → car/heli/tank/human and car → human 2 s; → turret its `CameraBlendTime`; otherwise none. `CamSlot_ShouldCutOnSwitch` cuts instead when the old camera is a car in its in-car view, or a human camera starts within 0.5 m of the old position. So the engine's own first-person view never blends: it cuts out, and it cancels a blend into it (`+0x514`).
+
+## CamTurret
+
+`CamTurret_Update`: the base is the vehicle pose, times the `TurretName` hardpoint when set. Yaw `+0x618` / pitch `+0x61c` are world angles stepped by input × speed (+ aim assist) and clamped to the base ± the limits (`CamTurret_ClampAngle`), so the view holds its world direction while the vehicle turns. **The gun follows the camera:** `Player_UpdateAimRay` casts from the camera slot, and `VehicleSeat_UpdateWeapon` hands the aim point (player `+0x124`) to `Weapon_SetAimPoint`. What turns the turret mesh (ControllerTurret) isn't traced.
 
 ## OPEN
 
@@ -78,7 +93,7 @@ The video cutscenes (Bink) use no game camera. Fixed-camera in-engine cutscenes 
   - the offset path (`FUN_0071c360`); the rest of `CamHuman_FindLockTarget` past the lock-target choice;
   - `+0x7dd` (set in the crouch-zoom aim mode; aim, crouch, or both?);
   - the zoom/aim offsets (the `CameraZoomOffset`/`CameraYawOffset`/`CameraPitchOffset` schema at `FUN_0065a3c0`, the `CameraOffset*` / `CameraBlendTime` schema at `FUN_0065e570`/`FUN_0065e7d0`);
-  - how blending between cameras works on a mode switch.
+  - how blending between cameras works on a mode switch: closed 2026-12-23, [Camera switch blend](#camera-switch-blend).
 - Whether aim and character heading read the camera's output pose or CamHuman's yaw/pitch fields directly.
 - Who owns and switches the gameplay cameras: closed 2026-12-22, the on-foot / vehicle modes in the player `+0x04` list ([player_modes.md](player_modes.md)).
 - Whether the gamepad stick lands in `+0x610`/`+0x614` (the run used mouse and keyboard).

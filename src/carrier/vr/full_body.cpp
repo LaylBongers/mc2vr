@@ -9,13 +9,16 @@
 #include <cstdio>
 #include <cstring>
 
+#include "game/vehicle.hpp"
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
 #include "vr/body_retarget.hpp"
 #include "vr/body_timing.hpp"
 #include "vr/camera_table.hpp"
 #include "vr/poser_link.hpp"
+#include "vr/player_calibration.hpp"
 #include "vr/render_size.hpp"
+#include "vr/seat_view.hpp"
 #include "vr/tracking.hpp"
 #include "vr/view_rewrite.hpp"
 #include "vr/weapons.hpp"
@@ -262,6 +265,25 @@ void model_of(const bc::PoseView &v, int i, Quat *q, Vec3 *t, int depth = 0)
 }
 
 // The rig for this skeleton (built once per skeleton pointer).
+// A bone's model transform in the skeleton's reference pose (FK of its locals).
+void ref_model_of(const bc::PoseView &v, int i, Quat *q, Vec3 *t, int depth = 0)
+{
+    const game::QsTransform &l = v.ref[i];
+    const Quat lq = math::normalized({l.q[0], l.q[1], l.q[2], l.q[3]});
+    const Vec3 lt = {l.t[0], l.t[1], l.t[2]};
+    const int p = v.parent[i];
+    if (p < 0 || p >= i || depth > 64) {
+        *q = lq;
+        *t = lt;
+        return;
+    }
+    Quat pq;
+    Vec3 pt;
+    ref_model_of(v, p, &pq, &pt, depth + 1);
+    *q = math::normalized(pq * lq);
+    *t = pt + rotate(pq, lt);
+}
+
 bool ensure_rig(const bc::PoseView &v)
 {
     if (v.skeleton == g_rig_skeleton) return !g_rig_failed;
@@ -299,7 +321,7 @@ bool ensure_rig(const bc::PoseView &v)
     // The playspace scaled to the character: the player's standing eye height
     // maps onto the character's rest eye height (docs/body_placement.md).
     const float char_eye = 0.5f * (g_rig.ref_model_t[br::bone::kEyeL].y + g_rig.ref_model_t[br::bone::kEyeR].y);
-    view_rewrite::set_playspace_scale(char_eye / poser_link::eye_height());
+    view_rewrite::set_playspace_scale(char_eye / player_calibration::eye_height());
     const float *d = g_rig.align_deg;
     MC2VR_LOG("body: rig ready for skeleton %p: rest alignment (deg) pelvis %.0f hips %.0f/%.0f knees %.0f/%.0f "
               "ankles %.0f/%.0f spine %.0f/%.0f/%.0f neck %.0f collars %.0f/%.0f shoulders %.0f/%.0f elbows "
@@ -386,6 +408,24 @@ void on_pose_undecodable(uint32_t) { skip(kUndecodable); }  // nothing to write 
 void on_pose(uint32_t handle, bc::PoseView &v)
 {
     const uint64_t now = hooks::frame_count();
+    // A rider (entering, seated, getting out) is never posed: the seat and its
+    // animations are the game's (docs/full_body.md). Its animated pelvis and
+    // the reference pose's upright pelvis -> eyes give the seat view its eye
+    // (vr/seat_view.hpp).
+    if (handle == g_cam_handle && game::Rider_GetSeat(handle) != 0) {
+        if (v.bones > br::bone::kEyeR) {
+            Quat q;
+            Vec3 pelvis, l, r, ref_pelvis, ref_l, ref_r;
+            model_of(v, br::bone::kRoot, &q, &pelvis);
+            model_of(v, br::bone::kEyeL, &q, &l);
+            model_of(v, br::bone::kEyeR, &q, &r);
+            ref_model_of(v, br::bone::kRoot, &q, &ref_pelvis);
+            ref_model_of(v, br::bone::kEyeL, &q, &ref_l);
+            ref_model_of(v, br::bone::kEyeR, &q, &ref_r);
+            seat_view::on_rider_pose(handle, pelvis, (l + r) * 0.5f, (ref_l + ref_r) * 0.5f - ref_pelvis);
+        }
+        return skip(kNotOnFoot);
+    }
     if (!render_size::hmd_in_use()) return skip(kNoHmd);
     if (handle != g_cam_handle || now - g_cam_frame > 2 || !g_cam_on_foot) return skip(kNotOnFoot);
     if (!ensure_rig(v)) return hold(v, kNoBody);  // a skeleton mismatch is fatal in ensure_rig

@@ -15,7 +15,7 @@ HMD and controller poses ([xr_session.md](xr_session.md#tracking)) → EgoPoser 
 
 - **Input in play space, never world space.** The model infers the body from head motion learned from real movement; stick locomotion and snap turns move the head without steps, so its input is only room-scale motion.
 - **IK on top.** EgoPoser's output is plausible, not exact: the head and hands are pinned to the trackers, the feet are the stepper's, and EgoPoser supplies the degrees of freedom nothing pins.
-- **Game-state overrides.** Jumping, falling, vehicle seats, ragdoll and death are states the tracked body can't express: not on foot (vehicle, ragdoll, script cameras) is the stock game, the controller idling.
+- **Game-state overrides.** Jumping, falling, vehicle seats, ragdoll and death are states the tracked body can't express: not on foot (vehicle, ragdoll, script cameras) is the stock game, the controller idling. A rider (`Rider_GetSeat` ≠ 0: from the enter request through the get-out) is never posed, also under the on-foot camera during the get-out; its animated eyes feed the seat view's eye ([vehicle_first_person.md](vehicle_first_person.md)).
 - **Every frame posed.** With the HMD in use and the on-foot camera following the character (also in the `body_preview=orbit` view), every frame is posed. A frame that can't be (no body served, a newest body trailing the display time by over 0.5 s, no HMD pose, no controller poses located for the display time, a skeleton that isn't the mapped one, an attach refused) is an error: `body: ERROR` / `body: FATAL`, counted in the window line. `solve` without a tracked head (offline posture checks only) is the seed with the Root on its reference spot.
 - **Preview:** `body_preview=orbit` keeps the stock orbit camera while the body is posed (the body seen from behind). Default off.
 
@@ -31,7 +31,7 @@ HMD and controller poses ([xr_session.md](xr_session.md#tracking)) → EgoPoser 
 - **No-HMD emulation.** Without an HMD the same pipeline would be fed synthesized trackers (a head trajectory from the character's position, eye height and view direction; hand poses from the held weapon or a rest pose); if EgoPoser's output from it isn't usable, first person stays HMD-only.
 - **Placement beyond the slice:** room-scale (walking in the room moving the character, the drift between the play space and the character); body yaw against head yaw and the gameplay heading ([first_person.md](first_person.md#open)).
 - **Ground:** the feet stand on the engine's ground under the character (bone 0's height), taken as a flat floor; terrain (slopes, steps, the height under each foot) and walls aren't read.
-- **Seated play:** the head lifted to the calibrated standing height before inference (the model then sees a standing player; a real crouch still comes through as a drop), behind a planned `play_mode=standing|seated` conf key; a `poser_eye_height` calibration from the HMD.
+- **Seated play:** the head lifted to the calibrated standing height before inference (the model then sees a standing player; a real crouch still comes through as a drop), behind a planned `play_mode=standing|seated` conf key; a `player_eye_height` calibration from the HMD.
 - **Not covered by the stepper:** a held wide or staggered stance, kneeling on one knee, lifting a leg.
 - **Hiding the head** ([first_person.md](first_person.md#open)).
 - **Hitboxes:** whether the hit bodies follow the pose (`BodyBones_Sample` / `BoneCtrlPhysicsActor`).

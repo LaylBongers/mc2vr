@@ -23,12 +23,6 @@ namespace mc2vr::poser_link {
 using Body = poser_shm::Body;
 using RestSkeleton = poser_shm::RestSkeleton;
 
-// conf: poser_eye_height=<m>, the player's standing eye height (1.0..2.3;
-// required). Positions are scaled by template eye height / this.
-bool set_eye_height(const char *value);
-// The player's standing eye height, m (conf poser_eye_height).
-float eye_height();
-
 // Carrier, post-boot (on_engine_running): opens (or creates) the mapping and
 // the samples event. Logs whether the server is there.
 void init();

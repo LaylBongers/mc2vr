@@ -25,6 +25,7 @@
 #include "log.hpp"
 #include "game/view_context.hpp"
 #include "game/weapons.hpp"
+#include "reimpl/camera/cam_car_update.hpp"
 #include "reimpl/camera/cam_human_update.hpp"
 #include "reimpl/camera/slot_settings.hpp"
 #include "reimpl/input/pad_masks.hpp"
@@ -81,6 +82,7 @@ const std::array kReplacements = {
     replace<game::PgLtiShadow_CreateSurfaces, &reimpl::PgLtiShadow_CreateSurfaces>(0x00756388u),
     replace<game::RenderShell_ApplyViewSamplerStates, &reimpl::RenderShell_ApplyViewSamplerStates>(0x007512fbu),
     replace<game::CamHuman_Update, &reimpl::CamHuman_Update>(0x0071e710u),
+    replace<game::CamCar_Update, &reimpl::CamCar_Update>(0x00717c19u),
     replace<game::CamSlot_ComposeSettings, &reimpl::CamSlot_ComposeSettings>(0x0070afe7u),
     replace<game::Terrain_QuadtreeWalk, &reimpl::Terrain_QuadtreeWalk>(0x004a00edu),
     replace<game::ViewObjects_DrawAndEmitOcclusionBoxes, &reimpl::ViewObjects_DrawAndEmitOcclusionBoxes>(0x00468f2cu),

@@ -22,7 +22,9 @@
 // matrix's position (the eye point) where it's final, before the working
 // pose (docs/first_person_camera.md). In first person CamHuman_ComputeLookDeltas gets
 // no lock target (0, its stock untargeted input), so the look assist (aim
-// friction, turn-acceleration damping, yaw pull) is off.
+// friction, turn-acceleration damping, yaw pull) is off. The first-person view
+// cancels the switch blend (+0x514) as CamCar_Update's in-car view does, so a
+// camera swap into it (a vehicle exit) cuts instead of easing in over 2 s.
 //
 // Calls (original): PoseStore_GetPoseByHandle, ComponentStore_Find,
 // PhysicsActor_GetKind, CamHuman_FindLockTarget, FUN_0071c1d0, FUN_0071c360,

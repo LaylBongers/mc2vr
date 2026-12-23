@@ -1,6 +1,7 @@
 // Union HMD camera injection at g_CameraTable — see camera_table.hpp for the
 // design and docs/camera.md for the evidence.
 
+#include "vr/seat_view.hpp"
 #include "vr/camera_table.hpp"
 
 #include <windows.h>
@@ -299,6 +300,15 @@ void on_entry_filled(uintptr_t rot, uintptr_t slot)
     //     builder's 4x4 inverse sits between the entry and the view, so a
     //     naive compose lands inverted and world-side.
     float *e = (float *)rot;
+    // The seat view's transitions (vr/seat_view.hpp): the player's slot (0, the
+    // only one used) records its base, or shows the frozen one, before the
+    // HMD is composed on top: before the rows below are read, which the
+    // compose writes back.
+    if (slot_idx == 0) {
+        const auto *cam = *reinterpret_cast<const uintptr_t *const *>(slot + MC2_CAMTABLE_SLOT_CAMERA_OFF);
+        seat_view::on_entry_base(e, cam != nullptr ? *cam : 0);
+    }
+
     const Vec3 r0 = {e[0], e[1], e[2]};
     const Vec3 r1 = {e[4], e[5], e[6]};
     const Vec3 r2 = {e[8], e[9], e[10]};

@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "log.hpp"
+#include "vr/player_calibration.hpp"
 
 namespace mc2vr::poser_link {
 
@@ -23,8 +24,6 @@ static_assert((uint32_t)tracking::kPoseCount == (uint32_t)shm::kPoseSlots &&
 static_assert(tracking::kSampleGap == shm::kSampleGap && tracking::kOrientValid == shm::kOrientValid &&
               tracking::kPosValid == shm::kPosValid && tracking::kOrientTracked == shm::kOrientTracked &&
               tracking::kPosTracked == shm::kPosTracked);
-
-float g_eye_height = 0.0f;  // conf poser_eye_height; required
 
 shm::Shm *g_shm = nullptr;
 HANDLE g_event = nullptr;
@@ -64,21 +63,11 @@ const char *error_name(uint32_t e)
 
 } // namespace
 
-float eye_height() { return g_eye_height; }
-
-bool set_eye_height(const char *value)
-{
-    char *end = nullptr;
-    const double v = strtod(value, &end);
-    if (end == value || *end != 0 || !(v >= 1.0 && v <= 2.3)) return false;
-    g_eye_height = (float)v;
-    return true;
-}
-
 void init()
 {
-    if (g_eye_height == 0.0f) {
-        fatal("poser: poser_eye_height is not set in mc2vr.conf (your standing eye height in metres, 1.0..2.3)");
+    // Positions are scaled by the template's eye height / the player's.
+    if (player_calibration::eye_height() == 0.0f) {
+        fatal("poser: player_eye_height is not set in mc2vr.conf (your standing eye height in metres, 1.0..2.3)");
     }
     HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(shm::Shm),
                                         shm::kMappingName);
@@ -98,12 +87,12 @@ void init()
     // The mapping and event handles stay open for the process lifetime.
     m->magic = shm::kMagic, m->version = shm::kVersion, m->size = sizeof(shm::Shm);
     m->carrier_pid = GetCurrentProcessId();
-    shm::store_float(m->player_eye_height, g_eye_height);
+    shm::store_float(m->player_eye_height, player_calibration::eye_height());
     g_written = shm::load_relaxed(m->samples_written);
     g_event = ev;
     g_shm = m;
     MC2VR_LOG("poser: shared memory opened (protocol v%u, %u bytes); server ready (pid %u); player eye height %.2f m",
-              shm::kVersion, (unsigned)sizeof(shm::Shm), m->server_pid, g_eye_height);
+              shm::kVersion, (unsigned)sizeof(shm::Shm), m->server_pid, player_calibration::eye_height());
 }
 
 void publish(const tracking::Sample &s)

@@ -24,6 +24,7 @@
 #include "game/lti.hpp"
 #include "game/pg_primitive.hpp"
 #include "game/render_shell.hpp"
+#include "vr/view_fade.hpp"
 #include "vr/adaptation.hpp"
 #include "vr/atlas_once.hpp"
 #include "vr/eye_replay.hpp"
@@ -546,6 +547,7 @@ void submit_pass(uint32_t pass)
     g_InRenderFrame::set(0);
     grab_rings::draw(pass);  // on top of the world, under the HUD panel
     hud::composite(pass);  // after EndSubmit: menus StretchRect main -> front there
+    view_fade::draw(pass);  // over everything, the HUD panel too
 }
 
 } // namespace

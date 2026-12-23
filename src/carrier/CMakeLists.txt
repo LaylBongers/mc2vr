@@ -32,6 +32,7 @@ add_library(mc2vr_carrier SHARED
     hooks/render_size.cpp
     hooks/site.cpp
     # reimpl/: reimplemented game systems (docs/reimpl.md).
+    reimpl/camera/cam_car_update.cpp
     reimpl/camera/cam_human_update.cpp
     reimpl/camera/slot_settings.cpp
     reimpl/render/begin_submit.cpp
@@ -89,6 +90,9 @@ add_library(mc2vr_carrier SHARED
     vr/msaa.cpp
     vr/occlusion_queries.cpp
     vr/pacing.cpp
+    vr/player_calibration.cpp
+    vr/seat_view.cpp
+    vr/view_fade.cpp
     vr/poser_link.cpp
     vr/render_outputs.cpp
     vr/render_size.cpp

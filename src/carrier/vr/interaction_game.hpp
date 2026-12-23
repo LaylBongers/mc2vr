@@ -24,7 +24,7 @@ const char *situation_name(uint32_t situation);
 struct SituationDetail {
     uint32_t situation = kSituationNone;
     const uint8_t *mode = nullptr;  // the base PlayerMode
-    uint32_t vehicle = 0;           // a seat: the vehicle handle (PlayerModeVehicle +0x0c)
+    uint32_t subscription = 0;      // a seat: PlayerModeVehicle +0x0c, its event subscription (changes with the seat)
     uintptr_t seat_vtbl = 0;        // a seat: its controller's vtable (the VehicleSeatController_Create variant)
     uint32_t mask = 0;              // the ids the base mode's controls see this frame (the engine's rule)
 };

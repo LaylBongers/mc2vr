@@ -151,7 +151,7 @@ ModeRead read_modes(const uint8_t *player)
             base_claim = m;
             r.d.mask = cur;
             if (sit == kSituationVehicle) {
-                r.d.vehicle = field<uint32_t>(mode, player_mode::kVehicle);
+                r.d.subscription = field<uint32_t>(mode, player_mode::kSubscription);
                 const uint8_t *seat = field<const uint8_t *>(mode, player_mode::kSeatController);
                 r.d.seat_vtbl = seat != nullptr ? field<uintptr_t>(seat, 0) : 0;
             }
@@ -234,11 +234,11 @@ const char *mode_name(const uint8_t *mode)
 void note_situation(const ModeRead &r, uint64_t frame)
 {
     const SituationDetail &d = r.d;
-    if (d.situation != g_detail.situation || d.mode != g_detail.mode || d.vehicle != g_detail.vehicle ||
+    if (d.situation != g_detail.situation || d.mode != g_detail.mode || d.subscription != g_detail.subscription ||
         d.seat_vtbl != g_detail.seat_vtbl) {
         char seat[80] = "";
         if (d.situation == kSituationVehicle)
-            snprintf(seat, sizeof seat, ", vehicle %08X, seat controller vtable %08X", d.vehicle, (unsigned)d.seat_vtbl);
+            snprintf(seat, sizeof seat, ", subscription %08X, seat controller vtable %08X", d.subscription, (unsigned)d.seat_vtbl);
         MC2VR_LOG("interaction: situation %s -> %s (base mode %s %p%s; its controls see %08X) | frame %llu",
                   situation_name(g_detail.situation), situation_name(d.situation), mode_name(d.mode),
                   static_cast<const void *>(d.mode), seat, d.mask, (unsigned long long)frame);

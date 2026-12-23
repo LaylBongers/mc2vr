@@ -38,7 +38,7 @@ Slots: `+0x04` UpdateControls, `+0x08` context offer (→ priority, out id/targe
 
 ## Seats
 
-- PlayerModeVehicle: `+0x0c` the vehicle handle, `+0x10` the vehicle camera, `+0x14` the seat controller.
+- PlayerModeVehicle: `+0x0c` its event subscription (not the vehicle handle, corrected 2026-12-23), `+0x10` the vehicle camera, `+0x14` the seat controller. The events that drive enter/seat/exit: [vehicle_occupancy.md](vehicle_occupancy.md).
 - `PlayerModeVehicle_OnEnter` builds the seat controller with `VehicleSeatController_Create` (a ControllerPlayer variant chosen by the vehicle's component types: 7 vtables `0x00bcdc30…0x00bcdcf0`, same layout as the on-foot one) and the vehicle camera.
 - `PlayerModeVehicle_UpdateControls` (`+0x04`) calls its `+0x0c`(human, binding, dt, x). The variants read sticks/buttons and call `VehicleSeat_UpdateWeapon`; `VehicleSeatControllerGun_vtbl` (`0x00bcdc90`) is that update alone (the fallback when no listed component matches: a gun-only seat, presumably emplacements).
 - PDA / binoculars build their own variant (`0x00bcdd10`, update `0x0069b160`).
@@ -49,6 +49,6 @@ Slots: `+0x04` UpdateControls, `+0x08` context offer (→ priority, out id/targe
 
 ## OPEN
 
-- Which component store each seat-controller variant stands for (car, heli, tank, boat, turret).
+- Which component store each seat-controller variant stands for: static 2026-12-23, `VehicleSeatController_Create`'s stores are the controller components Car `0x017bbf98`, Tank `0x017bc038`, Heli `0x017bc0d8`, LW `0x017bc088`, Boat `0x017bbfe8`, Ladder `0x017bc128` (the same stores `PlayerModeVehicle_CreateCamera` picks the camera by, [camera_classes.md](camera_classes.md#vehicle-camera-presets)); which vtable each gets is still to map.
 - `+0x28/+0x2c` → `[0x01174cdc]+0x3c`'s meaning; `+0x34`'s.
 - Whether `+0x1b..+0x1f` of the pad state are written anywhere.

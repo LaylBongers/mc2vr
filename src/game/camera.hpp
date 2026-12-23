@@ -52,12 +52,19 @@ struct Cam {
     float lens_scale_out[2];  // +0x414: read by Cam_Update (CamHuman: its blend block's last pair, x0.25 in aim mode)
     uint8_t x41c[0x4fc - 0x41c];
     uint8_t obstruction;      // +0x4fc: Cam_Update runs vtable slot 15 (pull-in + near-plane clearance)
-    uint8_t x4fd[0x5a0 - 0x4fd];
+    uint8_t x4fd[0x514 - 0x4fd];
+    // The switch blend (Cam_BeginSwitchBlend / Cam_UpdateSwitchBlend,
+    // docs/reverse_engineering/camera_classes.md#camera-switch-blend): while
+    // > 0, Cam_Update eases the output pose in from the previous camera's.
+    // A first-person view zeroes it before Cam_Update (CamCar_Update's in-car view).
+    float switch_blend_time;  // +0x514
+    uint8_t x518[0x5a0 - 0x518];
     CamSettings settings;     // +0x5a0: Camera_GetSettings copies it to the camera table (near at +0x5e0)
     uint8_t x608[0x610 - 0x608];
 };
 static_assert(offsetof(Cam, target_handle) == 0x20 && offsetof(Cam, working) == 0x24 &&
               offsetof(Cam, lens_scale_out) == 0x414 && offsetof(Cam, obstruction) == 0x4fc &&
+              offsetof(Cam, switch_blend_time) == 0x514 &&
               offsetof(Cam, settings) == 0x5a0 && offsetof(Cam, settings.lens.near_z) == 0x5e0 &&
               sizeof(Cam) == 0x610);
 
@@ -192,6 +199,53 @@ inline constexpr Function<void(CamHuman *self, PhysicsActor *actor, float *matri
 inline constexpr Function<void(const float *matrix, float *quat)> FUN_00823400{
     "FUN_00823400", 0x00823400u, {ESI, STK}};
 inline constexpr Function<void(Cam *self, float dt)> Cam_Update{"Cam_Update", 0x0070fe60u, {ECX, STK}};
+
+// out = parent o local (position parent.pos + R(parent) * local.pos, rotation
+// parent * local); cdecl(out, parent), EDI = local, returns out. The out
+// serial is not written.
+inline constexpr Function<Pose *(Pose *out, const Pose *parent, const Pose *local)> Pose_Compose{
+    "Pose_Compose", 0x00825270u, {STK, STK, EDI}};
+// The static zero/identity template the camera code copies into its matrices
+// (Matrix_Copy3x4 source; the camera-table builder's pose clear block).
+inline constexpr uintptr_t g_CameraPoseClearBlock = 0x00dfbbd0u;
+
+// ---- the car camera (class "car", CamCar_vtbl; docs/reverse_engineering/camera_classes.md#camcar)
+// Fields CamCar_Update and its in-car view use; full map on the CamCar_Ctor plate.
+struct CamCar {
+    Cam cam;                       // +0x000 (target_handle = the vehicle)
+    uint8_t x610[0x618 - 0x610];
+    uint8_t view_toggle;           // +0x618: request (event 0xa4df446d, VehicleSeat_UpdateWeapon); CamCar_Reset clears it
+    uint8_t x619[3];
+    int32_t view_mode;             // +0x61c: 0 orbit, 1 in-car view
+    uint8_t x620[0x690 - 0x620];
+    float fp_offset[3];            // +0x690: CameraCarPreset FirstPersonOffset (vehicle frame)
+    float fp_pitch;                // +0x69c: FirstPersonPitch
+    float fp_reverse_offset[3];    // +0x6a0: FirstPersonReverseOffset
+    float fp_reverse_pitch;        // +0x6ac: FirstPersonReversePitch
+    uint8_t x6b0[0x6bc - 0x6b0];
+    uint32_t character;            // +0x6bc: the rider (the event filter)
+    uint8_t x6c0[0x6c8 - 0x6c0];
+    uint8_t look_back;             // +0x6c8: momentary (event 0xaa535a9f, R3 held); the in-car view clears it
+    uint8_t x6c9[0x6d0 - 0x6c9];
+};
+static_assert(offsetof(CamCar, view_toggle) == 0x618 && offsetof(CamCar, view_mode) == 0x61c &&
+              offsetof(CamCar, fp_offset) == 0x690 && offsetof(CamCar, fp_pitch) == 0x69c &&
+              offsetof(CamCar, fp_reverse_offset) == 0x6a0 && offsetof(CamCar, fp_reverse_pitch) == 0x6ac &&
+              offsetof(CamCar, character) == 0x6bc && offsetof(CamCar, look_back) == 0x6c8 &&
+              sizeof(CamCar) == 0x6d0);
+inline constexpr uintptr_t kCamCarVtbl = 0x00bd2018u;
+inline constexpr uintptr_t kCamScriptVtbl = 0x00bd2110u;  // class "script" (cinematic / hijack QTE shots)
+
+// CamCar_Update (CamCar_vtbl slot 4): thiscall(camera, dt), ret 4.
+// Reimplemented: reimpl/camera/cam_car_update.hpp.
+inline constexpr Function<void(CamCar *self, float dt)> CamCar_Update{
+    "CamCar_Update", 0x00717ba0u, {ECX, STK}, Pops{4}};
+// Re-seeds the orbit from the vehicle, clears the toggle, the inputs and the
+// look-back flags: stdcall(camera), ret 4.
+inline constexpr Function<void(CamCar *self)> CamCar_Reset{"CamCar_Reset", 0x00716010u, {STK}, Pops{4}};
+// The orbit view into the working pose: stdcall(camera, dt), ret 8.
+inline constexpr Function<void(CamCar *self, float dt)> CamCar_UpdateOrbitView{
+    "CamCar_UpdateOrbitView", 0x00716f50u, {STK, STK}, Pops{8}};
 
 // ---- the camera-table slot's lens settings (near, far, fov, DOF) ----------------------
 // A slot (g_CameraTable, stride 0x620) composes its entry's settings record

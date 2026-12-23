@@ -45,6 +45,7 @@
 #include "debug/prof_waits.hpp"
 #include "vr/pacing.hpp"
 #include "vr/poser_link.hpp"
+#include "vr/player_calibration.hpp"
 #include "vr/xr_session.hpp"
 #include "reimpl/render/sampler_states.hpp"
 #include "reimpl/render/shadow_surfaces.hpp"
@@ -257,9 +258,10 @@ static void load_conf()
             if (!controls::set_snap_turn(value)) {
                 MC2VR_LOG("conf: snap_turn_deg=%s not recognized (degrees, 10..90)", value);
             }
-        } else if (strcmp(key, "poser_eye_height") == 0) {
-            if (!poser_link::set_eye_height(value)) {
-                MC2VR_LOG("conf: poser_eye_height=%s not recognized (metres, 1.0..2.3)", value);
+        } else if (strcmp(key, "player_eye_height") == 0) {
+            // The player's standing eye height (vr/player_calibration.hpp).
+            if (!player_calibration::set_eye_height(value)) {
+                MC2VR_LOG("conf: player_eye_height=%s not recognized (metres, 1.0..2.3)", value);
             }
         } else if (strcmp(key, "debug_gameplay_census") == 0) {
             // First-person runtime facts: frame phases, bone-controller callers,

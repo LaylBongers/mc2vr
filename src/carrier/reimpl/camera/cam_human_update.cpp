@@ -372,6 +372,9 @@ void CamHuman_Update(CamHuman *self, float dt)
     // VR: body_preview=orbit keeps the orbit while the body is posed from the trackers.
     if (fp_view) {
         self->cam.obstruction = 0;
+        // As the engine's in-car view: a first-person view never blends in
+        // from the previous camera (docs/reverse_engineering/camera_classes.md#camera-switch-blend).
+        self->cam.switch_blend_time = 0.0f;
         self->cam.settings.lens.near_z = first_person::kNearPlane;  // the own body must not be clipped
         first_person::on_view_camera(self);  // CamSlot_ComposeSettings: this near wins over the slot's layer
         first_person_view(self, dt, in, mtx);

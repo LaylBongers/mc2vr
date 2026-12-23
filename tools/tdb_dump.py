@@ -94,15 +94,27 @@ class Component:
             n = struct.unpack_from("<I", d, p)[0]
             ids = struct.unpack_from(f"<{n}I", d, p + 4)
             p += 4 + 4 * n
-            row = {}
-            for (t, _, _, _), fname in zip(self.fields, self.field_names):
-                if t == 8:
+            row, start = {}, p
+            fixed = all(t != 8 for t, _, _, _ in self.fields)
+            for (t, _, _, off), fname in zip(self.fields, self.field_names):
+                if off >> 24:  # bitfield: width << 24 | bit << 16 | byte offset
+                    word = struct.unpack_from("<I", d, start + (off & 0xffff))[0]
+                    row[fname] = (word >> ((off >> 16) & 0xff)) & ((1 << (off >> 24)) - 1)
+                    continue
+                if fixed:
+                    p = start + off
+                if t == 10:  # vec3
+                    row[fname] = struct.unpack_from("<3f", d, p)
+                    p += 12
+                elif t == 8:
                     e = d.index(b"\0", p)
                     row[fname] = d[p:e].decode("latin-1")
                     p = e + 1
                 else:
                     row[fname] = struct.unpack_from("<" + FMT[t], d, p)[0]
                     p += struct.calcsize(FMT[t])
+            if fixed:
+                p = start + self.row_size
             for i in ids:
                 out[i] = row
         return out
@@ -152,7 +164,9 @@ def main():
     pat = re.compile(a.args[1] if len(a.args) > 1 else ".", re.I)
     for name, r in rows:
         if pat.search(name):
-            vals = " ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in r.items())
+            vals = " ".join(f"{k}={v:.4g}" if isinstance(v, float)
+                            else f"{k}=({','.join(f'{x:.3g}' for x in v)})" if isinstance(v, tuple)
+                            else f"{k}={v}" for k, v in r.items())
             print(f"{name:40s} {vals}")
 
 

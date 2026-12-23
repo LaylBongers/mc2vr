@@ -49,7 +49,7 @@ The contract is [egoposer.md](egoposer.md#per-frame-raw-features-54-built-by-pre
   - head joint 15 = eyes + `R_head·o_head`, where `o_head` = J15 − eye midpoint, baked: (−0.002, −0.091, −0.065);
   - wrist = grip + `R_wrist·O`.
   - `C` and `O` per hand are derived from the template's hand and baked into `rest_joints.bin` ([egoposer.md](egoposer.md#grip--wrist-ours-derived-2026-12-20)).
-- **Scale:** `s` = template eye height (1.683 m) / `poser_eye_height`. 0 means no scaling. Seated play: [full_body.md](full_body.md#open).
+- **Scale:** `s` = template eye height (1.683 m) / `player_eye_height`. 0 means no scaling. Seated play: [full_body.md](full_body.md#open).
 - After conversion: 6D rotations, `R_{t−1}ᵀR_t`, positions and their frame differences, then the spatial and temporal preprocessing, giving 80 × 60 floats. The window is rebuilt from the raw STAGE history (81 frames) on every inference, so a changed eye height applies at once. The math is in double.
 
 ## Inference (`src/poser/net.cpp`)
@@ -140,5 +140,5 @@ The checkpoint's keys are in the module's order with identical names, so the rep
 
 - The grip → wrist `C` and `O` are derived, not calibrated. Whether live runtimes put the grip pose where the spec says shows in the wrists-vs-fed line.
 - The temporal filter's parameters rest on the published Lighthouse noise (an HMD on a tripod). The live input noise (controllers in the hand, the runtime's prediction about 33 ms ahead) is unmeasured: the `filter:` lines give raw against filtered on the pelvis; a standing-still window from a live run would let `tools/egoposer_filter_fit.py` take a measured noise level instead.
-- `poser_eye_height` is a conf value. A calibration step (standing height from the HMD) and seated play come later.
+- `player_eye_height` is a conf value. A calibration step (standing height from the HMD) and seated play come later.
 - `latest()` is consumed by the pose writer ([full_body.md](body_retarget.md)). When a grip drops out, the carrier weights its hand IK and wrist rotation by `hand_tracked` (aiming at the last valid grip), so the pin fades out to the served, relaxing arm and back in.
