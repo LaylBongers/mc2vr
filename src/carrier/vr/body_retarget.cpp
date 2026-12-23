@@ -28,6 +28,10 @@ constexpr float kKneeHint = 0.5f;
 constexpr float kKneeHintMaxDeg = 40.0f;
 // The pelvis drop's easing time constant, s.
 constexpr float kDropTau = 0.08f;
+// EgoPoser's elbow swivel counts only with its elbow at least this far (m,
+// player metres) off its shoulder -> wrist axis (an about straight arm has
+// no swivel).
+constexpr float kSwivelMinOffset = 0.015f;
 
 // How each joint's rest is matched (init()):
 //   >= 0: direction alignment, the joint whose direction from joint j is j's
@@ -250,6 +254,12 @@ bool init(const Skeleton &skel, const SmplRest &rest, Rig &rig, const char **rea
         if (std::fabs(math::norm_sq(rest.grip_rot[s]) - 1.0f) > 1e-4f) return fail("the grip rotation is not a unit quaternion");
         rig.grip_rot[s] = normalized(rest.grip_rot[s]);
         rig.grip_offset[s] = rest.grip_offset[s];
+        rig.smpl_collar_to_shoulder[s] = rest.joint[kJointShoulder[s]] - rest.joint[kJointCollar[s]];
+    }
+    {
+        const Vec3 eye = (rig.ref_model_t[kEyeL] + rig.ref_model_t[kEyeR]) * 0.5f;
+        if (!(rest.eye_height > 0.0f)) return fail("the template has no eye height");
+        rig.smpl_to_char = eye.y / rest.eye_height;
     }
     rig.ok = true;
     if (reason != nullptr) *reason = "ok";
@@ -528,6 +538,7 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
     out.leg_gap[0] = out.leg_gap[1] = 0.0f;
     out.gait = false;
     out.cycle_hz = out.duty = 0.0f;
+    for (int s = 0; s < 2; s++) out.collar_disp[s] = out.collar_disp_angle[s] = 0.0f;
     out.crossing_fixed[0] = out.crossing_fixed[1] = false;
     out.drop_wanted = out.drop_applied = 0.0f;
     out.drop_capped = false;
@@ -665,6 +676,36 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
     }
     out.eye = eye_now();
 
+    // 3b. Collars: the shoulder joint placed by EgoPoser's shoulder
+    // displacement, not its collar angle. The same rotation moves the far end
+    // of a longer or differently sloped clavicle farther and elsewhere (the
+    // character's clavicle reaches 0.175 m out and slopes ~30° down, the
+    // template's collar -> shoulder segment is shorter and level), which
+    // carried the shoulders ~10 cm forward when reaching out ahead and bent
+    // the arms (docs/full_body.md "Arm reach"). EgoPoser's displacement: its
+    // collar's rotation relative to its chest applied to the template's rest
+    // collar -> shoulder vector, minus that vector (chest frame, template
+    // metres), scaled by the body scale. The character's clavicle starts from
+    // its rest orientation under the posed chest and swings (length kept) so
+    // its shoulder joint points at the rest place moved by that displacement.
+    if (in.head.valid) {
+        const Quat C = normalized(G[kChest] * conj(rig.ref_model_q[kChest]));
+        for (int s = 0; s < 2; s++) {
+            const int cl = kShoulder[s], bi = kBicep[s];
+            const Quat local = conj(in.joint_rot[kJointChest]) * in.joint_rot[kJointCollar[s]];
+            const Vec3 r = rig.smpl_collar_to_shoulder[s];
+            const Vec3 d = (rotate(local, r) - r) * rig.smpl_to_char;
+            const Vec3 rest_bicep = pos[kChest] + rotate(C, rig.ref_model_t[bi] - rig.ref_model_t[kChest]);
+            out.collar_disp_angle[s] = length(pos[bi] - rest_bicep);  // the seed's (angle-based)
+            out.collar_disp[s] = length(d);
+            const Vec3 aim = rest_bicep + rotate(C, d);
+            G[cl] = normalized(C * rig.ref_model_q[cl]);
+            refresh_below(rig, pose, cl);
+            G[cl] = normalized(math::quat_between(pos[bi] - pos[cl], aim - pos[cl]) * G[cl]);
+            refresh_below(rig, pose, cl);
+        }
+    }
+
     // 4. Arms: the hands onto the grips, relative to the eye. The hand bones'
     // rotations are the seed's (the grips'); a two-handed grip overrides both
     // hands' targets.
@@ -675,19 +716,71 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
         out.hand_error[s] = 0.0f;
         out.arm_straight[s] = 0.0f;
         out.shoulder_from_eye[s] = {};
+        out.arm_dir[s] = {};
+        out.elbow_flex_deg[s] = 0.0f;
+        out.swivel_ego_deg[s] = out.swivel_old_deg[s] = out.swivel_posed_deg[s] = 0.0f;
+        out.swivel_from_ego[s] = false;
         arm[s] = in.grip[s].valid && in.grip[s].weight > 0.0f;
         if (!arm[s]) continue;
         const Vec3 wrist = grip_wrist_pos(rig, s, in.grip[s].rot, in.grip[s].pos);
         target[s] = out.eye + rotate(P, (wrist - in.hand_origin) * k);
     }
+    // The swivel frame of an arm (shoulder sh, wrist w; model space): the
+    // axis n (sh -> w) and the reference ref, one fixed direction (down,
+    // tilted a little back so an arm hanging straight down still has one)
+    // across n. EgoPoser's arm and ours use the same rule, so a swivel
+    // carries from one to the other.
+    Vec3 down_back;
+    normalize(Vec3{0, -1, 0} + rotate(math::quat_yaw(pelvis_yaw), Vec3{0, 0, -0.35f}), &down_back);
+    auto swivel_frame = [&](Vec3 sh, Vec3 w, Vec3 *n, Vec3 *ref) {
+        return normalize(w - sh, n, 1e-6f) && normalize(reject(down_back, *n), ref, 1e-3f);
+    };
+    // The elbow e's swivel about (n, ref), radians; false when the elbow is
+    // within min_off of the axis (the arm about straight: undefined).
+    auto swivel_of = [&](Vec3 sh, Vec3 e, Vec3 n, Vec3 ref, float min_off, float *psi) {
+        Vec3 off;
+        if (!normalize(reject(e - sh, n), &off, min_off)) return false;
+        *psi = std::atan2(dot(cross(ref, off), n), dot(ref, off));
+        return true;
+    };
+    // Reported positive outward: the sign of the outward lateral's turn
+    // about the axis (+1 when the axis runs along the lateral).
+    auto outward_deg = [&](int s, Vec3 n, Vec3 ref, float psi) {
+        const Vec3 out_lat = rotate(math::quat_yaw(pelvis_yaw), Vec3{s == 0 ? 1.0f : -1.0f, 0, 0});
+        const float t = dot(cross(ref, out_lat), n);
+        return (std::fabs(t) > 0.1f && t < 0.0f ? -psi : psi) * 180.0f / kPi;
+    };
     auto arm_ik = [&](int s) {
         const float wgt = in.grip[s].weight;
         const int bi = kBicep[s], fo = kForearm[s], ha = kHand[s];
         const Vec3 S = pos[bi], E = pos[fo], H = pos[ha];
         out.arm_straight[s] = length(target[s] - S) / (rig.upper_len[s] + rig.lower_len[s]);
         out.shoulder_from_eye[s] = rotate(math::quat_yaw(-pelvis_yaw), S - out.eye);
+        normalize(rotate(math::quat_yaw(-pelvis_yaw), target[s] - S), &out.arm_dir[s]);
+        // The pole: EgoPoser's elbow swivel in its own arm (its shoulder,
+        // elbow and wrist joints) carried onto ours about our shoulder ->
+        // target axis. The swivel is the arm's one free degree of freedom;
+        // EgoPoser's elbow as a position (its upper arm hung from our
+        // shoulder) depends on where its shoulder and wrist are against ours.
+        // When its arm is about straight the swivel is undefined: that
+        // position pole then.
+        Vec3 pole = E;
+        Vec3 n, ref, en, eref;
+        float psi_old = 0.0f;
+        const bool frame = swivel_frame(S, target[s], &n, &ref);
+        if (frame && swivel_of(S, E, n, ref, 1e-4f, &psi_old)) out.swivel_old_deg[s] = outward_deg(s, n, ref, psi_old);
+        const Vec3 es = rotate(P, in.joint_pos[kJointShoulder[s]]), ee = rotate(P, in.joint_pos[kJointElbow[s]]),
+                   ew = rotate(P, in.joint_pos[kJointWrist[s]]);
+        float psi = 0.0f;
+        if (swivel_frame(es, ew, &en, &eref) && swivel_of(es, ee, en, eref, kSwivelMinOffset, &psi)) {
+            out.swivel_ego_deg[s] = outward_deg(s, en, eref, psi);
+            if (frame) {
+                pole = S + (ref * std::cos(psi) + cross(n, ref) * std::sin(psi)) * rig.upper_len[s];
+                out.swivel_from_ego[s] = true;
+            }
+        }
         Vec3 reached;
-        const Vec3 E2 = two_bone_ik(S, E, H, target[s], E, &reached);
+        const Vec3 E2 = two_bone_ik(S, E, H, target[s], pole, &reached);
         const Quat r1 = math::quat_between(E - S, E2 - S);
         const Vec3 H1 = S + rotate(r1, H - S);
         const Quat r2 = math::quat_between(H1 - E2, reached - E2);
@@ -698,6 +791,14 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
         refresh_below(rig, pose, bi);
         out.ik[s] = true;
         out.hand_error[s] = length(pos[ha] - target[s]);
+        Vec3 up_arm, fore;
+        if (normalize(pos[fo] - pos[bi], &up_arm) && normalize(pos[ha] - pos[fo], &fore)) {
+            out.elbow_flex_deg[s] = std::acos(std::fmax(-1.0f, std::fmin(1.0f, dot(up_arm, fore)))) * 180.0f / kPi;
+        }
+        float psi_posed = 0.0f;
+        if (frame && swivel_of(S, pos[fo], n, ref, 1e-4f, &psi_posed)) {
+            out.swivel_posed_deg[s] = outward_deg(s, n, ref, psi_posed);
+        }
     };
     out.two_hand = false;
     out.two_hand_correction_deg = 0.0f;

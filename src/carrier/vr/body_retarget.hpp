@@ -114,6 +114,7 @@ inline constexpr int kJointToBone[kJoints] = {
 inline constexpr int kJointPelvis = 0, kJointHead = 15;
 inline constexpr int kJointKnee[2] = {4, 5}, kJointAnkle[2] = {7, 8};
 inline constexpr int kJointWrist[2] = {20, 21}, kJointElbow[2] = {18, 19};
+inline constexpr int kJointChest = 9, kJointCollar[2] = {13, 14}, kJointShoulder[2] = {16, 17};
 
 // The chain the spine fit solves: its joints, then the head bone it ends at.
 inline constexpr int kSpineJoints = 4;
@@ -134,6 +135,7 @@ struct Skeleton {
 struct SmplRest {
     int32_t parent[kJoints];
     Vec3 joint[kJoints];
+    float eye_height = 0;    // the template's eyes above its soles, metres
     Quat grip_rot[2];        // R_wrist = R_grip · grip_rot (left, right)
     Vec3 grip_offset[2];     // the wrist joint from the grip origin, wrist frame, metres
 };
@@ -156,6 +158,12 @@ struct Rig {
     float ankle_h[2];                  // the character's rest ankles (Foot bones) above the ground (model y)
     Quat grip_rot[2];                  // SmplRest's
     Vec3 grip_offset[2];
+    // The collars (solve() step 3b): the template's rest collar -> shoulder
+    // joint vector per side (canonical frame, template metres) and the
+    // template -> character body scale (the character's rest eye height
+    // over the template's).
+    Vec3 smpl_collar_to_shoulder[2];
+    float smpl_to_char = 1.0f;
 };
 
 // False (rig.ok false, reason set) when the skeleton isn't the one mapped.
@@ -310,6 +318,20 @@ struct Output {
     // the body's frame (the pelvis's yaw: x left, y up, z forward), m.
     float arm_straight[2] = {};
     Vec3 shoulder_from_eye[2];
+    Vec3 arm_dir[2];             // the shoulder -> target direction, body frame (unit)
+    // The collars: the shoulder joint's displacement from its rest under the
+    // chest, as placed (EgoPoser's, scaled to the character) and as the
+    // angle-based retarget (EgoPoser's collar rotation applied to the
+    // character's clavicle) would have placed it, m.
+    float collar_disp[2] = {}, collar_disp_angle[2] = {};
+    // The elbows' swivel (the elbow's turn about the shoulder -> wrist axis
+    // from the down direction there; degrees, positive outward, away from
+    // the body's midline): EgoPoser's own arm (its shoulder, elbow, wrist),
+    // the old position pole (EgoPoser's upper arm hung from our shoulder) in
+    // our arm, and the posed elbow. 0 when no IK.
+    float swivel_ego_deg[2] = {}, swivel_old_deg[2] = {}, swivel_posed_deg[2] = {};
+    bool swivel_from_ego[2] = {};  // the pole came from EgoPoser's swivel (else the old pole: its arm too straight)
+    float elbow_flex_deg[2] = {};  // the elbow's bend after the IK (0 = straight)
     bool ik[2] = {};
     // Stepping (0 without a tracked head): the feet's modes after this frame,
     // a planted foot's horizontal slide in the world since the last frame
