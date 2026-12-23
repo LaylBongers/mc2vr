@@ -62,6 +62,7 @@ bool LtiRenderer_BeginSubmit(RenderShell *self)
 
     // ---- present the previous frame 0x74aabf-0x74aac8 ----
     if (g_SuppressPresent::get() == 0) {
+        pacing::before_present();  // VR: the cap where vsync would block (vr/pacing.hpp)
         lti_device()->Present(nullptr, nullptr, nullptr, nullptr);
     }
 

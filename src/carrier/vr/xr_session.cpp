@@ -67,9 +67,9 @@ bool g_active = false;  // a session exists (under g_state_lock)
 std::atomic<uint32_t> g_view_size{0};  // recommended per-eye size, w << 16 | h (0 = none / applied)
 std::atomic<IDirect3DDevice9 *> g_d3d{nullptr};  // start(): the game's device
 
-// ---- session objects (created on the render thread at setup) ------------------
+// ---- session objects (created at setup, start(); used by the render and frame threads) ----
 enum class Setup { NotYet, Ready, Off };  // Off: no HMD at setup, or the runtime ended the session
-Setup g_setup = Setup::NotYet;  // render thread
+std::atomic<Setup> g_setup{Setup::NotYet};  // Ready published after every session object
 dxvk::ID3D9VkInteropDevice *g_interop = nullptr;
 XrInstance g_inst = XR_NULL_HANDLE;
 XrSystemId g_system = XR_NULL_SYSTEM_ID;
@@ -747,7 +747,7 @@ XrFovf to_xr_fov(const EyePose &e)
     return {e.fov.left, e.fov.right, e.fov.up, e.fov.down};
 }
 
-// Render thread, with the frame thread gone (or never started).
+// With the frame thread gone (or never started): the render thread, or start().
 void teardown()
 {
     AcquireSRWLockExclusive(&g_state_lock);
@@ -766,7 +766,7 @@ void teardown()
     g_space = XR_NULL_HANDLE;
     g_inst = XR_NULL_HANDLE;
     g_running = false;
-    g_setup = Setup::Off;
+    g_setup.store(Setup::Off, std::memory_order_release);
     MC2VR_LOG("xr: session ended");
 }
 
@@ -938,7 +938,18 @@ DWORD WINAPI frame_thread(void *)
 
 void start(IDirect3DDevice9 *device)
 {
+    const FullFpuPrecision fpu;  // the runtime's math (see begin_frame)
     g_d3d.store(device);
+    InitializeCriticalSection(&g_hand_lock);
+    if (!setup()) {
+        teardown();  // VR unavailable: the instance (if any) goes
+        return;
+    }
+    g_frame_thread = CreateThread(nullptr, 0, frame_thread, nullptr, 0, nullptr);
+    if (g_frame_thread == nullptr) {
+        fatal("xr: CreateThread(frame thread) failed (%lu)", GetLastError());
+    }
+    g_setup.store(Setup::Ready, std::memory_order_release);
 }
 
 Frame begin_frame()
@@ -953,24 +964,8 @@ Frame begin_frame()
                   fpu_seen == 0 ? "24-bit (D3D9 single)" : fpu_seen == 2 ? "53-bit" : "64-bit");
     }
     Frame f;
-    if (g_setup == Setup::NotYet) {
-        IDirect3DDevice9 *dev = g_d3d.load();
-        if (dev == nullptr) {
-            return f;  // before the first Present
-        }
-        InitializeCriticalSection(&g_hand_lock);
-        if (setup()) {
-            g_setup = Setup::Ready;
-            g_frame_thread = CreateThread(nullptr, 0, frame_thread, nullptr, 0, nullptr);
-            if (g_frame_thread == nullptr) {
-                fatal("xr: CreateThread(frame thread) failed (%lu)", GetLastError());
-            }
-        } else {
-            teardown();  // VR unavailable: the instance (if any) goes
-        }
-    }
-    if (g_setup != Setup::Ready) {
-        return f;
+    if (g_setup.load(std::memory_order_acquire) != Setup::Ready) {
+        return f;  // VR unavailable, the session ended, or before the device exists
     }
 
     EnterCriticalSection(&g_hand_lock);

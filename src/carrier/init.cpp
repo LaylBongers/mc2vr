@@ -451,9 +451,9 @@ void on_engine_running()
     // debug_trace: wait wrappers on the game's IAT (the loader has filled it).
     prof_waits::install();
 
-    // The OpenXR session on the game's (DXVK) device: set up at the next
-    // stereo frame, on the render thread (vr/xr_session.hpp). No HMD =
-    // camera pass-through, logged once; any other setup failure is fatal.
+    // The OpenXR session on the game's (DXVK) device, set up here with the
+    // device (vr/xr_session.hpp). No HMD = camera pass-through, logged once;
+    // any other setup failure is fatal.
     xr_session::start(render_outputs::device());
 
     // The poser server link (vr/poser_link.hpp): before the first tracking

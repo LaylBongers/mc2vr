@@ -13,6 +13,8 @@
 // Failures go to our log instead of the game's debug printf.
 //
 // VR behavior inside it, as direct calls:
+//   - pacing::before_present right before the Present: the unpaced cap,
+//     where the stock game's vsync blocked.
 //   - pacing::on_drain_check_busy at the drain check (0x0074ab5f; a MidHook
 //     there while the original ran): the replay pass skips the GPU drain.
 //   - msaa::on_begin_submit before the target binds: multisample

@@ -27,18 +27,21 @@ constexpr float kQuantizeMarginSec = 0.00025f;
 uint64_t g_drains_skipped = 0;
 
 // ---- unpaced frames (no lockstep: VR off, menus, session not shown) --------
-// The carrier forces D3DPRESENT_INTERVAL_IMMEDIATE, so without the OpenXR
-// frame loop nothing caps the game; above 200 fps the governor's 5 ms minimum
-// step runs the simulation faster than real time. Cap the frame rate here and
-// feed the real frame interval as dt (the game's own value is its FrameTick
-// body time, which would exclude the wait).
+// The stock game is throttled by vsync, inside Present. The carrier forces
+// D3DPRESENT_INTERVAL_IMMEDIATE (the OpenXR frame loop paces the HMD), so
+// outside lockstep nothing would cap the game, and above 200 fps the
+// governor's 5 ms minimum step runs the simulation faster than real time. The
+// cap stands in for vsync where vsync blocked: right before the frame's
+// Present, on the render thread. The update thread waits on the render
+// thread inside FrameTick, so the game's own dt includes the wait, as with
+// vsync; frames that present nothing (boot, precache) stay unthrottled.
 constexpr int64_t kUnpacedHz = 120;
 constexpr int64_t kSpinMarginUs = 1500;  // sleep until this close, then spin
-int64_t g_free_prev = 0;                 // QPC at the previous unpaced frame start
+int64_t g_free_prev = 0;                 // QPC at the previous unpaced Present (render thread)
 HANDLE g_timer = nullptr;                // high-resolution waitable timer (or null)
 bool g_timer_tried = false;
-uint64_t g_free_frames = 0, g_free_waited = 0, g_free_fed = 0;
-double g_free_wait_ms = 0.0, g_free_dt_sum_ms = 0.0;
+uint64_t g_free_frames = 0, g_free_waited = 0;
+double g_free_wait_ms = 0.0;
 
 // ---- render-thread side (pose sample) --------------------------------------
 // Display time of the last rendered pose and the display-period estimate,
@@ -120,40 +123,6 @@ void wait_until(int64_t due)
     }
 }
 
-// Update thread, a frame outside lockstep: hold to kUnpacedHz, feed the real
-// frame interval.
-void regulate_unpaced()
-{
-    const int64_t f = qpc::freq();
-    const int64_t prev = g_free_prev;
-    int64_t now = qpc::now();
-    if (prev != 0) {
-        const int64_t due = prev + f / kUnpacedHz;
-        if (now < due) {
-            wait_until(due);
-            g_free_wait_ms += qpc::to_ms(qpc::now() - now);
-            g_free_waited++;
-            now = qpc::now();
-        }
-    }
-    g_free_prev = now;
-    g_free_frames++;
-    if (prev == 0) {
-        return;  // first unpaced frame: the game's own dt
-    }
-    const double delta = (double)(now - prev) / (double)f;
-    if (!(delta > 0.0 && delta <= kMaxDeltaSec)) {
-        return;  // a load / stall: the game's own body time stands
-    }
-    float in = (float)delta;
-    if (governor_mode() == 2) {
-        in -= kQuantizeMarginSec;
-    }
-    *(volatile float *)MC2_G_FRAMEDELTASEC = in;
-    g_free_dt_sum_ms += delta * 1000.0;
-    g_free_fed++;
-}
-
 } // namespace
 
 void on_frame(const xr_session::Frame &xr)
@@ -183,11 +152,9 @@ void frame_start()
     const int64_t last = g_render_t.load(std::memory_order_acquire);
     const int64_t period = g_period_ns.load(std::memory_order_relaxed);
     if (last == 0 || period == 0) {
-        g_target_prev = 0;  // not in lockstep (or not seeded yet): capped, real-time dt
-        regulate_unpaced();
+        g_target_prev = 0;  // not in lockstep (or not seeded yet): the game's own dt
         return;
     }
-    g_free_prev = 0;  // re-seed the cap when lockstep ends
     // Never advance less than one display period: the update can start before
     // the render thread sampled the previous frame's pose, and a rate switch
     // (SteamVR half rate -> full) can make the last prediction too late —
@@ -218,6 +185,27 @@ void frame_start()
     g_dt_fed++;
 }
 
+void before_present()
+{
+    if (g_render_t.load(std::memory_order_relaxed) != 0) {
+        g_free_prev = 0;  // lockstep: the runtime paces; re-seed the cap when it ends
+        return;
+    }
+    const int64_t f = qpc::freq();
+    int64_t now = qpc::now();
+    if (g_free_prev != 0) {
+        const int64_t due = g_free_prev + f / kUnpacedHz;
+        if (now < due) {
+            wait_until(due);
+            g_free_wait_ms += qpc::to_ms(qpc::now() - now);
+            g_free_waited++;
+            now = qpc::now();
+        }
+    }
+    g_free_prev = now;
+    g_free_frames++;
+}
+
 bool on_drain_check_busy()
 {
     if (eye_replay::current_pass() != 2) {
@@ -241,15 +229,12 @@ void report_window()
               g_simdt_min_ms, g_simdt_max_ms, governor_mode(),
               (double)*(const volatile float *)MC2_FRAMERATE_RATE);
     MC2VR_LOG("pace: replay-pass GPU drain skipped=%llu", (unsigned long long)g_drains_skipped);
-    MC2VR_LOG("pace: unpaced frames=%llu (cap %lld Hz) waited=%llu wait avg=%.2fms "
-              "dt fed=%llu avg=%.2fms",
+    MC2VR_LOG("pace: unpaced presents=%llu (cap %lld Hz) waited=%llu wait avg=%.2fms",
               (unsigned long long)g_free_frames, (long long)kUnpacedHz,
               (unsigned long long)g_free_waited,
-              g_free_waited ? g_free_wait_ms / (double)g_free_waited : 0.0,
-              (unsigned long long)g_free_fed,
-              g_free_fed ? g_free_dt_sum_ms / (double)g_free_fed : 0.0);
-    g_free_frames = g_free_waited = g_free_fed = 0;
-    g_free_wait_ms = g_free_dt_sum_ms = 0.0;
+              g_free_waited ? g_free_wait_ms / (double)g_free_waited : 0.0);
+    g_free_frames = g_free_waited = 0;
+    g_free_wait_ms = 0.0;
     g_drains_skipped = 0;
     g_frames = g_open = 0;
     g_dt_fed = g_dt_skipped = g_step_floored = 0;

@@ -74,13 +74,15 @@ struct Frame {
     ViewState views;      // this frame's views (tracked = false: none)
 };
 
-// The engine's first Present: the game's device. Setup runs at the next
-// begin_frame().
+// The engine's device init (its first Present, inside RenderSystem_Init, on
+// the window thread): sets up the session on the game's device, as an engine
+// initialises VR with its renderer. VR unavailable: no-HMD mode (above).
 void start(IDirect3DDevice9 *device);
 
 // Render thread, the start of the stereo frame. Waits (bounded) for the
 // frame thread's next begun frame — SteamVR's throttle, when the render thread
 // is early. Not begun when VR is off or the session isn't running.
+// Called only for frames the game renders (a skipped frame has no OpenXR frame).
 Frame begin_frame();
 
 // Render thread, after the RIGHT pass. `rendered` = the views both passes

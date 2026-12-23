@@ -158,8 +158,10 @@ void end_view_type()
     reset_after_view_type(0x0c);
 }
 
-// Returns false when the frame is skipped (the original's early exits).
-bool begin_pass()  // 0x8556a7-0x855754
+// The frame's prologue; false = the original's early exits: the frame draws
+// and presents nothing (boot, before the scratch record exists; a precache
+// not ready). Once per frame, ahead of both passes and the OpenXR frame.
+bool frame_prologue()  // 0x8556a7-0x855754
 {
     if (g_NameHash_PgPrimitiveSubmitToGPU::get() == 0) {
         g_NameHash_PgPrimitiveSubmitToGPU::set(Lti_LazyNameHash(s_PgPrimitive_SubmitToGPU::ptr()));
@@ -185,7 +187,7 @@ bool begin_pass()  // 0x8556a7-0x855754
             RenderShell_PrecacheFinish();
         }
     }
-    return reimpl::LtiRenderer_BeginSubmit(render_shell());  // ours; the original is a vtable call (slot 15)
+    return true;
 }
 
 // VR: draw = false runs the record's state and stream without its draw
@@ -491,7 +493,8 @@ void submit_pass(uint32_t pass)
 {
     g_InRenderFrame::set(1);
     atlas_once::begin_walk(pass);  // before BeginSubmit: pass 1 resets the frame's verdict
-    if (!begin_pass()) {
+    // ours; the original is a vtable call (slot 15) at the prologue's end (0x855754)
+    if (!reimpl::LtiRenderer_BeginSubmit(render_shell())) {
         atlas_once::end_walk(pass);
         g_InRenderFrame::set(0);
         return;
@@ -551,9 +554,15 @@ void submit_pass(uint32_t pass)
 // RIGHT; each pass resets its own draw-state caches, so the second
 // re-submits the identical frame for the other eye. The frame is also one
 // OpenXR frame (vr/xr_session.hpp): it starts with the runtime's wait and this
-// frame's views, and ends with the eye pair copied out and submitted.
+// frame's views, and ends with the eye pair copied out and submitted. It
+// exists only past the original's prologue: a frame the game skips has none.
 void PgPrimitive_SubmitToGPU()
 {
+    g_InRenderFrame::set(1);
+    if (!frame_prologue()) {
+        g_InRenderFrame::set(0);
+        return;  // no frame: no OpenXR frame either
+    }
     adaptation::on_frame_begin();  // exposure restore after a render-size switch
     occlusion_queries::on_submit_begin();  // the per-eye occlusion-query ring
     const xr_session::Frame xr = xr_session::begin_frame();  // xrWaitFrame, xrBeginFrame, views
