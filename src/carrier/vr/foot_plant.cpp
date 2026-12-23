@@ -151,6 +151,14 @@ void begin(const Rig &rig, const Inputs &in, Plant &plant, Vec3 root, float pelv
     plant.started = true;
 }
 
+Vec3 nearest_ankle(const Rig &rig, const Inputs &in, const FootPlant &f, const Stance &st, int side,
+                   float ground_ankle)
+{
+    const Vec3 at = desired(in, f, st, side, ground_ankle);
+    if (f.mode != FootMode::kPlanted) return at;
+    return toe_pivot(rig, side, at, wrap(f.lock_yaw - world_yaw(in)), kToeOffMaxDeg * kPi / 180.0f);
+}
+
 Vec3 desired(const Inputs &in, const FootPlant &f, const Stance &st, int side, float ground_ankle)
 {
     if (f.mode == FootMode::kPlanted) return on_ground(to_model(in, f.lock), ground_ankle);

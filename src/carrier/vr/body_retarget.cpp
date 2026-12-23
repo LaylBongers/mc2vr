@@ -26,6 +26,8 @@ constexpr float kPi = 3.14159265358979f;
 // Weak: its leg drifts against the pelvis while standing (docs/full_body.md).
 constexpr float kKneeHint = 0.5f;
 constexpr float kKneeHintMaxDeg = 40.0f;
+// The pelvis drop's easing time constant, s.
+constexpr float kDropTau = 0.08f;
 
 // How each joint's rest is matched (init()):
 //   >= 0: direction alignment, the joint whose direction from joint j is j's
@@ -561,18 +563,23 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
         Leg leg[2];
         for (int s = 0; s < 2; s++) {
             leg[s] = leg_of(pose, s, rotate(math::quat_yaw(pelvis_yaw), Vec3{1, 0, 0}));
-            want[s] = foot_plant::desired(in, plant.foot[s], st, s, ground_ankle[s]);
+            want[s] = foot_plant::nearest_ankle(rig, in, plant.foot[s], st, s, ground_ankle[s]);
         }
         // 2c. Out of the legs' reach (the seeded body stands taller than the
         // legs allow), the Root drops along the same head -> pelvis line just
         // far enough for the farther foot, no farther than the Spine1 -> Head
-        // chain reaches straight; the spine fit takes up the longer span.
+        // chain reaches straight; the spine fit takes up the longer span. A
+        // planted foot counts with its heel lifted to the most (a trailing
+        // foot in gait lifts its heel; the drop is for a posture the legs
+        // can't stand under). The drop eases (kDropTau) so the chest doesn't
+        // snap when it changes.
         // Dropping moves the hips along that line; a stepping foot's target
         // moves with the Root horizontally (only the vertical part of hip ->
         // target changes), a planted one stays.
         const Vec3 root_before_drop = root_t;
+        float drop = 0.0f;
+        float most = 0.0f;
         if (u.y < -1e-3f) {
-            float drop = 0.0f;
             for (int s = 0; s < 2; s++) {
                 // |v - m·d| = reach for the smallest d >= 0.
                 const Vec3 v = want[s] - pos[kThigh[s]];
@@ -586,16 +593,24 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
                 const float d = (-b - std::sqrt(disc)) / (2.0f * a);
                 if (d > 0.0f) drop = std::fmax(drop, d);
             }
-            if (drop > 0.0f) {
-                float chain = 0.0f;
-                for (int c = 0; c < kSpineJoints; c++) chain += length(rig.ref_t[kSpineChain[c + 1]]);
-                const Vec3 a = pos[kSpine1] - head_target;
-                const float ua = dot(u, a);
-                const float most = -ua + std::sqrt(std::fmax(0.0f, ua * ua - dot(a, a) + chain * chain));
-                out.drop_wanted = drop;
-                out.drop_applied = std::fmin(drop, std::fmax(0.0f, most));
-                out.drop_capped = drop > most;
-                root_t = root_t + u * out.drop_applied;
+            float chain = 0.0f;
+            for (int c = 0; c < kSpineJoints; c++) chain += length(rig.ref_t[kSpineChain[c + 1]]);
+            const Vec3 a = pos[kSpine1] - head_target;
+            const float ua = dot(u, a);
+            most = std::fmax(0.0f, -ua + std::sqrt(std::fmax(0.0f, ua * ua - dot(a, a) + chain * chain)));
+        }
+        {
+            const float target = std::fmin(drop, most);
+            const float dt = std::fmax(0.0f, in.dt);
+            float eased = target;
+            if (plant.started && dt > 0.0f) eased = plant.drop + (target - plant.drop) * (1.0f - std::exp(-dt / kDropTau));
+            eased = std::fmin(eased, most);  // never past the straight spine
+            plant.drop = eased;
+            out.drop_wanted = drop;
+            out.drop_applied = eased;
+            out.drop_capped = drop > most;
+            if (eased > 0.0f) {
+                root_t = root_t + u * eased;
                 fk_from(rig, pose, root_t);
             }
         }

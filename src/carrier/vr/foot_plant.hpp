@@ -42,6 +42,13 @@ float wrap(float a);
 void begin(const Rig &rig, const Inputs &in, Plant &plant, Vec3 root, float pelvis_yaw, const float ground_ankle[2],
            Stance &st);
 
+// The nearest a foot's ankle can come to the hip this frame: a planted foot's
+// ankle with the heel lifted to the most (the toe-off), a stepping foot's
+// target (desired()). What the pelvis drop measures: a planted foot within
+// tiptoe reach lifts its heel rather than pulling the pelvis down.
+Vec3 nearest_ankle(const Rig &rig, const Inputs &in, const FootPlant &f, const Stance &st, int side,
+                   float ground_ankle);
+
 // The target a foot's mode wants this frame (model space, the step's arc not
 // included).
 Vec3 desired(const Inputs &in, const FootPlant &f, const Stance &st, int side, float ground_ankle);

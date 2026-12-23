@@ -275,6 +275,7 @@ struct Plant {
     bool started = false;   // the feet are placed
     Vec3 root_world;        // the Root last frame, world (the velocity)
     Vec3 velocity;          // the Root's horizontal world velocity, smoothed, m/s
+    float drop = 0;         // the pelvis drop applied last frame, m (eased: body_retarget::solve)
     FootPlant foot[2];
     void reset() { *this = Plant{}; }
 };
