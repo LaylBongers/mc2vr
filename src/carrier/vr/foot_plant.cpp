@@ -50,15 +50,25 @@ constexpr float kMovingSpeed = 0.2f;
 // its toe (the ball of the foot) up to this angle. Dead and Buried anchors
 // the toes for the same reason: the foot rises before it must step.
 constexpr float kToeOffMaxDeg = 45.0f;
+// The foot's other rocker: a foot ahead of the hip rolls onto its heel, the
+// toes rising (the heel rocker of a landing foot, and of the foot trailing in
+// front when backpedalling), up to this angle. The heel's contact point is
+// on the ground behind the ankle by kHeelBack of the toe joint's horizontal
+// distance (the skeleton has no heel bone).
+constexpr float kHeelRockMaxDeg = 25.0f;
+constexpr float kHeelBack = 0.35f;
 // A foot the leg can't reach steps only when that brings it this much closer
 // to the hip (m): with the legs short of the ground even under the hip, a
 // foot already there stays instead of stepping every frame.
 constexpr float kReachGain = 0.02f;
 // A landing never crosses the other foot: it stays this far (m) on its own
 // side of it, across the pelvis's facing (Dead and Buried's check).
-constexpr float kMinFootGap = 0.06f;
-// Heel strike: the toes up by this much late in a swing, flat at contact.
-constexpr float kHeelStrikeDeg = 8.0f;
+constexpr float kMinFootGap = 0.05f;
+// The landing contact: late in a swing the foot rolls toward the side facing
+// its motion by up to this much (forward: the toes up, the heel strikes
+// first; backward: the heel up, the forefoot first; sideways: flat), flat
+// again at contact.
+constexpr float kStrikeDeg = 8.0f;
 
 // ---- the gait cycle (moving) ----------------------------------------------------------------
 
@@ -77,11 +87,20 @@ constexpr float kDutyWalkV = 1.0f, kDutyRunV = 3.0f;
 constexpr float kCycleBaseHz = 0.55f, kCyclePerMps = 0.35f;
 constexpr float kCycleMinHz = 0.85f, kCycleHumanMaxHz = 1.6f, kCycleMaxHz = 2.6f;
 constexpr float kStanceUse = 0.9f;
-// Sideways people take shorter, quicker steps (a heel lift lengthens the
-// reach along the foot, not across it): the human cadence is raised by up to
-// this share as the motion turns sideways to the facing.
+// The cadence for the speed is a forward gait's. Off the facing, people take
+// shorter, quicker steps: sideways (a roll lengthens the reach along the
+// foot, not across it) and backward (the lower leg can't swing far back, and
+// the push-off is the foot in front of the body). The cadence is raised by
+// kCycleSideways · sideways² + kCycleBackward · backward², the components of
+// the motion's direction across and against the facing.
 constexpr float kCycleSideways = 0.6f;
+constexpr float kCycleBackward = 0.8f;
 constexpr float kCycleTau = 0.2f;
+// The gait's step width: the feet land closer to the midline than they stand
+// (human step width about 0.1 m walking, narrower running): the rest
+// stance's half-width scaled by kGaitWidthWalk up to kDutyWalkV, by
+// kGaitWidthRun from kDutyRunV, linear between.
+constexpr float kGaitWidthWalk = 0.55f, kGaitWidthRun = 0.35f;
 // A swing's arc: kArcBase + kArcPerMps · speed, x leg length, at most kArcTop.
 constexpr float kArcBase = 0.07f, kArcPerMps = 0.025f, kArcTop = 0.18f;
 
@@ -103,17 +122,29 @@ Quat axis_angle(Vec3 unit_axis, float a)
     return {unit_axis.x * h, unit_axis.y * h, unit_axis.z * h, std::cos(0.5f * a)};
 }
 
-// The ankle of a flat foot at `at` (model) with its heel lifted by pitch:
-// pivoted about its toe joint (the reference toe offset turned to the yaw).
-// The pivot axis is the foot's lateral (up x forward); positive lifts the
-// heel.
-Vec3 toe_pivot(const Rig &rig, int side, Vec3 at, float yaw, float pitch)
+// The ankle of a flat foot at `at` (model) rolled by pitch about the foot's
+// lateral axis (up x forward): positive lifts the heel, pivoting about the
+// toe joint (the reference toe offset turned to the yaw: the forefoot
+// rocker); negative lifts the toes, pivoting about the heel's contact (the
+// heel rocker).
+Vec3 rocker_pivot(const Rig &rig, int side, Vec3 at, float yaw, float pitch)
 {
     if (pitch == 0.0f) return at;
     const Quat y = math::quat_yaw(yaw);
-    const Vec3 toe = at + rotate(y, rig.ref_model_t[bone::kToe[side]] - rig.ref_model_t[bone::kFoot[side]]);
+    const Vec3 toe = rig.ref_model_t[bone::kToe[side]] - rig.ref_model_t[bone::kFoot[side]];
     const Vec3 axis = rotate(y, Vec3{1, 0, 0});
-    return toe + rotate(axis_angle(axis, pitch), at - toe);
+    const Vec3 pivot =
+        pitch > 0.0f ? at + rotate(y, toe)
+                     : at + rotate(y, Vec3{0.0f, -rig.ankle_h[side], -kHeelBack * horizontal(toe)});
+    return pivot + rotate(axis_angle(axis, pitch), at - pivot);
+}
+
+// The most a foot at `at` rolls toward a hip: onto its heel when ahead of the
+// hip along the foot, onto its toes otherwise (signed, radians).
+float most_roll(Vec3 at, float yaw, Vec3 hip)
+{
+    const Vec3 fwd = rotate(math::quat_yaw(yaw), Vec3{0, 0, 1});
+    return dot(at - hip, fwd) > 0.0f ? -kHeelRockMaxDeg * kPi / 180.0f : kToeOffMaxDeg * kPi / 180.0f;
 }
 
 void plant_at(const Inputs &in, FootPlant &f, Vec3 model_point, float model_yaw, float ground_ankle)
@@ -128,23 +159,24 @@ void plant_at(const Inputs &in, FootPlant &f, Vec3 model_point, float model_yaw,
 float model_yaw_of(const Inputs &in, const FootPlant &f) { return wrap(f.lock_yaw - world_yaw(in)); }
 Vec3 flat_at(const Inputs &in, const FootPlant &f, float ground_ankle) { return on_ground(to_model(in, f.lock), ground_ankle); }
 
-// The ankle reaches the hip (within the leg's reach) with the heel lifted by p.
+// The ankle reaches the hip (within the leg's reach) with the foot rolled by p.
 bool reaches(const Rig &rig, int side, Vec3 at, float yaw, float p, Vec3 hip, float reach)
 {
-    return length(toe_pivot(rig, side, at, yaw, p) - hip) <= reach + 1e-4f;
+    return length(rocker_pivot(rig, side, at, yaw, p) - hip) <= reach + 1e-4f;
 }
 
-// A planted foot's toe-off: the smallest heel lift (bisection) that brings it
-// into reach; false when even the most doesn't (the heel then at the most).
-bool toe_off(const Rig &rig, const Inputs &in, FootPlant &f, int side, float ground_ankle, Vec3 hip, float reach)
+// A planted foot's roll: the smallest roll toward the hip (bisection; onto
+// the toes behind it, the toe-off, onto the heel ahead of it) that brings it
+// into reach; false when even the most doesn't (the roll then at the most).
+bool roll(const Rig &rig, const Inputs &in, FootPlant &f, int side, float ground_ankle, Vec3 hip, float reach)
 {
     const Vec3 at = flat_at(in, f, ground_ankle);
     const float yaw = model_yaw_of(in, f);
-    const float most = kToeOffMaxDeg * kPi / 180.0f;
     if (reaches(rig, side, at, yaw, 0.0f, hip, reach)) {
         f.pitch = 0.0f;
         return true;
     }
+    const float most = most_roll(at, yaw, hip);
     if (!reaches(rig, side, at, yaw, most, hip, reach)) {
         f.pitch = most;
         return false;
@@ -174,16 +206,21 @@ Vec3 other_place(const Inputs &in, const FootPlant &o, float ground_ankle)
     return o.mode == FootMode::kPlanted ? flat_at(in, o, ground_ankle) : o.target;
 }
 
-// Begins a step from a planted foot's lock (and its toe-off lift).
+// Begins a step from a planted foot's lock (and its roll), toward `toward`
+// (model; the step's direction sets the landing contact's roll).
 void lift(const Rig &rig, const Inputs &in, FootPlant &f, int side, float ground_ankle, float step_s, float arc,
-          bool phase_driven)
+          bool phase_driven, Vec3 toward)
 {
     const Vec3 at = flat_at(in, f, ground_ankle);
+    Vec3 d = {toward.x - at.x, 0.0f, toward.z - at.z};
+    const float len = horizontal(d);
+    const Vec3 fwd = rotate(math::quat_yaw(model_yaw_of(in, f)), Vec3{0, 0, 1});
+    f.strike = len > 1e-3f ? -dot(d, fwd) / len : 0.0f;  // forward: -1 (toes up)
     f.mode = FootMode::kStep;
     f.step_from = f.lock;
     f.step_from_yaw = f.lock_yaw;
     f.step_from_pitch = f.pitch;
-    f.step_from_lift = toe_pivot(rig, side, at, model_yaw_of(in, f), f.pitch).y - at.y;
+    f.step_from_lift = rocker_pivot(rig, side, at, model_yaw_of(in, f), f.pitch).y - at.y;
     f.pitch = 0.0f;
     f.step_u = 0.0f;
     f.step_s = step_s;
@@ -197,8 +234,10 @@ float duty_for(float speed)
 }
 
 // How far the hip can travel over a flat planted foot (m, along the motion):
-// from the front of the reach on the floor (*front) to the back with the heel
-// lifted to the most.
+// from the front of the reach on the floor (*front) to the trailing side's
+// reach with the foot rolled to the most toward the hip (onto the toes when
+// it trails behind the facing, onto the heel when it trails in front:
+// backpedalling).
 float stance_travel(const Rig &rig, Vec3 hip, float reach, float ground_ankle, Vec3 dir, float yaw, int side,
                     float *front)
 {
@@ -206,7 +245,7 @@ float stance_travel(const Rig &rig, Vec3 hip, float reach, float ground_ankle, V
     const float flat = kSpotReach * reach;
     *front = std::sqrt(std::fmax(0.0f, flat * flat - dy * dy));
     const Vec3 under = {hip.x, ground_ankle, hip.z};
-    const float most = kToeOffMaxDeg * kPi / 180.0f;
+    const float most = most_roll(under - dir, yaw, under);
     if (!reaches(rig, side, under, yaw, most, hip, reach)) return *front;
     float lo = 0.0f, hi = 2.0f * reach;
     for (int i = 0; i < 16; i++) {
@@ -260,9 +299,11 @@ void gait_update(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, con
     const float duty = duty_for(speed);
     float front = 0.0f;
     const float travel = stance_travel(rig, hip[0], reach[0], ground_ankle[0], dir, st.yaw[0], 0, &front);
-    const float sideways = std::fabs(dot(dir, rotate(math::quat_yaw(st.yaw[0]), Vec3{1, 0, 0})));
+    const Quat facing = math::quat_yaw(st.yaw[0]);
+    const float sideways = std::fabs(dot(dir, rotate(facing, Vec3{1, 0, 0})));
+    const float backward = std::fmax(0.0f, -dot(dir, rotate(facing, Vec3{0, 0, 1})));
     float hz = clampf(kCycleBaseHz + kCyclePerMps * speed, kCycleMinHz, kCycleHumanMaxHz) *
-               (1.0f + kCycleSideways * sideways * sideways);
+               (1.0f + kCycleSideways * sideways * sideways + kCycleBackward * backward * backward);
     if (travel > 1e-3f) hz = std::fmax(hz, speed * duty / (kStanceUse * travel));
     hz = std::fmin(hz, kCycleMaxHz);
     plant.cycle_hz =
@@ -270,6 +311,8 @@ void gait_update(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, con
     const float period = 1.0f / plant.cycle_hz;
     const float swing_s = (1.0f - duty) * period;
     const float arc = clampf(kArcBase + kArcPerMps * speed, kArcBase, kArcTop);
+    const float width = kGaitWidthWalk + (kGaitWidthRun - kGaitWidthWalk) *
+                                             clampf((speed - kDutyWalkV) / (kDutyRunV - kDutyWalkV), 0.0f, 1.0f);
 
     const float old = plant.phase;
     plant.phase = wrap01(old + plant.cycle_hz * dt);
@@ -282,7 +325,8 @@ void gait_update(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, con
         // other foot.
         const float remaining = (b >= duty ? 1.0f - b : 0.0f) * period;
         const float lead = std::fmin(0.5f * speed * duty * period, front);
-        Vec3 land = st.rest[s] + v * remaining + dir * lead;
+        const Vec3 mid = (st.rest[0] + st.rest[1]) * 0.5f;
+        Vec3 land = mid + (st.rest[s] - mid) * width + v * remaining + dir * lead;
         land.y = ground_ankle[s];
         if (keep_own_side(land, s, other_place(in, plant.foot[1 - s], ground_ankle[1 - s]), st.yaw[s])) {
             out->crossing_fixed[s] = true;
@@ -294,7 +338,7 @@ void gait_update(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, con
         // passing its start: speeding up shrinks the duty factor, which can
         // move the start behind a standing foot's phase).
         if (f.mode == FootMode::kPlanted && b >= duty) {
-            lift(rig, in, f, s, ground_ankle[s], swing_s, arc * leg_length[s], true);
+            lift(rig, in, f, s, ground_ankle[s], swing_s, arc * leg_length[s], true, land);
             began[s] = StepWhy::kGait;
         }
         if (f.mode == FootMode::kStep && f.phase_driven) {
@@ -303,11 +347,11 @@ void gait_update(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, con
             f.step_u = std::fmax(f.step_u, clampf((b - duty) / (1.0f - duty), 0.0f, 1.0f));
             st.spot[s] = land;
         } else if (f.mode == FootMode::kPlanted) {
-            // Stance: the heel lifts as the body passes. A foot still out of
-            // reach at the most (the cycle can't keep up with a spike in
-            // speed) slides toward the hip, rather than the other foot
-            // leaving early.
-            if (!toe_off(rig, in, f, s, ground_ankle[s], hip[s], reach[s])) {
+            // Stance: the foot rolls as the body passes (onto its toes behind
+            // the hip, onto its heel ahead of it). A foot still out of reach
+            // at the most (the cycle can't keep up with a spike in speed)
+            // slides toward the hip, rather than the other foot leaving early.
+            if (!roll(rig, in, f, s, ground_ankle[s], hip[s], reach[s])) {
                 const Vec3 at = flat_at(in, f, ground_ankle[s]);
                 const Vec3 under = {hip[s].x, ground_ankle[s], hip[s].z};
                 float lo = 0.0f, hi = 1.0f;
@@ -372,9 +416,13 @@ void begin(const Rig &rig, const Inputs &in, Plant &plant, Vec3 root, float pelv
 
     const Quat yaw = math::quat_yaw(pelvis_yaw);
     for (int s = 0; s < 2; s++) {
-        // The reference stance: the ankle under the Root, turned with the pelvis.
-        Vec3 rest = rig.ref_model_t[bone::kFoot[s]] - rig.ref_model_t[bone::kRoot];
-        rest.y = 0.0f;
+        // The rest stance: the ankle under the hip joint across (people stand
+        // with their ankles about under their hips; the reference pose is a
+        // bind pose, its legs spread), at the reference foot's place fore and
+        // aft; turned with the pelvis.
+        const Vec3 root_ref = rig.ref_model_t[bone::kRoot];
+        const Vec3 rest = {rig.ref_model_t[bone::kThigh[s]].x - root_ref.x, 0.0f,
+                           rig.ref_model_t[bone::kFoot[s]].z - root_ref.z};
         st.rest[s] = on_ground(root + rotate(yaw, rest), ground_ankle[s]);
         st.yaw[s] = pelvis_yaw;
         if (fresh) {
@@ -388,11 +436,12 @@ void begin(const Rig &rig, const Inputs &in, Plant &plant, Vec3 root, float pelv
 }
 
 Vec3 nearest_ankle(const Rig &rig, const Inputs &in, const FootPlant &f, const Stance &st, int side,
-                   float ground_ankle)
+                   float ground_ankle, Vec3 hip)
 {
     const Vec3 at = desired(in, f, st, side, ground_ankle);
     if (f.mode != FootMode::kPlanted) return at;
-    return toe_pivot(rig, side, at, model_yaw_of(in, f), kToeOffMaxDeg * kPi / 180.0f);
+    const float yaw = model_yaw_of(in, f);
+    return rocker_pivot(rig, side, at, yaw, most_roll(at, yaw, hip));
 }
 
 Vec3 desired(const Inputs &in, const FootPlant &f, const Stance &st, int side, float ground_ankle)
@@ -461,8 +510,8 @@ void decide(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, const fl
         if (f.mode != FootMode::kPlanted) continue;
         const Vec3 at = flat_at(in, f, ground_ankle[s]);
         bool out_of_reach = false;
-        if (!toe_off(rig, in, f, s, ground_ankle[s], hip[s], reach[s])) {
-            out_of_reach = length(toe_pivot(rig, s, at, model_yaw_of(in, f), f.pitch) - hip[s]) >
+        if (!roll(rig, in, f, s, ground_ankle[s], hip[s], reach[s])) {
+            out_of_reach = length(rocker_pivot(rig, s, at, model_yaw_of(in, f), f.pitch) - hip[s]) >
                            length(st.spot[s] - hip[s]) + kReachGain;
         }
         // The distance from the spot; while moving, trailing behind it is the
@@ -500,7 +549,7 @@ void decide(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, const fl
         FootPlant &f = plant.foot[s];
         const Vec3 at = flat_at(in, f, ground_ankle[s]);
         const float arc = std::fmax(kArcMin, std::fmin(kArcMax * leg_length[s], 0.5f * horizontal(st.spot[s] - at)));
-        lift(rig, in, f, s, ground_ankle[s], st.step_s, arc, false);
+        lift(rig, in, f, s, ground_ankle[s], st.step_s, arc, false, st.spot[s]);
     }
 }
 
@@ -519,14 +568,15 @@ Vec3 advance(const Rig &rig, const Inputs &in, FootPlant &f, const Stance &st, i
         const float from = wrap(f.step_from_yaw - world_yaw(in));
         const float e = smoothstep(u);
         *yaw = wrap(from + wrap(st.yaw[side] - from) * e);
-        // The toe-off's lift fades out; late in the swing the toes come up
-        // (heel strike), flat again at contact.
-        const float heel = u > 0.4f ? std::sin(kPi * (u - 0.4f) / 0.6f) : 0.0f;
-        *pitch = f.step_from_pitch * (1.0f - e) - heel * kHeelStrikeDeg * kPi / 180.0f;
+        // The lift-off's roll fades out; late in the swing the foot rolls
+        // toward the side facing its motion (the landing contact), flat again
+        // at contact.
+        const float late = u > 0.4f ? std::sin(kPi * (u - 0.4f) / 0.6f) : 0.0f;
+        *pitch = f.step_from_pitch * (1.0f - e) + late * f.strike * kStrikeDeg * kPi / 180.0f;
     } else {
         *yaw = model_yaw_of(in, f);
         *pitch = f.pitch;
-        t = toe_pivot(rig, side, t, *yaw, f.pitch);
+        t = rocker_pivot(rig, side, t, *yaw, f.pitch);
     }
     f.target = t;
     return t;

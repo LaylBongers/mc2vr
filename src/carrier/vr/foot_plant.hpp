@@ -5,8 +5,9 @@
 // EgoPoser's legs are not used: the feet follow the placed pelvis. Each foot
 // is either
 //   planted: locked at a place in the world on the ground, at a locked yaw;
-//            when the leg can't reach it, the heel lifts (toe-off, pivoting
-//            about the toe) before it steps;
+//            when the leg can't reach it, the foot rolls toward the hip
+//            before it steps: onto its toes behind the hip (the toe-off,
+//            pivoting about the toe joint), onto its heel ahead of it;
 //   step:    moving from where it was planted to where it lands, in an arc,
 //            the heel striking first, then planting there.
 // Two modes decide when a foot steps and where it lands:
@@ -50,11 +51,11 @@ void begin(const Rig &rig, const Inputs &in, Plant &plant, Vec3 root, float pelv
            Stance &st);
 
 // The nearest a foot's ankle can come to the hip this frame: a planted foot's
-// ankle with the heel lifted to the most (the toe-off), a stepping foot's
-// target (desired()). What the pelvis drop measures: a planted foot within
+// ankle rolled to the most toward the hip (onto its toes behind it, onto its
+// heel ahead of it), a stepping foot's target (desired()). What the pelvis drop measures: a planted foot within
 // tiptoe reach lifts its heel rather than pulling the pelvis down.
 Vec3 nearest_ankle(const Rig &rig, const Inputs &in, const FootPlant &f, const Stance &st, int side,
-                   float ground_ankle);
+                   float ground_ankle, Vec3 hip);
 
 // The target a foot's mode wants this frame (model space, the step's arc not
 // included).

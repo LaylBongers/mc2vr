@@ -12,7 +12,9 @@
 //     context action, carrying, a seat's exit, the script button events);
 //   - sprint answers the on-foot controller's L3 queries (Input_WasPressed
 //     and Input_IsDown of id 0x13: the sprint, which a click latches until
-//     stopping or raising the weapon);
+//     stopping or raising the weapon); a click while sprinting ends the
+//     sprint instead (the sprint-off character command,
+//     reimpl/physics/human_commands.hpp);
 //   - turn is snap turn, taken by the first-person view
 //     (reimpl/camera/cam_human_update.cpp), gated by the look ids' mask.
 // The pad binding: the right fire action -> RT while the interaction system

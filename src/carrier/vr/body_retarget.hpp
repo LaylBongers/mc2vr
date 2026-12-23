@@ -268,6 +268,7 @@ struct FootPlant {
     float step_s = 0.0f;    // stepping: its duration, s
     float step_arc = 0.0f;  // stepping: the ankle's peak lift, m
     bool phase_driven = false;  // stepping: a gait-cycle swing (its progress is the cycle's phase)
+    float strike = 0.0f;        // stepping: the landing contact's roll, -1 heel first (forward) .. +1 forefoot first
     Vec3 target;            // the last target, model space
     bool settled = false;   // planted last frame (the slide is measured from there)
     Vec3 ankle_world;       // the posed ankle last frame, world
@@ -303,6 +304,12 @@ struct Output {
     float foot_error[2] = {}; // |ankle − foot target| after the leg IK, m (0 without a tracked head)
     bool foot_reach[2] = {};  // the target was within the leg's reach
     float hand_error[2] = {}; // |hand − grip target| after IK, m (0 when no IK)
+    // The arms' reach (0 when no IK): the shoulder joint (bicep) to the hand
+    // target over the arm's length (bicep -> forearm -> hand; 1 = straight,
+    // more = out of reach), and the shoulder's offset from the posed eyes in
+    // the body's frame (the pelvis's yaw: x left, y up, z forward), m.
+    float arm_straight[2] = {};
+    Vec3 shoulder_from_eye[2];
     bool ik[2] = {};
     // Stepping (0 without a tracked head): the feet's modes after this frame,
     // a planted foot's horizontal slide in the world since the last frame

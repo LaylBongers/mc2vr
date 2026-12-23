@@ -27,7 +27,7 @@ Controllers post character commands, which `HumanPhysics_ApplyCommand` turns int
 - desired move vector `+0x140…+0x148`;
 - desired facing `+0x160…+0x168` (XZ).
 - The command switch (static, 2026-12-23): index = id − 2, table `0x00427214`. Id 2 the facing, 3 the stance, 4 sets `+0x15c` = 1 (role not read), **5 sets `+0x15d` = 1: the sprint flag**, 6 sets `+0x235` = 1 (role not read).
-- **Sprint:** `HumanPhysics_PreStep` passes `+0x15d` into the speed computation (`FUN_00427cd0`) each frame, then `FUN_0042bac0` clears it unless the actor is moving (desired move above 0.5, or a velocity), a timer condition holds (`+0x1c4`/`+0x1c8`, more than 1 s) and the human's stance bits (`+0x3c` & 3) are 0. So one command latches the sprint until the human stops or raises its weapon. The player's sprint is the on-foot controller's L3 ([player_input.md](player_input.md#move-path-all-plaintext)).
+- **Sprint:** `HumanPhysics_PreStep` passes `+0x15d` into the speed computation (`FUN_00427cd0`) each frame, then `FUN_0042bac0` clears it unless the actor is moving (desired move above 0.5, or a velocity), a timer condition holds (`+0x1c4`/`+0x1c8`, more than 1 s) and the human's stance bits (`+0x3c` & 3) are 0. So one command latches the sprint until the human stops or raises its weapon; the engine has no command that ends it. The mod adds one (sprint off, [../reimpl.md](../reimpl.md)). The player's sprint is the on-foot controller's L3 ([player_input.md](player_input.md#move-path-all-plaintext)).
 
 `HumanPhysics_ComputeMoveAndTurn` turns toward the facing and moves along the move vector. When either vector is about zero it falls back to the current forward.
 

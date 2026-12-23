@@ -8,8 +8,11 @@
 #include <cstdint>
 #include <cstdlib>
 
+#include "game/character.hpp"
 #include "game/player.hpp"
+#include "game/weapons.hpp"
 #include "log.hpp"
+#include "reimpl/physics/human_commands.hpp"
 #include "vr/interaction.hpp"
 #include "vr/interaction_game.hpp"
 #include "vr/tracking.hpp"
@@ -76,10 +79,24 @@ struct Sample {
 };
 Sample g_sample;
 int g_snap_side = 0;  // the side held past kSnapPress (0: re-armed)
+// The sprint button turned a sprint off: it isn't the L3 block's while held.
+bool g_sprint_off_held = false;
 
 // Window stats (update thread writes, poller reads).
 std::atomic<uint32_t> g_frames{0}, g_rt_down{0}, g_move_frames{0}, g_move_answered{0}, g_use_presses{0},
-    g_use_answered{0}, g_sprint_presses{0}, g_sprint_answered{0}, g_snaps{0}, g_snaps_taken{0}, g_snaps_gated{0};
+    g_use_answered{0}, g_sprint_presses{0}, g_sprint_answered{0}, g_sprint_offs{0}, g_snaps{0}, g_snaps_taken{0},
+    g_snaps_gated{0};
+
+// Ends the player's sprint: the sprint-off character command
+// (reimpl/physics/human_commands.hpp), posted as the controller posts its
+// sprint, drained with it before the physics step.
+void post_sprint_off(uint32_t human)
+{
+    game::CharCmd cmd{human, game::char_cmd::kSprintOff, {}, 0};
+    const float *f = reinterpret_cast<const float *>(game::g_StanceCommandFloats);
+    for (int i = 0; i < 3; i++) cmd.v[i] = f[i];
+    game::CharCmdQueue_Post(&cmd);
+}
 
 // The button standing in for a logical pad id, or none.
 const Button *button_for(int pad_id);
@@ -97,6 +114,17 @@ void sample()
     g_sample.move = dead_zone(tracking::command(tracking::Command::kMove));
     g_sample.use.sample(tracking::command(tracking::Command::kUse).x);
     g_sample.sprint.sample(tracking::command(tracking::Command::kSprint).x);
+    // The sprint button toggles: a click while the engine's sprint is on
+    // ends it (and isn't the L3 block's: it would re-arm the sprint); a click
+    // otherwise is the L3 press that starts it.
+    if (!g_sample.sprint.down) g_sprint_off_held = false;
+    if (g_sample.sprint.pressed && reimpl::player_sprinting()) {
+        const uint8_t *player = game::Player_GetByIndex(0);
+        post_sprint_off(*reinterpret_cast<const uint32_t *>(player + game::player::kHuman));
+        g_sample.sprint.pressed = false;
+        g_sprint_off_held = true;
+        g_sprint_offs.fetch_add(1, std::memory_order_relaxed);
+    }
     if (g_sample.move.x != 0.0f || g_sample.move.y != 0.0f) g_move_frames.fetch_add(1, std::memory_order_relaxed);
     if (g_sample.use.pressed) g_use_presses.fetch_add(1, std::memory_order_relaxed);
     if (g_sample.sprint.pressed) g_sprint_presses.fetch_add(1, std::memory_order_relaxed);
@@ -188,6 +216,7 @@ bool button_released(int pad_id)
 bool button_down(int pad_id)
 {
     const Button *b = button_for(pad_id);
+    if (pad_id == game::pad_id::kL3 && g_sprint_off_held) return false;
     return b != nullptr && b->down;
 }
 
@@ -213,10 +242,10 @@ void report_window()
     const uint32_t frames = g_frames.exchange(0);
     if (frames == 0) return;
     MC2VR_LOG("controls: frames=%u | move out of dead zone %u, answered on-foot reads %u | use presses %u, answered %u "
-              "| sprint presses %u, answered %u | snap turns %u (taken %u, gated %u, %.0f deg) | right fire -> RT (right "
+              "| sprint presses %u, answered %u, turned off %u | snap turns %u (taken %u, gated %u, %.0f deg) | right fire -> RT (right "
               "hand: stock item) down %u",
               frames, g_move_frames.exchange(0), g_move_answered.exchange(0), g_use_presses.exchange(0),
-              g_use_answered.exchange(0), g_sprint_presses.exchange(0), g_sprint_answered.exchange(0), g_snaps.exchange(0), g_snaps_taken.exchange(0), g_snaps_gated.exchange(0),
+              g_use_answered.exchange(0), g_sprint_presses.exchange(0), g_sprint_answered.exchange(0), g_sprint_offs.exchange(0), g_snaps.exchange(0), g_snaps_taken.exchange(0), g_snaps_gated.exchange(0),
               g_snap_deg, g_rt_down.exchange(0));
 }
 

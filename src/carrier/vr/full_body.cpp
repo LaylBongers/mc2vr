@@ -141,6 +141,10 @@ struct Window {
     float speed_max = 0;
     double knee_hint_sum[2] = {};
     float knee_hint_max[2] = {};
+    // Arms: the straightest frame per side (shoulder to target over the arm),
+    // and the shoulder's offset from the eyes there (body frame).
+    float arm_straight_max[2] = {};
+    br::Vec3 arm_shoulder_at_max[2];
     // Reach: planted feet off their target (> 1 cm after the leg IK), the leg
     // gap under the hip, the pelvis drop wanted / applied, capped frames.
     uint64_t planted_off[2] = {};
@@ -295,10 +299,31 @@ bool ensure_rig(const bc::PoseView &v)
     const float *d = g_rig.align_deg;
     MC2VR_LOG("body: rig ready for skeleton %p: rest alignment (deg) pelvis %.0f hips %.0f/%.0f knees %.0f/%.0f "
               "ankles %.0f/%.0f spine %.0f/%.0f/%.0f neck %.0f collars %.0f/%.0f shoulders %.0f/%.0f elbows "
-              "%.0f/%.0f wrists %.0f/%.0f | arm %.3f+%.3f m, leg %.3f+%.3f m, rest ankle %.3f m",
+              "%.0f/%.0f wrists %.0f/%.0f | arm %.3f+%.3f m, leg %.3f+%.3f m, rest ankle %.3f m | stance half-width: "
+              "reference ankles %.3f/%.3f m, hip joints (used) %.3f/%.3f m",
               v.skeleton, d[0], d[1], d[2], d[4], d[5], d[7], d[8], d[3], d[6], d[9], d[12], d[13], d[14], d[16],
               d[17], d[18], d[19], d[20], d[21], g_rig.upper_len[0], g_rig.lower_len[0], g_rig.thigh_len[0],
-              g_rig.shin_len[0], g_rig.ankle_h[0]);
+              g_rig.shin_len[0], g_rig.ankle_h[0],
+              std::fabs(g_rig.ref_model_t[br::bone::kFoot[0]].x - g_rig.ref_model_t[br::bone::kRoot].x),
+              std::fabs(g_rig.ref_model_t[br::bone::kFoot[1]].x - g_rig.ref_model_t[br::bone::kRoot].x),
+              std::fabs(g_rig.ref_model_t[br::bone::kThigh[0]].x - g_rig.ref_model_t[br::bone::kRoot].x),
+              std::fabs(g_rig.ref_model_t[br::bone::kThigh[1]].x - g_rig.ref_model_t[br::bone::kRoot].x));
+    {
+        // Proportions against typical human ratios to stature (Drillis &
+        // Contini; Winter): the stature estimated as the eye height / 0.936.
+        const br::Vec3 eye = (g_rig.ref_model_t[br::bone::kEyeL] + g_rig.ref_model_t[br::bone::kEyeR]) * 0.5f;
+        const float h = eye.y / 0.936f;
+        const br::Vec3 sh = g_rig.ref_model_t[br::bone::kBicep[0]];
+        const float hand = math::length(g_rig.ref_model_t[br::bone::kMiddle1[0]] - g_rig.ref_model_t[br::bone::kHand[0]]);
+        const float hip = g_rig.ref_model_t[br::bone::kThigh[0]].y;
+        MC2VR_LOG("body: proportions | stature est %.3f m (eyes %.3f / 0.936) | upper arm %.3f (%.3f of stature, typical "
+                  "0.186) forearm %.3f (%.3f, typical 0.146) wrist -> finger base %.3f (%.3f) | shoulder joint height %.3f "
+                  "(%.3f, typical 0.818: %.3f below the eyes) half-width %.3f (%.3f) depth from the eyes %.3f m | hip joint "
+                  "height %.3f (%.3f, typical 0.530) leg %.3f (%.3f, typical 0.49)",
+                  h, eye.y, g_rig.upper_len[0], g_rig.upper_len[0] / h, g_rig.lower_len[0], g_rig.lower_len[0] / h, hand,
+                  hand / h, sh.y, sh.y / h, eye.y - sh.y, std::fabs(sh.x), std::fabs(sh.x) / h, sh.z - eye.z, hip, hip / h,
+                  g_rig.thigh_len[0] + g_rig.shin_len[0], (g_rig.thigh_len[0] + g_rig.shin_len[0]) / h);
+    }
     return true;
 }
 
@@ -568,6 +593,10 @@ void on_pose(uint32_t handle, bc::PoseView &v)
         }
         if (out.step_why[side] != br::StepWhy::kNone) w.steps[side][(int)out.step_why[side] - 1]++;
         if (out.foot_mode[side] == br::FootMode::kPlanted && out.foot_error[side] > 0.01f) w.planted_off[side]++;
+        if (out.ik[side] && out.arm_straight[side] > w.arm_straight_max[side]) {
+            w.arm_straight_max[side] = out.arm_straight[side];
+            w.arm_shoulder_at_max[side] = out.shoulder_from_eye[side];
+        }
         w.gap_sum[side] += out.leg_gap[side];
         w.gap_max[side] = std::fmax(w.gap_max[side], out.leg_gap[side]);
         const float hint = std::fabs(out.knee_hint_deg[side]);
@@ -693,6 +722,18 @@ void report_window()
                   u(win.planted_off[0]), u(win.planted_off[1]), win.gap_sum[0] / n * 100.0, win.gap_max[0] * 100.0f,
                   win.gap_sum[1] / n * 100.0, win.gap_max[1] * 100.0f, win.drop_wanted_sum / n * 100.0,
                   win.drop_applied_sum / n * 100.0, u(win.drop_capped));
+        {
+            // The reference pose's shoulders from its eyes (model axes: x left, y up, z forward).
+            const br::Vec3 eye = (g_rig.ref_model_t[br::bone::kEyeL] + g_rig.ref_model_t[br::bone::kEyeR]) * 0.5f;
+            const br::Vec3 rl = g_rig.ref_model_t[br::bone::kBicep[0]] - eye;
+            const br::Vec3 rr = g_rig.ref_model_t[br::bone::kBicep[1]] - eye;
+            const br::Vec3 &pl = win.arm_shoulder_at_max[0], &pr = win.arm_shoulder_at_max[1];
+            MC2VR_LOG("body: arms | straightest (shoulder to target / arm length, 1 = straight) L %.2f R %.2f | there the "
+                      "shoulder from the eyes (x left, y up, z fwd) L (%.3f, %.3f, %.3f) R (%.3f, %.3f, %.3f) m, reference "
+                      "L (%.3f, %.3f, %.3f) R (%.3f, %.3f, %.3f) m | grip -> wrist offset L %.3f R %.3f m",
+                      win.arm_straight_max[0], win.arm_straight_max[1], pl.x, pl.y, pl.z, pr.x, pr.y, pr.z, rl.x, rl.y,
+                      rl.z, rr.x, rr.y, rr.z, math::length(g_rig.grip_offset[0]), math::length(g_rig.grip_offset[1]));
+        }
         const double g = win.gait_frames ? (double)win.gait_frames : 1.0;
         MC2VR_LOG("body: gait | cycle frames %llu, frequency avg %.2f Hz, duty avg %.2f, both feet in the air %llu frames | "
                   "landings kept from crossing %llu",

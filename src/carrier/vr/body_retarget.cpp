@@ -435,8 +435,8 @@ void fit_leg(const Rig &rig, Pose &p, int side, Vec3 target, const Leg &l)
 
 // A leg seeded from the reference pose: the thigh and shin turned to the
 // knee yaw, the foot to the foot yaw (model radians, away from the reference
-// pose) with its heel lifted by pitch (about its lateral axis, the toe-off),
-// the toe flat under it; FK below the thigh. The leg's hinge is the reference
+// pose) rolled by pitch about its lateral axis (positive: the heel up, the
+// toe flat under it; negative: the toes up, the toe following the foot); FK below the thigh. The leg's hinge is the reference
 // knee axis (+X) turned to the knee yaw.
 void seed_leg(const Rig &rig, Pose &p, int side, float knee_yaw, float foot_yaw, float pitch)
 {
@@ -445,8 +445,10 @@ void seed_leg(const Rig &rig, Pose &p, int side, float knee_yaw, float foot_yaw,
     p.G[th] = normalized(yk * rig.ref_model_q[th]);
     p.G[sh] = normalized(yk * rig.ref_model_q[sh]);
     const Quat yf = math::quat_yaw(foot_yaw);
-    p.G[to] = normalized(yf * rig.ref_model_q[to]);  // the toes stay on the floor
     p.G[fo] = normalized(quat_axis_angle(rotate(yf, Vec3{1, 0, 0}), pitch) * yf * rig.ref_model_q[fo]);
+    // On the toes (the heel lifted) the toes stay on the floor; otherwise
+    // (rolled onto the heel, or in the air) they follow the foot.
+    p.G[to] = normalized(pitch > 0.0f ? yf * rig.ref_model_q[to] : p.G[fo] * rig.ref_q[to]);
     p.pos[sh] = p.pos[th] + rotate(p.G[th], rig.ref_t[sh]);
     refresh_below(rig, p, sh);
 }
@@ -566,7 +568,7 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
         Leg leg[2];
         for (int s = 0; s < 2; s++) {
             leg[s] = leg_of(pose, s, rotate(math::quat_yaw(pelvis_yaw), Vec3{1, 0, 0}));
-            want[s] = foot_plant::nearest_ankle(rig, in, plant.foot[s], st, s, ground_ankle[s]);
+            want[s] = foot_plant::nearest_ankle(rig, in, plant.foot[s], st, s, ground_ankle[s], pos[kThigh[s]]);
         }
         // 2c. Out of the legs' reach (the seeded body stands taller than the
         // legs allow), the Root drops along the same head -> pelvis line just
@@ -671,6 +673,8 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
     for (int s = 0; s < 2; s++) {
         out.ik[s] = false;
         out.hand_error[s] = 0.0f;
+        out.arm_straight[s] = 0.0f;
+        out.shoulder_from_eye[s] = {};
         arm[s] = in.grip[s].valid && in.grip[s].weight > 0.0f;
         if (!arm[s]) continue;
         const Vec3 wrist = grip_wrist_pos(rig, s, in.grip[s].rot, in.grip[s].pos);
@@ -680,6 +684,8 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
         const float wgt = in.grip[s].weight;
         const int bi = kBicep[s], fo = kForearm[s], ha = kHand[s];
         const Vec3 S = pos[bi], E = pos[fo], H = pos[ha];
+        out.arm_straight[s] = length(target[s] - S) / (rig.upper_len[s] + rig.lower_len[s]);
+        out.shoulder_from_eye[s] = rotate(math::quat_yaw(-pelvis_yaw), S - out.eye);
         Vec3 reached;
         const Vec3 E2 = two_bone_ik(S, E, H, target[s], E, &reached);
         const Quat r1 = math::quat_between(E - S, E2 - S);

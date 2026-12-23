@@ -51,6 +51,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/render/view_objects.cpp
     reimpl/terrain/quadtree_walk.cpp
     reimpl/input/pad_masks.cpp
+    reimpl/physics/human_commands.cpp
     reimpl/player/aim_ray.cpp
     reimpl/player/context_action.cpp
     reimpl/weapons/inventory_draw.cpp

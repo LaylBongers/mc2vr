@@ -20,6 +20,7 @@
 #include "game/sky.hpp"
 #include "game/terrain.hpp"
 #include "hooks/controls.hpp"
+#include "reimpl/physics/human_commands.hpp"
 #include "hooks/entry.hpp"
 #include "log.hpp"
 #include "game/view_context.hpp"
@@ -131,6 +132,8 @@ const std::array kCallSites = {
     CallSites{replace<game::Input_WasReleased, &Button_WasReleased>(0x004b8710u), {0x0053d74cu}},
     // ControllerPlayer_UpdateOnFoot's L3 held (sprint).
     CallSites{replace<game::thunk_Input_IsDown, &Button_IsDown>(0x004be0a0u), {0x0069d353u}},
+    // PhysicsActor_DispatchMessages: the human commands, ours included.
+    CallSites{replace<game::HumanPhysics_ApplyCommand, &reimpl::HumanPhysics_ApplyCommand>(0x00426ee0u), {0x00404a16u}},
 };
 
 // A redirected call site as a Replacement range (for the guard).
