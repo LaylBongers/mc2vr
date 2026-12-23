@@ -100,6 +100,22 @@ void on_engine_equip_holstered(uint32_t human, uint32_t weapon);
 // upper-body aim, which the tracked body replaces).
 bool barrel_aim(uint32_t owner);
 
+// Weapon_UpdateScatter (reimplemented), update thread, for a weapon whose
+// owner holds it in a tracked hand (barrel_aim; docs/weapons.md "Scatter"):
+// the scatter clamp range. The VR player never enters aim mode (no LT, no
+// physical-crouch detection); the front grip takes its place:
+//   - a gun with a two-handed grip (support_grip: not a one-handed class),
+//     held with both hands: the aimed range; in one hand: the normal range;
+//   - a gun without one (pistol, SMG classes): always the aimed range.
+// The aimed range is the tighter of the normal and the aim-mode range per
+// bound, so the RPG and the coilgun, whose aim-mode pair is wider, never get
+// worse than their normal one. record: the WeaponScatter record (logged on
+// change, with the case).
+struct ScatterRange {
+    float min, max;
+};
+ScatterRange scatter_range(uint32_t gun, const void *record, ScatterRange normal, ScatterRange aim);
+
 // Player_UpdateAimRay (reimplemented), update thread, once per player per
 // frame (docs/weapons.md "Aim ray"): for the local player whose body follows
 // the trackers, on foot (riding: the ray's ignore is a vehicle), out of
@@ -208,6 +224,9 @@ struct TwoHandGrip {
     float grab[3];  // the grab point, weapon space (the gun frame == the main palm frame), m
 };
 bool two_hand_grip(TwoHandGrip *out);
+// The gun has a two-handed grip at all (its support geometry isn't none: not a
+// one-handed class, and an off-hand point or a resolved muzzle).
+bool has_two_hand_grip(uint32_t gun);
 
 // The gun's off-hand point (its second-hand hardpoint; docs/weapons.md
 // "Two-handed grip"): the Equipment's Offhand Local (+0x14) if it resolves on

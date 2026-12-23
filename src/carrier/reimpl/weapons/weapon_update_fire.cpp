@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "game/camera.hpp"
+#include "reimpl/weapons/weapon_scatter.hpp"
 #include "reimpl/weapons/weapon_trigger.hpp"
 #include "vr/weapons.hpp"
 
@@ -123,10 +124,10 @@ void Weapon_UpdateFire(RuntimeWeapon *rw, uint32_t weapon, float dt)
         }
     }
 
-    Weapon_UpdateScatter(wc, dt, (rw->flags26 >> 4) & 1, owner, rw->player != 0 ? 1u : 0u);
-
     // VR: the owner holds this weapon in a tracked hand.
     const bool barrel = human && weapons::barrel_aim(owner);
+
+    Weapon_UpdateScatter(wc, dt, ((rw->flags26 >> 4) & 1) != 0, owner, rw->player != 0, barrel, weapon);
 
     const Pose *shot_pose = nullptr;  // [esp+0x30]
     const bool want = (rw->flags26 & 0x20) != 0 || trigger;

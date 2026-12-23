@@ -766,6 +766,27 @@ bool barrel_aim(uint32_t owner)
     return owner != 0 && owner == full_body::tracked_character();
 }
 
+ScatterRange scatter_range(uint32_t gun, const void *record, ScatterRange normal, ScatterRange aim)
+{
+    enum Case { kNoGrip, kOneHand, kBothHands };
+    TwoHandGrip grip{};
+    const Case c = !has_two_hand_grip(gun)                      ? kNoGrip
+                   : two_hand_grip(&grip) && grip.gun == gun ? kBothHands
+                                                                : kOneHand;
+    const ScatterRange aimed{std::fmin(normal.min, aim.min), std::fmin(normal.max, aim.max)};
+    const ScatterRange r = c == kOneHand ? normal : aimed;
+    static const void *s_record = nullptr;  // the last logged weapon type and case
+    static Case s_case = kNoGrip;
+    if (record != s_record || c != s_case) {
+        s_record = record;
+        s_case = c;
+        static const char *const kNames[] = {"no front grip", "one hand", "front grip"};
+        MC2VR_LOG("weapons: scatter range %.3g-%.3g deg (%s; normal %.3g-%.3g, aim mode %.3g-%.3g) gun %08X | frame %llu",
+                  r.min, r.max, kNames[c], normal.min, normal.max, aim.min, aim.max, gun, frame());
+    }
+    return r;
+}
+
 void on_weapons_disabled(uint32_t human)
 {
     const bool vr = is_vr_player(human);

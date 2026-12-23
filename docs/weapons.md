@@ -56,7 +56,11 @@ Everything goes through the game's own operations. Vanilla's two-weapon cap exis
     With the direction on the barrel, the `MaxAimAngle` gate and clamp are no-ops.
   - **Aim ray:** built ([Aim ray](#aim-ray)).
   - Keep human-state `+0x28/+0x2c` at 0 (they replace the direction).
-- **Scatter:** reimplement `Weapon_UpdateScatter` to use the aim-mode range for the VR player. Don't inject LT, which brings the aim camera and animation.
+- **Scatter** (built 2026-12-23, not live-verified): the reimplemented `Weapon_UpdateScatter` (`reimpl/weapons/weapon_scatter.cpp`, `weapons::scatter_range`) picks the clamp range for a gun in a tracked hand. The per-weapon values are in [weapon_fire.md](reverse_engineering/weapon_fire.md#reload-aim-mode-scatter).
+  - **The front grip takes aim mode's place.** A gun with a two-handed grip (its support geometry isn't none: `weapons::has_two_hand_grip`) gets the aimed range while held with both hands (`two_hand_grip` on that gun) and the normal range in one hand. A gun without one (the pistol and SMG classes) always gets the aimed range.
+  - **The aimed range** is the tighter of the normal and the aim-mode range, per bound. For most guns that's the aim-mode range; the RPG and the coilgun keep their normal range, because their aim-mode pair is wider (left at the 1.5 default).
+  - No aim mode for the VR player: no LT injection (it brings the aim camera and animation) and no physical-crouch detection (a cumbersome gesture, and standing motion-controller aim is unsteady already). Decided 2026-12-23.
+  - Log: `weapons: scatter range <min>-<max> deg (<no front grip|one hand|front grip>; normal …, aim mode …) gun …` when the held weapon type or the case changes.
 - **Reload:** instant, `Weapon_Reload(w, 1)` on a trigger pull that can't fire (the stock auto-reload's place); gestures are backlog (OPEN, Reload gestures).
 - **Suppressed in VR:**
   - The weapon picker (the VR player): the reimplemented `Inventory_SwitchPrimary` refuses, except while a temporary weapon is in hand (the designator's removal goes through it; the re-draw after is refused by `Inventory_DrawPending`). It's the one function behind every switch (RB 0x15, D-pad right 4, character command 8, Lua, the airstrike designator's removal, network), so the decision is refused where it's made. Unbinding RB / D-pad right at the pad layer was rejected: it would also take them from any other use (the PDA and other PlayerModes read the same pad; not surveyed), and the other callers would still switch.

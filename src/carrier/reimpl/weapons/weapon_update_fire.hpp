@@ -35,7 +35,8 @@
 // of dereferencing null.
 //
 // Calls (original): ComponentStore_Find, Vec3_NotEqual, PhysicsActor kind
-// (vt 0xe0), WeaponLaser_UpdateState, EventQueue28_Post, Weapon_UpdateScatter,
+// (vt 0xe0), WeaponLaser_UpdateState, EventQueue28_Post, Weapon_UpdateScatter (reimplemented,
+// weapon_scatter.hpp: the VR range rule),
 // FUN_004e0c90, Weapon_GetMuzzlePose, Vector_Normalize, Pose_SetIdentity,
 // Vec3_Heading, Quat_RotateYaw, Quat_RotatePitch, Pose_RotateVector,
 // Vec3_RotateYaw, Float_SinTable, PhysicsActor_GetRig, Hardpoint_Find,

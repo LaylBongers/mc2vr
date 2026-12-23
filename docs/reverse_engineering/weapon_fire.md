@@ -66,7 +66,28 @@ From the trigger to the projectile. Static, 2026-12-22, except where marked live
 - **Pull trigger** (`Weapon_PullTrigger`, native `0x024e6a10`, `(weapon, bAlt)`): refuses while the trigger is held or the owner's inventory is busy or switching. For guns it refuses on `+0x32 & 8`, sets `+0x32 |= 4` (at least one shot) and cancels a pending auto-reload. For all classes it sets `+0x26 |= 0x10` and inv `+0x20` = weapon. No semi-auto flag exists: fire is continuous at the refire rate while the trigger is held, and a release before the first shot still fires once (`+0x32` bit 8). After the last round, bit 0x10 requests the auto-reload.
 - **Reload:** X, plus `Weapon_CanReload` → `Weapon_Reload(weapon, 0)` (cdecl, native `0x004bc0c0` = `Weapon_Reload_Native`, returns bool; callable, as Lua's `Weapon.Reload` does). Full clip or no reserve (not infinite) → true, nothing done. A human-held gun without bForce starts the animated reload: refused while inv flag 4 or another busy weapon; `+0x32 |= 1`, inv `+0x20` = weapon, event `0xe8b72721`; the reload animation's message finishes it (`Human_HandleInventoryMessage` → `Weapon_FinishReload(inv +0x20, 0, 0)`). **bForce = 1** (or a non-human-held gun) finishes at once: `Weapon_FinishReload` → `Weapon_CompleteReload`.
 - **Aim mode:** LT in idle state `0x12c07b18` posts `0xe861bc73` and camera event `0xf30a4095`; exit posts `0xab3b572b`.
-- **Scatter:** `Weapon_UpdateScatter` clamps `+0x48` to ScatterMin/Max, or to ScatterAimModeMin/Max while the owner is in aim mode.
+- **Scatter:** `Weapon_UpdateScatter` clamps `+0x48` to ScatterMin/Max, or to ScatterAimModeMin/Max while the owner is in aim mode (both pairs per weapon type, one tuning component). Each bullet adds the per-shot increment (`Weapon_ApplyScatter`, a random cone of half-angle `+0x48`°). Recovery runs faster with the trigger released (×2 vs ×0.5). **Stance plays no part (static, 2026-12-23):** no stance or crouch input in either function, and they are the only plaintext writers of `+0x48`. The stock "crouch-zoom" aim ([camera_classes.md](camera_classes.md)) tightens precision only through the aim-mode bit (`+0x3e` bit 0), and only as much as each weapon's aim-mode range is below its normal one.
+  - **Values** (component `WeaponScatter`, degrees, static from the TDB: [tdb_format.md](tdb_format.md); `tools/tdb_dump.py … dump WeaponScatter`). Normal min–max → aim-mode min–max, per-shot growth:
+
+    | weapon | normal | aim mode | per shot |
+    |---|---|---|---|
+    | Assault Rifle | 1.5–3 | 1.5–1.5 | 0.2 |
+    | Automatic Rifle | 3–4 | 2–3 | 0.2 |
+    | Bullpup Rifle, Carbine | 1–2 | 1–1.5 | 0.2 |
+    | Combat Rifle | 1–1.5 | 1–1.25 | 0.1 |
+    | SMG | 2.5–3 | 2–2.5 | 0.2 |
+    | Machine Pistol (all) | 3–5 | 2.5–4 | 0.2 |
+    | Light MG | 3–4 | 2.5–3 | 0.2 |
+    | Pistol (all) | 2–2.5 | 1.5–1.5 | 0.2 |
+    | Hunting Pistol | 1–3 | 0.5–3 | 0.2 |
+    | Covert Pistol | 2–2.5 | 1–2 | 0.2 |
+    | Sniper Rifle, Anti-Material Rifle | 0–3 / 0.25–4 | 0–2 / 0–3 | 1 |
+    | Shotgun | 4–4 | 4–4 | 0.2 |
+    | Minigun | 3–5 | 3–5 | 0.2 |
+    | RPG | 1.25–1.25 | 1.5–1.5 | 0.2 |
+    | Coilgun | 0–0 | 1.5–1.5 (the default) | 0 |
+
+    Aim mode mostly lowers the ceiling (less bloom when firing a burst) rather than the first-shot spread. It does nothing for the shotgun and minigun, and it widens the RPG and coilgun (their aim-mode pair is left at the 1.5 default). Most vehicle-mounted guns keep the default 1.5 everywhere. `LowSkillScatter` and `CenterBias` (also per weapon) aren't read by the two scatter functions; their readers (AI skill?) are OPEN.
 
 ## Controller RT block (static 2026-12-22)
 

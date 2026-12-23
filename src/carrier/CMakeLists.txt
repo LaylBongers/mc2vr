@@ -61,6 +61,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/weapons/inventory_visibility.cpp
     reimpl/weapons/lua_disable_weapons.cpp
     reimpl/weapons/lua_get_all_weapons.cpp
+    reimpl/weapons/weapon_scatter.cpp
     reimpl/weapons/weapon_trigger.cpp
     reimpl/weapons/weapon_update_fire.cpp
     # vr/: the VR implementation, plain C++.

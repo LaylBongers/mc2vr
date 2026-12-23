@@ -552,6 +552,11 @@ uint32_t offhand_point(uint32_t gun, float out[3], const char **source)
     return found;
 }
 
+bool has_two_hand_grip(uint32_t gun)
+{
+    return support_geometry(gun).kind != support_grip::Kind::kNone;
+}
+
 bool two_hand_grip(TwoHandGrip *out)
 {
     if (!g_support.on) return false;

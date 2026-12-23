@@ -22,6 +22,15 @@ key and its default).
   `first_person_eye_height`, `first_person_eye_forward`). Vehicles keep their cameras.
 - VSync, motion blur, and depth of field are off in VR.
 
+**On-Foot**
+
+- Full motion control weapons handling: Pick up weapons from the ground using grab gestures. Aim
+  using motion control input. Fire using control trigger.
+- Dual-wielding: Hold one gun in each hand. Shoot them at the same time.
+- Aim-down-sight adjustments for VR: Weapons that have a front grip default to normal precision,
+  then aiming precision if you hold them with both hands. Anything without a front grip defaults to
+  aiming precision.
+
 **Graphics**
 
 - Rendering fixes: working MSAA (`msaa`), anisotropic filtering (`anisotropic_filtering`),

@@ -64,7 +64,27 @@ inline constexpr uintptr_t kMaxAimAngle = 0x40;  // float (player)
 inline constexpr uintptr_t kMaxAimAngleAi = 0x44;
 inline constexpr uintptr_t kScatter = 0x48;      // float, current
 inline constexpr uintptr_t kFlags = 0x50;        // u32
+// Cached lookup of the weapon's WeaponScatter record: refreshed through
+// ComponentStore_Find(store, handle) whenever the store's generation (+0x48)
+// differs from the cached one (Weapon_UpdateScatter, getter 0x0052f380).
+inline constexpr uintptr_t kScatterStore = 0x10;      // -> component store
+inline constexpr uintptr_t kScatterHandle = 0x14;     // u32
+inline constexpr uintptr_t kScatterGeneration = 0x18; // u32, the store's +0x48 when cached
+inline constexpr uintptr_t kScatterRecord = 0x1c;     // -> WeaponScatter record or null
+inline constexpr uintptr_t kStoreGeneration = 0x48;   // on the store
 }  // namespace weapon_component
+
+// The WeaponScatter component record (TDB schema, docs/reverse_engineering/tdb_format.md),
+// degrees.
+namespace weapon_scatter {
+inline constexpr uintptr_t kLowSkillScatter = 0x00;
+inline constexpr uintptr_t kCenterBias = 0x04;
+inline constexpr uintptr_t kAimModeMin = 0x08;
+inline constexpr uintptr_t kAimModeMax = 0x0c;
+inline constexpr uintptr_t kMin = 0x10;
+inline constexpr uintptr_t kMax = 0x14;
+inline constexpr uintptr_t kPerShot = 0x18;  // added per bullet; also the recovery rate
+}  // namespace weapon_scatter
 
 namespace equipment {
 inline constexpr uintptr_t kType = 0x00;            // u32: 0 primary, 1 secondary
@@ -182,8 +202,7 @@ inline constexpr Function<bool(uint32_t weapon, float a, uint32_t b)> Weapon_Rel
 // Returns 0 (out untouched) when the weapon has no weapon component.
 inline constexpr Function<int(const uint8_t *wcomp, Pose *out, uint32_t weapon, uint32_t hash)> Weapon_GetMuzzlePose{
     "Weapon_GetMuzzlePose", 0x0051a5e0u, {EAX, STK, STK, STK}};
-inline constexpr Function<void(const uint8_t *wcomp, float dt, uint32_t trigger, uint32_t owner, uint32_t player)>
-    Weapon_UpdateScatter{"Weapon_UpdateScatter", 0x0051a700u, {EDI, STK, STK, STK, STK}};
+// Weapon_UpdateScatter (0x0051a700): reimplemented, no entry (reimpl/weapons/weapon_scatter.hpp).
 
 // ---- trigger, reload, dry fire (weapon_fire.md: "Controller RT block", "One
 // busy weapon per inventory"); conventions from the controller's RT block
