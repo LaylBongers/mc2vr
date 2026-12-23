@@ -328,8 +328,11 @@ void request_game_exit(const char *why)
 
 // ---- setup ----------------------------------------------------------------------------
 
-// False only when no HMD is connected (XR_ERROR_FORM_FACTOR_UNAVAILABLE): the
-// game runs without VR (camera pass-through). Every other failure is fatal.
+// False when VR is unavailable — no runtime installed (xr_runtime::load),
+// the runtime unavailable (xrCreateInstance: XR_ERROR_RUNTIME_UNAVAILABLE /
+// _FAILURE, e.g. SteamVR not up), or
+// no HMD connected (XR_ERROR_FORM_FACTOR_UNAVAILABLE): the game runs in no-HMD
+// mode (camera pass-through), as with the HMD off. Every other failure is fatal.
 bool setup()
 {
     if (FAILED(g_d3d.load()->QueryInterface(dxvk::kIID_InteropDevice, reinterpret_cast<void **>(&g_interop))) ||
@@ -347,6 +350,10 @@ bool setup()
               (void *)vk_inst, (void *)vk_phys, (void *)vk_dev, (void *)vk_queue, q_family, q_index);
 
     g_gipa = xr_runtime::load();
+    if (g_gipa == nullptr) {
+        MC2VR_LOG("xr: no OpenXR runtime — running without VR (camera pass-through)");
+        return false;
+    }
     if (XR_FAILED(g_gipa(XR_NULL_HANDLE, "xrEnumerateInstanceExtensionProperties",
                          reinterpret_cast<PFN_xrVoidFunction *>(&xr.xrEnumerateInstanceExtensionProperties))) ||
         XR_FAILED(g_gipa(XR_NULL_HANDLE, "xrCreateInstance", reinterpret_cast<PFN_xrVoidFunction *>(&xr.xrCreateInstance)))) {
@@ -377,7 +384,15 @@ bool setup()
     ici.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 0);
     ici.enabledExtensionCount = has_qpc ? 2 : 1;
     ici.enabledExtensionNames = exts;
-    require(xr.xrCreateInstance(&ici, &g_inst), "xrCreateInstance");
+    const XrResult inst = xr.xrCreateInstance(&ici, &g_inst);
+    // RUNTIME_FAILURE: what wineopenxr returns when the native runtime can't
+    // create an instance (SteamVR not up). No instance exists either way.
+    if (inst == XR_ERROR_RUNTIME_UNAVAILABLE || inst == XR_ERROR_RUNTIME_FAILURE) {
+        MC2VR_LOG("xr: runtime unavailable (xrCreateInstance: %s) — running without VR (camera pass-through)",
+                  result_name(inst));
+        return false;
+    }
+    require(inst, "xrCreateInstance");
     resolve(g_inst);
     if (has_qpc) {
         g_gipa(g_inst, "xrConvertWin32PerformanceCounterToTimeKHR",
@@ -951,7 +966,7 @@ Frame begin_frame()
                 fatal("xr: CreateThread(frame thread) failed (%lu)", GetLastError());
             }
         } else {
-            teardown();  // no HMD: the instance goes
+            teardown();  // VR unavailable: the instance (if any) goes
         }
     }
     if (g_setup != Setup::Ready) {

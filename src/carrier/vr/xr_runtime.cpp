@@ -65,7 +65,8 @@ HMODULE load_windows_runtime()
         DWORD size = sizeof(json);
         if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Khronos\\OpenXR\\1", "ActiveRuntime",
                          RRF_RT_REG_SZ, nullptr, json, &size) != ERROR_SUCCESS) {
-            fatal("xr: no XR_RUNTIME_JSON and no 32-bit ActiveRuntime registered — no runtime");
+            MC2VR_LOG("xr: no XR_RUNTIME_JSON and no 32-bit ActiveRuntime registered — no runtime");
+            return nullptr;
         }
     }
     char lib[MAX_PATH];
@@ -86,10 +87,14 @@ PFN_xrGetInstanceProcAddr load()
     if (under_wine()) {
         rt = LoadLibraryW(L"wineopenxr.dll");
         if (rt == nullptr) {
-            fatal("xr: no 32-bit wineopenxr.dll (%lu) — Proton without OpenXR?", GetLastError());
+            MC2VR_LOG("xr: no 32-bit wineopenxr.dll (%lu) — Proton without OpenXR, no runtime", GetLastError());
+            return nullptr;
         }
     } else {
         rt = load_windows_runtime();
+        if (rt == nullptr) {
+            return nullptr;
+        }
     }
     auto negotiate = reinterpret_cast<PFN_xrNegotiateLoaderRuntimeInterface>(
         GetProcAddress(rt, "xrNegotiateLoaderRuntimeInterface"));

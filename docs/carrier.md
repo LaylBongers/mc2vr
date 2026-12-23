@@ -16,7 +16,7 @@ Hooking the device from another thread (polling `g_LtiRenderer->dx9State`) races
 
 - The carrier stays thin (inject + install + mod host); gameplay mod logic would go in a separate hot-swappable module the carrier hosts.
 - Install everything at attach; hooks on objects that don't exist yet chain off the object's creation (or the first Present), on the engine's own thread — never poll from a side thread.
-- The OpenXR frame calls run inside the game's own stereo frame, so the runtime paces the render thread as it would a native app ([pacing.md](pacing.md)); no HMD connected at setup ⇒ the game runs with camera pass-through, logged once; any other session setup failure is fatal.
+- The OpenXR frame calls run inside the game's own stereo frame, so the runtime paces the render thread as it would a native app ([pacing.md](pacing.md)); VR unavailable at setup (no runtime installed, runtime unavailable, no HMD connected) ⇒ the game runs in no-HMD mode with camera pass-through, logged once; any other session setup failure is fatal.
 - No degraded modes: a broken invariant is fatal (`log.hpp` `fatal`, [hooks.md](hooks.md#rules-proven-do-not-re-litigate)).
 - Reimplemented game systems live in `src/carrier/reimpl/` and replace their originals (`hooks/reimpl.cpp`; [reimpl.md](reimpl.md)). Directory layout: [code_structure.md](code_structure.md).
 

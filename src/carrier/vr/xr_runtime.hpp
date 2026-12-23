@@ -15,7 +15,10 @@
 
 namespace mc2vr::xr_runtime {
 
-// Loads and negotiates (called once, at setup); fatal when there is no usable runtime.
+// Loads and negotiates (called once, at setup). nullptr (logged) when no
+// runtime is installed: no registered runtime / no wineopenxr. A runtime that
+// is there but broken (unreadable manifest, unloadable DLL, failed
+// negotiation) is fatal.
 PFN_xrGetInstanceProcAddr load();
 
 } // namespace mc2vr::xr_runtime
