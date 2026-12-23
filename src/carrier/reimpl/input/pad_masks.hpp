@@ -12,8 +12,9 @@
 // and latches which input device is active (g_PadInputActive /
 // g_PadInputDevice) when something besides id 0 is pressed.
 //
-// VR: before the masks, controls::on_pad_bytes merges the motion
-// controllers' buttons into the primary player's pad (docs/input_injection.md).
+// VR: before the masks, controls::on_pad_bytes samples this frame's VR
+// commands and merges the designator's RT binding into the primary player's
+// pad (docs/input_injection.md).
 //
 // Calls (original): __allshl (native 64-bit shifts here).
 // Writes: the pad state's masks and any-input byte; g_PadInputActive,

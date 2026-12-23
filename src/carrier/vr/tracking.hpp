@@ -120,6 +120,24 @@ enum class Action : uint32_t { kGrab, kFire, kCount };
 // controller, no binding).
 float action(Action a, int hand);
 
+// The game commands: hand-agnostic (the runtime may bind them to either
+// hand), for game controls that aren't a hand's interaction
+// (docs/input_injection.md):
+//   - kMove: two-axis, x right, y forward (the left thumbstick; Vive: its
+//     trackpad);
+//   - kTurn: two-axis, x right (the right thumbstick; Vive: its trackpad);
+//     snap turn reads x;
+//   - kUse: the game's context action (enter or exit a vehicle, leave the HQ,
+//     take); x = 0..1 (the right A; Vive: the right menu button).
+enum class Command : uint32_t { kMove, kTurn, kUse, kCount };
+struct Vec2 {
+    float x = 0.0f, y = 0.0f;
+};
+
+// Any thread: the command's value as of the latest begun frame (a one-axis
+// command in x); 0 while inactive.
+Vec2 command(Command c);
+
 // ---- session hooks (xr_session.cpp) ------------------------------------------------------
 
 // Render thread, session setup, before the frame thread starts: creates the

@@ -36,6 +36,12 @@ How the on-foot "press Y to …" prompt is chosen, shown and acted on. Static, 2
 
 `ControllerPlayer_UpdateOnFoot` (`0x0069d0d1`): on a Y press (button 5) it reads `+0x88`/`+0x8c` and switches on the id. Ids 4, 5, 15 and anything ≥ 18 do nothing there, so an id-18 prompt is inert on foot (StowHVT is presumably acted on elsewhere, while carrying an HVT).
 
+Y's other "use" readers (static, 2026-12-23; per-site detail on the Ghidra comments):
+- On foot while the human carries something (state `+0x3c` & `0x800`): Y acts on the carried object; Y is also one of a carrying "any button" run.
+- `VehicleSeat_UpdateWeapon` (every seat variant's update calls it): Y exits when the seat allows it (`+0x45e`), through VM thunk `0x02565280`. This is the seat's exit; `ExitVehicle` (id 15) is only the prompt.
+- The seat variant with vtable `0x00bcdcf0` also dismounts on its own Y or A.
+- `PlayerInput_PostButtonEvents` (`0x0053d660`): posts Y's press and release (and seven other buttons') as events through VM thunk `0x02534c30`, presumably how scripts hear the buttons.
+
 ## OPEN
 
 - Whether the HUD script shows any text under any id (e.g. id 18 with another action's text), and which glyph it draws. Live 2026-12-22: id 18 with action 2's text showed ("Equip assault rifle"). Whether the script's display path (`_GuiInternal.CallFlashScriptFunction`: one expansion in C, maybe a second in Flash; `_GuiInternal.SetTextText` → VM-protected `TextWidget_SetText`) keeps literal text: the VR prompts' live run answers it.

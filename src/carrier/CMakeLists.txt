@@ -25,6 +25,7 @@ add_library(mc2vr_carrier SHARED
     hooks/bloom_targets.cpp
     hooks/linear_scene.cpp
     hooks/ps_output_decode.cpp
+    hooks/controls.cpp
     hooks/entry.cpp
     hooks/reimpl.cpp
     hooks/render_outputs.cpp

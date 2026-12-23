@@ -1,27 +1,50 @@
-// VR controls (docs/interaction.md "Input", docs/input_injection.md): the
-// game commands that have no VR-native form, as the game's logical pad input.
+// VR controls (docs/input_injection.md): the controllers' game commands
+// (tracking::Command: move, turn, use) and the one remaining pad binding.
 //
-// VR-native interactions (grab, hold, stow, draw, support grip, per-hand
-// fire; later steering, grenades, the PDA) are the interaction system's
-// (vr/interaction.hpp): it reads the semantic actions directly and calls the
-// engine functions that own each decision. Everything else reaches the game
-// through its own logical pad layer, by a table of semantic action ->
-// logical pad id (kBindings in controls.cpp), each under a condition. Today
-// one entry: the right fire action -> RT while the interaction system has the
-// right hand suspended by a stock item (the airstrike designator, a temporary
-// weapon), until it gets a VR interaction.
+// The commands are post-remap input (the runtime binds them), so they enter
+// where the engine's input already has their meaning, not through the pad's
+// bytes:
+//   - move answers the on-foot controller's move-stick reads
+//     (ControllerPlayer_UpdateOnFoot's Input_GetAxis(9, 0xa) / (0xb, 0xc),
+//     hooks/controls.cpp), gated by the same binding mask;
+//   - use answers the player's use-button queries (Input_WasPressed /
+//     Input_WasReleased of id 5 at the sites that mean "use": the on-foot
+//     context action, carrying, a seat's exit, the script button events);
+//   - turn is snap turn, taken by the first-person view
+//     (reimpl/camera/cam_human_update.cpp), gated by the look ids' mask.
+// The pad binding: the right fire action -> RT while the interaction system
+// has the right hand suspended by a stock item (the airstrike designator, a
+// temporary weapon), merged into the player's pad bytes.
 #pragma once
 
 #include "game/input.hpp"
 
 namespace mc2vr::controls {
 
-// PadState_UpdateMasks (reimpl/input/pad_masks.cpp), update thread, before the
-// masks are built from the pad's bytes: merges each binding whose condition
-// holds into the primary player's pad (each byte the larger of the pad's and
-// ours), so a gamepad keeps working beside them. While the body follows the
-// trackers only.
+// PadState_UpdateMasks (reimpl/input/pad_masks.cpp), update thread, once per
+// frame per pad before the masks: for the primary player's pad, samples this
+// frame's commands (the move stick past its dead zone, the use edges, the
+// snap edge) and merges the RT binding.
 void on_pad_bytes(game::PadState *pad);
+
+// The binding is the VR player's (player 0's, player +0x38).
+bool is_vr_player(const game::InputBinding *binding);
+
+// This frame's move command as the axis the pair asks for (the move stick's
+// (9, 0xa): left − right; (0xb, 0xc): up − down; -1..1), 0 for other pairs.
+float move_axis(int id_pos, int id_neg);
+
+// This frame's use command edges.
+bool use_pressed();
+bool use_released();
+
+// The camera (CamHuman's first-person view), once per frame after the player
+// update: this frame's snap turn as a yaw delta in radians, 0 for none or
+// while the base mode's controls don't see the look stick. Taken once.
+float take_snap_turn();
+
+// conf: snap_turn_deg=<degrees> (10..90, default 45).
+bool set_snap_turn(const char *value);
 
 // 10 s window report.
 void report_window();

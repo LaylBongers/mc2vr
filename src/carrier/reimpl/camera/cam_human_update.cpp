@@ -12,6 +12,7 @@
 #include "game/camera.hpp"
 #include "game/global.hpp"
 #include "game/view_context.hpp"
+#include "vr/controls.hpp"
 #include "vr/first_person.hpp"
 #include "vr/full_body.hpp"
 #include "vr/render_size.hpp"
@@ -272,6 +273,9 @@ void report_suppressed_assist(const Inputs &in, const float *mtx)
 void first_person_view(CamHuman *self, float dt, const Inputs &in, float *mtx)
 {
     apply_yaw_input(self, in.yaw_delta);
+    // VR: snap turn (the controllers' turn command, vr/controls). The view's
+    // base turns; the HMD rides on it, and the body follows the view.
+    self->yaw = self->yaw + controls::take_snap_turn();
     self->pitch = in.level ? kPitchRest : clamp01(self->pitch + in.pitch_delta);
     wrap_yaw(self);
 

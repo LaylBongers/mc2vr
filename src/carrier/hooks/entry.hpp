@@ -16,7 +16,7 @@
 //
 // The entry saves the caller's registers, reads each parameter from where
 // the declaration puts it, calls ours, and returns like the original: result
-// in EAX, the declared Pops{N} popped. It restores every general register but
+// in EAX (a float declared RET_XMM0: in XMM0), the declared Pops{N} popped. It restores every general register but
 // EAX, and XMM1..XMM7 in full: the engine's custom conventions pass floats in
 // XMM registers, and a caller may keep values in the ones its callee doesn't
 // touch (Hud_DrawQuad's caller keeps x in XMM5 across calls).
@@ -49,6 +49,7 @@ static_assert(sizeof(EntryFrame) == 160);
 struct EntryInfo {
     uint32_t (*adapter)(const EntryFrame *frame);  // +0
     uint16_t pops;                                 // +4
+    uint16_t ret_xmm0;                             // +6: the result (a float's bits) also goes to XMM0
 };
 
 extern "C" void mc2vr_game_entry();  // the shared asm entry, reached through a stub
@@ -131,11 +132,14 @@ inline constexpr entry_abi::EntryInfo kEntry = [] {
                   "the reimplementation must have the declaration's signature");
     static_assert(Decl.info.kind == game::FnInfo::Kind::Direct, "entries replace a function at its address");
     using R = typename T::Ret;
-    if constexpr (!std::is_void_v<R>) {
-        static_assert(sizeof(R) <= 4 && !std::is_floating_point_v<R>,
-                      "returns in EAX only (64-bit EDX:EAX and x87 float returns not supported)");
+    if constexpr (std::is_floating_point_v<R>) {
+        static_assert(sizeof(R) == 4 && Decl.info.ret == game::RetLoc::XMM0,
+                      "a float result returns in XMM0 (x87 float returns not supported)");
+    } else if constexpr (!std::is_void_v<R>) {
+        static_assert(sizeof(R) <= 4, "returns in EAX only (64-bit EDX:EAX not supported)");
     }
-    return entry_abi::EntryInfo{&entry_abi::adapt<Decl, Fn>, Decl.info.pops};
+    return entry_abi::EntryInfo{&entry_abi::adapt<Decl, Fn>, Decl.info.pops,
+                                (uint16_t)(Decl.info.ret == game::RetLoc::XMM0 ? 1 : 0)};
 }();
 
 // Builds the stub the inline hook jumps to (`push info; jmp mc2vr_game_entry`)

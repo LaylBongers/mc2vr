@@ -38,17 +38,19 @@
 //      reaches the target, by damped Gauss-Newton on that minimum-norm
 //      problem. A body already in the character's proportions needs no
 //      change, and the bend shears over the chain instead of one joint.
-//   3. Legs: two-bone (thigh -> shin -> foot) per side onto the foot target,
-//      which the foot planting chooses (vr/foot_plant.cpp, Plant below): a
-//      planted foot is locked in the world at the ground (Inputs::ground_y),
-//      flat, with EgoPoser's yaw; a swinging one follows EgoPoser's ankle
-//      relative to its pelvis (scaled, through P) from the placed Root, lifted
-//      by EgoPoser's ankle height above its contact height; a foot the leg
-//      can't keep planted steps under the body. The knee flexes about
-//      EgoPoser's knee hinge (the knee joint's +x) until the hip–ankle
-//      distance is right, then the leg swings onto the target. Out of reach
-//      the leg straightens toward the target and the gap stays (foot_error):
-//      the head is absolute and the spine keeps EgoPoser's posture.
+//   3. Legs: procedural (vr/foot_plant.cpp, Plant below); EgoPoser's legs
+//      don't enter, except its knee hinge as a weak hint for which way the
+//      knees point. A planted foot is locked in the world on the ground
+//      (Inputs::ground_y), flat, at its locked yaw; a foot too far from its
+//      rest spot under the pelvis (led by the pelvis's velocity), turned too
+//      far from the pelvis, or out of reach steps there in an arc. The legs
+//      are seeded from the reference pose: the thigh and shin turned to the
+//      knee yaw (halfway between the pelvis's and the foot's, pulled toward
+//      EgoPoser's knee by kKneeHint), the foot to its yaw. The knee flexes
+//      about that yaw's hinge (+X turned) until the hip–ankle distance is
+//      right, then the leg swings onto the target. Out of reach the leg
+//      straightens toward the target and the gap stays (foot_error): the head
+//      is absolute and the spine keeps EgoPoser's posture.
 //   4. Two-bone IK per arm (bicep -> forearm -> hand): the hand onto the grip
 //      target (relative to the eye target: eye + P·(wrist − head) in STAGE),
 //      the FK elbow (which follows EgoPoser's) as the pole; the hand keeps its
@@ -132,7 +134,6 @@ struct Skeleton {
 struct SmplRest {
     int32_t parent[kJoints];
     Vec3 joint[kJoints];
-    float sole_y;            // the template's soles (lowest vertex) in the same frame
     Quat grip_rot[2];        // R_wrist = R_grip · grip_rot (left, right)
     Vec3 grip_offset[2];     // the wrist joint from the grip origin, wrist frame, metres
 };
@@ -153,7 +154,6 @@ struct Rig {
     float upper_len[2], lower_len[2];  // arm: bicep -> forearm, forearm -> hand
     float thigh_len[2], shin_len[2];   // leg: thigh -> shin, shin -> foot
     float ankle_h[2];                  // the character's rest ankles (Foot bones) above the ground (model y)
-    float smpl_ankle_h[2];             // the template's rest ankles (joints 7/8) above its soles
     Quat grip_rot[2];                  // SmplRest's
     Vec3 grip_offset[2];
 };
@@ -232,10 +232,6 @@ struct Inputs {
     // The skeleton's rest pose stands on its origin, so foot and eye heights
     // are measured from here.
     float ground_y = 0.0f;
-    // The template -> player metric: the server's scale (template eye height
-    // / the player's, poser_shm::Body::scale); the template's rest ankle
-    // height divided by it is the planted ankle height in the body.
-    float template_scale = 1.0f;
     // Model transform of the Root's parent (as the animation left it).
     Quat root_parent_q;
     Vec3 root_parent_t;
@@ -244,46 +240,41 @@ struct Inputs {
     // space moves).
     Quat world_q;
     Vec3 world_t;
-    // Seconds since the previous solve (the planting's blends and steps).
+    // Seconds since the previous solve (the steps and the velocity).
     float dt = 0.0f;
-    // EgoPoser's foot motion for the stance (vr/foot_plant.cpp): the newest
-    // served body's sample (poser_shm::Body::grid) and its ankles (STAGE,
-    // player metric), measured between bodies on the 60 Hz grid. joint_pos
-    // above is the body resampled to this frame's display time
-    // (vr/body_timing); the stance reads the served bodies themselves.
-    int64_t body_grid = 0;
-    Vec3 stance_ankle[2];
     // A two-handed grip (weight 0: none). Applied only while both grips are
     // valid with weight > 0.
     TwoHand two_hand;
 };
 
-// Foot planting state (vr/foot_plant.cpp), kept across frames per character.
-enum class FootMode : uint8_t { kSwing, kPlanted, kStep };
+// Stepping state (vr/foot_plant.cpp), kept across frames per character.
+enum class FootMode : uint8_t { kPlanted, kStep };
+// Why a step began: too far from its spot, turned too far from the pelvis,
+// out of the leg's reach.
+// (Reach: even with the heel lifted, foot_plant's toe-off.)
+enum class StepWhy : uint8_t { kNone, kDistance, kTurn, kReach };
 struct FootPlant {
-    FootMode mode = FootMode::kSwing;
+    FootMode mode = FootMode::kPlanted;
     Vec3 lock;              // planted: the ankle's place in the world (its height: the ground's)
+    float lock_yaw = 0;     // planted: the foot's yaw in the world (radians, away from the reference pose)
+    // Planted: the heel's lift (toe-off), radians: the foot pivots about its
+    // toe so the leg keeps reaching it as the body moves past.
+    float pitch = 0;
     Vec3 step_from;         // stepping: where the step started, world
+    float step_from_yaw = 0;
+    float step_from_lift = 0;   // stepping: the ankle's height above the ground at the start (toe-off)
+    float step_from_pitch = 0;  // stepping: the heel's lift at the start
     float step_u = 0.0f;    // stepping: progress 0..1
-    Vec3 blend_from;        // model-space offset of the target at the last swing/plant change, fading
-    float blend_u = 1.0f;   // 1 = blended in
-    float flat = 0.0f;      // the foot's rotation: 0 EgoPoser's, 1 flat on the ground with EgoPoser's yaw
+    float step_s = 0.0f;    // stepping: its duration, s
+    float step_arc = 0.0f;  // stepping: the ankle's peak lift, m
     Vec3 target;            // the last target, model space
-    bool settled = false;   // planted and blended in, last frame (the slide is measured from there)
+    bool settled = false;   // planted last frame (the slide is measured from there)
     Vec3 ankle_world;       // the posed ankle last frame, world
-    // EgoPoser's foot (STAGE, player metres), updated per body.
-    Vec3 ego_prev;
-    float speed = 0.0f;     // horizontal ankle speed, smoothed, m/s
-    float lift = 0.0f;      // ankle height above the contact height, m
 };
 struct Plant {
-    bool started = false;   // a body was observed
-    int64_t grid = 0;       // the last observed body
-    // EgoPoser's contact height: a running estimate of its lower foot's
-    // height (the ankle above the template's rest ankle height, player
-    // metres). EgoPoser's absolute foot heights are biased (3-9 cm above its
-    // floor), so lifts are measured from here, not from the floor.
-    float contact = 0.0f;
+    bool started = false;   // the feet are placed
+    Vec3 root_world;        // the Root last frame, world (the velocity)
+    Vec3 velocity;          // the Root's horizontal world velocity, smoothed, m/s
     FootPlant foot[2];
     void reset() { *this = Plant{}; }
 };
@@ -305,14 +296,23 @@ struct Output {
     bool foot_reach[2] = {};  // the target was within the leg's reach
     float hand_error[2] = {}; // |hand − grip target| after IK, m (0 when no IK)
     bool ik[2] = {};
-    // Planting (0 without a tracked head): the feet's modes after this frame,
+    // Stepping (0 without a tracked head): the feet's modes after this frame,
     // a planted foot's horizontal slide in the world since the last frame
-    // (planted and blended in on both; 0 by construction while reachable),
-    // steps begun this frame (out of reach or past the stride).
+    // (0 by construction while reachable), why a step began this frame, the
+    // pelvis's horizontal world speed (m/s, smoothed), and each knee's yaw
+    // away from its default from EgoPoser's hint (degrees).
     FootMode foot_mode[2] = {};
     float slide[2] = {};
-    bool stepped[2] = {};
-    float contact = 0;        // Plant::contact
+    StepWhy step_why[2] = {};
+    float pelvis_speed = 0;
+    float knee_hint_deg[2] = {};
+    // The legs' reach (0 without a tracked head): the ground spot under each
+    // hip beyond the leg's reach (m, > 0: the straight leg can't reach the
+    // ground there); the pelvis drop the planted feet wanted, the drop
+    // applied (m), and whether the straight-spine cap limited it.
+    float leg_gap[2] = {};
+    float drop_wanted = 0, drop_applied = 0;
+    bool drop_capped = false;
     // The two-handed grip (0 when not applied): whether it was applied, the
     // main hand's palm rotation away from its single-hand one (deg, before
     // the blend: the aim correction), and how far the support hand's pin (the
@@ -322,9 +322,8 @@ struct Output {
     float support_pull = 0;
 };
 
-// plant: the planting state of this character (reset it for a new character
-// or after a pause; a fresh state plants the feet EgoPoser has on the floor
-// where they are).
+// plant: the stepping state of this character (reset it for a new character
+// or after a pause; a fresh state plants the feet at their rest spots).
 void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out);
 
 // Two-bone IK: shoulder s, elbow e, hand h (current positions), target t,

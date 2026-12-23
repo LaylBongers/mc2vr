@@ -75,8 +75,8 @@ body_timing::HandLatch g_hands;
 body_timing::BodySample g_prev_body;  // the previous served body (the filter diagnostics)
 float g_prev_raw_pelvis[4];
 
-// The feet's planting state (body_retarget::Plant), per attached character;
-// reset after this long without a solve (the feet re-plant where they are).
+// The feet's stepping state (body_retarget::Plant), per attached character;
+// reset after this long without a solve (the feet re-plant at their spots).
 br::Plant g_plant;
 LARGE_INTEGER g_last_solve{};
 constexpr double kPlantResetS = 0.5;
@@ -131,12 +131,23 @@ struct Window {
     uint64_t ik[2] = {};
     double hand_err_sum[2] = {};
     float hand_err_max[2] = {};
-    // Planting: frames per mode, steps begun, a settled planted foot's slide
-    // in the world (0 by construction while it is reachable).
-    uint64_t planted[2] = {}, swinging[2] = {}, stepping[2] = {}, steps[2] = {};
+    // Stepping: frames per mode, steps begun by reason (distance, turn,
+    // reach), a planted foot's slide in the world (0 by construction while it
+    // is reachable), the pelvis's speed, EgoPoser's knee hint.
+    uint64_t planted[2] = {}, stepping[2] = {}, steps[2][3] = {};
     double slide_sum[2] = {};
     float slide_max[2] = {};
-    float contact_min = 1e9f, contact_max = -1e9f, last_contact = 0;
+    double speed_sum = 0;
+    float speed_max = 0;
+    double knee_hint_sum[2] = {};
+    float knee_hint_max[2] = {};
+    // Reach: planted feet off their target (> 1 cm after the leg IK), the leg
+    // gap under the hip, the pelvis drop wanted / applied, capped frames.
+    uint64_t planted_off[2] = {};
+    double gap_sum[2] = {};
+    float gap_max[2] = {-1e9f, -1e9f};
+    double drop_wanted_sum = 0, drop_applied_sum = 0;
+    uint64_t drop_capped = 0;
     // Timing: the hand targets' age (the display time minus the time of the
     // poses the latched grips came from; 0 while tracked), the body's target
     // time past the newest body, the frames carried past it.
@@ -262,7 +273,6 @@ bool ensure_rig(const bc::PoseView &v)
         sr.parent[j] = rs.parent[j];
         sr.joint[j] = {rs.joint[j][0], rs.joint[j][1], rs.joint[j][2]};
     }
-    sr.sole_y = rs.joint[br::kJointHead][1] - rs.head_height;  // head_height: joint 15 above the soles
     for (int h = 0; h < 2; h++) {
         const float *q = rs.grip_to_wrist[h];
         sr.grip_rot[h] = {q[0], q[1], q[2], q[3]};
@@ -281,10 +291,10 @@ bool ensure_rig(const bc::PoseView &v)
     const float *d = g_rig.align_deg;
     MC2VR_LOG("body: rig ready for skeleton %p: rest alignment (deg) pelvis %.0f hips %.0f/%.0f knees %.0f/%.0f "
               "ankles %.0f/%.0f spine %.0f/%.0f/%.0f neck %.0f collars %.0f/%.0f shoulders %.0f/%.0f elbows "
-              "%.0f/%.0f wrists %.0f/%.0f | arm %.3f+%.3f m, leg %.3f+%.3f m, rest ankle %.3f m (template %.3f m)",
+              "%.0f/%.0f wrists %.0f/%.0f | arm %.3f+%.3f m, leg %.3f+%.3f m, rest ankle %.3f m",
               v.skeleton, d[0], d[1], d[2], d[4], d[5], d[7], d[8], d[3], d[6], d[9], d[12], d[13], d[14], d[16],
               d[17], d[18], d[19], d[20], d[21], g_rig.upper_len[0], g_rig.lower_len[0], g_rig.thigh_len[0],
-              g_rig.shin_len[0], g_rig.ankle_h[0], g_rig.smpl_ankle_h[0]);
+              g_rig.shin_len[0], g_rig.ankle_h[0]);
     return true;
 }
 
@@ -475,14 +485,10 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     in.scale = scale;
     in.ground_y = ground_t.y;
     w.last_ground = ground_t.y;
-    in.template_scale = body.scale;
     w.last_scale = scale;
     model_of(v, v.parent[br::bone::kRoot], &in.root_parent_q, &in.root_parent_t);
     in.world_q = wq;
     in.world_t = {world.pos[0], world.pos[1], world.pos[2]};
-    in.body_grid = g_history.newest().grid;
-    in.stance_ankle[0] = g_history.newest().pos[br::kJointAnkle[0]];
-    in.stance_ankle[1] = g_history.newest().pos[br::kJointAnkle[1]];
     LARGE_INTEGER now_qpc, freq;
     QueryPerformanceCounter(&now_qpc);
     QueryPerformanceFrequency(&freq);
@@ -554,16 +560,23 @@ void on_pose(uint32_t handle, bc::PoseView &v)
         if (!out.foot_reach[side]) w.foot_unreachable[side]++;
         switch (out.foot_mode[side]) {
         case br::FootMode::kPlanted: w.planted[side]++; break;
-        case br::FootMode::kSwing: w.swinging[side]++; break;
         case br::FootMode::kStep: w.stepping[side]++; break;
         }
-        if (out.stepped[side]) w.steps[side]++;
+        if (out.step_why[side] != br::StepWhy::kNone) w.steps[side][(int)out.step_why[side] - 1]++;
+        if (out.foot_mode[side] == br::FootMode::kPlanted && out.foot_error[side] > 0.01f) w.planted_off[side]++;
+        w.gap_sum[side] += out.leg_gap[side];
+        w.gap_max[side] = std::fmax(w.gap_max[side], out.leg_gap[side]);
+        const float hint = std::fabs(out.knee_hint_deg[side]);
+        w.knee_hint_sum[side] += hint;
+        w.knee_hint_max[side] = std::fmax(w.knee_hint_max[side], hint);
         w.slide_sum[side] += out.slide[side];
         w.slide_max[side] = std::fmax(w.slide_max[side], out.slide[side]);
     }
-    w.contact_min = std::fmin(w.contact_min, out.contact);
-    w.contact_max = std::fmax(w.contact_max, out.contact);
-    w.last_contact = out.contact;
+    w.drop_wanted_sum += out.drop_wanted;
+    w.drop_applied_sum += out.drop_applied;
+    if (out.drop_capped) w.drop_capped++;
+    w.speed_sum += out.pelvis_speed;
+    w.speed_max = std::fmax(w.speed_max, out.pelvis_speed);
     if (out.two_hand) {
         w.two_hand++;
         if (g_two.weight < 1.0f) w.two_hand_blend++;
@@ -648,14 +661,25 @@ void report_window()
               (double)body_timing::kMaxExtrapolationNs / 1e6, (double)win.overrun_max / 1e6,
               (unsigned long long)win.body_gaps, win.pelvis_n ? win.pelvis_raw_sum / (double)win.pelvis_n : 0.0,
               win.pelvis_n ? win.pelvis_filtered_sum / (double)win.pelvis_n : 0.0, (unsigned long long)win.pelvis_n);
-    MC2VR_LOG("body: feet planted/swing/step frames L %llu/%llu/%llu (steps %llu) R %llu/%llu/%llu (steps %llu) | "
-              "planted slide L avg %.2f max %.2f R avg %.2f max %.2f mm | EgoPoser contact height %.3f m (%.3f..%.3f)",
-              (unsigned long long)win.planted[0], (unsigned long long)win.swinging[0],
-              (unsigned long long)win.stepping[0], (unsigned long long)win.steps[0], (unsigned long long)win.planted[1],
-              (unsigned long long)win.swinging[1], (unsigned long long)win.stepping[1], (unsigned long long)win.steps[1],
-              win.planted[0] ? win.slide_sum[0] / (double)win.planted[0] * 1000.0 : 0.0, win.slide_max[0] * 1000.0f,
-              win.planted[1] ? win.slide_sum[1] / (double)win.planted[1] * 1000.0 : 0.0, win.slide_max[1] * 1000.0f,
-              win.last_contact, win.contact_min, win.contact_max);
+    {
+        const double n = win.posed ? (double)win.posed : 1.0;
+        auto u = [](uint64_t v) { return (unsigned long long)v; };
+        MC2VR_LOG("body: feet planted/step frames L %llu/%llu (steps distance %llu turn %llu reach %llu) R %llu/%llu "
+                  "(steps distance %llu turn %llu reach %llu) | planted slide L avg %.2f max %.2f R avg %.2f max %.2f mm | "
+                  "pelvis speed avg %.2f max %.2f m/s | knee hint L avg %.1f max %.1f R avg %.1f max %.1f deg",
+                  u(win.planted[0]), u(win.stepping[0]), u(win.steps[0][0]), u(win.steps[0][1]), u(win.steps[0][2]),
+                  u(win.planted[1]), u(win.stepping[1]), u(win.steps[1][0]), u(win.steps[1][1]), u(win.steps[1][2]),
+                  win.planted[0] ? win.slide_sum[0] / (double)win.planted[0] * 1000.0 : 0.0, win.slide_max[0] * 1000.0f,
+                  win.planted[1] ? win.slide_sum[1] / (double)win.planted[1] * 1000.0 : 0.0, win.slide_max[1] * 1000.0f,
+                  win.speed_sum / n, win.speed_max, win.knee_hint_sum[0] / n, win.knee_hint_max[0],
+                  win.knee_hint_sum[1] / n, win.knee_hint_max[1]);
+        MC2VR_LOG("body: reach | planted off target L %llu R %llu frames | leg gap under the hip L avg %.1f max %.1f R avg "
+                  "%.1f max %.1f cm (> 0: the straight leg can't reach the ground) | pelvis drop wanted avg %.1f applied "
+                  "avg %.1f cm, capped by the straight spine %llu frames",
+                  u(win.planted_off[0]), u(win.planted_off[1]), win.gap_sum[0] / n * 100.0, win.gap_max[0] * 100.0f,
+                  win.gap_sum[1] / n * 100.0, win.gap_max[1] * 100.0f, win.drop_wanted_sum / n * 100.0,
+                  win.drop_applied_sum / n * 100.0, u(win.drop_capped));
+    }
     if (win.two_hand == 0) return;
     MC2VR_LOG("body: two-hand grip frames %llu (blending %llu) | main-hand aim correction avg %.1f max %.1f deg | "
               "support pin from its tracked palm avg %.1f max %.1f cm | support hand err after IK max %.1f cm",

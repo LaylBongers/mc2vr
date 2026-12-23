@@ -19,6 +19,7 @@
 #include "game/scene_objects.hpp"
 #include "game/sky.hpp"
 #include "game/terrain.hpp"
+#include "hooks/controls.hpp"
 #include "hooks/entry.hpp"
 #include "log.hpp"
 #include "game/view_context.hpp"
@@ -108,17 +109,29 @@ const std::array kReplacements = {
 // `jmp [slot]` thunk to relocated code, never hooked (docs/hooks.md).
 struct CallSites {
     Replacement r;  // lo = the thunk (the call target checked at each site), hi = lo
-    std::array<uintptr_t, 4> sites;
+    std::array<uintptr_t, 8> sites;
 };
 
 const std::array kCallSites = {
     // WeaponSystem_FrameUpdate, FUN_0051c280 (state change), FUN_006fc660 (net) x2.
     CallSites{replace<game::Inventory_SetWeaponVisibility, &reimpl::Inventory_SetWeaponVisibility>(0x00529ce0u),
               {0x0051da70u, 0x0051c328u, 0x006fc686u, 0x006fc6a8u}},
+    // VR commands (vr/controls.hpp, docs/input_injection.md). The move-stick
+    // reads of ControllerPlayer_UpdateOnFoot: the 0x5e2cd838 state's (9, 0xa)
+    // and (0xb, 0xc), then the main path's.
+    CallSites{replace<game::Input_GetAxis, &OnFoot_MoveAxis>(0x005edbe0u),
+              {0x0069c5fbu, 0x0069c621u, 0x0069c71fu, 0x0069c732u}},
+    // Id 5 (use): on foot while carrying, the carrying "any button" run, the
+    // context action; VehicleSeat_UpdateWeapon's seat exit; the dismounting
+    // seat (vtable 0x00bcdcf0); PlayerInput_PostButtonEvents' press.
+    CallSites{replace<game::Input_WasPressed, &Use_WasPressed>(0x004b86d0u),
+              {0x0069cdc8u, 0x0069cec3u, 0x0069d0c4u, 0x006977f4u, 0x0069a91fu, 0x0053d713u}},
+    // PlayerInput_PostButtonEvents' release of id 5.
+    CallSites{replace<game::Input_WasReleased, &Use_WasReleased>(0x004b8710u), {0x0053d74cu}},
 };
 
 // A redirected call site as a Replacement range (for the guard).
-std::array<Replacement, 4 * kCallSites.size()> g_call_site_ranges{};
+std::array<Replacement, 8 * kCallSites.size()> g_call_site_ranges{};
 
 // Points the `call rel32` at site to target, after checking it calls expected.
 void redirect_call(uintptr_t site, uintptr_t expected, uintptr_t target, const char *name)

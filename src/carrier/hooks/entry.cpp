@@ -14,8 +14,8 @@
 // Reached from a stub with the EntryInfo pushed:
 //   [ebp+4] info, [ebp+8] the game's return address, [ebp+12] stack arguments.
 // Builds the EntryFrame below EBP, calls info->adapter(frame), then returns
-// like the original: EAX = result, every other general register and
-// XMM1..XMM7 as the caller left them, info->pops bytes of arguments popped
+// like the original: EAX = result (also XMM0 when info->ret_xmm0), every
+// other general register and XMM1..XMM7 as the caller left them, info->pops bytes of arguments popped
 // (the return address is moved up to where `ret N` would leave ESP).
 asm(R"(
     .text
@@ -46,6 +46,11 @@ _mc2vr_game_entry:
     push eax
     mov eax, [ebp + 4]
     call dword ptr [eax]            /* adapter(frame), cdecl */
+    mov ecx, [ebp + 4]
+    cmp word ptr [ecx + 6], 0       /* ret_xmm0 */
+    je 1f
+    movd xmm0, eax
+1:
     movdqu xmm1, [ebp - 112]
     movdqu xmm2, [ebp - 96]
     movdqu xmm3, [ebp - 80]

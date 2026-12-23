@@ -15,6 +15,7 @@ inline constexpr Function<uint8_t *(int index)> Player_GetByIndex{"Player_GetByI
 namespace player {
 inline constexpr uintptr_t kScriptHandle = 0x1c; // u32: passed to the context-action script messages
 inline constexpr uintptr_t kHuman = 0x20;        // u32 character handle
+inline constexpr uintptr_t kBinding = 0x38;      // InputBinding (game/input.hpp): what the modes query
 inline constexpr uintptr_t kPadState = 0x40;     // PadState* (the binding at +0x38: +8 = pad)
 inline constexpr uintptr_t kActionId = 0x88;     // i32 context action (2 PickupWeapon, 3 TakeAmmo)
 inline constexpr uintptr_t kActionTarget = 0x8c; // u32 handle

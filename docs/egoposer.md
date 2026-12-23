@@ -187,4 +187,4 @@ How the mod follows it (ours):
 - Grip → wrist on real controllers: whether the runtime's grip pose matches the spec's hand-based definition (the live wrist-vs-fed line shows it). `o_head`, the template heights and `C`/`O` are baked.
 - Scaling player positions to the template: implemented uniformly, velocities included, from a conf eye height; a calibration step is open.
 - Yaw robustness. The inputs aren't heading-normalised, and the training data isn't rotation-augmented (`dataset_amass.py`). STAGE yaw is arbitrary but AMASS headings vary, so this is probably fine. A heading canonicalisation wrapper is possible if not.
-- Absolute foot height: even on exact inputs EgoPoser's feet stand 3–9 cm above its floor (most when looking down); the carrier plants the feet itself ([full_body.md](full_body.md#foot-planting)).
+- Absolute foot height: even on exact inputs EgoPoser's feet stand 3–9 cm above its floor (most when looking down); the carrier's legs are procedural and don't use its feet ([full_body.md](full_body.md#legs-procedural-stepping-built-2026-12-23-not-yet-run-live)).

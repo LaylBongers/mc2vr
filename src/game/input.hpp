@@ -14,6 +14,13 @@ namespace mc2vr::game {
 namespace pad_id {
 inline constexpr int kDpadUp = 1, kDpadDown = 2, kDpadLeft = 3, kDpadRight = 4;
 inline constexpr int kY = 5, kA = 6, kX = 7, kB = 8;
+// The stick half-axes (one byte each, the deflection 0..255; both XInput
+// presets 0 and 9 bind them alike, PadState_ReadDevice): the move stick left,
+// right, up, down (Input_GetAxis(9, 10) is left − right: the model's +X is
+// the character's left; (0xb, 0xc) up − down, +Z forward); the look stick
+// left 0xd, right 0xe, up 0xf, down 0x10.
+inline constexpr int kMoveLeft = 9, kMoveRight = 0xa, kMoveUp = 0xb, kMoveDown = 0xc;
+inline constexpr int kLookLeft = 0xd, kLookRight = 0xe, kLookUp = 0xf, kLookDown = 0x10;
 inline constexpr int kLT = 0x11, kLB = 0x12, kL3 = 0x13, kRT = 0x14, kRB = 0x15, kR3 = 0x16;
 inline constexpr int kStart = 0x17, kBack = 0x18;
 inline constexpr int kCount = 0x1a;
@@ -37,6 +44,31 @@ using g_PadAnyInput = Global<uint8_t, 0x014a2830u>;      // set by Input_FrameUp
 using g_PadInputActive = Global<uint8_t, 0x014a281cu>;   // latched: pad input seen
 using g_PadInputDevice = Global<uint32_t, 0x014a2818u>;  // 0 none, 1 / 2 (by the object below's +0x3b4)
 using g_PadDeviceOwner = Global<uint8_t *, 0x00ed2b1cu>;
+
+// What a mode queries the pad through (the player's at player +0x38): the
+// pad and the ids enabled for this mode (set per PlayerMode before its
+// controls, docs/reverse_engineering/player_modes.md).
+struct InputBinding {
+    uint8_t x0[8];
+    PadState *pad;   // +0x08 (none: every query reads 0 / false)
+    uint8_t xc[4];
+    uint64_t mask;   // +0x10 the enabled ids (bit = 1 << id)
+};
+static_assert(offsetof(InputBinding, pad) == 0x08 && offsetof(InputBinding, mask) == 0x10);
+
+// The binding's queries (pad_input.md "Pad state"; their tails are
+// SecuROM-mutated, so they are called and redirected at call sites, never
+// hooked):
+// (byte[idPos] - byte[idNeg]) / 255 when the pad exists and both ids are
+// enabled (id 0x1a as idNeg: no negative side, always enabled), else 0.
+inline constexpr Function<float(InputBinding *binding, int id_pos, int id_neg)> Input_GetAxis{
+    "Input_GetAxis", 0x005edbe0u, {STK, STK, STK}, RET_XMM0, Pops{12}};
+// The id's pressed / released bit this frame (pad +0x20 / +0x30) when the
+// pad exists and the id is enabled.
+inline constexpr Function<bool(InputBinding *binding, int id)> Input_WasPressed{
+    "Input_WasPressed", 0x004b86d0u, {EAX, ECX}};
+inline constexpr Function<bool(InputBinding *binding, int id)> Input_WasReleased{
+    "Input_WasReleased", 0x004b8710u, {EAX, ECX}};
 
 // PadState_UpdateMasks (0x004fb2b0, ESI = pad state; reimplemented:
 // reimpl/input/pad_masks.hpp). One call site, 0x004fb723 in Input_FrameUpdate.

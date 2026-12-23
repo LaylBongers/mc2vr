@@ -225,6 +225,12 @@ struct Function<R(Args...)> {
     {
         info.pops = pops.bytes;
     }
+    template <size_t N>
+    constexpr Function(const char *name, uintptr_t va, const Param (&params)[N], Ret ret, Pops pops)
+        : Function(name, va, params, ret)
+    {
+        info.pops = pops.bytes;
+    }
     constexpr Function(const char *name, uintptr_t va)
         : info{name, va, 0, FnInfo::Kind::Direct, 0, {}}
     {

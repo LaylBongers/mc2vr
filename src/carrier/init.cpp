@@ -8,6 +8,7 @@
 #include "vr/world_markers.hpp"
 #include "vr/cull_frustum.hpp"
 #include "vr/first_person.hpp"
+#include "vr/controls.hpp"
 #include "vr/full_body.hpp"
 #include "hooks/frame_tick.hpp"
 #include "hooks/install.hpp"
@@ -251,6 +252,10 @@ static void load_conf()
             // The tracked body seen from the orbit camera (vr/full_body.hpp).
             if (!full_body::set_preview(value)) {
                 MC2VR_LOG("conf: body_preview=%s not recognized (use off|orbit)", value);
+            }
+        } else if (strcmp(key, "snap_turn_deg") == 0) {
+            if (!controls::set_snap_turn(value)) {
+                MC2VR_LOG("conf: snap_turn_deg=%s not recognized (degrees, 10..90)", value);
             }
         } else if (strcmp(key, "poser_eye_height") == 0) {
             if (!poser_link::set_eye_height(value)) {

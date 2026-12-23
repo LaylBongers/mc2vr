@@ -20,7 +20,7 @@ namespace {
 #define MC2VR_TRACKING_FUNCS(X)                                                                         \
     X(xrResultToString) X(xrStringToPath) X(xrPathToString) X(xrCreateActionSet) X(xrDestroyActionSet) \
     X(xrCreateAction) X(xrSuggestInteractionProfileBindings) X(xrAttachSessionActionSets)              \
-    X(xrCreateActionSpace) X(xrSyncActions) X(xrGetActionStatePose) X(xrGetActionStateFloat) X(xrLocateSpace)                \
+    X(xrCreateActionSpace) X(xrSyncActions) X(xrGetActionStatePose) X(xrGetActionStateFloat) X(xrGetActionStateVector2f) X(xrLocateSpace)                \
     X(xrGetCurrentInteractionProfile)         \
     X(xrEnumerateReferenceSpaces) X(xrCreateReferenceSpace) X(xrDestroySpace)
 
@@ -44,6 +44,9 @@ constexpr uint32_t kActions = static_cast<uint32_t>(Action::kCount);
 XrAction g_action[kActions] = {};  // the semantic input actions (Action)
 // The latest button values per hand (0 when inactive): frame thread writes, any thread reads.
 std::atomic<float> g_action_value[kActions][2] = {};  // [action][hand], the latest value
+constexpr uint32_t kCommands = static_cast<uint32_t>(Command::kCount);
+XrAction g_command[kCommands] = {};  // the hand-agnostic game commands (Command)
+std::atomic<float> g_command_value[kCommands][2] = {};  // [command][x, y], the latest value
 XrPath g_hand_path[2] = {XR_NULL_PATH, XR_NULL_PATH};  // /user/hand/left, /user/hand/right
 XrSpace g_space[kPoseCount] = {};                     // VIEW, grip L/R, aim L/R
 XrSpace g_track = XR_NULL_HANDLE;                     // STAGE, or LOCAL moved down
@@ -164,14 +167,14 @@ void set_state(State s, const char *space_name)
 // ---- actions --------------------------------------------------------------------------------
 
 bool create_action(const char *name, const char *localized, XrAction *out,
-                   XrActionType type = XR_ACTION_TYPE_POSE_INPUT)
+                   XrActionType type = XR_ACTION_TYPE_POSE_INPUT, bool per_hand = true)
 {
     XrActionCreateInfo ai{XR_TYPE_ACTION_CREATE_INFO};
     strcpy(ai.actionName, name);
     strcpy(ai.localizedActionName, localized);
     ai.actionType = type;
-    ai.countSubactionPaths = 2;
-    ai.subactionPaths = g_hand_path;
+    ai.countSubactionPaths = per_hand ? 2 : 0;
+    ai.subactionPaths = per_hand ? g_hand_path : nullptr;
     return ok(xr.xrCreateAction(g_set, &ai, out), name);
 }
 
@@ -185,21 +188,44 @@ constexpr ActionInfo kActionInfo[kActions] = {
     {"fire", "Fire / use held item"},
 };
 
+// The game commands (Command order): hand-agnostic, so the runtime may bind
+// them to either hand; move and turn are two-axis.
+struct CommandInfo {
+    const char *name, *localized;
+    XrActionType type;
+};
+constexpr CommandInfo kCommandInfo[kCommands] = {
+    {"move", "Move", XR_ACTION_TYPE_VECTOR2F_INPUT},
+    {"turn", "Turn (snap)", XR_ACTION_TYPE_VECTOR2F_INPUT},
+    {"use", "Use (context action: enter, exit, take)", XR_ACTION_TYPE_FLOAT_INPUT},
+};
+
 // Binding suggestions. Every profile binds the same pose inputs; each
 // semantic action has a per-profile input path (nullptr: the controller has
-// no such input).
+// no such input), bound on both hands; each command a full input path on one
+// hand.
 struct Profile {
     const char *path;
-    const char *input[kActions];  // under /user/hand/<side>, Action order
+    const char *input[kActions];      // under /user/hand/<side>, Action order
+    const char *command[kCommands];   // full paths, Command order
 };
 // Grab: Index's squeeze is the hand closing on the controller (capacitive
 // plus force), Touch's the grip trigger, Vive's the grip click. Fire: the
 // trigger.
+// Move: the left thumbstick (Vive: trackpad); turn: the right one; use: the
+// right A (Vive: the right menu button).
 const Profile kProfiles[] = {
-    {"/interaction_profiles/valve/index_controller", {"/input/squeeze/value", "/input/trigger/value"}},
-    {"/interaction_profiles/oculus/touch_controller", {"/input/squeeze/value", "/input/trigger/value"}},
-    {"/interaction_profiles/htc/vive_controller", {"/input/squeeze/click", "/input/trigger/value"}},
-    {"/interaction_profiles/khr/simple_controller", {nullptr, "/input/select/click"}},  // the spec's fallback, every runtime has it
+    {"/interaction_profiles/valve/index_controller",
+     {"/input/squeeze/value", "/input/trigger/value"},
+     {"/user/hand/left/input/thumbstick", "/user/hand/right/input/thumbstick", "/user/hand/right/input/a/click"}},
+    {"/interaction_profiles/oculus/touch_controller",
+     {"/input/squeeze/value", "/input/trigger/value"},
+     {"/user/hand/left/input/thumbstick", "/user/hand/right/input/thumbstick", "/user/hand/right/input/a/click"}},
+    {"/interaction_profiles/htc/vive_controller",
+     {"/input/squeeze/click", "/input/trigger/value"},
+     {"/user/hand/left/input/trackpad", "/user/hand/right/input/trackpad", "/user/hand/right/input/menu/click"}},
+    // The spec's fallback, every runtime has it.
+    {"/interaction_profiles/khr/simple_controller", {nullptr, "/input/select/click"}, {nullptr, nullptr, nullptr}},
 };
 
 XrPath hand_input(int hand, const char *input)
@@ -212,7 +238,7 @@ XrPath hand_input(int hand, const char *input)
 void suggest_bindings()
 {
     for (const Profile &profile : kProfiles) {
-        XrActionSuggestedBinding b[4 + 2 * kActions] = {
+        XrActionSuggestedBinding b[4 + 2 * kActions + kCommands] = {
             {g_grip, hand_input(0, "/input/grip/pose")},  {g_grip, hand_input(1, "/input/grip/pose")},
             {g_aim, hand_input(0, "/input/aim/pose")},    {g_aim, hand_input(1, "/input/aim/pose")},
         };
@@ -221,6 +247,9 @@ void suggest_bindings()
             if (profile.input[a] == nullptr) continue;
             b[n++] = {g_action[a], hand_input(0, profile.input[a])};
             b[n++] = {g_action[a], hand_input(1, profile.input[a])};
+        }
+        for (uint32_t c = 0; c < kCommands; c++) {
+            if (profile.command[c] != nullptr) b[n++] = {g_command[c], path(profile.command[c])};
         }
         XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
         sb.interactionProfile = path(profile.path);
@@ -270,6 +299,7 @@ void destroy_objects()
     g_set = XR_NULL_HANDLE;
     g_grip = g_aim = XR_NULL_HANDLE;
     for (XrAction &a : g_action) a = XR_NULL_HANDLE;
+    for (XrAction &a : g_command) a = XR_NULL_HANDLE;
 }
 
 // ---- resampling (frame thread) ----------------------------------------------------------------
@@ -428,6 +458,10 @@ bool on_session_created(PFN_xrGetInstanceProcAddr gipa, XrInstance instance, XrS
     for (uint32_t a = 0; good && a < kActions; a++) {
         good = create_action(kActionInfo[a].name, kActionInfo[a].localized, &g_action[a], XR_ACTION_TYPE_FLOAT_INPUT);
     }
+    for (uint32_t c = 0; good && c < kCommands; c++) {
+        good = create_action(kCommandInfo[c].name, kCommandInfo[c].localized, &g_command[c], kCommandInfo[c].type,
+                             false);
+    }
     if (good) {
         suggest_bindings();
         XrSessionActionSetsAttachInfo at{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
@@ -512,6 +546,29 @@ void on_frame_begun(XrTime display_time)
         }
     }
 
+    // The game commands: the latest value, 0 while inactive.
+    for (uint32_t c = 0; c < kCommands; c++) {
+        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+        gi.action = g_command[c];
+        float x = 0.0f, y = 0.0f;
+        if (kCommandInfo[c].type == XR_ACTION_TYPE_VECTOR2F_INPUT) {
+            XrActionStateVector2f vs{XR_TYPE_ACTION_STATE_VECTOR2F};
+            if (sr == XR_SUCCESS && XR_SUCCEEDED(xr.xrGetActionStateVector2f(g_session, &gi, &vs)) &&
+                vs.isActive == XR_TRUE) {
+                x = vs.currentState.x;
+                y = vs.currentState.y;
+            }
+        } else {
+            XrActionStateFloat fs{XR_TYPE_ACTION_STATE_FLOAT};
+            if (sr == XR_SUCCESS && XR_SUCCEEDED(xr.xrGetActionStateFloat(g_session, &gi, &fs)) &&
+                fs.isActive == XR_TRUE) {
+                x = fs.currentState;
+            }
+        }
+        g_command_value[c][0].store(x, std::memory_order_relaxed);
+        g_command_value[c][1].store(y, std::memory_order_relaxed);
+    }
+
     Raw cur;
     cur.time = display_time;
     uint64_t locate_fail = 0;
@@ -564,6 +621,13 @@ float action(Action a, int hand)
 {
     const uint32_t i = static_cast<uint32_t>(a);
     return i < kActions && (hand == 0 || hand == 1) ? g_action_value[i][hand].load(std::memory_order_relaxed) : 0.0f;
+}
+
+Vec2 command(Command c)
+{
+    const uint32_t i = static_cast<uint32_t>(c);
+    if (i >= kCommands) return {};
+    return {g_command_value[i][0].load(std::memory_order_relaxed), g_command_value[i][1].load(std::memory_order_relaxed)};
 }
 
 void on_interaction_profile_changed()
