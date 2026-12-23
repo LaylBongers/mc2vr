@@ -131,7 +131,7 @@ void sample()
 
     // Snap turn: an edge with hysteresis. A right turn is a smaller yaw:
     // CamHuman's rotation is RotationY(yaw + π) in a right-handed world with
-    // +X to the left (docs/first_person.md).
+    // +X to the left (docs/first_person_camera.md).
     const float x = tracking::command(tracking::Command::kTurn).x;
     g_sample.snap = 0.0f;
     if (g_snap_side != 0) {

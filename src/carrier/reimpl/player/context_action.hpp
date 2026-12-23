@@ -17,7 +17,7 @@
 // VR (the player whose body follows the trackers): the vanilla weapon pickup
 // (2 / 3) isn't offered (weapons::on_context_offer); when the game offers
 // nothing else, the hands' interaction prompt (interaction::on_context_action,
-// docs/interaction.md "Prompt seam") fills the slot, stored under id 18
+// docs/interaction_prompts.md) fills the slot, stored under id 18
 // (which the on-foot press ignores) and sent with its own text: literal words
 // around
 // the gun's [0x<hash>] name tag ("Stow [0x...]"), which the HUD's text

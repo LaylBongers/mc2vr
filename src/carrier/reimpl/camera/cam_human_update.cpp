@@ -264,7 +264,7 @@ void report_suppressed_assist(const Inputs &in, const float *mtx)
     first_person::on_look_assist(true, std::fabs(off) * (180.0f / kPi));
 }
 
-// VR: the first-person view (docs/first_person.md). The camera is the
+// VR: the first-person view (docs/first_person_camera.md). The camera is the
 // character's eyes, so everything that only places the orbit camera doesn't
 // run: the boom offset, the height smoothing, the aim sway (it would move the
 // view without the head moving), and the camera's own turns (the realignment

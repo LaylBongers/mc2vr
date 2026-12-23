@@ -21,7 +21,7 @@ constexpr float kPi = 3.14159265358979f;
 // about 13 cm for the character): above the pelvis's standing sway, below a
 // deliberate shift of the weight. Moving (above kMovingSpeed) it is scaled by
 // kStepDistMoving: speed lowers the threshold, as Dead and Buried's velocity
-// lowers its balance threshold (docs/full_body.md).
+// lowers its balance threshold (docs/body_gait.md).
 constexpr float kStepDist = 0.15f;
 constexpr float kStepDistMoving = 0.5f;
 // ... or turned this far from the pelvis (snap turns are 30-45°).

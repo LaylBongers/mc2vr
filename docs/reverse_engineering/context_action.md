@@ -1,6 +1,6 @@
 # Context actions (the Y prompt)
 
-How the on-foot "press Y to …" prompt is chosen, shown and acted on. Static, 2026-12-22; per-address detail on the Ghidra plates (`Player_SetContextAction`, `ContextActionMessage_*`, `ContextAction_IsVehicle`, the press comment at `0x0069d0f9`). Mod-side use: [../weapons.md](../weapons.md#intent-prompt).
+How the on-foot "press Y to …" prompt is chosen, shown and acted on. Static; per-address detail on the Ghidra plates (`Player_SetContextAction`, `ContextActionMessage_*`, `ContextAction_IsVehicle`, the press comment at `0x0069d0f9`). Mod-side use: [../weapons.md](../weapons.md#intent-prompt).
 
 ## Offer
 
@@ -24,7 +24,7 @@ How the on-foot "press Y to …" prompt is chosen, shown and acted on. Static, 2
 
 - **Text is a localization tag**, not display text: `g_ContextActionText[id]` (`0x00dfcd28`, e.g. `[ContextAction.TakeAmmo]`) or `g_ContextActionNameText[id]` (`0x00dfccd8`, e.g. `[ContextAction.PickupWeaponName:[0x%08X]]`). The name is a nested tag of the target's display-name hash (store `0x017bc768` record `+0`); for vehicle ids (`ContextAction_IsVehicle`, native `0x004d47d0`: 6, 7, 8–14) the name subject comes from the VM stub `FUN_0069b720`. The `[neut]` prefix shows the text is a markup stream.
 - **No other ContextAction strings fit a weapon stow.** In the exe: the ones above plus `[ContextAction.Carry]` (no reference). The localization files are packed (`English.wad`); their texts and whether the button glyph is part of them aren't readable statically.
-- **Expansion** (static 2026-12-22; plates `LocText_Expand`, `LocText_TagHash`, `StringDb_Lookup`, `GuiTranslator_Translate`):
+- **Expansion** (plates `LocText_Expand`, `LocText_TagHash`, `StringDb_Lookup`, `GuiTranslator_Translate`):
   - `LocText_Expand` copies text outside brackets verbatim and passes markup tags (`[neut]` …) through. A lookup tag `[name-or-0xhash(:arg)*]` becomes `StringDb_Lookup(hash)`, with `%s` / `%d` in the looked-up string taking the args in order (`%s` copies the arg verbatim, nested tags whole). An unknown tag is copied raw.
   - The name hash is `Lti_LazyNameHash` (= `game::bone_name_hash`); a `0x…` name is the hash itself.
   - `GuiTranslator_Translate` (Scaleform translator shape) runs the expander twice, which is how the nested `[0x%08X]` name inside `PickupWeaponName` resolves.
@@ -36,14 +36,18 @@ How the on-foot "press Y to …" prompt is chosen, shown and acted on. Static, 2
 
 `ControllerPlayer_UpdateOnFoot` (`0x0069d0d1`): on a Y press (button 5) it reads `+0x88`/`+0x8c` and switches on the id. Ids 4, 5, 15 and anything ≥ 18 do nothing there, so an id-18 prompt is inert on foot (StowHVT is presumably acted on elsewhere, while carrying an HVT).
 
-Y's other "use" readers (static, 2026-12-23; per-site detail on the Ghidra comments):
+Y's other "use" readers (per-site detail on the Ghidra comments):
 - On foot while the human carries something (state `+0x3c` & `0x800`): Y acts on the carried object; Y is also one of a carrying "any button" run.
 - `VehicleSeat_UpdateWeapon` (every seat variant's update calls it): Y exits when the seat allows it (`+0x45e`), through VM thunk `0x02565280`. This is the seat's exit; `ExitVehicle` (id 15) is only the prompt.
 - The seat variant with vtable `0x00bcdcf0` also dismounts on its own Y or A.
 - `PlayerInput_PostButtonEvents` (`0x0053d660`): posts Y's press and release (and seven other buttons') as events through VM thunk `0x02534c30`, presumably how scripts hear the buttons.
 
+## Mod side
+
+- `weapons::on_context_offer` (from the reimplemented `Player_SetContextAction`) drops ids 2/3, the vanilla pickup (VR grabs instead). Grapple (1) and vehicle hijack (11) are stock, targeting from the look direction.
+- The VR `use` command answers the id-5 presses above ([../vr_commands.md](../vr_commands.md)).
+
 ## OPEN
 
-- Whether the HUD script shows any text under any id (e.g. id 18 with another action's text), and which glyph it draws. Live 2026-12-22: id 18 with action 2's text showed ("Equip assault rifle"). Whether the script's display path (`_GuiInternal.CallFlashScriptFunction`: one expansion in C, maybe a second in Flash; `_GuiInternal.SetTextText` → VM-protected `TextWidget_SetText`) keeps literal text: the VR prompts' live run answers it.
-- `FUN_0069b720`'s role. Its slot resolves to native `0x02508390` (live 2026-12-22, readable statically); calling it from our reimplementation worked through a car enter/exit (no crash).
-- **VR drops** (`weapons::on_context_offer`, called by the reimplemented `Player_SetContextAction`): ids 2/3 (vanilla pickup; VR grabs instead). Grapple (1) and vehicle hijack (11) stay stock and keep targeting from the look direction (decided 2026-12-22).
+- Whether the HUD script shows any text under any id (e.g. id 18 with another action's text), and which glyph it draws. Id 18 with action 2's text shows in game ("Equip assault rifle"). Whether the script's display path (`_GuiInternal.CallFlashScriptFunction`: one expansion in C, maybe a second in Flash; `_GuiInternal.SetTextText` → VM-protected `TextWidget_SetText`) keeps literal text: the VR prompts' live run answers it.
+- `FUN_0069b720`'s role. Its slot resolves to native `0x02508390` at runtime (readable statically); our reimplementation calls it through car enter/exit without trouble.

@@ -37,7 +37,7 @@
 // Other readers of the ray follow it too: next frame's
 // ControllerPlayer_UpdateOnFoot faces the character along +0x13c's heading
 // while the stance is raised (the posed body keeps agreeing with the view:
-// docs/full_body.md, Facing), Lua Player.GetTargetUnderReticle returns the
+// docs/body_placement.md, Facing), Lua Player.GetTargetUnderReticle returns the
 // aim point, and the grapple candidate is the sticky target (the scan's
 // target, else the barrel's hit).
 //

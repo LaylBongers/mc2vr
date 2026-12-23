@@ -1,4 +1,4 @@
-// First-person camera (docs/first_person.md). The on-foot camera's update
+// First-person camera (docs/first_person_camera.md). The on-foot camera's update
 // (reimpl/camera/cam_human_update.cpp) has a first-person view: rotation from
 // the look input and the camera's own tuning, no orbit placement, obstruction
 // off. First person is always on (body_preview=orbit is the debug view of the

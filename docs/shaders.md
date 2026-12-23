@@ -43,7 +43,7 @@ The game's shaders rewritten as HLSL (`src/carrier/reimpl/shaders/`), compiled a
 
 Not reimplementations and not in the registry: created through the device's direct paths (`device::create_ps_direct` / `create_vs_direct`, past the substitution; bound with `set_ps_direct`, past the scene twins), compiled by the same `mc2vr_hlsl` lines.
 - `hooks/LinearEncodeFP.hlsl` (ps_2_0): the linear pipeline's present-path encode ([post_modern.md](post_modern.md)).
-- `vr/GrabRing.hlsl` (`GrabRingVP` vs_3_0, `GrabRingFP` ps_3_0): the grab indicator rings, a camera-facing world-sized quad per ring with an anti-aliased annulus distance field, premultiplied ([interaction.md](interaction.md#indicators-built-2026-12-22-live-check-pending)).
+- `vr/GrabRing.hlsl` (`GrabRingVP` vs_3_0, `GrabRingFP` ps_3_0): the grab indicator rings, a camera-facing world-sized quad per ring with an anti-aliased annulus distance field, premultiplied ([interaction.md](grab_rings.md)).
 
 ## Shaders
 

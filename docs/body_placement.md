@@ -1,0 +1,27 @@
+# Body placement and the spine
+
+Where the posed body stands and how it reaches the head, in `body_retarget::solve`. Part of [full_body.md](full_body.md); the rest matching and the arms: [body_retarget.md](body_retarget.md); the feet: [body_feet.md](body_feet.md).
+
+## Facing and scale
+
+- **Facing.** The placement yaw P makes the body agree with the view: `W · P = K · Q`, with W the character's model → world rotation, K the camera base's LOCAL → world rotation (the frame the render-side HMD offset rides on, [camera.md](camera.md)) and Q STAGE → LOCAL (`tracking_in_local`). The body and hands are where the real ones are as seen from the eyes; the look input turns the view; the character's own facing doesn't enter. K is last frame's (the camera runs after the animation), so a mouse turn moves the body a frame late.
+- **Stage frame export.** `full_body::stage_frame` hands out the last posed frame's STAGE head and grips and W · P (STAGE → world), for code testing the real hands against the real body (the VR weapon slot zones, [weapons.md](weapons.md)).
+- **Scale.** Tracked positions (the HMD height, the pelvis, ankles and hands relative to the head) are multiplied by the playspace scale k, the character's rest eye height (1.708 m) over `poser_eye_height` ([first_person.md](first_person.md#open)). `poser_eye_height` is the player's standing eye height as STAGE measures it (the VIEW pose is the eyes' midpoint). Set too low, it lifts the virtual eyes above what the straightened character spans, and the legs can't reach the ground (the reach line's leg gap above 0).
+
+## The solve
+
+Constraints on a posture seed, the character's bone lengths fixed (the structure of VR body IK such as VRIK). In priority order: the head (absolute), the feet on the ground, EgoPoser's posture (kept where the first two allow).
+
+1. **Seed:** the global rotations ([body_retarget.md](body_retarget.md)), FK with the game's bone lengths.
+2. **Head and pelvis.** The eyes are the HMD exactly: the target is the camera's HMD offset relative to the character origin (the LOCAL recentre point), at HMD height × k above the ground. The eyes are the eyeball bones' midpoint (36/37, [skeleton.md](reverse_engineering/skeleton.md#the-player-skeleton-live-dump-2026-12-20)); the ground is where the engine grounds the skeleton, its origin bone (0) as the animation placed it, −0.06 m below the character's origin standing. The head bone sits at the target minus the eyes' offset under the HMD rotation. The Root goes along EgoPoser's head joint → pelvis direction at the distance where the character's own Spine1 → Head chain, in its seeded posture, spans to the head bone: EgoPoser's posture places the pelvis, the character's proportions set the distance.
+3. **Drop.** When a foot is out of its leg's reach, the Root moves down that line just far enough for the farther foot; the spine fit takes up the longer span. A planted foot counts rolled to the most toward the hip ([body_feet.md](body_feet.md)): a foot trailing in gait rolls onto its toes instead of pulling the pelvis down; measured flat, each gait cycle pulled the pelvis down and released it, snapping the chest. A stepping foot's target moves with the Root horizontally, so only its vertical gap counts. The drop eases (0.08 s time constant) and never goes past the Spine1 → Head chain straight: past that the head would leave the HMD or the bones stretch.
+4. **Spine fit.** The chain (Spine1, Spine2, Chest, Neck) is solved so the head bone lands exactly, with the smallest change of the local rotations (the sum of squares over those four plus the head joint, whose local rotation changes as the neck moves under the HMD-fixed head). Linearised it has a closed form (`ω_i = (r_i − c) × λ`, a 3×3 system), solved by damped Gauss-Newton. With the pelvis's and the head's rotations fixed, the change is a shear spread by lever arm. Mapped bones above the chain keep their global rotations.
+5. **Collars, arms** ([body_retarget.md](body_retarget.md)); **legs** ([body_feet.md](body_feet.md)): each ankle onto its target, the leg seeded from the reference pose at the knee yaw, the knee turning about that yaw's hinge (+X turned) by the angle giving the hip–ankle distance (the flexed side of the straightest configuration, which is the leg's reach), then the thigh swinging the ankle onto the target.
+6. **Locals.** The Root's translation is locked in the skeleton, so the displacement is written into its children (`Bone_Hips`, `Bone_Spine1`, [skeleton.md](reverse_engineering/skeleton.md#writing-a-full-body-pose-static-contract)).
+
+- **Out of reach.** A foot still out of reach after the capped drop (eyes above what the straight character spans: a jump, tiptoes past the character's height, a body lagging the HMD) gets a straight leg pointed at its target, the gap reported (`foot-target err`, `unreachable`).
+- Pinning the eyes by moving the whole body slides the feet; a Root on its reference spot with the eyes pinned floats them; the eyebrow bones (39/40) sit 1.7 cm above and 2 cm ahead of the eyeballs.
+
+## Log
+
+Every 10 s: `body: reach | planted off target L … R … frames | leg gap under the hip L avg … max … R … cm | pelvis drop wanted avg … applied avg … cm, capped by the straight spine … frames`. The leg gap is the hip's height above the ground ankle height minus the leg's reach (> 0: the straight leg can't reach the ground under the hip); off target counts planted feet more than 1 cm from their target after the leg IK.

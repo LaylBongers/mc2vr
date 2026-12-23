@@ -178,8 +178,8 @@ What EgoPoser's paper and repo, and AvatarPoser (its predecessor), say about pos
 
 How the mod follows it (ours):
 
-- **IK:** the same idea, solved exactly: the arms' two-bone IK moves the shoulder and elbow chain so the hand lands on the grip, as AvatarPoser's module does, but analytically instead of 5 Adam steps; the spine and legs are solved too, against the HMD and the planted feet ([full_body.md](full_body.md#placement-slice--temporary)).
-- **Filter:** the repo's form (one-euro on the 6D output, then Gram-Schmidt), run by the poser server per inference, with the parameters derived for our input rather than the Nymeria config's (30 fps, video hand tracking): [poser_server.md](poser_server.md#temporal-filter).
+- **IK:** the same idea, solved exactly: the arms' two-bone IK moves the shoulder and elbow chain so the hand lands on the grip, as AvatarPoser's module does, but analytically instead of 5 Adam steps; the spine and legs are solved too, against the HMD and the planted feet ([full_body.md](body_placement.md)).
+- **Filter:** the repo's form (one-euro on the 6D output, then Gram-Schmidt), run by the poser server per inference, with the parameters derived for our input rather than the Nymeria config's (30 fps, video hand tracking): [poser_server.md](poser_server.md#temporal-filter-srcposerfiltercpp).
 - **Where EgoPoser's jitter comes from (ours, measured 2026-12-20, `tools/egoposer_filter_fit.py` and experiments).** Fed smooth synthetic tracking, EgoPoser's output is smooth (the pelvis turns 0.010°/inference on a standing stream with sway). White noise on its inputs comes out amplified, roughly in proportion: 0.3 mm / 0.05° per axis gives 0.075°/inference on the pelvis, 1 mm / 0.2° gives 0.24°. Its velocity features difference the noise, and the training mocap (AMASS) had none. At the published Lighthouse noise (sample-to-sample RMS "below 0.02 cm and 0.02° in all cases", Niehorster, Li & Lappe 2017, i-Perception 8(3), HTC Vive HMD at 90 Hz) the noise jitter is 0.039°/inference averaged over the joints.
 
 ## OPEN
@@ -187,4 +187,4 @@ How the mod follows it (ours):
 - Grip → wrist on real controllers: whether the runtime's grip pose matches the spec's hand-based definition (the live wrist-vs-fed line shows it). `o_head`, the template heights and `C`/`O` are baked.
 - Scaling player positions to the template: implemented uniformly, velocities included, from a conf eye height; a calibration step is open.
 - Yaw robustness. The inputs aren't heading-normalised, and the training data isn't rotation-augmented (`dataset_amass.py`). STAGE yaw is arbitrary but AMASS headings vary, so this is probably fine. A heading canonicalisation wrapper is possible if not.
-- Absolute foot height: even on exact inputs EgoPoser's feet stand 3–9 cm above its floor (most when looking down); the carrier's legs are procedural and don't use its feet ([full_body.md](full_body.md#legs-procedural-stepping-built-2026-12-23-not-yet-run-live)).
+- Absolute foot height: even on exact inputs EgoPoser's feet stand 3–9 cm above its floor (most when looking down); the carrier's legs are procedural and don't use its feet ([full_body.md](body_feet.md)).

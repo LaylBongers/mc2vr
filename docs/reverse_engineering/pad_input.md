@@ -1,6 +1,6 @@
 # Pad input: logical button layer
 
-How XInput becomes the logical button state the game queries. Static, 2026-12-22; per-address detail on the Ghidra plates (`Input_*`, `PadState_*`). Movement and look: [player_input.md](player_input.md). Mod-side injection: [../input_injection.md](../input_injection.md).
+How XInput becomes the logical button state the game queries. Static; per-address detail on the Ghidra plates (`Input_*`, `PadState_*`). Movement and look: [player_input.md](player_input.md). How VR input reaches this layer: [../input_injection.md](../input_injection.md).
 
 ## Pad state
 
@@ -9,26 +9,23 @@ How XInput becomes the logical button state the game queries. Static, 2026-12-22
   - `+0x1a` any input; `+0x20` pressed this frame, `+0x28` held, `+0x30` released (u64 masks).
 - **Frame flow:** `Input_FrameUpdate` (FramePipeline `0x004c9702`) runs:
   1. `Input_PollDevices`: XInput into the raw pad records (stride 0x390, XINPUT_STATE at `+0x35c`);
-  2. `PadState_ReadDevice`: the bytes, id i ← binding byte `pad[0x374 + T[i]]`, `T` at `0x00b92a10`, presets at `0x00cf1720 + n*0x19` (XInput preset n = 9, inferred);
-  3. `PadState_UpdateMasks` (ESI = pad state, one call site `0x004fb723`): masks from the bytes.
-- `PadState_UpdateMasks` is reimplemented (the designator's VR trigger merges there, [../input_injection.md](../input_injection.md)).
+  2. `PadState_ReadDevice`: the bytes, id i ← binding byte `pad[0x374 + T[i]]`, `T` at `0x00b92a10`, presets at `0x00cf1720 + n*0x19` (XInput preset n = 9, inferred). This is where in-engine rebinding acts;
+  3. the any-input flag `g_PadAnyInput` (`0x014a2830`): any of ids 1..0x19 nonzero, computed only while `0x014a26fc` is set. Read only by `Input_FrameUpdate` and `PadState_UpdateMasks`, where a press without it unlatches the input device (`g_PadInputDevice` = 0);
+  4. `PadState_UpdateMasks` (ESI = pad state, one call site `0x004fb723`): masks from the bytes. Reimplemented ([../reimpl.md](../reimpl.md)).
 
 ## Binding queries
 
-- A mode queries through a binding `{+8 pad*, +0x10 u64 enable mask}`; the player's is player `+0x38`. Every query reads nothing (0 / false) without a pad.
-- `Input_GetAxis` (`0x005edbe0`, stdcall `(binding, idPos, idNeg)`, `ret 0xc`, result in **XMM0**): `(byte[idPos] − byte[idNeg]) · (1/255)` (`0x00bac8ac`), so −1..1, when both ids are enabled; id 0x1a as `idNeg` means no negative side and is always enabled. Its tail is SecuROM-mutated (traced 2026-12-23 with `tools/securom_trace.py`).
-- `Input_WasPressed` (`0x004b86d0`) / `Input_WasReleased` (`0x004b8710`): EAX = binding, ECX = id, result in AL: the id's bit in the pad's pressed / released mask, when enabled.
-- Callers: 146 direct call sites of the four queries (static scan 2026-12-23); all in functions since the coverage repair that day ([ghidra-reva.md](ghidra-reva.md#project-state)).
-- **Queries** (EAX = binding `{+8 pad*, +0x10/+0x14 enable mask}`, ECX = id): `Input_WasPressed`, `Input_IsDown`, `Input_WasReleased`. The player's binding is player `+0x38`. Its enable mask is set per PlayerMode before each mode's calls: the mode's claimed ids minus those of higher modes ([player_modes.md](player_modes.md#input-gating-the-binding)). `Input_GetAxis` (`0x005edbe0`) reads a stick half-axis pair the same way (id 0x1a = no negative side).
+- A mode queries through a binding `{+8 pad*, +0x10 u64 enable mask}`; the player's is player `+0x38`. Its enable mask is set per PlayerMode before each mode's calls: the mode's claimed ids minus those of higher modes ([player_modes.md](player_modes.md#input-gating-the-binding)). Every query reads nothing (0 / false) without a pad or with the id disabled.
+- `Input_GetAxis` (`0x005edbe0`, stdcall `(binding, idPos, idNeg)`, `ret 0xc`, result in **XMM0**): `(byte[idPos] − byte[idNeg]) · (1/255)` (`0x00bac8ac`), so −1..1, when both ids are enabled; id 0x1a as `idNeg` means no negative side and is always enabled. No dead zone of its own. Its tail is SecuROM-mutated (`tools/securom_trace.py` reads it).
+- `Input_WasPressed` (`0x004b86d0`) / `Input_WasReleased` (`0x004b8710`): EAX = binding, ECX = id, result in AL: the id's bit in the pressed / released mask.
+- `Input_IsDown` (`0x00591520`, mutated body): the held bit, reached through `thunk_Input_IsDown` (`0x004be0a0`, slot `0x024dc9ec`); same convention.
+- 146 direct call sites of the four queries in `.text`, all inside functions.
 
 ## Stick half-axes
 
-Static, 2026-12-23 (`PadState_ReadDevice`, the id → binding-slot table `T` at `0x00b92a10`, presets 0 and 9 at `0x00cf1720`):
-
-- The XInput branch's source codes: 0/1 = left stick X −/+ (left/right), 2/3 = left Y −/+ (down/up), 4/5 = right X −/+, 6/7 = right Y −/+. Each half becomes one byte: the magnitude `>> 7`, a **per-axis dead zone** (pad `+0x344`) with the rest rescaled to 0..255, times a sensitivity (pad `+0x33c`), clamped to 255.
-- Both presets bind: id 9 ← left X−, 0xa ← left X+, 0xb ← left Y+, 0xc ← left Y−, 0xd ← right X−, 0xe ← right X+, 0xf ← right Y+, 0x10 ← right Y−.
-- So `Input_GetAxis(9, 10)` = left − right (positive to the character's left, the model's +X) and `(0xb, 0xc)` = up − down (forward, +Z). `Input_GetAxis` itself has no dead zone.
-- The DirectInput branch (pad `+0x358` < 0) has the same per-axis dead zone.
+- `PadState_ReadDevice`'s XInput source codes: 0/1 = left stick X −/+ (left/right), 2/3 = left Y −/+ (down/up), 4/5 = right X −/+, 6/7 = right Y −/+. Each half becomes one byte: the magnitude `>> 7`, a **per-axis dead zone** (pad `+0x344`) with the rest rescaled to 0..255, times a sensitivity (pad `+0x33c`), clamped to 255. The DirectInput branch (pad `+0x358` < 0) has the same dead zone.
+- Presets 0 and 9 both bind: id 9 ← left X−, 0xa ← left X+, 0xb ← left Y+, 0xc ← left Y−, 0xd ← right X−, 0xe ← right X+, 0xf ← right Y+, 0x10 ← right Y−.
+- So `Input_GetAxis(9, 10)` = left − right (positive to the character's left, the model's +X) and `(0xb, 0xc)` = up − down (forward, +Z).
 
 ## Logical ids (XInput preset)
 
@@ -42,10 +39,12 @@ Static, 2026-12-23 (`PadState_ReadDevice`, the id → binding-slot table `T` at 
 | 9–0x10 | stick half-axes | move (9–0xc), look (0xd–0x10) |
 | 0x11 | LT | aim mode |
 | 0x12 | LB | quick-throw secondary |
-| 0x13 / 0x16 | L3 / R3 | |
+| 0x13 | L3 | sprint ([player_input.md](player_input.md#sprint)) |
+| 0x16 | R3 | |
 | 0x14 | RT | fire |
 | 0x15 | RB | weapon switch |
 | 0x17 / 0x18 | START / BACK | — / PDA |
+| 0x19 | — (unbound on the XInput presets) | held: the move stick's forward axis × 0.4 (a keyboard walk key) |
 
 ## OPEN
 

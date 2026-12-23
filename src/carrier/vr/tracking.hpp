@@ -105,7 +105,7 @@ bool tracking_in_local(Pose *out);
 // Samples produced so far (any thread).
 uint64_t produced();
 
-// The semantic input actions (docs/interaction.md "Input"): what the player
+// The semantic input actions (docs/input_injection.md "Source: OpenXR actions"): what the player
 // means, not which button. Each is a float input per hand; the bindings to
 // each controller's inputs are suggested here and rebound in the runtime.
 //   - kGrab: grab / hold (the squeeze: Index's hand closing on the

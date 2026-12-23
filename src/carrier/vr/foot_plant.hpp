@@ -1,4 +1,4 @@
-// The legs' feet for the body solve (docs/full_body.md "Legs"): where each
+// The legs' feet for the body solve (docs/body_feet.md, docs/body_gait.md): where each
 // ankle stands, which way the foot points and how far its heel is lifted.
 // Internal to body_retarget::solve (the state is body_retarget::Plant).
 //

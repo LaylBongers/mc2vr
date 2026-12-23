@@ -19,7 +19,7 @@ L = (−qx, −qy, +qz, qw)   (rendered local frame: x right, y up, z FORWARD �
                            D3D pipeline, clip.w = +z_view; XR LOCAL is z-back)
 ```
 
-write the closed form **`E' = S_r·L⁻¹·S_r·E`** (a LEFT multiply; `S_r = diag(measured row signs)` = diag(−1,1,1) in this game), whose composite quaternion is `qB = (qx, −qy, +qz, qw)`, with position `ΔC = (−px·r0 + py·r1 − pz·r2)·s` (r_j = entry rows; s = the playspace scale, 1 outside first person: [first_person.md](first_person.md#open)). Nod always pitches, lean always rolls, yaw always yaws — regardless of aim.
+write the closed form **`E' = S_r·L⁻¹·S_r·E`** (a LEFT multiply; `S_r = diag(measured row signs)` = diag(−1,1,1) in this game), whose composite quaternion is `qB = (qx, −qy, +qz, qw)`, with position `ΔC = (−px·r0 + py·r1 − pz·r2)·s` (r_j = entry rows; s = the playspace scale, 1 outside first person: [body_placement.md](body_placement.md)). Nod always pitches, lean always rolls, yaw always yaws — regardless of aim.
 
 Why static analysis failed (remember for future injections): the E2b probe's `fabsf(dot)` evidence was sign- and transpose-blind; the game's projection is nonstandard (clip.w z-coefficient +1.0 LH, x-scale from a runtime tan-table — the disambiguating signs are data, not constants); the builder's inverse makes the transfer `E·M → M⁻¹` state-dependent. When symptoms keep fitting different conventions, **measure the transfer function instead of guessing**.
 
@@ -44,7 +44,7 @@ Full chain (plates in Ghidra; narrative: [draw_camera_chain.md](reverse_engineer
 
 ## Reading the injection ahead of the fill
 
-`camera_table::frame_union` samples (or returns) this frame's union pose before the fill, with the predicted display time of the views it came from, and `union_offset` gives the position term the fill will add to a camera matrix. The tracked body uses both to put the camera base where base + offset = the posed eye, and poses the body for that display time ([first_person.md](first_person.md#camera-at-the-posed-eyes)).
+`camera_table::frame_union` samples (or returns) this frame's union pose before the fill, with the predicted display time of the views it came from, and `union_offset` gives the position term the fill will add to a camera matrix. The tracked body uses both to put the camera base where base + offset = the posed eye, and poses the body for that display time ([first_person.md](first_person_camera.md#eyes-at-the-posed-body)).
 
 ## Pose-hold (2026-10-09)
 

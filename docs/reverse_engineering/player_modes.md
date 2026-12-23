@@ -34,7 +34,7 @@ Slots: `+0x04` UpdateControls, `+0x08` context offer (→ priority, out id/targe
 - **Two passes per frame:** `Player_UpdateModeControls` (first; each mode's `+0x04` with the mask, high dword forced 0), then the offer/Update loop (mask recomputed, both dwords).
 - **On foot:** `PlayerModeOnFoot_UpdateControls` (`+0x04`) runs `ControllerPlayer_UpdateOnFoot` (the component at mode `+0x18`, vtable `0x00bce518` `+0x0c`, thiscall(component, human, binding, dt, x)). While player `+0x463` (`LuaPlayer_SetInPmc`) it also clears A, X, B, LT, LB, RT, RB, R3 (mask `0xff89fe3f`) for the call.
 - **Consequences:** cinematic mode leaves the on-foot controller id 0x19 only (Script claims 1–0x16); binoculars take RT/RB/Y; the PDA takes the sticks and Y, and RT only while `+0x4a` = 0; the PMC flag takes the combat buttons.
-- **Mod use:** the VR interaction stage runs at `Player_FrameUpdate` right after its prologue (`0x006a071b`), ahead of its early exits, and reads the base mode and its mask by the rule above ([../interaction.md](../interaction.md#the-player-level-stage)).
+- **Mod use:** the VR interaction stage runs at `Player_FrameUpdate` right after its prologue (`0x006a071b`), ahead of its early exits, and reads the base mode and its mask by the rule above ([../interaction.md](../interaction_stage.md#where)).
 
 ## Seats
 

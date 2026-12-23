@@ -141,22 +141,13 @@ struct Window {
     float speed_max = 0;
     double knee_hint_sum[2] = {};
     float knee_hint_max[2] = {};
-    // Arms: the straightest frame per side (shoulder to target over the arm),
-    // and the shoulder's offset from the eyes there (body frame).
-    // Split by the reach's direction (shoulder -> target in the body frame:
-    // forward when its z > 0.8, sideways when |x| > 0.8): per direction and
-    // side, the straightest frame, its elbow bend, shoulder offset and the
-    // spine's largest bend that frame.
-    struct ArmPose {
-        float straight = 0, flex = 0, spine = 0, collar = 0, collar_angle = 0;
-        br::Vec3 shoulder;
-        uint64_t frames = 0;
-    } arm_pose[2][2];  // [forward, sideways][side]
-    // Elbows (all IK frames): the swivel sums (EgoPoser's own, the old
-    // position pole's, the posed; + outward), frames inward of -15° each,
-    // frames whose pole came from EgoPoser's swivel.
-    double swivel_sum[3][2] = {};
-    uint64_t swivel_n[2] = {}, swivel_inward[3][2] = {}, swivel_from_ego[2] = {};
+    // Swivels: the elbows' (EgoPoser's own, posed; + outward) sums and frames
+    // inward of -15° each over the IK frames, frames whose pole came from
+    // EgoPoser's swivel; EgoPoser's own knee swivel over its bent-leg frames.
+    double swivel_sum[2][2] = {};
+    uint64_t swivel_n[2] = {}, swivel_inward[2][2] = {}, swivel_from_ego[2] = {};
+    double knee_swivel_sum[2] = {};
+    uint64_t knee_swivel_n[2] = {};
     // Reach: planted feet off their target (> 1 cm after the leg IK), the leg
     // gap under the hip, the pelvis drop wanted / applied, capped frames.
     uint64_t planted_off[2] = {};
@@ -306,37 +297,16 @@ bool ensure_rig(const bc::PoseView &v)
         fatal("body: skeleton %p (%d bones) is not the mapped player skeleton: %s", v.skeleton, v.bones, reason);
     }
     // The playspace scaled to the character: the player's standing eye height
-    // maps onto the character's rest eye height (docs/first_person.md).
+    // maps onto the character's rest eye height (docs/body_placement.md).
     const float char_eye = 0.5f * (g_rig.ref_model_t[br::bone::kEyeL].y + g_rig.ref_model_t[br::bone::kEyeR].y);
     view_rewrite::set_playspace_scale(char_eye / poser_link::eye_height());
     const float *d = g_rig.align_deg;
     MC2VR_LOG("body: rig ready for skeleton %p: rest alignment (deg) pelvis %.0f hips %.0f/%.0f knees %.0f/%.0f "
               "ankles %.0f/%.0f spine %.0f/%.0f/%.0f neck %.0f collars %.0f/%.0f shoulders %.0f/%.0f elbows "
-              "%.0f/%.0f wrists %.0f/%.0f | arm %.3f+%.3f m, leg %.3f+%.3f m, rest ankle %.3f m | stance half-width: "
-              "reference ankles %.3f/%.3f m, hip joints (used) %.3f/%.3f m",
+              "%.0f/%.0f wrists %.0f/%.0f | arm %.3f+%.3f m, leg %.3f+%.3f m, rest ankle %.3f m",
               v.skeleton, d[0], d[1], d[2], d[4], d[5], d[7], d[8], d[3], d[6], d[9], d[12], d[13], d[14], d[16],
               d[17], d[18], d[19], d[20], d[21], g_rig.upper_len[0], g_rig.lower_len[0], g_rig.thigh_len[0],
-              g_rig.shin_len[0], g_rig.ankle_h[0],
-              std::fabs(g_rig.ref_model_t[br::bone::kFoot[0]].x - g_rig.ref_model_t[br::bone::kRoot].x),
-              std::fabs(g_rig.ref_model_t[br::bone::kFoot[1]].x - g_rig.ref_model_t[br::bone::kRoot].x),
-              std::fabs(g_rig.ref_model_t[br::bone::kThigh[0]].x - g_rig.ref_model_t[br::bone::kRoot].x),
-              std::fabs(g_rig.ref_model_t[br::bone::kThigh[1]].x - g_rig.ref_model_t[br::bone::kRoot].x));
-    {
-        // Proportions against typical human ratios to stature (Drillis &
-        // Contini; Winter): the stature estimated as the eye height / 0.936.
-        const br::Vec3 eye = (g_rig.ref_model_t[br::bone::kEyeL] + g_rig.ref_model_t[br::bone::kEyeR]) * 0.5f;
-        const float h = eye.y / 0.936f;
-        const br::Vec3 sh = g_rig.ref_model_t[br::bone::kBicep[0]];
-        const float hand = math::length(g_rig.ref_model_t[br::bone::kMiddle1[0]] - g_rig.ref_model_t[br::bone::kHand[0]]);
-        const float hip = g_rig.ref_model_t[br::bone::kThigh[0]].y;
-        MC2VR_LOG("body: proportions | stature est %.3f m (eyes %.3f / 0.936) | upper arm %.3f (%.3f of stature, typical "
-                  "0.186) forearm %.3f (%.3f, typical 0.146) wrist -> finger base %.3f (%.3f) | shoulder joint height %.3f "
-                  "(%.3f, typical 0.818: %.3f below the eyes) half-width %.3f (%.3f) depth from the eyes %.3f m | hip joint "
-                  "height %.3f (%.3f, typical 0.530) leg %.3f (%.3f, typical 0.49)",
-                  h, eye.y, g_rig.upper_len[0], g_rig.upper_len[0] / h, g_rig.lower_len[0], g_rig.lower_len[0] / h, hand,
-                  hand / h, sh.y, sh.y / h, eye.y - sh.y, std::fabs(sh.x), std::fabs(sh.x) / h, sh.z - eye.z, hip, hip / h,
-                  g_rig.thigh_len[0] + g_rig.shin_len[0], (g_rig.thigh_len[0] + g_rig.shin_len[0]) / h);
-    }
+              g_rig.shin_len[0], g_rig.ankle_h[0]);
     return true;
 }
 
@@ -606,29 +576,18 @@ void on_pose(uint32_t handle, bc::PoseView &v)
         }
         if (out.step_why[side] != br::StepWhy::kNone) w.steps[side][(int)out.step_why[side] - 1]++;
         if (out.foot_mode[side] == br::FootMode::kPlanted && out.foot_error[side] > 0.01f) w.planted_off[side]++;
+        if (out.knee_swivel_ego_deg[side] != 0.0f) {
+            w.knee_swivel_sum[side] += out.knee_swivel_ego_deg[side];
+            w.knee_swivel_n[side]++;
+        }
         if (out.ik[side]) {
-            const float sw[3] = {out.swivel_ego_deg[side], out.swivel_old_deg[side], out.swivel_posed_deg[side]};
+            const float sw[2] = {out.swivel_ego_deg[side], out.swivel_posed_deg[side]};
             w.swivel_n[side]++;
-            for (int k = 0; k < 3; k++) {
+            for (int k = 0; k < 2; k++) {
                 w.swivel_sum[k][side] += sw[k];
                 if (sw[k] < -15.0f) w.swivel_inward[k][side]++;
             }
             if (out.swivel_from_ego[side]) w.swivel_from_ego[side]++;
-            const br::Vec3 d = out.arm_dir[side];
-            const int kind = d.z > 0.8f ? 0 : std::fabs(d.x) > 0.8f ? 1 : -1;
-            if (kind >= 0) {
-                auto &a = w.arm_pose[kind][side];
-                a.frames++;
-                if (out.arm_straight[side] > a.straight) {
-                    a.straight = out.arm_straight[side];
-                    a.flex = out.elbow_flex_deg[side];
-                    a.shoulder = out.shoulder_from_eye[side];
-                    a.collar = out.collar_disp[side];
-                    a.collar_angle = out.collar_disp_angle[side];
-                    a.spine = 0.0f;
-                    for (float b : out.spine_bend_deg) a.spine = std::fmax(a.spine, b);
-                }
-            }
         }
         w.gap_sum[side] += out.leg_gap[side];
         w.gap_max[side] = std::fmax(w.gap_max[side], out.leg_gap[side]);
@@ -756,39 +715,19 @@ void report_window()
                   win.gap_sum[1] / n * 100.0, win.gap_max[1] * 100.0f, win.drop_wanted_sum / n * 100.0,
                   win.drop_applied_sum / n * 100.0, u(win.drop_capped));
         {
-            // The reference pose's shoulders from its eyes (model axes: x left, y up, z forward).
-            const br::Vec3 eye = (g_rig.ref_model_t[br::bone::kEyeL] + g_rig.ref_model_t[br::bone::kEyeR]) * 0.5f;
-            const br::Vec3 rl = g_rig.ref_model_t[br::bone::kBicep[0]] - eye;
-            const br::Vec3 rr = g_rig.ref_model_t[br::bone::kBicep[1]] - eye;
-            if (win.swivel_n[0] + win.swivel_n[1] > 0) {
-                const double nl = win.swivel_n[0] ? (double)win.swivel_n[0] : 1.0;
-                const double nr = win.swivel_n[1] ? (double)win.swivel_n[1] : 1.0;
-                auto u = [](uint64_t v) { return (unsigned long long)v; };
-                MC2VR_LOG("body: elbows | swivel avg (+ outward) EgoPoser's own L %.0f R %.0f, old position pole L %.0f R "
-                          "%.0f, posed L %.0f R %.0f deg | inward (< -15 deg) frames EgoPoser's L %llu R %llu, old pole L "
-                          "%llu R %llu, posed L %llu R %llu of L %llu R %llu | pole from EgoPoser's swivel L %llu R %llu",
-                          win.swivel_sum[0][0] / nl, win.swivel_sum[0][1] / nr, win.swivel_sum[1][0] / nl,
-                          win.swivel_sum[1][1] / nr, win.swivel_sum[2][0] / nl, win.swivel_sum[2][1] / nr,
-                          u(win.swivel_inward[0][0]), u(win.swivel_inward[0][1]), u(win.swivel_inward[1][0]),
-                          u(win.swivel_inward[1][1]), u(win.swivel_inward[2][0]), u(win.swivel_inward[2][1]),
-                          u(win.swivel_n[0]), u(win.swivel_n[1]), u(win.swivel_from_ego[0]), u(win.swivel_from_ego[1]));
-            }
-            static const char *kKind[2] = {"forward", "sideways"};
-            for (int kind = 0; kind < 2; kind++) {
-                const auto &L = win.arm_pose[kind][0], &R = win.arm_pose[kind][1];
-                if (L.frames == 0 && R.frames == 0) continue;
-                MC2VR_LOG("body: arms %s | frames L %llu R %llu | straightest (shoulder to target / arm length, 1 = "
-                          "straight) L %.2f R %.2f, elbow bend there L %.0f R %.0f deg, spine bend there L %.0f R %.0f deg "
-                          "| shoulder from the eyes (x left, y up, z fwd) L (%.3f, %.3f, %.3f) R (%.3f, %.3f, %.3f) m, "
-                          "reference L (%.3f, %.3f, %.3f) R (%.3f, %.3f, %.3f) m | shoulder moved from rest by the collar: "
-                          "EgoPoser's (placed) L %.1f R %.1f cm, angle-based would be L %.1f R %.1f cm | grip -> wrist "
-                          "offset L %.3f R %.3f m",
-                          kKind[kind], (unsigned long long)L.frames, (unsigned long long)R.frames, L.straight, R.straight,
-                          L.flex, R.flex, L.spine, R.spine, L.shoulder.x, L.shoulder.y, L.shoulder.z, R.shoulder.x,
-                          R.shoulder.y, R.shoulder.z, rl.x, rl.y, rl.z, rr.x, rr.y, rr.z, L.collar * 100.0f,
-                          R.collar * 100.0f, L.collar_angle * 100.0f, R.collar_angle * 100.0f,
-                          math::length(g_rig.grip_offset[0]), math::length(g_rig.grip_offset[1]));
-            }
+            const double nl = win.swivel_n[0] ? (double)win.swivel_n[0] : 1.0;
+            const double nr = win.swivel_n[1] ? (double)win.swivel_n[1] : 1.0;
+            MC2VR_LOG("body: swivels (+ outward) | elbows avg EgoPoser's own L %.0f R %.0f, posed L %.0f R %.0f deg, inward "
+                      "(< -15 deg) frames EgoPoser's L %llu R %llu, posed L %llu R %llu of L %llu R %llu, pole from "
+                      "EgoPoser's swivel L %llu R %llu | knees: EgoPoser's own avg L %.0f R %.0f deg over its bent-leg "
+                      "frames L %llu R %llu",
+                      win.swivel_sum[0][0] / nl, win.swivel_sum[0][1] / nr, win.swivel_sum[1][0] / nl,
+                      win.swivel_sum[1][1] / nr, u(win.swivel_inward[0][0]), u(win.swivel_inward[0][1]),
+                      u(win.swivel_inward[1][0]), u(win.swivel_inward[1][1]), u(win.swivel_n[0]), u(win.swivel_n[1]),
+                      u(win.swivel_from_ego[0]), u(win.swivel_from_ego[1]),
+                      win.knee_swivel_n[0] ? win.knee_swivel_sum[0] / (double)win.knee_swivel_n[0] : 0.0,
+                      win.knee_swivel_n[1] ? win.knee_swivel_sum[1] / (double)win.knee_swivel_n[1] : 0.0,
+                      u(win.knee_swivel_n[0]), u(win.knee_swivel_n[1]));
         }
         const double g = win.gait_frames ? (double)win.gait_frames : 1.0;
         MC2VR_LOG("body: gait | cycle frames %llu, frequency avg %.2f Hz, duty avg %.2f, both feet in the air %llu frames | "

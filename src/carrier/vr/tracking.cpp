@@ -179,7 +179,7 @@ bool create_action(const char *name, const char *localized, XrAction *out,
 }
 
 // The semantic actions (Action order): OpenXR name and the localized name
-// the runtime's binding UI shows (docs/interaction.md "Input").
+// the runtime's binding UI shows (docs/input_injection.md "Source: OpenXR actions").
 struct ActionInfo {
     const char *name, *localized;
 };

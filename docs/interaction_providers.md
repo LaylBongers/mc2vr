@@ -1,0 +1,71 @@
+# Interaction providers
+
+The contract between the interaction core and the things the hands handle ([interaction.md](interaction.md)). The weapons provider: [weapons.md](weapons.md).
+
+## Contract (`interaction::Provider`)
+
+Seven virtuals plus a name (a constructor argument, used by the overflow logs). Update thread, inside `step`:
+
+| Call | When | Does |
+|---|---|---|
+| `serves(situation)` | Every step. | Whether the provider takes part in the frame's situation ([interaction_stage.md](interaction_stage.md)). Weapons: on foot only. A provider takes part only while the hands follow the controllers and it serves the situation; otherwise it sees `frame.active` false. |
+| `update(frame, Publisher&)` | Every frame. Again after a hand changed something. | The provider's one state pass. It publishes `add(Interactable)`, `hold(hand, kind, id, prompt_kind, prompt_target)` (prompt_kind 0 = the release would show no prompt) and `suspend(hand mask, Suspension, text)`. When it doesn't take part the pass still runs, for its own upkeep, and the core takes nothing from it. |
+| `activate(frame, hand, item)` | Grab press of an empty, unsuspended hand. | Take the hand's candidate. |
+| `release(frame, hand, hold)` | Grab release of a holding hand, suspended or not. | Let go. This ends everything the hold was doing, a held trigger included. |
+| `hold_update(frame, hand, hold, HandInput)` | Every active frame, per holding hand. Once when its provider stops taking part, for a fire that was down. | The hand's input for what it holds (guns fire). Returns true if it changed what a hand holds. |
+| `end_frame(frame)` | After the hands, every frame. | Once-per-frame upkeep (stats, logs). |
+| `describe(Text, kind, id, buf, n)` | On demand. | `kKind` (kind name for logs), `kPrompt` (a prompt's display text; id = target), `kHand` (a note on hand id for the grip log, e.g. its zone). Returns a static string or `buf`; nullptr = none. |
+
+**One active step:**
+1. `update` for every provider (the gather).
+2. On the first active frame after inactivity, seed the hands ([interaction_input.md](interaction_input.md)).
+3. **Grips**, right hand then left. Per hand, on a grab edge:
+   - release while holding → `release`;
+   - press with an empty, unsuspended hand → `activate` for its candidate;
+   - press with nothing in reach → a log line naming the nearest miss of each kind;
+   - press on a suspended hand → ignored and logged.
+
+   After `activate` or `release` the core gathers again, so the other hand sees the new state in the same frame.
+4. **Fire:** `hold_update` per holding hand, right then left. If any returned true, the core gathers again.
+5. `end_frame`.
+6. Prompts, the window stats, the indicator set.
+
+- **Re-gathers only on change.** Nothing else asks a provider for state, so a provider can cache its walks for the pass. The weapons provider keeps the hands' guns and views from its last `update` for `activate`, `release` and `end_frame`.
+- **Holds are the provider's truth.** The engine can put things into or out of a hand (loads, scenes, scripts). The core reads the holds from each gather and never caches one as truth; it only remembers the hold it last delivered fire to, for the edges. The first provider to publish a hold for a hand wins.
+- **Release is the holder's.** Interactables are what an empty hand can activate. What a release does is the held object's provider's, and the published release preview shows it (drop, stow, ammo add).
+- **Use is the hand's input on the held object.** Fire is the hand's input for what it holds (`HandInput`: the fire edges, the analog value). A hand holding nothing uses nothing.
+
+## `Interactable`
+
+| Field | Meaning |
+|---|---|
+| `kind`, `id` | The provider's names for it (kind 0 is reserved). |
+| `priority` | The candidate choice. |
+| `point` | A world grab point, if any: the indicator ring and the range test. When the grab point varies by hand, this is the representative one. |
+| `indicator` | Whether it gets a ring. |
+| `indicator_when_active` | The ring only while a hand's grab would activate it (the two-hand support point). |
+| `prompt` | Whether grabbing it shows a prompt. |
+| `reach` | For logs. |
+| `hand[h]` | The provider's activation test: `ok`, the distance to the grab point (the tie-break), and where hand *h* would grab. |
+| `provider`, `palm_dist`, `active[h]` | Filled by the core: the nearest unsuspended tracked palm to `point`, and whether this item is hand *h*'s candidate. |
+
+## Per-hand suspension
+
+For hands the engine's input gate has no equivalent for. A provider suspends hands by mask, with a reason (`Suspension`) and a log text; the first provider's reason for a hand wins. While a hand is suspended:
+- its presses are ignored and logged;
+- it has no candidate and no prompt (its release preview is dropped);
+- its palm doesn't count for the indicator range;
+- its fire reads as released: a held trigger gets its release edge, and after the suspension it waits for a fresh press;
+- a release still goes to the holder.
+
+The other hand carries on. Reasons:
+- `kStockItem`: the hand holds an item the game's own controls drive. Weapons: a temporary weapon in inv `+0` (the airstrike designator) suspends the hand it's in (`link_hand`, the right). The pad binding right `fire` → RT keys on it ([input_injection.md](input_injection.md)).
+- `kOther`: weapons with no inventory, both hands.
+
+`Result::hand[h].suspended` carries it for readers.
+
+**The designator beside a gun.** The left hand keeps its gun while the right holds the designator: it fires, stows, drops and grabs. inv `+0` stays the designator throughout (`weapons::temporary_active`: the trigger module's `make_active` and the reimplemented equip don't take it; the window counts `kept temporary active`), so the HUD and the stock controller keep the designator. The left gun's pull is refused while the designator is the busy weapon (RT held): the per-hand busy rule only exempts an in-hand VR gun.
+
+## Body zones
+
+`vr/body_zones.{hpp,cpp}`: the head-relative test for interactions that live on the body. `read_view(frame, hand)` gives the hand's palm, and its controller relative to the HMD in the head's yaw frame (x right, y up, z back; STAGE, real metres, so the playspace scale doesn't enter). `shoulder(view)` is the shoulder zone (`kShoulderBelowEyes` 0.30, `kShoulderBehindEyes` 0, `kShoulderReach` 0.85; the side picks right or left). `describe` is the log text. The weapons provider maps right shoulder → slot 1, left → slot 2.

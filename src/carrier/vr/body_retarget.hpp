@@ -1,5 +1,5 @@
 // Retargeting the EgoPoser body (22 SMPL-H joints, STAGE) onto the game's
-// player skeleton (docs/full_body.md "Retargeting",
+// player skeleton (docs/body_retarget.md, docs/body_placement.md,
 // docs/reverse_engineering/skeleton.md). Plain math: no game, OpenXR or
 // Windows dependency.
 //
@@ -39,7 +39,7 @@
 //      problem. A body already in the character's proportions needs no
 //      change, and the bend shears over the chain instead of one joint.
 //   3. Legs: procedural (vr/foot_plant.cpp, Plant below); EgoPoser's legs
-//      don't enter, except its knee hinge as a weak hint for which way the
+//      don't enter, except its knee swivel as a weak hint for which way the
 //      knees point. A planted foot is locked in the world on the ground
 //      (Inputs::ground_y), flat, at its locked yaw; a foot too far from its
 //      rest spot under the pelvis (led by the pelvis's velocity), turned too
@@ -53,8 +53,9 @@
 //      is absolute and the spine keeps EgoPoser's posture.
 //   4. Two-bone IK per arm (bicep -> forearm -> hand): the hand onto the grip
 //      target (relative to the eye target: eye + P·(wrist − head) in STAGE),
-//      the FK elbow (which follows EgoPoser's) as the pole; the hand keeps its
-//      target rotation. A two-handed grip (TwoHand) overrides both hands'
+//      EgoPoser's elbow swivel carried onto our shoulder -> target axis as the
+//      pole (after the collars: each clavicle placed by EgoPoser's shoulder
+//      displacement); the hand keeps its target rotation. A two-handed grip (TwoHand) overrides both hands'
 //      targets first: the main hand's rotation aims the gun (its palm frame)
 //      through the grab point at the support hand, and the support hand is
 //      pinned to the grab point on the gun.
@@ -115,6 +116,7 @@ inline constexpr int kJointPelvis = 0, kJointHead = 15;
 inline constexpr int kJointKnee[2] = {4, 5}, kJointAnkle[2] = {7, 8};
 inline constexpr int kJointWrist[2] = {20, 21}, kJointElbow[2] = {18, 19};
 inline constexpr int kJointChest = 9, kJointCollar[2] = {13, 14}, kJointShoulder[2] = {16, 17};
+inline constexpr int kJointHip[2] = {1, 2};
 
 // The chain the spine fit solves: its joints, then the head bone it ends at.
 inline constexpr int kSpineJoints = 4;
@@ -187,7 +189,7 @@ struct Tracked {
     float weight = 1.0f;
 };
 
-// A two-handed grip (docs/full_body.md "Two-handed grip"; the grip itself is
+// A two-handed grip (docs/body_two_hand.md; the grip itself is
 // vr/weapons'): one hand holds a gun (on its palm helper, gun frame == palm
 // frame), the other grips it at a point on its barrel. Pose only.
 //   - The main hand's rotation is chosen so the gun, turning about its grip
@@ -312,26 +314,14 @@ struct Output {
     float foot_error[2] = {}; // |ankle − foot target| after the leg IK, m (0 without a tracked head)
     bool foot_reach[2] = {};  // the target was within the leg's reach
     float hand_error[2] = {}; // |hand − grip target| after IK, m (0 when no IK)
-    // The arms' reach (0 when no IK): the shoulder joint (bicep) to the hand
-    // target over the arm's length (bicep -> forearm -> hand; 1 = straight,
-    // more = out of reach), and the shoulder's offset from the posed eyes in
-    // the body's frame (the pelvis's yaw: x left, y up, z forward), m.
-    float arm_straight[2] = {};
-    Vec3 shoulder_from_eye[2];
-    Vec3 arm_dir[2];             // the shoulder -> target direction, body frame (unit)
-    // The collars: the shoulder joint's displacement from its rest under the
-    // chest, as placed (EgoPoser's, scaled to the character) and as the
-    // angle-based retarget (EgoPoser's collar rotation applied to the
-    // character's clavicle) would have placed it, m.
-    float collar_disp[2] = {}, collar_disp_angle[2] = {};
     // The elbows' swivel (the elbow's turn about the shoulder -> wrist axis
-    // from the down direction there; degrees, positive outward, away from
-    // the body's midline): EgoPoser's own arm (its shoulder, elbow, wrist),
-    // the old position pole (EgoPoser's upper arm hung from our shoulder) in
-    // our arm, and the posed elbow. 0 when no IK.
-    float swivel_ego_deg[2] = {}, swivel_old_deg[2] = {}, swivel_posed_deg[2] = {};
-    bool swivel_from_ego[2] = {};  // the pole came from EgoPoser's swivel (else the old pole: its arm too straight)
-    float elbow_flex_deg[2] = {};  // the elbow's bend after the IK (0 = straight)
+    // from its reference, degrees, positive outward, away from the body's
+    // midline), in EgoPoser's own arm and as posed (0 when no IK), whether
+    // the pole came from EgoPoser's swivel (else its arm was about straight),
+    // and EgoPoser's own knee swivel (0 when its leg is about straight).
+    float swivel_ego_deg[2] = {}, swivel_posed_deg[2] = {};
+    float knee_swivel_ego_deg[2] = {};
+    bool swivel_from_ego[2] = {};
     bool ik[2] = {};
     // Stepping (0 without a tracked head): the feet's modes after this frame,
     // a planted foot's horizontal slide in the world since the last frame
@@ -364,6 +354,38 @@ struct Output {
     float two_hand_correction_deg = 0;
     float support_pull = 0;
 };
+
+// What the solve takes from EgoPoser's body (docs/body_ego_features.md),
+// computed once per frame from Inputs (the body
+// resampled to this frame's display time). The trackers pin the head and the
+// hands and the stepper places the feet; where nothing pins the body, the
+// solve takes these, each in a form that doesn't depend on how either
+// skeleton is built, except the seed rotations.
+struct EgoFeatures {
+    // The joints' global rotations in model axes (P · R_j). The seed only:
+    // the spine and neck (rest-relative, then the spine fit lands the head),
+    // the arms' twist about their segments (the IK sets their directions).
+    Quat rot[kJoints];
+    // The pelvis: its yaw (model, radians, the body's facing for the solve)
+    // and the head joint -> pelvis direction (model, unit) and distance
+    // (player metres).
+    float pelvis_yaw = 0;
+    Vec3 pelvis_dir;
+    float pelvis_dist = 0;
+    // The collars: each shoulder joint's displacement from its rest under the
+    // chest (canonical chest axes, character metres).
+    Vec3 collar_disp[2];
+    // The swivels of the two-bone limbs (radians, about the root -> end axis
+    // from the limb's reference; see swivel_frame): the elbows (shoulder,
+    // elbow, wrist; reference down tilted back) and the knees (hip, knee,
+    // ankle; reference the body's forward). Not ok when the middle joint is
+    // within kSwivelMinOffset of the axis (a straight limb has no swivel).
+    bool elbow_ok[2] = {}, knee_ok[2] = {};
+    float elbow[2] = {}, knee[2] = {};
+    // The same, reported positive outward (away from the midline), degrees.
+    float elbow_out_deg[2] = {}, knee_out_deg[2] = {};
+};
+EgoFeatures ego_features(const Rig &rig, const Inputs &in);
 
 // plant: the stepping state of this character (reset it for a new character
 // or after a pause; a fresh state plants the feet at their rest spots).

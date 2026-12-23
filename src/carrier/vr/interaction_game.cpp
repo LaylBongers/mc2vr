@@ -90,7 +90,7 @@ uint32_t situation_of(uintptr_t vtbl)
 }
 
 // The actions the engine gates, each by the logical pad id the gamepad's
-// equivalent uses (docs/interaction.md "Situation and gating").
+// equivalent uses (docs/interaction_stage.md "Gating").
 struct Gate {
     uint8_t action;
     int pad_id;

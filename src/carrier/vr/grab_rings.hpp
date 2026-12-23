@@ -1,4 +1,4 @@
-// The grab indicator rings (docs/interaction.md#indicators): a ring at every
+// The grab indicator rings (docs/grab_rings.md): a ring at every
 // grab point the interaction system lists for the indicators (interaction::
 // indicators: in range of a tracked palm, not held), highlighted per hand
 // for what that hand's grab would activate.

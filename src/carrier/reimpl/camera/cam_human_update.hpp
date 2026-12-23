@@ -2,7 +2,7 @@
 //
 // STATUS: transcribed (2026-12-20), statically checked against the disassembly;
 // not live-verified yet.
-// Ghidra plate: CamHuman_Update. Notes: docs/first_person.md,
+// Ghidra plate: CamHuman_Update. Notes: docs/first_person_camera.md,
 // docs/reverse_engineering/camera_classes.md.
 // Original: thiscall(camera, dt), ret 4; CamHuman_vtbl slot 4, once per game
 // frame for the on-foot camera (update thread, inside CameraTable_FillLoop).
@@ -20,7 +20,7 @@
 //
 // VR: in first person, first_person::on_human_camera_matrix rewrites the
 // matrix's position (the eye point) where it's final, before the working
-// pose (docs/first_person.md). In first person CamHuman_ComputeLookDeltas gets
+// pose (docs/first_person_camera.md). In first person CamHuman_ComputeLookDeltas gets
 // no lock target (0, its stock untargeted input), so the look assist (aim
 // friction, turn-acceleration damping, yaw pull) is off.
 //

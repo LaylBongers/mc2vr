@@ -1,6 +1,6 @@
 # Poser server
 
-`mc2vr_poser.exe` is a 64-bit Windows process that runs EgoPoser ([egoposer.md](egoposer.md)) on the CPU and serves body poses to the carrier over shared memory. It is the "EgoPoser" stage of [full_body.md](full_body.md#pipeline-planned). Retargeting onto the game skeleton is the next stage and isn't here.
+`mc2vr_poser.exe` is a 64-bit Windows process that runs EgoPoser ([egoposer.md](egoposer.md)) on the CPU and serves body poses to the carrier over shared memory. It is the "EgoPoser" stage of [full_body.md](full_body.md#pipeline). Retargeting onto the game skeleton is the next stage and isn't here.
 
 - **Why a separate 64-bit process:** SIMD. x86-64 has 16 vector registers, and the forward pass is built for AVX2 + FMA. RAM isn't the reason (the model is about 20 MB).
 - **Why not the GPU:** it would compete with the VR rendering. The game leaves many CPU threads idle.
@@ -49,7 +49,7 @@ The contract is [egoposer.md](egoposer.md#per-frame-raw-features-54-built-by-pre
   - head joint 15 = eyes + `R_head·o_head`, where `o_head` = J15 − eye midpoint, baked: (−0.002, −0.091, −0.065);
   - wrist = grip + `R_wrist·O`.
   - `C` and `O` per hand are derived from the template's hand and baked into `rest_joints.bin` ([egoposer.md](egoposer.md#grip--wrist-ours-derived-2026-12-20)).
-- **Scale:** `s` = template eye height (1.683 m) / `poser_eye_height`. 0 means no scaling. Seated play comes later ([full_body.md](full_body.md#pipeline-planned)).
+- **Scale:** `s` = template eye height (1.683 m) / `poser_eye_height`. 0 means no scaling. Seated play: [full_body.md](full_body.md#open).
 - After conversion: 6D rotations, `R_{t−1}ᵀR_t`, positions and their frame differences, then the spatial and temporal preprocessing, giving 80 × 60 floats. The window is rebuilt from the raw STAGE history (81 frames) on every inference, so a changed eye height applies at once. The math is in double.
 
 ## Inference (`src/poser/net.cpp`)
@@ -68,7 +68,7 @@ A one-euro filter (Casiez, Roussel & Vogel, CHI 2012) on the network's output, o
 
 - **What.** Each joint's 6D rotation (the root orientation and the 21 local rotations, 22 × 6 values) is filtered as one signal: its speed is the norm of the smoothed 6D derivative, so the six components share one cutoff (the repo filters each component with its own). The filtered 6D is decoded with Gram-Schmidt like the raw one. 6D has no double cover, so no hemisphere handling is needed. The positions come from FK of the filtered rotations, hung from the tracked head joint as before, so nothing is filtered twice and the body stays rigid.
 - **Per run.** The filter restarts when the window's real frames don't reach back to the previous inference (a gap, a grid jump, the first sample). Its step is the grid distance to the previous inference (the server infers once per batch, so an inference can skip a sample).
-- **Why in the server, not the carrier.** The one-euro filter is defined on a uniformly sampled signal; the bodies are the 60 Hz stream it was derived on, and the repo filters per output frame the same way. The carrier's per-frame resample ([full_body.md](full_body.md#temporal-handling)) interpolates filtered bodies; filtering there would act on the 90 Hz mix of interpolation and extrapolation and make the lag depend on the frame rate.
+- **Why in the server, not the carrier.** The one-euro filter is defined on a uniformly sampled signal; the bodies are the 60 Hz stream it was derived on, and the repo filters per output frame the same way. The carrier's per-frame resample ([full_body.md](body_timing.md)) interpolates filtered bodies; filtering there would act on the 90 Hz mix of interpolation and extrapolation and make the lag depend on the frame rate.
 - **Parameters** (`kFilterMinCutoff` 2.58 Hz, `kFilterBeta` 3.01 per (1/s) of 6D speed, `kFilterDCutoff` 1 Hz, Casiez's default), derived by `tools/egoposer_filter_fit.py`. It runs three synthetic 60 Hz streams through the Python feature builder and network twice, clean and with the published Lighthouse noise (white, per axis, sample-to-sample RMS 0.2 mm and 0.02°: Niehorster, Li & Lappe 2017, i-Perception 8(3)); the clean output is the reference:
   - quiet standing (head sway 0.3–0.8 cm at 0.2–0.7 Hz, postural sway being below 1 Hz), walking a 1.5 m circle at 1.1 m/s with arm swing, and reaching (arms raised overhead at 0.4 Hz, head turns ±45°, a 0.3 m crouch), 10 s each;
   - **min_cutoff** is where the standing output becomes noise-dominated: the lowest frequency at which the power spectrum of the noise-driven output (noisy − clean) reaches the clean output's (Welch, 256 samples). This is the cutoff criterion of residual analysis (Winter, *Biomechanics and Motor Control of Human Movement*, ch. 2). The crossover moves only to 1.9 Hz and 1.2 Hz at 3× and 10× the noise;
@@ -141,4 +141,4 @@ The checkpoint's keys are in the module's order with identical names, so the rep
 - The grip → wrist `C` and `O` are derived, not calibrated. Whether live runtimes put the grip pose where the spec says shows in the wrists-vs-fed line.
 - The temporal filter's parameters rest on the published Lighthouse noise (an HMD on a tripod). The live input noise (controllers in the hand, the runtime's prediction about 33 ms ahead) is unmeasured: the `filter:` lines give raw against filtered on the pelvis; a standing-still window from a live run would let `tools/egoposer_filter_fit.py` take a measured noise level instead.
 - `poser_eye_height` is a conf value. A calibration step (standing height from the HMD) and seated play come later.
-- `latest()` is consumed by the pose writer ([full_body.md](full_body.md#retargeting-built)). When a grip drops out, the carrier weights its hand IK and wrist rotation by `hand_tracked` (aiming at the last valid grip), so the pin fades out to the served, relaxing arm and back in.
+- `latest()` is consumed by the pose writer ([full_body.md](body_retarget.md)). When a grip drops out, the carrier weights its hand IK and wrist rotation by `hand_tracked` (aiming at the last valid grip), so the pin fades out to the served, relaxing arm and back in.

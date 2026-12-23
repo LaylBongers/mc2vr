@@ -1,7 +1,7 @@
 // CamSlot_ComposeSettings (0x0070af10) — reimplementation.
 //
 // STATUS: transcribed (2026-12-20) from the disassembly; not live-verified yet.
-// Ghidra plate: CamSlot_ComposeSettings. Notes: docs/first_person.md.
+// Ghidra plate: CamSlot_ComposeSettings. Notes: docs/first_person_camera.md.
 // Original: stdcall(slot, dt), ret 8; called once per filled slot per frame
 // from CameraTable_FillFromPose, after the slot camera's update.
 // Entry: game::CamSlot_ComposeSettings (hooks/reimpl.cpp).

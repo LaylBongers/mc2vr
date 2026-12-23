@@ -12,7 +12,7 @@
 //     the Root over the character origin, the eyes at the HMD's height above
 //     the floor;
 //   - the camera: on_view() puts the first-person camera base where
-//     base + the render-side HMD offset = the posed eye (docs/first_person.md
+//     base + the render-side HMD offset = the posed eye (docs/first_person_camera.md
 //     "Camera at the posed eyes").
 //
 // Facing: P keeps the body consistent with what the HMD shows,

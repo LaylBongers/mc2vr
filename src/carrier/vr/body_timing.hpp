@@ -1,4 +1,4 @@
-// Timing of the tracked body's inputs (docs/full_body.md "Temporal handling"):
+// Timing of the tracked body's inputs (docs/body_timing.md):
 // every game frame is posed for its own display time, while EgoPoser's bodies
 // arrive on the 60 Hz sample grid. Plain math (no game, OpenXR or Windows
 // dependency).

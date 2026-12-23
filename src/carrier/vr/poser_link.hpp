@@ -4,7 +4,7 @@
 //
 // The sample source is whoever calls publish(): today tracking.cpp (the
 // frame thread, HMD mode); later the no-HMD synthesis
-// (docs/full_body.md "No-HMD emulation") down the same path. One producer
+// (docs/full_body.md "OPEN") down the same path. One producer
 // at a time. publish() never blocks (a ring copy and, per batch, one
 // SetEvent); latest() never blocks either (a seqlock copy, retried).
 //
