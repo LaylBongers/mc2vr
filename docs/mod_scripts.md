@@ -16,6 +16,8 @@ The HUD's presentation logic (which widget shows, where) lives in the game's Lua
 - **Packing:** `tools/mc2vr_assets/scripts.py` wraps the chunk as the game's UCFX script file (`INFO`, `DEPS`, `BINN`) under type `script`, ASET class 35. It rebuilds 200 of the 240 stock script files byte for byte; the others differ only in `INFO`'s unread X hint (39) or the `DEPS` order (2).
 - **The `Vr` script module** (`vr/script_api.cpp`): a global table registered right after the game's own modules (`hooks/scripts.cpp`, the return of `ScriptSystem_InitLuaState`, at boot and on each world reload), through the game's Lua C API (`lua_createtable`, `lua_pushcclosure`, `lua_setfield`; `game/lua.hpp`). Functions:
   - `Vr.IsHandAimed(uGun)` → `weapons::hand_aimed`: the HMD is in use and the VR player is on foot, or holds this gun in a tracked hand in a seat.
+  - `Vr.SetWidgetLayer(uId, sLayer)` → `gui_layers::set_widget_layer`: the widget's subtree draws into the layer `"gun_left"` / `"gun_right"` instead of the HUD panel; `""` or nil untags. `uId` is the light userdata the GUI bindings take; no results ([gui_layers.md](gui_layers.md)).
+  - `Vr.IsActive()` → `gui_layers::active`: widget layers are in use (the HMD in use: the HUD layer).
 - **Engine-side events:** a script handler only runs when the engine sends its event. Where VR state changes what a handler would decide, the engine sends the event again, like any other change it tracks. Example: our `HudWeapons_PollChanged` ([hud.md](hud.md#reticle)).
 
 ## Checking a transcription
@@ -27,5 +29,6 @@ New transcription: `tools/lua_dis.py` disassembles the stock chunk (`<block> <mo
 ## Status
 
 - `MrxGuiHudReticle`: the reticle hidden for hand-aimed guns ([hud.md](hud.md#reticle)). Live 2026-12-24.
+- `MrxGuiHudAmmoCountersNew`: the gun counter (root `Guns`; `Explosives` shares the module and stays on the HUD) tagged `gun_right` for the gun panel ([../src/carrier/vr/gui_layers.hpp](../src/carrier/vr/gui_layers.hpp)) and kept up while the HMD is in use (no fade-out timer). Untested live.
 
 Live 2026-12-24: our package's script overrides the stock `resident` copy, and module code resolves the global `Vr` (through `_SYS._MODULEINDEX`, as stock modules reach `pairs` and `Gui`). `ScriptSystem_InitLuaState` runs at boot and again on the world reload (same `lua_State`); `Vr` is registered each time.

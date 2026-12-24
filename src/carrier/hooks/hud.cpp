@@ -8,6 +8,7 @@
 #include "game/render_shell.hpp"
 #include "hooks/site.hpp"
 #include "log.hpp"
+#include "vr/gui_layers.hpp"
 #include "vr/hud.hpp"
 #include "vr/reversed_z_math.hpp"
 #include "vr/world_markers.hpp"
@@ -118,6 +119,7 @@ void quad_emit(safetyhook::Context &ctx)
 void publish_return(safetyhook::Context &)
 {
     hud::on_publish();
+    gui_layers::on_publish();
     world_markers::on_publish();
     build_census::on_publish_return();  // debug tap
 }

@@ -30,6 +30,7 @@
 #include "vr/eye_replay.hpp"
 #include "vr/eye_share.hpp"
 #include "vr/grab_rings.hpp"
+#include "vr/gui_layer_targets.hpp"
 #include "vr/hud.hpp"
 #include "vr/occlusion_queries.hpp"
 #include "vr/reversed_z.hpp"
@@ -479,13 +480,48 @@ void RenderShell_SetViewType(uint32_t view_type)
 
 namespace {
 
+// The frame start's state reset and binds (0x85575d-0x85586f).
+void frame_start()
+{
+    g_SuppressPresent::set(0);
+    RenderShell_ResetDrawStateCache(reinterpret_cast<void *>(kDrawStateCacheBlock));
+    g_LastRecViewFlags::set(0xff);
+    DAT_00ce7d24::set(0xff);
+    g_CurPassObject::set(0);
+    DAT_01163764::set(0);
+    DAT_011697c8::set(0);
+    DAT_0116376c::set(0);
+    DAT_011697c0::set(0);
+    DAT_00ff36fc::set(0);
+    bind_named_textures();
+}
+
+// VR: the widget layers' records are GUI records (view type 8). Entered as
+// SetViewType(8) does, but without its half-res pass, which would bind its own
+// target over the layer's (vr/gui_layer_targets.hpp).
+void enter_layer_view_type()
+{
+    const uint8_t cur = g_CurViewType::get();
+    if (cur == 8) return;
+    exit_view_type(cur);
+    Dx9_SetRenderState(D3DRS_ALPHABLENDENABLE, 1);
+    reset_after_view_type(8);
+}
+
+void submit_layer_record(uint32_t index)
+{
+    submit_record(g_PrimitiveBase::get() + index);
+}
+
 // The HUD records of pass 1, drawn after the walk into the HUD layer.
 constexpr uint32_t kMaxHudRecords = 1024;
 uint16_t g_hud_records[kMaxHudRecords];
 
 // One submission pass: the original function's body. VR: on headset frames
-// the HUD records (vr/hud.hpp) leave the walk; pass 1 draws them once into the
-// HUD layer afterwards, pass 2 skips them; each eye then gets the layer
+// the widget layers' records (vr/gui_layer_targets.hpp) leave the walk and
+// are drawn into their targets before it, in pass 1; the HUD records
+// (vr/hud.hpp) leave the walk; pass 1 draws them once into the HUD layer
+// afterwards, pass 2 skips them; each eye then gets the layer
 // composited. The eye adaptation runs in pass 1 only (vr/adaptation.hpp):
 // pass 2 skips the adaptation record and the luminance measure's draws.
 // The shadow atlas renders in pass 1 only (vr/atlas_once.hpp): pass 2 skips
@@ -503,17 +539,14 @@ void submit_pass(uint32_t pass)
 
     // ---- frame start 0x85575a-0x8557ab ----
     uint16_t idx = g_PrimitiveHead::get();
-    g_SuppressPresent::set(0);
-    RenderShell_ResetDrawStateCache(reinterpret_cast<void *>(kDrawStateCacheBlock));
-    g_LastRecViewFlags::set(0xff);
-    DAT_00ce7d24::set(0xff);
-    g_CurPassObject::set(0);
-    DAT_01163764::set(0);
-    DAT_011697c8::set(0);
-    DAT_0116376c::set(0);
-    DAT_011697c0::set(0);
-    DAT_00ff36fc::set(0);
-    bind_named_textures();
+    frame_start();
+    // VR: pass 1 draws the widget layers into their targets before the walk:
+    // the gun panels drawn in it sample them (vr/gui_layer_targets.hpp). The
+    // walk then starts from the stock frame-start state again.
+    if (pass == 1 && gui_layer_targets::draw(&enter_layer_view_type, &submit_layer_record)) {
+        end_view_type();
+        frame_start();
+    }
 
     // ---- the sorted record list 0x855874-0x8563af ----
     const bool hud_layer = hud::active();
@@ -524,6 +557,8 @@ void submit_pass(uint32_t pass)
         gui_census::on_record(idx, rec);  // debug tap
         if (atlas_once::on_record(ordinal++, idx)) {
             // pass 2: inside pass 1's shadow-atlas span
+        } else if (gui_layer_targets::is_layer_record(idx)) {
+            // VR: a widget layer's (inside the HUD's range): drawn before the walk
         } else if (hud_layer && hud::is_hud_record(idx)) {
             if (pass == 1 && hud_records < kMaxHudRecords) g_hud_records[hud_records++] = idx;
         } else {
@@ -570,6 +605,7 @@ void PgPrimitive_SubmitToGPU()
     const xr_session::Frame xr = xr_session::begin_frame();  // xrWaitFrame, xrBeginFrame, views
     const xr_session::ViewState *rendered = eye_replay::begin_left_pass(xr);
     hud::begin_frame();  // after the frame's pose is set
+    gui_layer_targets::begin_frame();  // after the HUD's: checked against its ranges
     world_markers::begin_frame();
     submit_pass(1);
     eye_replay::begin_right_pass(xr.show);  // LEFT captured

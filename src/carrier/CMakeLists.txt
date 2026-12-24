@@ -71,6 +71,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/weapons/inventory_visibility.cpp
     reimpl/weapons/lua_disable_weapons.cpp
     reimpl/weapons/lua_get_all_weapons.cpp
+    reimpl/gui/draw_view_widgets.cpp
     reimpl/hud/hud_weapons_poll.cpp
     reimpl/weapons/weapon_scatter.cpp
     reimpl/weapons/weapon_trigger.cpp
@@ -97,6 +98,8 @@ add_library(mc2vr_carrier SHARED
     vr/device_params.cpp
     vr/eye_replay.cpp
     vr/eye_share.cpp
+    vr/gui_layers.cpp
+    vr/gui_layer_targets.cpp
     vr/hud.cpp
     vr/hud_timing.cpp
     vr/msaa.cpp
@@ -106,6 +109,7 @@ add_library(mc2vr_carrier SHARED
     vr/seat_view.cpp
     vr/steering_wheel.cpp
     vr/steering_wheel_object.cpp
+    vr/gun_panels.cpp
     vr/view_fade.cpp
     vr/poser_link.cpp
     vr/render_outputs.cpp

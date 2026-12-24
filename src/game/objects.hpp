@@ -32,6 +32,18 @@ inline constexpr Function<uint32_t(void *world, uint32_t tmpl, const Pose *pose,
 inline constexpr uintptr_t g_Rel_ObjectModel = 0x00df5c08u;
 inline constexpr uint32_t kResourceTypeModel = 0x5b724250u;
 
+// The mounted .wad packages: a pointer to the list (an array of up to 64
+// package pointers, count at +0x100), searched newest first
+// (docs/reverse_engineering/asset_pipeline.md "Packages"). The engine loads
+// it for ResourcePackages_GetAssetState with `mov edi,[0x01174014]`.
+using g_ResourcePackages = Global<const void *, 0x01174014u>;
+// A resource's state in the first package (newest first) whose ASET has it:
+// EDI = the package list, stack (key = {u32 name hash, u32 type hash},
+// quality), ret 8. 0xff = in no mounted package.
+inline constexpr uint32_t kAssetInNoPackage = 0xffu;
+inline constexpr Function<uint32_t(const void *packages, const uint32_t *key, uint32_t quality)>
+    ResourcePackages_GetAssetState{"ResourcePackages_GetAssetState", 0x00874ce0u, {EDI, STK, STK}};
+
 // SceneObject record (g_Store_SceneObject) +0x1a flags: 0x02 dynamic (set by
 // every runtime spawner; the dynamic-object sweep removes dynamic objects not
 // linked to a player).

@@ -5,6 +5,7 @@
 
 #include "vr/steering_wheel.hpp"
 #include "vr/steering_wheel_object.hpp"
+#include "vr/gun_panels.hpp"
 #include "vr/interaction_game.hpp"
 
 #include <cstdint>
@@ -340,6 +341,8 @@ void on_player_update(uint8_t *player)
     run(f);
     // The visible steering wheel follows this frame's wheel angle.
     steering_wheel_object::on_frame();
+    // The held guns' panels (the widget layers' in-world panels).
+    gun_panels::on_frame();
 }
 
 bool on_context_action(const uint8_t *player, int *id, uint32_t *target, char *text, size_t text_size, bool *resend)

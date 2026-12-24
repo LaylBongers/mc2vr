@@ -2,8 +2,11 @@
 
 #include "vr/script_api.hpp"
 
+#include "game/gui.hpp"
+#include "game/hud.hpp"
 #include "game/player.hpp"
 #include "log.hpp"
+#include "vr/gui_layers.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::script_api {
@@ -34,12 +37,54 @@ int Vr_IsHandAimed(game::LuaState *L)
     return 1;
 }
 
+// Vr.SetWidgetLayer(uId, sLayer): moves the widget's subtree into a render
+// layer ("gun_left" / "gun_right"; "" or nil: back to the HUD) (vr/gui_layers,
+// docs/gui_layers.md). uId as the GUI bindings take it (light userdata, read
+// and resolved like LuaGuiInternal_SetWidgetVisible). No results.
+int Vr_SetWidgetLayer(game::LuaState *L)
+{
+    void *const *const lua = reinterpret_cast<void *const *>(&L);
+    uint32_t uid = 0;
+    const bool have_uid = game::LuaArg_GetLightUserdata(1, lua, &uid) != 0;
+    const char *name = nullptr;
+    if (game::LuaArg_GetString(2, lua, &name) == 0) name = nullptr;
+    const uint8_t *const mgr = game::g_GuiMgr::get();
+    const game::GuiWidgetTable *const table =
+        mgr != nullptr ? *reinterpret_cast<game::GuiWidgetTable *const *>(mgr + game::kGuiMgrWidgetTable) : nullptr;
+    const game::Widget *const widget = have_uid ? game::widget_by_uid(table, (int32_t)uid) : nullptr;
+    const gui_layers::Layer layer = gui_layers::layer_by_name(name);
+    if (widget != nullptr) gui_layers::set_widget_layer(uid, widget, layer);
+    static int logged = 0;
+    if (logged < 20) {
+        logged++;
+        MC2VR_LOG("script_api: Vr.SetWidgetLayer(%d, \"%s\") -> %s%s", have_uid ? (int)uid : -1,
+                  name != nullptr ? name : "(nil)", layer != gui_layers::kNone ? gui_layers::layer_name(layer) : "none",
+                  widget != nullptr ? "" : " (no such widget, ignored)");
+    }
+    return 0;
+}
+
+// Vr.IsActive(): whether widget layers are in use (the HMD in use: the HUD layer).
+int Vr_IsActive(game::LuaState *L)
+{
+    const bool active = gui_layers::active();
+    static int logged = 0;
+    if (logged < 20) {
+        logged++;
+        MC2VR_LOG("script_api: Vr.IsActive() -> %d", active ? 1 : 0);
+    }
+    push_boolean(L, active);
+    return 1;
+}
+
 struct Entry {
     const char *name;
     game::LuaCFunction fn;
 };
 constexpr Entry kVr[] = {
     {"IsHandAimed", &Vr_IsHandAimed},
+    {"SetWidgetLayer", &Vr_SetWidgetLayer},
+    {"IsActive", &Vr_IsActive},
 };
 
 } // namespace

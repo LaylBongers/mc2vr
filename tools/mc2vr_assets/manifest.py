@@ -21,7 +21,11 @@ from .formats import Material, WadReader, hash_of, material_flags_word
 from .rigid import RigidMesh
 
 # Defaults of an explicit material: the stock values every field but name, flags, textures, shader
-# and surface has in the W8's CFC6F101 (diffuse white, specular white, the others 0, identity UVs).
+# and surface has in the W8's CFC6F101 (diffuse white, ambient white, the others 0, identity UVs).
+# colours = 4 RGB: diffuse, specular, ambient, emissive (PgMaterial +0x00/+0x10/+0x20/+0x30, w = 1;
+# uploaded as the pixel shaders' materialData[0..3], scaled by the view entry, SubmitToGPU).
+# scalars (raw words) = +0x5c opacity (materialData[5].w), +0x58 specular power ([5].z), +0x50
+# reflection weight ([5].x), +0x54 IOR ([5].y; [2].w = its Fresnel base); v40 = materialData[4].
 MATERIAL_DEFAULTS = dict(colours=[1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0],
                          scalars=[0x3F800000] * 4, v40=[0.0] * 4, uv=[0.0, 0.0, 1.0, 1.0, 0.0],
                          flags=["cast_shadow"], surface="None", textures=[])
@@ -57,8 +61,9 @@ class Manifest:
             self.assets.append(dict(a, id=key))
 
     def sources(self):
-        """The source files the build depends on (the .blend files)."""
-        return [self.dir / a["source"] for a in self.assets if a["kind"] == "rigid_model"]
+        """The source files the build depends on (the .blend files; each once, though several
+        assets may share one)."""
+        return list(dict.fromkeys(self.dir / a["source"] for a in self.assets if a["kind"] == "rigid_model"))
 
     def scripts(self):
         """[(module name, source path)] of the script assets. The key is the module name as the

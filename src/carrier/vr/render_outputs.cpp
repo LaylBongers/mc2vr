@@ -15,6 +15,7 @@
 #include "game/addresses.h"
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
+#include "vr/gui_layer_targets.hpp"
 #include "vr/hud.hpp"
 #include "vr/msaa.hpp"
 #include "vr/render_size.hpp"
@@ -296,6 +297,7 @@ void on_setup_done()
     take_over("SetupRenderTargets");
     msaa::ensure(engine_device());
     hud::ensure(engine_device());
+    gui_layer_targets::on_setup_done(engine_device());  // registered where the engine registers its targets
 }
 
 void on_device_restored()
@@ -304,6 +306,7 @@ void on_device_restored()
     take_over("device restore");
     msaa::ensure(engine_device());
     hud::ensure(engine_device());
+    gui_layer_targets::ensure(engine_device());  // the widget layers' targets
 }
 
 bool active()
@@ -351,6 +354,7 @@ void on_present(IDirect3DDevice9 *device)
     take_over("present");
     msaa::ensure(device);
     hud::ensure(device);
+    gui_layer_targets::ensure(device);
     if (!active()) {
         return;
     }
@@ -434,6 +438,7 @@ void on_reset(bool before, long hr)
     if (before) {
         msaa::on_reset_before();
         hud::on_reset_before();
+        gui_layer_targets::on_reset_before();  // out of their registry entries too
         // Engine slots were released by the engine's pre-Reset path
         // (RenderSystem_ReleaseDeviceResources -> LtiRenderer_ReleaseRenderTargets); drop ours so no
         // D3DPOOL_DEFAULT surface survives into Reset.

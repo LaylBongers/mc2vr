@@ -55,6 +55,17 @@ inline constexpr Function<void(LuaState *L, int newsize)> luaD_reallocstack{
 // no such argument or neither boolean nor nil.
 inline constexpr Function<int(int index, void *const *lua, uint8_t *out)> LuaArg_GetBool{
     "LuaArg_GetBool", 0x0059f6c0u, {ESI, EDI, STK}, Pops{4}};
+// Lua: reads the argument at index as light userdata (tag 2 only) into *out;
+// the GUI bindings read widget uIds with it (LuaGuiInternal_SetWidgetVisible
+// 0x005b5840: then [[g_GuiMgr+0x68]+0x44][uId], range-checked against +0x4c).
+// ESI = index, EDI = &L, stack = out, ret 4; 0 = no such argument or another type.
+inline constexpr Function<int(int index, void *const *lua, uint32_t *out)> LuaArg_GetLightUserdata{
+    "LuaArg_GetLightUserdata", 0x0059fff0u, {ESI, EDI, STK}, Pops{4}};
+// Lua: reads the argument at index as a string into *out (a number is
+// converted in place, luaV_tostring; the TString's chars at +0x10). EDI =
+// index, EAX = &L, stack = out, ret 4; 0 = no such argument, nil or another type.
+inline constexpr Function<int(int index, void *const *lua, const char **out)> LuaArg_GetString{
+    "LuaArg_GetString", 0x0059fa30u, {EDI, EAX, STK}, Pops{4}};
 // Lua: replaces the top count values (-1: every value above base) with one
 // table holding them as its array 1..count (lua_createtable, rawseti).
 // EAX = count, stack = &L, ret 4. A native forwarder (0x004957ba) into the

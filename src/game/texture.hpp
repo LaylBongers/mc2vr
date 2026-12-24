@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "game/function.hpp"
+
 namespace mc2vr::game {
 
 // TextureView.samplerFlags bits (read by RenderShell_ApplyViewSamplerStates).
@@ -59,13 +61,42 @@ static_assert(offsetof(TextureView, type) == 0x2a);
 static_assert(sizeof(TextureView) == 0x34);
 
 // A g_TextureRegistry entry (HashTable_FindByHash64's result): the fields
-// PgPrimitive_SubmitToGPU's named-texture binds read.
+// PgPrimitive_SubmitToGPU's named-texture binds and the runtime texture
+// producers (ResourceRegistry_FindOrCreateResident's users) touch.
 struct TextureRegistryEntry {
     uint8_t x00[0x14];
-    uint16_t kind;                   // +0x14 2 and 4 are bound
-    uint8_t x16[0x1c - 0x16];
+    uint16_t kind;                   // +0x14 state: 2 loaded, 3 missing, 4 resident; 2 and 4 are bound
+    uint16_t stateFlags;             // +0x16 low bits = 4 for resident entries
+    uint8_t dynamic;                 // +0x18 runtime producers set 1
+    uint8_t x19[0x1c - 0x19];
     TextureView view;                // +0x1c
+    uint16_t dynamicIndex;           // +0x50 DynamicTextureTable_Add's index
 };
 static_assert(offsetof(TextureRegistryEntry, kind) == 0x14 && offsetof(TextureRegistryEntry, view) == 0x1c);
+static_assert(offsetof(TextureRegistryEntry, dynamic) == 0x18 && offsetof(TextureRegistryEntry, dynamicIndex) == 0x50);
+static_assert(offsetof(TextureRegistryEntry, view) + offsetof(TextureView, texture) == 0x2c);
+static_assert(offsetof(TextureRegistryEntry, view) + offsetof(TextureView, samplerFlags) == 0x44);
+
+// Registry key type tag of textures: the key is {u32 name hash (Lti_LazyNameHash), u32 tag},
+// as one little-endian u64 (tag high).
+inline constexpr uint32_t kTextureTypeTag = 0xf011157au;
+inline constexpr uint64_t texture_key(uint32_t name_hash) { return ((uint64_t)kTextureTypeTag << 32) | name_hash; }
+
+// Reference classes of TextureRegistry_FindOrCreateAddRef (Resource_AddRef's four counts).
+inline constexpr uint32_t kTextureRefClassShell = 3;  // the render shell's own targets and GUI textures
+
+// The registry's lock (g_TextureRegistryLock, render_shell.hpp: texture_registry_lock()) is
+// taken by FindOrCreateResident itself; FindOrCreateAddRef expects the caller to hold it.
+// Find-or-create by key and force the entry resident (state 4: never streamed from a
+// package). EAX = registry (g_TextureRegistry), stack = &key; ret 4.
+inline constexpr Function<TextureRegistryEntry *(void *registry, const uint64_t *key)>
+    ResourceRegistry_FindOrCreateResident{"ResourceRegistry_FindOrCreateResident", 0x00873360u, {EAX, STK}};
+// Find-or-create by key and add a reference of class `ref_class`. EAX = registry; ret 8.
+inline constexpr Function<TextureRegistryEntry *(void *registry, const uint64_t *key, uint32_t ref_class)>
+    TextureRegistry_FindOrCreateAddRef{"TextureRegistry_FindOrCreateAddRef", 0x00874140u, {EAX, STK, STK}};
+// Lists a runtime-made entry (the per-frame deferred release of view.prevTexture walks the
+// list); returns its index in AX (the producers store it at +0x50). Caller pops.
+inline constexpr Function<uint32_t(TextureRegistryEntry *entry)> DynamicTextureTable_Add{"DynamicTextureTable_Add",
+                                                                                          0x0085c260u, {STK}};
 
 } // namespace mc2vr::game

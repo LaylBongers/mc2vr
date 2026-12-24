@@ -13,6 +13,7 @@
 #include "game/bloom.hpp"
 #include "game/character.hpp"
 #include "game/camera.hpp"
+#include "game/gui.hpp"
 #include "game/hud.hpp"
 #include "game/input.hpp"
 #include "game/player.hpp"
@@ -39,6 +40,7 @@
 #include "reimpl/camera/cam_human_update.hpp"
 #include "reimpl/camera/slot_settings.hpp"
 #include "reimpl/input/pad_masks.hpp"
+#include "reimpl/gui/draw_view_widgets.hpp"
 #include "reimpl/hud/hud_weapons_poll.hpp"
 #include "reimpl/player/aim_ray.hpp"
 #include "reimpl/player/context_action.hpp"
@@ -107,7 +109,8 @@ const std::array kReplacements = {
     replace<game::PadState_UpdateMasks, &reimpl::PadState_UpdateMasks>(0x004fb3aau),
     replace<game::Player_SetContextAction, &reimpl::Player_SetContextAction>(0x006a0dcbu),
     replace<game::Player_UpdateAimRay, &reimpl::Player_UpdateAimRay>(0x006a2bceu),
-    replace<game::HudWeapons_PollChanged, &reimpl::HudWeapons_PollChanged>(0x005f01a1u),
+    replace<game::HudWeapons_PollChanged, &reimpl::HudWeapons_PollChanged>(0x005f01a2u),
+    replace<game::GuiMgr_DrawViewWidgets, &reimpl::GuiMgr_DrawViewWidgets>(0x00619a84u),
     replace<game::Inventory_SwitchPrimary, &reimpl::Inventory_SwitchPrimary>(0x00527b62u),
     replace<game::Inventory_AttachToHardpoint, &reimpl::Inventory_AttachToHardpoint>(0x00527308u),
     replace<game::Inventory_AttachToHolster, &reimpl::Inventory_AttachToHolster>(0x0052a481u),
