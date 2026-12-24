@@ -69,8 +69,24 @@ bool frame_union(math::Quat *rot, math::Vec3 *pos, int64_t *display_time = nullp
 // The world offset the fill adds to a camera whose matrix is mtx (4x4, rows =
 // axes) for a union position local_pos: the head's LOCAL offset along the
 // camera's own axes (measured row signs, view_rewrite::world_scale). Rendered eye =
-// the camera's position + this.
+// the camera's position + this. Linear: differences of positions map too.
 math::Vec3 union_offset(const float *mtx, math::Vec3 local_pos);
+// Its inverse: the LOCAL offset whose union_offset along mtx is world.
+math::Vec3 union_offset_inverse(const float *mtx, math::Vec3 world);
+
+// The room-scale anchor (vr/room_scale.hpp, docs/room_scale.md "The anchor"):
+// the LOCAL point that maps onto the camera base. The fill composes the head
+// at anchored(union position), and so does every user that places the head
+// absolutely against a camera base (vr/full_body); differences and the eye
+// poses' offsets from the union pose are unaffected. Zero = LOCAL's origin
+// (stock). Update thread.
+void set_anchor(math::Vec3 local);
+math::Vec3 anchor();
+inline math::Vec3 anchored(math::Vec3 local_pos)
+{
+    const math::Vec3 a = anchor();
+    return {local_pos.x - a.x, local_pos.y - a.y, local_pos.z - a.z};
+}
 
 // The fill site (hooks/camera_table.cpp), once per filled slot: rot = the
 // just-filled entry+0x10 (3x3 rotation rows + position at +0x30, rewritten in

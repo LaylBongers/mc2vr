@@ -2,8 +2,9 @@
 // the runtime facts the first-person design still needs, in one run.
 //
 //   - Frame phases: MidHooks at the entries of Player_FrameUpdate,
-//     HumanPhysics_FrameStep, AnimSystem_FrameUpdate, AnimSystem_PostUpdate
-//     and CameraTable_FillLoop set the update thread's current phase.
+//     AnimSystem_FrameUpdate, AnimSystem_PostUpdate and CameraTable_FillLoop,
+//     and a tap in the reimplemented HumanPhysics_FrameStep, set the update
+//     thread's current phase.
 //   - Bone controllers: BodyBoneTracker_OnPose (slot 5) and its slot 2 record
 //     the caller (return address), the thread and the phase they ran in —
 //     who runs the controllers, and whether the animation work is done before
@@ -30,6 +31,10 @@ bool set_enabled(const char *value);
 
 // Installs the MidHooks when enabled (attach time).
 void install();
+
+// Tap: HumanPhysics_FrameStep's entry (reimpl/physics/frame_step.cpp). Marks
+// the physics phase when the census or debug_trace is on.
+void on_physics_step();
 
 // debug_trace: end the update thread's open phase slice (at FrameTick's end,
 // on the update thread). With only debug_trace on, install() hooks just the

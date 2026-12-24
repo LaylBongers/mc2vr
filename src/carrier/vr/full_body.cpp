@@ -410,6 +410,18 @@ uint32_t tracked_character()
     return g_cam_handle;
 }
 
+const float *base_rows() { return tracked_character() != 0 ? g_base_rows : nullptr; }
+
+bool head_offset(Vec3 *world)
+{
+    if (tracked_character() == 0) return false;
+    Quat hq;
+    Vec3 hp;
+    if (!camera_table::frame_union(&hq, &hp)) return false;
+    *world = camera_table::union_offset(g_base_rows, camera_table::anchored(hp));
+    return true;
+}
+
 void on_camera_target(uint32_t handle, bool on_foot)
 {
     const uint64_t now = hooks::frame_count();
@@ -574,7 +586,7 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     // rig set-up, view_rewrite::playspace_scale). The fill's offset already
     // carries it; the STAGE heights and the offsets from the head take it here.
     const float scale = view_rewrite::playspace_scale();
-    Vec3 eye_target = rotate(conj(wq), camera_table::union_offset(g_base_rows, hp_local));
+    Vec3 eye_target = rotate(conj(wq), camera_table::union_offset(g_base_rows, camera_table::anchored(hp_local)));
     // The ground: the skeleton's origin bone as the animation grounded it.
     Quat ground_q;
     Vec3 ground_t;
@@ -783,7 +795,7 @@ bool on_view(const game::Pose &character, float *mtx, bool first_person_view)
     Quat hq;
     Vec3 hp;
     camera_table::frame_union(&hq, &hp);  // valid: this frame was posed with it
-    math::store3(&mtx[12], eye_world - camera_table::union_offset(mtx, hp));
+    math::store3(&mtx[12], eye_world - camera_table::union_offset(mtx, camera_table::anchored(hp)));
     w.camera++;
     return true;
 }

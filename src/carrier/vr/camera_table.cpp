@@ -35,6 +35,7 @@ uint32_t g_pose_id = 0;
 int64_t g_pose_display_time = 0;
 Quat g_pose_rot;
 Vec3 g_pose_pos;
+Vec3 g_anchor;  // the room-scale anchor (set_anchor), update thread
 uint64_t g_pose_ms = 0;  // last successful pose/fov sample (staleness window)
 constexpr uint64_t kPoseHoldMs = 250;  // reuse the last good pose this long on a miss
 // Why a sample failed (window counters): seqlock read gave up / host reports
@@ -367,8 +368,9 @@ void on_entry_filled(uintptr_t rot, uintptr_t slot)
     e[0] = n0.x; e[1] = n0.y; e[2] = n0.z;
     e[4] = n1.x; e[5] = n1.y; e[6] = n1.z;
     e[8] = n2.x; e[9] = n2.y; e[10] = n2.z;
-    const Vec3 dpos = (s0 * g_pose_pos.x) * r0 + (s1 * g_pose_pos.y) * r1 +
-                      (s2 * -g_pose_pos.z) * r2;
+    // The head relative to the room-scale anchor (zero outside room-scale).
+    const Vec3 hp = anchored(g_pose_pos);
+    const Vec3 dpos = (s0 * hp.x) * r0 + (s1 * hp.y) * r1 + (s2 * -hp.z) * r2;
     math::store3(e + 12, cpos + dpos * view_rewrite::world_scale());
     remember_rewrite(e);
 
@@ -404,6 +406,21 @@ Vec3 union_offset(const float *mtx, Vec3 local_pos)
     return ((s0 * local_pos.x) * r0 + (s1 * local_pos.y) * r1 + (s2 * -local_pos.z) * r2) *
            view_rewrite::world_scale();
 }
+
+Vec3 union_offset_inverse(const float *mtx, Vec3 world)
+{
+    // union_offset's rows are orthonormal and its signs +-1: transpose.
+    const Vec3 r0 = {mtx[0], mtx[1], mtx[2]};
+    const Vec3 r1 = {mtx[4], mtx[5], mtx[6]};
+    const Vec3 r2 = {mtx[8], mtx[9], mtx[10]};
+    const float ws = view_rewrite::world_scale();
+    if (!(ws > 0.0f)) return {0, 0, 0};
+    const float s0 = (float)g_s0, s1 = (float)g_s1, s2 = (float)g_s2;
+    return Vec3{s0 * math::dot(world, r0), s1 * math::dot(world, r1), -s2 * math::dot(world, r2)} * (1.0f / ws);
+}
+
+void set_anchor(Vec3 local) { g_anchor = local; }
+Vec3 anchor() { return g_anchor; }
 
 // Staleness window, NOT same-frame: the HMD FOV is a property of the optics
 // (quasi-static), and the view-context builder may run on another thread or

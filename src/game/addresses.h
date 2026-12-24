@@ -449,7 +449,6 @@
 // player update 0x004c9811 -> command drain 0x004c982b -> physics 0x004c984c ->
 // animation 0x004c990c -> camera table 0x004c993a.
 #define MC2_PLAYER_FRAME_UPDATE ((uintptr_t)0x006a0710u)     // Player_FrameUpdate, EAX = player
-#define MC2_HUMAN_PHYSICS_FRAME_STEP ((uintptr_t)0x00429be0u) // HumanPhysics_FrameStep
 #define MC2_ANIM_FRAME_UPDATE ((uintptr_t)0x00695a00u)       // AnimSystem_FrameUpdate
 #define MC2_ANIM_POST_UPDATE ((uintptr_t)0x00694f10u)        // AnimSystem_PostUpdate (after the 3 task queues)
 #define MC2_CAMTABLE_FILL_LOOP ((uintptr_t)0x0070f430u)      // CameraTable_FillLoop

@@ -17,7 +17,7 @@ namespace mc2vr::view_fade {
 
 namespace {
 
-std::atomic<float> g_alpha{0.0f};
+std::atomic<float> g_alpha[kOwners] = {};  // per owner; the drawn alpha is the largest
 std::atomic<uint32_t> g_draws{0}, g_failures{0};
 
 struct Vertex {
@@ -27,12 +27,20 @@ struct Vertex {
 
 } // namespace
 
-void set(float alpha)
+void set(Owner owner, float alpha)
 {
-    g_alpha.store(alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha, std::memory_order_relaxed);
+    g_alpha[owner].store(alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha, std::memory_order_relaxed);
 }
 
-float alpha() { return g_alpha.load(std::memory_order_relaxed); }
+float alpha()
+{
+    float a = 0.0f;
+    for (const auto &o : g_alpha) {
+        const float v = o.load(std::memory_order_relaxed);
+        if (v > a) a = v;
+    }
+    return a;
+}
 
 void draw(uint32_t pass)
 {

@@ -237,7 +237,7 @@ void step_fade(float dt)
     } else {
         g.black_polls = 0;
     }
-    view_fade::set(g.alpha);
+    view_fade::set(view_fade::kSeatView, g.alpha);
 }
 
 // Black long enough for the cut.

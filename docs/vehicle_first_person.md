@@ -32,7 +32,7 @@ Freeze, implemented; `vehicle_transition=freeze|ride|ride_vignette` once ride ex
 
 - Exit: fade out at the exit start (the base mode returns to OnFoot while the rider is still seated: the get-out animation plays under the on-foot camera), up again once `Rider_GetSeat` is 0 (detached). Bail-outs and immediate exits do both in one frame, and a bail-out may pass through the ragdoll camera first.
 - Seat changes (0xa → 0xb): the old seat's camera stays through the move; fade at the new Vehicle mode, re-take the seat eye and baseline.
-- The fade module is generic; the wall fade will use it too ([vr_play_practice.md](vr_play_practice.md)).
+- The fade module is generic: each owner sets its own alpha and the largest is drawn; the room-scale wall fade is the other owner ([room_scale.md](room_scale.md#the-request-and-the-anchor)).
 
 ## Logs
 

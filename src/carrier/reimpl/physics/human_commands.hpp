@@ -20,4 +20,8 @@ void HumanPhysics_ApplyCommand(uint8_t *actor, const game::CharCmd *cmd);
 // command for it within the last few frames; false when not seen.
 bool player_sprinting();
 
+// The VR player's human physics actor, as last seen applying a command for it
+// within the last few frames (still the player's character); null when not seen.
+uint8_t *player_actor();
+
 }  // namespace mc2vr::reimpl

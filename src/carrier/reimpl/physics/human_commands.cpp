@@ -38,14 +38,20 @@ void HumanPhysics_ApplyCommand(uint8_t *actor, const game::CharCmd *cmd)
     game::HumanPhysics_ApplyCommand(actor, cmd);
 }
 
-bool player_sprinting()
+uint8_t *player_actor()
 {
-    if (g_player_actor == nullptr || hooks::frame_count() - g_player_actor_frame > kStaleFrames) return false;
+    if (g_player_actor == nullptr || hooks::frame_count() - g_player_actor_frame > kStaleFrames) return nullptr;
     const uint32_t human = player_human();
     if (human == 0 || *reinterpret_cast<const uint32_t *>(g_player_actor + game::human_actor::kHandle) != human) {
-        return false;
+        return nullptr;
     }
-    return g_player_actor[game::human_actor::kSprint] != 0;
+    return g_player_actor;
+}
+
+bool player_sprinting()
+{
+    const uint8_t *actor = player_actor();
+    return actor != nullptr && actor[game::human_actor::kSprint] != 0;
 }
 
 }  // namespace mc2vr::reimpl

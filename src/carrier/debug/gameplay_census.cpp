@@ -307,7 +307,7 @@ void on_player(uintptr_t player)
 
 // ---- hooks ----------------------------------------------------------------
 
-SafetyHookMid g_mid_player, g_mid_physics, g_mid_anim, g_mid_animpost, g_mid_camera, g_mid_onpose, g_mid_slot2;
+SafetyHookMid g_mid_player, g_mid_anim, g_mid_animpost, g_mid_camera, g_mid_onpose, g_mid_slot2;
 
 bool on_update_thread() { return GetCurrentThreadId() == hooks::update_thread_id(); }
 
@@ -316,7 +316,6 @@ void player_mid(safetyhook::Context &ctx)
     if (on_update_thread()) mark(kPhasePlayer);
     if (g_enabled) on_player(ctx.eax);
 }
-void physics_mid(safetyhook::Context &) { if (on_update_thread()) mark(kPhasePhysics); }
 void anim_mid(safetyhook::Context &) { if (on_update_thread()) mark(kPhaseAnim); }
 void animpost_mid(safetyhook::Context &) { if (on_update_thread()) mark(kPhaseAnimPost); }
 void camera_mid(safetyhook::Context &)
@@ -328,6 +327,11 @@ void onpose_mid(safetyhook::Context &ctx) { record_call(g_onpose, *(const uint32
 void slot2_mid(safetyhook::Context &ctx) { record_call(g_slot2, *(const uint32_t *)ctx.esp); }
 
 } // namespace
+
+void on_physics_step()
+{
+    if ((g_enabled || prof::enabled()) && on_update_thread()) mark(kPhasePhysics);
+}
 
 bool set_enabled(const char *value)
 {
@@ -351,15 +355,15 @@ void install()
     };
     const Site sites[] = {
         {&g_mid_player, MC2_PLAYER_FRAME_UPDATE, player_mid, "gameplay: Player_FrameUpdate entry"},
-        {&g_mid_physics, MC2_HUMAN_PHYSICS_FRAME_STEP, physics_mid, "gameplay: HumanPhysics_FrameStep entry"},
         {&g_mid_anim, MC2_ANIM_FRAME_UPDATE, anim_mid, "gameplay: AnimSystem_FrameUpdate entry"},
         {&g_mid_animpost, MC2_ANIM_POST_UPDATE, animpost_mid, "gameplay: AnimSystem_PostUpdate entry"},
         {&g_mid_camera, MC2_CAMTABLE_FILL_LOOP, camera_mid, "gameplay: CameraTable_FillLoop entry"},
         {&g_mid_onpose, MC2_BODYBONES_ON_POSE, onpose_mid, "gameplay: BodyBoneTracker_OnPose entry"},
         {&g_mid_slot2, MC2_BODYBONES_SLOT2, slot2_mid, "gameplay: BodyBoneTracker slot-2 entry"},
     };
-    // debug_trace alone: the five phase markers (the first five sites).
-    const int n = g_enabled ? (int)(sizeof(sites) / sizeof(sites[0])) : 5;
+    // debug_trace alone: the phase markers (the first four sites; HumanPhysics_FrameStep's is
+    // the on_physics_step tap in its reimplementation).
+    const int n = g_enabled ? (int)(sizeof(sites) / sizeof(sites[0])) : 4;
     for (int i = 0; i < n; i++) {
         hooks::create_mid(*sites[i].hook, sites[i].va, sites[i].fn, sites[i].what);
     }

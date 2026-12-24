@@ -57,6 +57,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/resources/frontend_packages.cpp
     reimpl/terrain/quadtree_walk.cpp
     reimpl/input/pad_masks.cpp
+    reimpl/physics/frame_step.cpp
     reimpl/physics/human_commands.cpp
     reimpl/player/aim_ray.cpp
     reimpl/player/context_action.cpp
@@ -80,6 +81,7 @@ add_library(mc2vr_carrier SHARED
     vr/foot_plant.cpp
     vr/first_person.cpp
     vr/full_body.cpp
+    vr/room_scale.cpp
     vr/interaction.cpp
     vr/interaction_game.cpp
     vr/grab_rings.cpp

@@ -15,8 +15,11 @@
 
 namespace mc2vr::view_fade {
 
-// Update thread: the fade alpha, 0 (clear) .. 1 (black).
-void set(float alpha);
+enum Owner : uint32_t { kSeatView, kRoomScale, kOwners };
+
+// Update thread: an owner's fade alpha, 0 (clear) .. 1 (black).
+void set(Owner owner, float alpha);
+// The drawn alpha: the largest owner's.
 float alpha();
 
 // Render thread, after hud::composite; pass 1 = LEFT, 2 = RIGHT.

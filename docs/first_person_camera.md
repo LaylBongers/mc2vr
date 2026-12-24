@@ -16,7 +16,7 @@
 
 ## Snap turn
 
-The `turn` command ([vr_commands.md](vr_commands.md)) pushed past 0.7 turns the view's yaw (`+0x618`) once by `snap_turn_deg` (conf, default 45), re-armed under 0.3. The edge is sampled in the frame's input (`vr/controls.cpp`) and taken in the first-person view with the look input, so the HMD offset rides on the turned base and the body follows the view. It is dropped while the base mode's controls don't see both look-turn ids (0xd, 0xe; [interaction_stage.md](interaction_stage.md#gating)), so cutscenes and disabled input don't turn. Right is the smaller yaw: the rotation is `RotationY(yaw+π)` in a right-handed world with +X to the left. The turn pivots about the character's origin, the `LOCAL` recentre point, so a player standing off it sweeps sideways by their offset ([room_scale.md](room_scale.md)).
+The `turn` command ([vr_commands.md](vr_commands.md)) pushed past 0.7 turns the view's yaw (`+0x618`) once by `snap_turn_deg` (conf, default 45), re-armed under 0.3. The edge is sampled in the frame's input (`vr/controls.cpp`) and taken in the first-person view with the look input, so the HMD offset rides on the turned base and the body follows the view. It is dropped while the base mode's controls don't see both look-turn ids (0xd, 0xe; [interaction_stage.md](interaction_stage.md#gating)), so cutscenes and disabled input don't turn. Right is the smaller yaw: the rotation is `RotationY(yaw+π)` in a right-handed world with +X to the left. The turn pivots about the character's origin; with room-scale live that is under the head (the anchor, [room_scale.md](room_scale.md)), so the head turns in place. Without it (no tracked body) the origin is the `LOCAL` recentre point, and a player standing off it sweeps sideways by their offset.
 
 ## Eyes at the posed body
 
@@ -24,6 +24,7 @@ The rendered eye is `base + K · p` ([camera.md](camera.md)): `base` the camera 
 
 - The pose writer takes the HMD from the same union pose the frame's camera-table fill composes (`camera_table::frame_union`: sampled once per frame, the fill reuses it), carried into STAGE: its height places the eyes, its rotation turns the head.
 - The camera sets `base = W · eye_model + W_pos − K · p` (`camera_table::union_offset`, the fill's own term). So `base + K · p` is the posed eye: head motion is counted once, by the body.
+- `p` is relative to the room-scale anchor (`camera_table::anchored`, [room_scale.md](room_scale.md#the-request-and-the-anchor)) in the fill and in every absolute use; zero without room-scale.
 - Rotation agrees by the facing rule `W · P = K · Q`: the head bone's world rotation `W · P · q_stage` equals the rendered `K · q_local` ([body_placement.md](body_placement.md)).
 - The HMD stays layered on top through `g_CameraTable`.
 

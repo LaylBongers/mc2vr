@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "game/bloom.hpp"
+#include "game/character.hpp"
 #include "game/camera.hpp"
 #include "game/input.hpp"
 #include "game/player.hpp"
@@ -22,6 +23,7 @@
 #include "game/terrain.hpp"
 #include "hooks/camera_shake.hpp"
 #include "hooks/controls.hpp"
+#include "reimpl/physics/frame_step.hpp"
 #include "reimpl/physics/human_commands.hpp"
 #include "hooks/entry.hpp"
 #include "log.hpp"
@@ -113,6 +115,7 @@ const std::array kReplacements = {
     replace<game::Weapon_CanFire, &reimpl::Weapon_CanFire>(0x0051e3e1u),
     replace<game::Inventory_OnHolsterDone, &reimpl::Inventory_OnHolsterDone>(0x0052780du),
     replace<game::GameState2_Frontend_Update, &reimpl::GameState2_Frontend_Update>(0x004bfbf3u),
+    replace<game::HumanPhysics_FrameStep, &reimpl::HumanPhysics_FrameStep>(0x00429de6u),
 };
 
 // Originals replaced at their plaintext call sites (`call rel32` to the
