@@ -29,7 +29,7 @@ The carrier's own surfaces are created from the render fields. The view-rewrite 
 
 ## Known limitations
 
-- While the HMD is in use the monitor shows the render image pillarboxed, and the menu mouse (`g_MouseScaleX/Y` maps the full window) is off. Fixing it would mean mapping through the fit rect (offset + uniform scale) in the `WM_MOUSEMOVE` path (`g_WindowOriginX/Y`, near `0x006310e6`); with the HMD on standby the mouse is stock.
+- While the HMD is in use the monitor shows the render image width-fit (cropped top and bottom), and the menu mouse (`g_MouseScaleX/Y` maps the full window) is off. Fixing it would mean mapping through the fit rect (offset + uniform scale) in the `WM_MOUSEMOVE` path (`g_WindowOriginX/Y`, near `0x006310e6`); with the HMD on standby the mouse is stock.
 - About +22% pixels per pass at 2016×2240 vs 2560×1440. Gameplay frame time was ~14–15 ms vs ~11–13 ms.
 - The HUD is laid out by the engine at the per-eye aspect (0.9); it renders correctly ([hud.md](hud.md) for the remaining stereo HUD issues).
 - Scene MSAA: [msaa.md](msaa.md).

@@ -266,22 +266,25 @@ void create_resolved(IDirect3DDevice9 *device, IDirect3DSurface9 **out, const ch
               (unsigned)d.Format);
 }
 
-// Aspect-fit `src` into `dst` (centered); returns false when it fills dst.
-bool fit_rect(const D3DSURFACE_DESC &src, const D3DSURFACE_DESC &dst, RECT *r)
+// Width-fit `src` into `dst`: the full width fills dst; a taller source is
+// cropped top and bottom (centered, `sr`), a wider one letterboxed (`dr`).
+// Returns false when it is a 1:1 full copy.
+bool fit_width(const D3DSURFACE_DESC &src, const D3DSURFACE_DESC &dst, RECT *sr, RECT *dr)
 {
     const double sa = (double)src.Width / (double)src.Height;
     const double da = (double)dst.Width / (double)dst.Height;
-    LONG w = (LONG)dst.Width, h = (LONG)dst.Height;
-    if (sa > da) {
-        h = (LONG)((double)dst.Width / sa + 0.5);
-    } else if (sa < da) {
-        w = (LONG)((double)dst.Height * sa + 0.5);
+    *sr = {0, 0, (LONG)src.Width, (LONG)src.Height};
+    *dr = {0, 0, (LONG)dst.Width, (LONG)dst.Height};
+    if (sa < da) {
+        const LONG h = (LONG)((double)src.Width / da + 0.5);
+        sr->top = ((LONG)src.Height - h) / 2;
+        sr->bottom = sr->top + h;
+    } else if (sa > da) {
+        const LONG h = (LONG)((double)dst.Width / sa + 0.5);
+        dr->top = ((LONG)dst.Height - h) / 2;
+        dr->bottom = dr->top + h;
     }
-    r->left = ((LONG)dst.Width - w) / 2;
-    r->top = ((LONG)dst.Height - h) / 2;
-    r->right = r->left + w;
-    r->bottom = r->top + h;
-    return w != (LONG)dst.Width || h != (LONG)dst.Height;
+    return src.Width != dst.Width || src.Height != dst.Height;
 }
 
 } // namespace
@@ -372,22 +375,22 @@ void on_present(IDirect3DDevice9 *device)
     if (!get_desc(src, &sd) || !get_desc(bb, &bd)) {
         return;
     }
-    RECT r;
-    const bool bars = fit_rect(sd, bd, &r);
-    if (sd.MultiSampleType != D3DMULTISAMPLE_NONE && bars) {
-        // An MSAA resolve cannot stretch: resolve 1:1 first, then scale.
+    RECT sr, dr;
+    const bool scaled = fit_width(sd, bd, &sr, &dr);
+    if (sd.MultiSampleType != D3DMULTISAMPLE_NONE && scaled) {
+        // An MSAA resolve cannot stretch or crop: resolve 1:1 first, then scale.
         src = resolve_front();
         if (!src) {
             return;
         }
     }
-    if (bars) {
+    if (dr.top != 0) {
         device->ColorFill(bb, nullptr, D3DCOLOR_XRGB(0, 0, 0));
     }
     prof_gpu::carrier_begin();
     prof::begin("monitor blit");
-    const bool shown = device::stretch_surfaces(src, nullptr, bb, &r,
-                                                bars ? D3DTEXF_LINEAR : D3DTEXF_NONE);
+    const bool shown = device::stretch_surfaces(src, &sr, bb, &dr,
+                                                scaled ? D3DTEXF_LINEAR : D3DTEXF_NONE);
     prof::end();
     prof_gpu::carrier_end();
     if (shown) {
