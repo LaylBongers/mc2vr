@@ -42,7 +42,6 @@ void HumanPhysicsActor_UpdateStance(uint8_t *actor, float /*unused*/)
     // 1. The requested stance, on the ground.
     const uint32_t stock = at<uint32_t>(actor, a::kStanceRequest);
     uint8_t *state = at<uint8_t *>(actor, a::kGroundStateObj);
-    report.stock = stock;
     report.on_ground = at<uint32_t>(actor, a::kHavokState) == 0;
     // VR: the player's request from the head (vr/crouch.hpp).
     crouch::Stance want;
@@ -54,8 +53,7 @@ void HumanPhysicsActor_UpdateStance(uint8_t *actor, float /*unused*/)
         want.request = stock;
         want.shape = stock == 1 ? 1u : stock == 2 ? 2u : 0u;
     }
-    report.request = want.request;
-    report.shape = want.shape;
+    report.pending = want.request != at<uint32_t>(state, 0x18);
     if (report.on_ground && want.request != at<uint32_t>(state, 0x18)) {
         report.tried = true;
         if (game::HumanPhysics_TrySetStance(actor, want.shape, 1)) {
@@ -68,16 +66,13 @@ void HumanPhysicsActor_UpdateStance(uint8_t *actor, float /*unused*/)
 
     // 2. The one-shot switch.
     if (at<uint8_t>(actor, a::kStanceOnce) != 0) {
-        report.once = true;
-        report.once_index = at<uint32_t>(actor, a::kStanceOnceIndex);
-        report.once_check = at<uint8_t>(actor, a::kStanceOnceCheck) != 0;
-        game::HumanPhysics_TrySetStance(actor, report.once_index, at<uint8_t>(actor, a::kStanceOnceCheck));
+        game::HumanPhysics_TrySetStance(actor, at<uint32_t>(actor, a::kStanceOnceIndex),
+                                        at<uint8_t>(actor, a::kStanceOnceCheck));
         at<uint8_t>(actor, a::kStanceOnce) = 0;
     }
 
     // 3. The one-shot stand-up, back to the ground state.
     if (at<uint8_t>(actor, a::kForceStand) != 0) {
-        report.force_stand = true;
         at<uint8_t>(actor, a::kForceStand) = 0;
         if (game::HumanPhysics_TrySetStance(actor, 0, 1)) {
             alignas(16) uint8_t input[0xd0];
@@ -90,7 +85,6 @@ void HumanPhysicsActor_UpdateStance(uint8_t *actor, float /*unused*/)
     // 4. The bone capsule.
     const uint32_t bone_pose = at<uint32_t>(actor, a::kBonePose);
     if (bone_pose != 0) {
-        report.bone_pose = bone_pose;
         if (bone_pose == 1) {
             game::HumanPhysics_EnterBoneCapsuleStance(actor);
         } else {
@@ -103,8 +97,6 @@ void HumanPhysicsActor_UpdateStance(uint8_t *actor, float /*unused*/)
 
     if (vr_player) {
         report.stance = at<uint32_t>(actor, a::kStance);
-        state = at<uint8_t *>(actor, a::kGroundStateObj);
-        for (int i = 0; i < 3; i++) report.speeds[i] = at<float>(state, 0x1c + i * 4);
         crouch::on_stance_update(report);
     }
 }

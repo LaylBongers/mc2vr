@@ -53,21 +53,13 @@ Stance stance(uint32_t human, uint32_t stock, const float tops[2]);
 // 1.6 m standing. Leaves *height (the action state's) otherwise.
 void aim_height(uint32_t handle, float *height);
 
-// What the update did for the VR player's actor (observation, the report).
+// What the update did for the VR player's actor (the report).
 struct StanceUpdate {
-    uint32_t stock = 0;      // +0x158
-    uint32_t request = 0;    // the request applied
-    uint32_t shape = 0;      // the slot wanted
     bool on_ground = false;  // the request is only applied on the ground
+    bool pending = false;    // the request differs from the applied one
     bool tried = false;      // a switch was attempted
     bool switched = false;   // ... and fitted
-    bool once = false;       // the one-shot switch (+0x240) ran
-    uint32_t once_index = 0;
-    bool once_check = false;
-    bool force_stand = false;  // +0x236 ran
-    uint32_t bone_pose = 0;    // +0x1a0 (1 / 2) ran
-    uint32_t stance = 0;       // +0x414 after the update
-    float speeds[3] = {};      // the on-ground state's walk speed per request (+0x1c)
+    uint32_t stance = 0;     // +0x414 after the update
 };
 void on_stance_update(const StanceUpdate &u);
 

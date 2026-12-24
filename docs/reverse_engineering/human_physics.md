@@ -73,7 +73,7 @@ Controllers post character commands, which `HumanPhysics_ApplyCommand` turns int
 ## OPEN
 
 - Where the stick magnitude is scaled into speed tiers (the controller or `HumanPhysics_ComputeMoveAndTurn`). The player-side writer is resolved ([player_input.md](player_input.md)).
-- Which states use slots 2–6 and the one-shot switch (the slide?); whether aiming enters the crouch state. The `crouch: engine` report logs the player's stock requests, one-shots and slots live.
+- Which states use slots 2–6 and the one-shot switch (the slide?); whether aiming enters the crouch state.
 - Whether a capsule's vertices can be changed in place for a continuous height (Havok `hkpCapsuleShape::setVertex` plus a phantom re-cache), compared with the discrete stance shapes.
 - Where the phantom transform is copied into the pose store (`SceneObject_SetPose` `0x00665820` is the writer API; the human-physics caller is not found).
 - How hits are tested: the capsule or pose-driven bodies ([character_pose.md](character_pose.md)).

@@ -43,20 +43,14 @@ struct Window {
     uint32_t sprint_offs = 0;     // sprints ended there
     float tops[kLevels] = {};     // the capsule heights last used
     uint64_t overridden = 0;    // frames the stock request (0/1) differed from VR's
-    uint64_t stock_hist[4] = {};  // stock requests seen (3 = other)
-    uint32_t stock_changes = 0;
+    uint64_t frames = 0;
     uint64_t tried = 0, blocked = 0;  // switch attempts / refused (retried next frame)
     uint32_t switches = 0;
-    uint32_t once = 0, force_stand = 0, bone_pose = 0;
-    uint32_t once_index_last = 0;
-    bool once_check_last = false;
     uint64_t airborne_pending = 0;  // frames a change waited for the ground
     uint64_t stance_hist[8] = {};   // +0x414 after the update
     float eye_min = 99.0f, eye_max = 0.0f;
-    float speeds[3] = {};
 };
 Window w;
-uint32_t g_last_stock = 0;
 
 }  // namespace
 
@@ -120,26 +114,14 @@ void aim_height(uint32_t handle, float *height)
 
 void on_stance_update(const StanceUpdate &u)
 {
-    w.stock_hist[u.stock < 3 ? u.stock : 3]++;
-    if (u.stock != g_last_stock) {
-        w.stock_changes++;
-        g_last_stock = u.stock;
-    }
-    if (!u.on_ground && u.request != u.stance) w.airborne_pending++;
+    w.frames++;
+    if (!u.on_ground && u.pending) w.airborne_pending++;
     if (u.tried) {
         w.tried++;
         if (u.switched) w.switches++;
         else w.blocked++;
     }
-    if (u.once) {
-        w.once++;
-        w.once_index_last = u.once_index;
-        w.once_check_last = u.once_check;
-    }
-    if (u.force_stand) w.force_stand++;
-    if (u.bone_pose != 0) w.bone_pose++;
     w.stance_hist[u.stance < 8 ? u.stance : 7]++;
-    for (int i = 0; i < 3; i++) w.speeds[i] = u.speeds[i];
 }
 
 void report_window()
@@ -147,8 +129,7 @@ void report_window()
     const Window win = w;
     w = Window{};
     w.eye_min = 99.0f;
-    const uint64_t frames = win.stock_hist[0] + win.stock_hist[1] + win.stock_hist[2] + win.stock_hist[3];
-    if (frames == 0) return;
+    if (win.frames == 0) return;
     MC2VR_LOG("crouch: vr | live=%llu standing/crouch %llu/%llu (downs %u ups %u) eye %.2f..%.2f m | capsules "
               "%.2f/%.2f m: crouch at head top <= %.2f m, stand at > %.2f m (head = eye + %.2f) | sprints ended %u | "
               "stock overridden %llu",
@@ -160,18 +141,14 @@ void report_window()
               (unsigned long long)win.overridden);
     MC2VR_LOG("crouch: npc aim | player tracks set %u, from the head %u (last %.2f m above the feet)",
               g_aim_calls.exchange(0), g_aim_applied.exchange(0), (double)g_aim_last.load());
-    MC2VR_LOG("crouch: engine | frames=%llu stock request 0/1/2/other %llu/%llu/%llu/%llu (changes %u) | switches %u "
-              "tried %llu blocked %llu, waiting for ground %llu | one-shot %u (last index %u check %d) force-stand %u "
-              "bone pose %u | stance 0..6 %llu/%llu/%llu/%llu/%llu/%llu/%llu | walk speed by request %.2f/%.2f/%.2f",
-              (unsigned long long)frames, (unsigned long long)win.stock_hist[0], (unsigned long long)win.stock_hist[1],
-              (unsigned long long)win.stock_hist[2], (unsigned long long)win.stock_hist[3], win.stock_changes,
-              win.switches, (unsigned long long)win.tried, (unsigned long long)win.blocked,
-              (unsigned long long)win.airborne_pending, win.once, win.once_index_last, win.once_check_last ? 1 : 0,
-              win.force_stand, win.bone_pose, (unsigned long long)win.stance_hist[0],
-              (unsigned long long)win.stance_hist[1], (unsigned long long)win.stance_hist[2],
-              (unsigned long long)win.stance_hist[3], (unsigned long long)win.stance_hist[4],
-              (unsigned long long)win.stance_hist[5], (unsigned long long)win.stance_hist[6], (double)win.speeds[0],
-              (double)win.speeds[1], (double)win.speeds[2]);
+    MC2VR_LOG("crouch: engine | frames=%llu | switches %u tried %llu blocked %llu (retried), waiting for ground %llu | "
+              "slot 0..6 %llu/%llu/%llu/%llu/%llu/%llu/%llu",
+              (unsigned long long)win.frames, win.switches, (unsigned long long)win.tried,
+              (unsigned long long)win.blocked, (unsigned long long)win.airborne_pending,
+              (unsigned long long)win.stance_hist[0], (unsigned long long)win.stance_hist[1],
+              (unsigned long long)win.stance_hist[2], (unsigned long long)win.stance_hist[3],
+              (unsigned long long)win.stance_hist[4], (unsigned long long)win.stance_hist[5],
+              (unsigned long long)win.stance_hist[6]);
 }
 
 }  // namespace mc2vr::crouch

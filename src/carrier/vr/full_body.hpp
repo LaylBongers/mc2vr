@@ -65,12 +65,6 @@ bool on_view(const game::Pose &character, float *mtx, bool first_person_view);
 // none. Update thread, after CamHuman_Update.
 uint32_t tracked_character();
 
-// The HMD's world offset from the tracked character's origin as the
-// first-person view renders it: this frame's HMD (camera_table::frame_union),
-// relative to the room-scale anchor, along last frame's camera base (the
-// fill's offset, union_offset). Valid while tracked_character() is; update
-// thread, any phase of the frame.
-bool head_offset(math::Vec3 *world);
 // That camera base: last frame's first-person camera matrix (4x4, rows =
 // axes), the K the body is posed against this frame. Null unless
 // tracked_character().

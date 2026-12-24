@@ -17,8 +17,7 @@
 //      and the body is under it.
 //   3. on_post_step: the gap left (wanted − achieved) fades the view
 //      (view_fade, kRoomScale): blocked by a wall, the head is past the body.
-// The window report logs the step's facts (stepping, passes, motion against
-// velocity) and the room-scale outcome.
+// The window report logs the room-scale outcome (room: follow).
 #pragma once
 
 #include <cstdint>
@@ -47,8 +46,6 @@ void on_room_moved(math::Vec3 moved);
 // pivots at the eyes; the body follows behind the turned view through the
 // next phases.
 void on_base_turned(const float *old_rows, const float *new_rows);
-// After the pass loop (passes = the loop's count), before the post-step frees the owners.
-void on_passes(uint8_t *player, int passes);
 // After the post-step.
 void on_post_step(uint8_t *player);
 

@@ -14,9 +14,11 @@
 // owner has time left); the post-step. Each functor run holds the hkpWorld's
 // critical-operations lock and runs its pending operations on the last unlock.
 //
-// VR: the room-scale placement's observation points (vr/room_scale.hpp) for
-// the VR player's actor: after the pre-step, after the passes, after the
-// post-step. Stock behaviour otherwise.
+// VR: the room-scale phase for the VR player's actor (vr/room_scale.hpp,
+// docs/room_scale.md "The phase"): after the pre-step its owner integrates
+// the room-scale move alone, then is re-armed for the stock passes; the
+// post-step's phantom feeds the teleport test and the wall fade. Without a
+// room-scale request the loop is the original's.
 //
 // Calls (original): HumanPhysics_UpdateFullRateFlags, thunk_FUN_02562400,
 // HumanPhysics_ForEachActor, HumanPhysics_BatchPass, HumanPhysics_PublishPass,

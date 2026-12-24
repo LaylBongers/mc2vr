@@ -413,16 +413,6 @@ uint32_t tracked_character()
 
 const float *base_rows() { return tracked_character() != 0 ? g_base_rows : nullptr; }
 
-bool head_offset(Vec3 *world)
-{
-    if (tracked_character() == 0) return false;
-    Quat hq;
-    Vec3 hp;
-    if (!camera_table::frame_union(&hq, &hp)) return false;
-    *world = camera_table::union_offset(g_base_rows, camera_table::anchored(hp));
-    return true;
-}
-
 void on_camera_target(uint32_t handle, bool on_foot)
 {
     const uint64_t now = hooks::frame_count();

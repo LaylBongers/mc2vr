@@ -197,7 +197,6 @@ void HumanPhysics_FrameStep(float dt)
         passes++;
     }
     if (room.active) end_room_phase(room, false);  // the loop ran out first: still restore
-    room_scale::on_passes(player, passes);
 
     for_each_actor(dt, fn::kPostStep);
     room_scale::on_post_step(player);
