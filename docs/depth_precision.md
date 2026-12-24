@@ -28,7 +28,7 @@ Stock D3D9 projection: `d = q·(1 − n/z)`, `q = f/(f − n)`. Its view-depth s
 | RAWZ, D32 | unsupported | | | |
 
 - Nothing in the scene samples a depth buffer ([msaa.md](msaa.md): post effects read DepthBufferCopy), so the hardware depth needs neither sampling nor a resolve.
-- **The scene stencil is used** (`SubmitToGPU`'s `stencilMode` 1, the minimap's op-15 stencil clear), so a stencil-less format is out.
+- **The stencil is used:** the minimap's mask needs it (op-15 stencil clear). `SubmitToGPU`'s `stencilMode` 1 has no reader and no stock writer ([reverse_engineering/water_stencil.md](reverse_engineering/water_stencil.md)). A stencil-less format is out.
 - **Depth bias** (DXVK `BindDepthBias`): `D3DRS_DEPTHBIAS` × `m_depthBiasScale`; the slope term unscaled. On a float attachment Vulkan's constant unit is 2^(e−23) of the primitive's maximum exponent, so it shrinks with the depth value as reversed-Z precision does.
 - **Viewport** (DXVK master): `SetViewport` stores a window with MinZ ≥ MaxZ as `[MinZ, MinZ + 0.001]`, and the bind widens MaxZ to at least MinZ + 0.001 when MinZ < 0.5. Every reversed window value is below 0.5 (the sky window, [clouds.md](clouds.md#reversed-z)).
 
@@ -138,6 +138,6 @@ None from the format on RADV (already 32-bit float + stencil). Elsewhere D32S8 a
 - **`flagUploads=0`** in every window of that run, while the screen-space shaders draw correctly against the reversed depth: either the counter misses the path that sets VS c255, or the flag reaches the shaders another way. Unexplained.
 - The draws line's `missed` column was 0 (the screen-space list complete for `shader3.bin`; `shader3Low.bin` and other containers, if used, unchecked).
 - Sky dome, sun and clouds in DXVK's widened window ([clouds.md](clouds.md#reversed-z)); the water's depth pass and surface; world markers depth-tested, pinned markers and the HUD on top.
-- Readers of the `stencilMode` 1 stencil bits; draws with view slot 0 against the scene depth; the `0x1fdad0` blur PS.
+- Draws with view slot 0 against the scene depth; the `0x1fdad0` blur PS.
 - CPU-side checks on `World_ProjectToNdc`'s z (a "behind the camera" test of the form z > 1 would now see z < 0 instead): not read.
 - The distant z-fighting and prop shimmer at n = 5 cm, which this is for.

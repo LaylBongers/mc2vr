@@ -22,7 +22,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from mc2vr_assets.formats import (ASSET_CLASS_MODEL, PTHS_TRAILER, SECTOR, TYPE_MODEL, TYPE_SALTS,  # noqa: E402
-                                  Model, WadReader, block_files, name_hash, roundtrip, ucfx_read, wad_write)
+                                  Model, WadReader, block_files, material_flags_names, name_hash, roundtrip,
+                                  ucfx_read, wad_write)
 from mc2vr_assets.manifest import Manifest, ManifestError  # noqa: E402
 from mc2vr_assets.rigid import build_model, check_geometry  # noqa: E402
 
@@ -90,8 +91,11 @@ def cmd_materials(wad, model):
     m = WadReader(wad).load_model(model)
     for x in m.materials:
         tex = ", ".join(f'"{t:08X}"' for t in x.textures)
-        print(f'[materials.m{x.name:08X}]   # from model {model}\nname = "{x.name:08X}"\n'
-              f'shader = "{x.shader:08X}"\nsurface = "{x.surface:08X}"\nflags = 0x{x.flags:x}\n'
+        flags = ", ".join(f'"{f}"' if isinstance(f, str) else f"{f:#x}"
+                          for f in material_flags_names(x.flags))
+        flags = f"[{flags}]"
+        print(f'[materials.my_material]   # the key is the engine name: rename; stock material {x.name:08X} of model {model}\n'
+              f'shader = "{x.shader:08X}"\nsurface = "{x.surface:08X}"\nflags = {flags}\n'
               f'textures = [{tex}]\ncolours = {x.colours}\nscalars = {[hex(s) for s in x.scalars]}\n'
               f'v40 = {x.v40}\nuv = {x.uv}\n# or: copy_stock = "{x.name:08X}", from_model = "{model}"\n'.replace("'", ""))
 

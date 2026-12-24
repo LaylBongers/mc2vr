@@ -17,7 +17,7 @@ block = 'blocks\MC2VR\mc2vr_P000_Q3.block'   # the wad's one block (P000, Q3)
 # uniform dark grey patch of the shared interior texture, at UV (0.875-0.935, 0.075-0.125).
 shader = "PgDiffFP"
 surface = "None"
-flags = 0x80
+flags = ["cast_shadow"]   # names: tools/mc2vr_assets/formats.py MATERIAL_FLAGS
 textures = ["global_veh_civilian_interior"]
 
 # Assets, by kind: "rigid_model" = new rigid model(s) from a .blend; planned: "stock_patch".

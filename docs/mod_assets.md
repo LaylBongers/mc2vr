@@ -25,7 +25,7 @@ The mod's own wad: new models in the engine's own formats, laid out as the origi
 [materials.mc2vr_steering_wheel]     # the key is the material's engine name (hashed)
 shader = "PgDiffFP"
 surface = "None"
-flags = 0x80
+flags = ["cast_shadow"]
 textures = ["global_veh_civilian_interior"]
 # or: copy_stock = "CFC6F101", from_model = "9C318A56", wad = "vz.wad"  (build --game-data <GAME_DIR>/data); renamed to the key
 
@@ -37,6 +37,7 @@ variants = { range = [14, 26], reference = 20 }  # <key>_r14..r26 (suffix defaul
 ```
 
 - Keys are engine names (no separate ids, no raw hashes): a material's key names it in the wad, an asset's key is its model name, with the variant suffix appended. Each model carries its own copy of its material (MTRL), so a copy of a stock material needs no stock name; only the texture and shader are stock resources, by name. Hashes (8 hex digits) are still accepted where a stock name is unknown (`copy_stock`, `from_model`).
+- `flags`: a list of names (`formats.py` `MATERIAL_FLAGS`; meanings: [Material flags](reverse_engineering/asset_pipeline.md#material-flags)), e.g. `["alpha_test", "two_sided", "cast_shadow"]`; `[]` = opaque, no shadow. Integers only for bits no name covers (one entry, e.g. `0x1000`); the list must be what `materials` prints (one name per field, no integer for a named value), else the build names the canonical form.
 - `rigid_model`: all mesh objects of the .blend's scene joined into one model per variant; without `variants`, one model `name` at `scale` (default 1).
 - Each Blender material must be mapped; one engine material per model for now (OPEN).
 
@@ -65,7 +66,7 @@ variants = { range = [14, 26], reference = 20 }  # <key>_r14..r26 (suffix defaul
 
 ## Material
 
-The W8's stock material `CFC6F101` (stock model `9C318A56`, MTRL entry 3), written out in the manifest; the bytes equal the stock ones (checked with `copy_stock`): PgDiffFP (`343AF931`), flags 0x80, surface None (`4FF9F863`), one texture `54255BDB` = `global_veh_civilian_interior` (vz.wad `c39999_P000_Q3`, 512² DXT1; resolved lazily by hash). The W8 draws its own steering wheel rim with it, at UV ≈ (0.87–0.95, 0.06–0.14): a uniform dark grey (~62/255). All our UVs stay inside that patch.
+The W8's stock material `CFC6F101` (stock model `9C318A56`, MTRL entry 3), written out in the manifest; the bytes equal the stock ones (checked with `copy_stock`): PgDiffFP (`343AF931`), flags `cast_shadow` (0x80), surface None (`4FF9F863`), one texture `54255BDB` = `global_veh_civilian_interior` (vz.wad `c39999_P000_Q3`, 512² DXT1; resolved lazily by hash). The W8 draws its own steering wheel rim with it, at UV ≈ (0.87–0.95, 0.06–0.14): a uniform dark grey (~62/255). All our UVs stay inside that patch.
 
 ## Validation (static, 2026-12-24)
 

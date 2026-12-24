@@ -179,6 +179,93 @@ class Segm(Struct):
     FIELDS = [("node", "H"), ("slot", "B"), ("lod_mask", "B")]
 
 
+# The serialized PgMaterial flag word (u16), as names: (name, field mask, value). PgMaterial_Read
+# unpacks it with PgMaterial_UnpackFlags (0x0084f0e0) into the runtime word PgMaterial +0xa0 (bits
+# moved, "rt" below); bits 12-15 are dropped there, never read. A field of several bits is an enum:
+# value 0 has no name (opaque, source ONE). Evidence and the stock census:
+# docs/reverse_engineering/asset_pipeline.md "Material flags".
+MATERIAL_FLAGS = [
+    # Blend mode, bits 0-2 (rt one-hot 0x1/0x2/0x4/0x8; 0 = opaque, 5-7 unpack to 0).
+    # RenderShell_PickPass_Material 0x00858590: BLENDOP / SRCBLEND / DESTBLEND; any mode: no z write
+    # in the depth/shadow pickers 0x00858870, skipped by the depth-prepass emitters, record type 8
+    # (translucent) in PgMaterial_BindScratchAndViewType 0x00854749.
+    ("alpha_blend", 0x0007, 0x0001),          # ADD, SRCALPHA / INVSRCALPHA (stock: glass)
+    ("additive", 0x0007, 0x0002),             # ADD, src factor (below) / ONE; fog colour zeroed (SubmitToGPU)
+    ("subtractive", 0x0007, 0x0003),          # SUBTRACT, src factor / ONE (never in stock data)
+    ("reverse_subtractive", 0x0007, 0x0004),  # REVSUBTRACT, src factor / ONE (never in stock data)
+    # rt 0x40: ALPHATESTENABLE, GREATER 0x4d (PickPass_Material, 0_4, 1_3_7); record type 6 / depth type 2.
+    ("alpha_test", 0x0008, 0x0008),
+    # rt 0x80: CULLMODE NONE instead of the pass's cull (PickPass_Material / 0_4 / 1_3_7).
+    ("two_sided", 0x0010, 0x0010),
+    # Source factor of additive / subtractive / reverse_subtractive, bits 5-6 (rt 0x10/0x20,
+    # PickPass_Material tables 0x00ce7d28 / 0x00ce7d38); 3 overrides any blend mode with
+    # ADD, ONE / INVSRCALPHA. Never in stock data.
+    ("src_alpha", 0x0060, 0x0020),            # SRCALPHA
+    ("src_dest_alpha", 0x0060, 0x0040),       # DESTALPHA
+    ("premultiplied", 0x0060, 0x0060),        # ONE / INVSRCALPHA
+    # rt 0x100: the shadow emitters (MeshBatch_EmitShadow 0x00478c90, SkinBatch_EmitShadow, FUN_0047a940)
+    # draw only materials with it.
+    ("cast_shadow", 0x0080, 0x0080),
+    # rt 0x200: texture 0 replaced by a render-shell texture (PgMaterial_Read; stock texture 0 is 0),
+    # record type 9 (scene copy mid-scene), no depth prepass. Stock: only PgDiffRefractNormFP.
+    ("refraction", 0x0100, 0x0100),
+    # rt 0x400: skipped by the scene emitters (MeshBatch_EmitScene 0x004787f0, FUN_00478b80,
+    # SkinBatch_EmitScene, FUN_0047a7a0) and the depth prepass; the shadow emitters still draw it.
+    ("hidden", 0x0200, 0x0200),
+    # rt 0x800: record type 11 (0x00854749: chosen before the material-opacity < 1 check), stored
+    # as type 6 (the alpha-test / opaque bucket) by PgPrimitiveScratchRecord_Submit 0x00854910
+    # before the instance-fade check (view entry opacity < 1 -> type 8): a fading material stays
+    # in the opaque / alpha-test pass instead of being drawn blended. Not the alpha test itself
+    # (alpha_test, which 81 of its 82 stock uses also set). Stock: PgFastFP vegetation.
+    ("no_fade_blend", 0x0400, 0x0400),
+    # rt 0x4000: the depth prepass (MeshBatch_EmitDepthPrepass 0x00478fd0, SkinBatch_EmitDepthPrepass)
+    # draws it as record type 10 = stencil mode 1 (write 1, ALWAYS / REPLACE). Nothing tests that
+    # stencil. Stock: the 15 boat hull caps (a flat up-facing cap over the open hull, in a PRMG's
+    # merged list only, which no PC emitter draws for it: dead in the PC build).
+    # docs/reverse_engineering/water_stencil.md.
+    ("stencil_mask", 0x0800, 0x0800),
+]
+MATERIAL_FLAG_NAMES = {n: (mask, val) for n, mask, val in MATERIAL_FLAGS}
+
+
+def material_flags_names(word):
+    """The flag word as the manifest's list: a name per named field value, then the remaining
+    bits (bits 12-15, unnamed enum values) as one integer. Canonical: material_flags_word inverts it."""
+    out, rest = [], word
+    for n, mask, val in MATERIAL_FLAGS:
+        if word & mask == val:
+            out.append(n)
+            rest &= ~mask
+    return out + ([rest] if rest else [])
+
+
+def material_flags_word(flags):
+    """The manifest's `flags` (a list of names and integers) as the flag word. The list must be
+    canonical, as `materials` prints it: one name per field, an integer only for bits no name
+    covers (e.g. 0x1000; not 0x80, that is "cast_shadow")."""
+    if not isinstance(flags, list):
+        raise ValueError(f"flags {flags!r}: a list of names (and integers for unnamed bits)")
+    word = 0
+    for f in flags:
+        if isinstance(f, str):
+            if f not in MATERIAL_FLAG_NAMES:
+                raise ValueError(f"flag {f!r} unknown (known: {', '.join(MATERIAL_FLAG_NAMES)})")
+            mask, val = MATERIAL_FLAG_NAMES[f]
+            if word & mask:
+                raise ValueError(f"flags {flags!r}: {f!r} conflicts with another entry of its field")
+        elif isinstance(f, int) and not isinstance(f, bool) and 0 < f <= 0xFFFF:
+            mask = val = f
+            if word & mask:
+                raise ValueError(f"flags {flags!r}: {f:#x} overlaps another entry")
+        else:
+            raise ValueError(f"flag {f!r}: a name or an integer 1..0xffff")
+        word |= val
+    canon = material_flags_names(word)
+    if sorted(map(str, canon)) != sorted(map(str, flags)):
+        raise ValueError(f"flags {flags!r}: write it as {canon!r} (integers only for unnamed bits)")
+    return word
+
+
 class Material:
     """One serialized PgMaterial (PgMaterial_Read); variable length (texture count)."""
 

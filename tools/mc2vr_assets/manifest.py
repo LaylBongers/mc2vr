@@ -13,14 +13,14 @@ import tomllib
 from pathlib import Path
 
 from . import gltf
-from .formats import Material, WadReader, hash_of
+from .formats import Material, WadReader, hash_of, material_flags_word
 from .rigid import RigidMesh
 
 # Defaults of an explicit material: the stock values every field but name, flags, textures, shader
 # and surface has in the W8's CFC6F101 (diffuse white, specular white, the others 0, identity UVs).
 MATERIAL_DEFAULTS = dict(colours=[1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0],
                          scalars=[0x3F800000] * 4, v40=[0.0] * 4, uv=[0.0, 0.0, 1.0, 1.0, 0.0],
-                         flags=0x80, surface="None", textures=[])
+                         flags=["cast_shadow"], surface="None", textures=[])
 
 
 def axes_gltf_to_engine(p):
@@ -79,7 +79,11 @@ class Manifest:
         v = {**MATERIAL_DEFAULTS, **e}
         m = Material()
         m.name, m.colours, m.scalars, m.v40, m.uv = hash_of(key), v["colours"], v["scalars"], v["v40"], v["uv"]
-        m.flags, m.textures = v["flags"], [hash_of(t) for t in v["textures"]]
+        try:
+            m.flags = material_flags_word(v["flags"])   # names: formats.MATERIAL_FLAGS
+        except ValueError as err:
+            raise ManifestError(f"[materials.{key}]: {err}") from None
+        m.textures = [hash_of(t) for t in v["textures"]]
         m.shader, m.surface = hash_of(v["shader"]), hash_of(v["surface"])
         return m.pack()
 
