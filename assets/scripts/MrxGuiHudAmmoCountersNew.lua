@@ -14,7 +14,84 @@ function Min(nA, nB)
 	end
 end
 
+-- mc2vr {
+-- One gun counter per hand while the HMD is in use: the HUD layout's root 'Guns' is the
+-- right hand's, its copy 'Guns Left' the left hand's (MrxGuiHudLayout2). Each draws into
+-- its hand's gun panel layer and reads its hand's vars, which the engine publishes beside
+-- the stock ones (those follow the stock "current" gun).
+
+-- stock var -> {prefix, suffix} of the hand's var: PrimaryClipSize -> RightHandClipSize
+_ktVrHandVars = {
+	PrimaryCurrentAmmo = {"", "HandCurrentAmmo"},
+	PrimaryStoredAmmo = {"", "HandStoredAmmo"},
+	PrimaryClipSize = {"", "HandClipSize"},
+	uNewCurrentGun = {"u", "HandGun"},
+	uNewCurrentGunGuid = {"u", "HandGunGuid"},
+}
+
+-- The hand of the counter oWidget belongs to (its root's), nil outside the gun counters.
+function _VrHand(oWidget)
+	while oWidget do
+		if oWidget.CustomData.sVrHand then
+			return oWidget.CustomData.sVrHand
+		end
+		oWidget = oWidget.ParentWidget
+	end
+	return nil
+end
+
+-- tEvent as the stock handlers should read it: while the HMD is in use, a copy whose stock
+-- gun vars hold the widget's hand's (nil where that hand has no gun).
+--
+-- The engine sends the gun event when either hand's gun changes; to the stock handlers its
+-- gun vars mean "the gun changed" (switch animation, name, show). So each widget that reads
+-- them gets them only when its hand's gun differs from the one it last got (uVrShownGun /
+-- Guid in its CustomData), as for a stock event about another weapon (explosive). The
+-- ammo vars pass as they are: their handlers compare with what they show.
+function _VrHandEvent(oWidget, tEvent)
+	local tData = oWidget.CustomData
+	local sHand = Vr.IsActive() and _VrHand(oWidget)
+	if not sHand then
+		-- stock events meanwhile: compare afresh once the hand's vars apply again
+		tData.uVrShownGun = nil
+		tData.uVrShownGunGuid = nil
+		return tEvent
+	end
+	local tHandEvent = {}
+	for sVar, vValue in pairs(tEvent) do
+		tHandEvent[sVar] = vValue
+	end
+	for sVar, tName in pairs(_ktVrHandVars) do
+		tHandEvent[sVar] = tEvent[tName[1] .. sHand .. tName[2]]
+	end
+	if nil ~= tHandEvent.uNewCurrentGun then
+		if tHandEvent.uNewCurrentGun == tData.uVrShownGun and
+			tHandEvent.uNewCurrentGunGuid == tData.uVrShownGunGuid then
+			tHandEvent.uNewCurrentGun = nil
+			tHandEvent.uNewCurrentGunGuid = nil
+		else
+			tData.uVrShownGun = tHandEvent.uNewCurrentGun
+			tData.uVrShownGunGuid = tHandEvent.uNewCurrentGunGuid
+		end
+	end
+	return tHandEvent
+end
+
+-- The left hand's counter exists for its gun panel only: without the HMD the layers are
+-- ignored and it would draw over the stock counter, so it stays hidden. True if hidden.
+function _VrKeepHidden(oWidget)
+	if "Left" == oWidget.CustomData.sVrHand and not Vr.IsActive() then
+		oWidget:SetVisible(false)
+		return true
+	end
+	return false
+end
+-- mc2vr }
+
 function HandleCurrentGunAmmoUpdateEvent(oWidget, tEvent)
+	-- mc2vr {
+	tEvent = _VrHandEvent(oWidget, tEvent)
+	-- mc2vr }
 	if "number" == type(tEvent.PrimaryCurrentAmmo) and
 		tEvent.PrimaryCurrentAmmo ~= -1 and
 		"number" == type(tEvent.PrimaryClipSize) and
@@ -68,6 +145,9 @@ function _PulseToNeutral(oWidget, nSpeed)
 end
 
 function HandleCurrentGunClipSizeUpdateEvent(oWidget, tEvent)
+	-- mc2vr {
+	tEvent = _VrHandEvent(oWidget, tEvent)
+	-- mc2vr }
 	if "number" == type(tEvent.PrimaryClipSize) and
 		tEvent.PrimaryClipSize ~= -1 and
 		tEvent.PrimaryClipSize ~= 0 then
@@ -78,6 +158,9 @@ function HandleCurrentGunClipSizeUpdateEvent(oWidget, tEvent)
 end
 
 function HandleStoredGunAmmoUpdateEvent(oWidget, tEvent)
+	-- mc2vr {
+	tEvent = _VrHandEvent(oWidget, tEvent)
+	-- mc2vr }
 	if "number" == type(tEvent.PrimaryStoredAmmo) and
 		tEvent.PrimaryStoredAmmo ~= -1 and
 		"number" == type(tEvent.PrimaryClipSize) and
@@ -90,6 +173,9 @@ function HandleStoredGunAmmoUpdateEvent(oWidget, tEvent)
 end
 
 function HandleUnreloadableGunAmmoUpdateEvent(oWidget, tEvent)
+	-- mc2vr {
+	tEvent = _VrHandEvent(oWidget, tEvent)
+	-- mc2vr }
 	if tEvent.PrimaryCurrentAmmo and tEvent.PrimaryClipSize then
 		if -1 ~= tEvent.PrimaryCurrentAmmo and -1 == tEvent.PrimaryClipSize then
 			oWidget:SetText(tEvent.PrimaryCurrentAmmo)
@@ -158,6 +244,9 @@ function HandleTopLevelUpdateEvent(oWidget, nDeltaTime)
 end
 
 function HandleTopLevelGunAmmoUpdateEvent(oWidget, tEvent)
+	-- mc2vr {
+	tEvent = _VrHandEvent(oWidget, tEvent)
+	-- mc2vr }
 	if ("number" == type(tEvent.PrimaryStoredAmmo) and
 			tEvent.PrimaryStoredAmmo ~= -1 and
 			tEvent.PrimaryStoredAmmo ~= oWidget.CustomData.nCachedStoredAmmo) or
@@ -206,11 +295,18 @@ function HandleTopLevelInitialization(oWidget, tEvent)
 
 	_SetUpFadeBehavior(oWidget)
 	-- mc2vr {
-	-- The gun counter is drawn on the right hand's in-world gun panel (a no-op
-	-- without the HMD). Root 'Explosives' shares this handler and stays on the HUD.
+	-- Each gun counter is drawn on its hand's in-world gun panel (a no-op without the
+	-- HMD). Root 'Explosives' shares this handler and stays on the HUD.
 	if "Guns" == oWidget.BasicData.name then
+		oWidget.CustomData.sVrHand = "Right"
 		oWidget.CustomData.sVrLayer = "gun_right"
+	elseif "Guns Left" == oWidget.BasicData.name then
+		oWidget.CustomData.sVrHand = "Left"
+		oWidget.CustomData.sVrLayer = "gun_left"
+	end
+	if oWidget.CustomData.sVrLayer then
 		Vr.SetWidgetLayer(oWidget.BasicData.uId, oWidget.CustomData.sVrLayer)
+		_VrKeepHidden(oWidget)
 	end
 	-- mc2vr }
 end
@@ -240,6 +336,11 @@ function HandleExplosiveShowEvent(oWidget, tEvent)
 end
 
 function _ShowForDuration(oWidget, nDuration)
+	-- mc2vr {
+	if _VrKeepHidden(oWidget) then
+		return
+	end
+	-- mc2vr }
 	if not oWidget.CustomData.bHaveWeapon then
 		return
 	end
@@ -277,6 +378,10 @@ function _ShowForDuration(oWidget, nDuration)
 end
 
 function HandleGunSwitchEvent(oWidget, tEvent)
+	-- mc2vr {
+	tEvent = _VrHandEvent(oWidget, tEvent)
+	_VrKeepHidden(oWidget)
+	-- mc2vr }
 	if tEvent.uNewCurrentGun then
 		if "string" == type(tEvent.uNewCurrentGun) or "userdata" == type(tEvent.uNewCurrentGun) then
 			oWidget.CustomData.bHaveWeapon = true
@@ -479,6 +584,9 @@ function _AnimateNext(oWidget, nIndex)
 end
 
 function HandleGunSwitchForAnimation(oWidget, tEvent)
+	-- mc2vr {
+	tEvent = _VrHandEvent(oWidget, tEvent)
+	-- mc2vr }
 	if tEvent.uNewCurrentGun then
 		if oWidget.CustomData.bSuppress then
 			oWidget.CustomData.bSuppress = false

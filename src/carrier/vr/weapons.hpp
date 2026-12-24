@@ -76,6 +76,13 @@ bool held_in_hand(uint32_t human, uint32_t weapon);
 // False for seat weapons (camera-aimed) and without the HMD. For the HUD
 // (reimpl/hud/hud_weapons_poll, the Vr script module); update thread.
 bool hand_aimed(uint32_t gun);
+// The HUD's per-hand weapon data (docs/gun_panels.md "Per-hand data"): true
+// while the HMD is in use (render_size::hmd_in_use) and owner is the VR
+// player, out[hand] = its VR slot gun in that hand (gun_in_hand; 0 = empty
+// hand). False otherwise (out zeroed): the HUD publishes the stock vars only.
+// For the reimplemented HUD publishers (reimpl/hud/ammo_state,
+// reimpl/hud/hud_weapons_poll); update thread.
+bool hud_hand_guns(uint32_t owner, uint32_t out[2]);
 // The VR player's other in-hand gun (not weapon), 0 = none / other humans.
 uint32_t other_hand_gun(uint32_t human, uint32_t weapon);
 // The busy weapon (inv +0x20) is the VR player's in-hand gun in the OTHER

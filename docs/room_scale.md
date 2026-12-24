@@ -34,7 +34,7 @@ Engine facts: [reverse_engineering/human_physics.md](reverse_engineering/human_p
 
 ## Report
 
-Every 10 s, `room: follow`: tracking and held frames, turns, resets (teleports, recentres) and releases, phases with wanted / achieved mm per phase and clamps, the gap (avg, max, blocked frames > 2 cm), the fade's max and the anchor. The observation increment (2026-12-24, its lines since removed) measured the step the phase relies on: the player stepped at full rate every frame, owner time = dt, at most 3 of the 5 passes, phantom motion = proxy velocity (confirming `+0xd0` and `+0x10`).
+Every 10 s, `room: follow`: tracking and held frames, turns, resets (teleports, recentres) and releases, phases with wanted / achieved mm per phase and clamps, the gap (avg, max, blocked frames > 2 cm), the fade's max and the anchor. Each anchor reset logs `room: anchor reset (why) | old -> new LOCAL m, under the head (…)`, and each release logs `room: released`. The alignment check measures whether the view and the body still agree after them ([body_placement.md](body_placement.md#alignment-check)). The observation increment (2026-12-24, its lines since removed) measured the step the phase relies on: the player stepped at full rate every frame, owner time = dt, at most 3 of the 5 passes, phantom motion = proxy velocity (confirming `+0xd0` and `+0x10`).
 
 ## OPEN
 

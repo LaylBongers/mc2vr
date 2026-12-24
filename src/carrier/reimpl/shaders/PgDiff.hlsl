@@ -326,6 +326,13 @@ float4 main(Input i) : COLOR
     // No specular map: a low-reflectance natural surface (modern.hlsli natural_surface).
     m.f0 = kNaturalF0;
     m.f90 = saturate(50 * 0.33 * kNaturalF0);
+#if MC2VR_PGDIFF_EMIS
+    // A pure emitter: an emissive material authored with no diffuse response
+    // (lamps, signs, glows: 118 stock materials in vz.wad; the gun panels)
+    // reflects nothing, as in the originals, where it has no light response at
+    // all. Without this the natural surface gave it a sun / local-light sheen.
+    m.specular = any(materialData[0].rgb != 0) ? 1 : 0;
+#endif
 #endif
     const float3 diffuseAlbedo = lin(albedo.rgb);
 

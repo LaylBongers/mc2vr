@@ -25,3 +25,27 @@ Constraints on a posture seed, the character's bone lengths fixed (the structure
 ## Log
 
 Every 10 s: `body: reach | planted off target L … R … frames | leg gap under the hip L avg … max … R … cm | pelvis drop wanted avg … applied avg … cm, capped by the straight spine … frames`. The leg gap is the hip's height above the ground ankle height minus the leg's reach (> 0: the straight leg can't reach the ground under the hip); off target counts planted feet more than 1 cm from their target after the leg IK.
+
+## Alignment check
+
+`vr/body_align.cpp`, read-only, every standing posed frame. The view comes from the HMD in `LOCAL` through the camera base (the table fill). The hands come from the controllers in STAGE through the facing P. The check compares the two paths end to end and names the frame a disagreement comes from. It catches a static hands-vs-view offset however it arises: the frames, room-scale's anchor or a move, the camera base, or the table. The problem was sporadic (OPEN in [first_person_camera.md](first_person_camera.md#open)), so the check stays on.
+
+Every 10 s: `body: align | frames solved … evaluated … (base turning, skipped …) unmatched … | rendered view vs posed body: eye …, view rotation …, hand vs controller L … R … | why: …`, max and last of each.
+
+- **Headline (end to end).** These compare the frame's slot-0 fill as rendered against the body posed that frame, at the camera-time character pose.
+  - **eye** (mm): the rendered camera against the posed eye target.
+  - **view rotation** (deg): the rendered view against the body's view of it, W·P·(head located in STAGE).
+  - **hand vs controller** (mm, per hand): the posed hand bone as seen from the rendered view, against the controller's wrist as seen from the real head, times k. This is counted only while the grip is tracked and fully weighted, with no two-handed grip or held control. An arm that can't reach adds its `hand-grip err after IK`.
+  - Good run: eye and view rotation ≈ 0, and hand ≈ the IK error. A static offset shows here first.
+- **Attribution (why).**
+  - **LOCAL tilt vs STAGE:** the body assumes both are gravity-aligned and keeps only the yaw of K·Q.
+  - **HMD via LOCAL vs STAGE head:** the union pose carried through `tracking_in_local`, against the VIEW space located in STAGE. A few mm is the VIEW origin against the eyes' midpoint.
+  - **Table rows vs body base:** the fill's rotation before the compose, against the base the camera view wrote. Anything in `Cam_Update` after the view would show here.
+  - **Character tilt:** W off upright.
+  - **Facing residual:** the angle of conj(K)·W·P·conj(Q). It is 0 when K·Q is a yaw. It rotates the hands about the eyes against the view.
+  - **Character moved / turned between the solve and the camera:** what the physics step, room-scale's phase or the engine moved after the pose. This is transient by design: the camera follows the camera-time pose.
+- **Base turning:** frames whose base turned since the solve took K (a snap or mouse turn: the body is a frame late by design) are skipped by the headline.
+- **Unmatched:** a solved frame with no camera view or fill in the same frame (hold frames, transitions). If every frame is unmatched, the frame pairing broke, not the alignment.
+- **Context lines:**
+  - `tracking: STAGE in LOCAL located|changed: position … yaw … tilt …` at the first location and on every change (a recentre). SteamVR puts LOCAL where the HMD was at app start (run 3, 2026-12-24: on the desk).
+  - `room: anchor reset (became live|teleport|recentre) | old -> new …` and `room: released …` ([room_scale.md](room_scale.md#report)).

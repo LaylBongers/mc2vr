@@ -2,7 +2,11 @@
 
 #include "reimpl/hud/hud_weapons_poll.hpp"
 
+#include <windows.h>
+
 #include "game/weapons.hpp"
+#include "log.hpp"
+#include "reimpl/hud/reticle_state.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::reimpl {
@@ -25,9 +29,8 @@ const uint8_t *inventory(uint32_t human)
     return game::ComponentStore_FindData(reinterpret_cast<const void *>(game::g_Store_RuntimeInventory), human);
 }
 
-// VR: the hand-aim state of the current gun the HUD last showed (one HUD).
-const game::ReticleState *g_aim_state_of = nullptr;
-bool g_hand_aimed = false;
+unsigned g_logged = 0, g_hand_changes = 0, g_aim_changes = 0;
+ULONGLONG g_window_start = 0;
 
 } // namespace
 
@@ -83,13 +86,38 @@ bool HudWeapons_PollChanged(game::ReticleState *self, uint32_t, uint32_t)
         self->secondary = secondary;
     }
 
-    // VR: a change of the current gun's hand-aim state is a change of what
-    // the HUD shows of it.
+    // VR: what the HUD shows of the current gun and the hands, compared with
+    // this publisher's VR members like the stock fields above.
+    ReticleStateVr *state = reticle_vr(self);
     const bool hand_aimed = weapons::hand_aimed(current);
-    if (self != g_aim_state_of || hand_aimed != g_hand_aimed) {
-        if (self == g_aim_state_of) self->dirty |= game::kReticleDirtyCurrent;
-        g_aim_state_of = self;
-        g_hand_aimed = hand_aimed;
+    if (hand_aimed != state->hand_aimed) {
+        self->dirty |= game::kReticleDirtyCurrent;
+        state->hand_aimed = hand_aimed;
+        g_aim_changes++;
+    }
+    uint32_t guns[2];
+    const bool applies = weapons::hud_hand_guns(owner, guns);
+    if (applies != state->hands_applies || guns[0] != state->hand_gun[0] || guns[1] != state->hand_gun[1]) {
+        self->dirty |= game::kReticleDirtyCurrent;
+        state->hands_applies = applies;
+        state->hand_gun[0] = guns[0];
+        state->hand_gun[1] = guns[1];
+        g_hand_changes++;
+        if (g_logged < 40) {
+            g_logged++;
+            MC2VR_LOG("hud weapons: state %p per-hand %s, L gun %08x, R gun %08x", static_cast<void *>(self),
+                      applies ? "on" : "off", guns[0], guns[1]);
+        }
+    }
+    const ULONGLONG now = GetTickCount64();
+    if (g_window_start == 0) g_window_start = now;
+    if (now - g_window_start >= 10000) {
+        if (g_hand_changes != 0 || g_aim_changes != 0) {
+            MC2VR_LOG("hud weapons: window per-hand changes %u, hand-aim changes %u (each re-publishes)",
+                      g_hand_changes, g_aim_changes);
+        }
+        g_hand_changes = g_aim_changes = 0;
+        g_window_start = now;
     }
 
     return (self->dirty & (game::kReticleDirtyCurrent | game::kReticleDirtyHolstered |

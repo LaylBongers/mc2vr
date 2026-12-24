@@ -38,7 +38,7 @@ The engine's own pattern for runtime-made textures (ColorBufferCopy, DepthBuffer
 
 ## OPEN
 
-- Unverified live: registration (does the panel material bind our entry?), and the scaled-constant mapping (records landing at `s×` without an op 8 of their own).
+- Live 2026-12-24: registration at setup (the panel material binds our entry) and the scaled-constant mapping: the counter fills the panel, sharp and correctly placed.
 - Records outside the root rect (overflowing text) are clipped by the copy.
 - A record of a layer with a view type other than 8 would switch the view type mid-layer (`1` binds DepthBufferCopy). GUI records are type 8 ([reverse_engineering/gui_renderer.md](reverse_engineering/gui_renderer.md)); engine widget records are unchecked.
 - State the layer records leave behind carries into the walk's first records, as the HUD's did at the stock frame end. The draw-state caches are consistent, so no stale-cache issue is expected.

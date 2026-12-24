@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -58,6 +59,34 @@ std::atomic<bool> g_ready{false};
 SRWLOCK g_t2l_lock = SRWLOCK_INIT;
 Pose g_t2l;          // flags = the location's valid bits
 uint64_t g_t2l_ms = 0;
+// The relation last logged (log_t2l), frame thread.
+Pose g_t2l_logged;
+bool g_t2l_logged_valid = false;
+
+// Where the runtime put LOCAL against STAGE, at the first location and on
+// every change past 1 cm / 0.5 deg (a recentre): the alignment check's
+// context (docs/body_placement.md "Alignment check"). The body assumes the
+// two are both gravity-aligned (tracking_in_local): the tilt should be 0.
+void log_t2l(const Pose &t)
+{
+    if (g_t2l_logged_valid) {
+        const float d = math::distance(t.pos, g_t2l_logged.pos);
+        const float c = std::fabs(t.rot.x * g_t2l_logged.rot.x + t.rot.y * g_t2l_logged.rot.y +
+                                  t.rot.z * g_t2l_logged.rot.z + t.rot.w * g_t2l_logged.rot.w);
+        const float a = 2.0f * std::acos(c < 1.0f ? c : 1.0f) * 57.29578f;
+        if (d < 0.01f && a < 0.5f) return;
+    }
+    const math::Quat q = math::normalized(t.rot);
+    const math::Vec3 f = math::rotate(q, math::Vec3{0, 0, -1});
+    const float up = math::rotate(q, math::Vec3{0, 1, 0}).y;
+    MC2VR_LOG("tracking: STAGE in LOCAL %s: position (%.3f, %.3f, %.3f) m, yaw %.1f deg, tilt %.3f deg (q %.4f %.4f %.4f %.4f)",
+              g_t2l_logged_valid ? "changed" : "located", (double)t.pos.x, (double)t.pos.y,
+              (double)t.pos.z, (double)(std::atan2(-f.x, -f.z) * 57.29578f),
+              (double)(std::acos(up < 1.0f ? (up > -1.0f ? up : -1.0f) : 1.0f) * 57.29578f), (double)q.x, (double)q.y,
+              (double)q.z, (double)q.w);
+    g_t2l_logged = t;
+    g_t2l_logged_valid = true;
+}
 
 // ---- frame thread: resampling state -----------------------------------------------------
 struct Raw {
@@ -501,6 +530,7 @@ bool on_session_created(PFN_xrGetInstanceProcAddr gipa, XrInstance instance, XrS
     }
     if (!good) fatal("tracking: setting up the controller actions and spaces failed (see the tracking: lines)");
     g_have_prev = false;
+    g_t2l_logged_valid = false;
     set_state(State::Ready, space_name);
     g_ready = true;
     MC2VR_LOG("tracking: action set attached (grip + aim poses, actions grab, fire; both hands); tracking space %s; 60 Hz grid",
@@ -602,6 +632,7 @@ void on_frame_begun(XrTime display_time)
             g_t2l = t;
             g_t2l_ms = GetTickCount64();
             ReleaseSRWLockExclusive(&g_t2l_lock);
+            log_t2l(t);
         }
     }
 

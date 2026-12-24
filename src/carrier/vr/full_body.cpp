@@ -13,6 +13,7 @@
 #include "game/vehicle.hpp"
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
+#include "vr/body_align.hpp"
 #include "vr/body_retarget.hpp"
 #include "vr/body_timing.hpp"
 #include "vr/camera_table.hpp"
@@ -561,13 +562,14 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     // world rotation, last frame's (the camera runs after the animation).
     // Seated: the seat view's mapping (vr/seat_view.hpp), exact this frame.
     Quat P;
+    Quat K{};  // the alignment check's
     Vec3 seated_eye;
     if (seated) {
         if (!seat_view::seated_frame(hp_local, &seated_eye, &P)) return hold(v, kNoHead);
     } else {
         const float *r = g_base_rows;
         const Vec3 R = {-r[0], -r[1], -r[2]}, U = {r[4], r[5], r[6]}, F = {r[8], r[9], r[10]};
-        const Quat K = math::quat_from_basis(R, U, -F);
+        K = math::quat_from_basis(R, U, -F);
         P = br::yaw_of(conj(wq) * K * q_ls);
     }
     // The eyes' target: where the camera puts the HMD (the fill's offset along
@@ -678,6 +680,31 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     // The camera is the HMD exactly: its target (the posed eyes sit on it,
     // out.eye_error).
     g_eye_model = eye_target;
+
+    // The alignment check (vr/body_align.hpp): standing, against the located head.
+    if (!seated && fp.head.valid) {
+        body_align::Solved al;
+        al.frame = now;
+        al.wq = wq;
+        al.wt = in.world_t;
+        al.P = P;
+        al.q_ls = q_ls;
+        al.K = K;
+        al.k = scale;
+        al.eye_model = eye_target;
+        al.head_union_pos = head.pos;
+        al.head_union_rot = head.rot;
+        al.head_loc_pos = fp.head.pos;
+        al.head_loc_rot = fp.head.rot;
+        for (int s = 0; s < 2; s++) {
+            al.hand_ok[s] = out.ik[s] && fp.grip[s].valid && in.grip[s].weight >= 0.999f && !out.two_hand &&
+                            in.hand_pin[s].weight <= 0.0f;
+            al.hand_model[s] = out.hand[s];
+            const Vec3 wrist = br::grip_wrist_pos(g_rig, s, in.grip[s].rot, in.grip[s].pos);
+            al.hand_expect[s] = rotate(conj(fp.head.rot), wrist - fp.head.pos) * scale;
+        }
+        body_align::on_solved(al);
+    }
 
     w.posed++;
     for (int side = 0; side < 2; side++) {
@@ -790,6 +817,7 @@ bool on_view(const game::Pose &character, float *mtx, bool first_person_view)
     camera_table::frame_union(&hq, &hp);  // valid: this frame was posed with it
     math::store3(&mtx[12], eye_world - camera_table::union_offset(mtx, camera_table::anchored(hp)));
     w.camera++;
+    body_align::on_view(hooks::frame_count(), Vec3{character.pos[0], character.pos[1], character.pos[2]}, wq, mtx);
     return true;
 }
 
@@ -870,6 +898,7 @@ void report_window()
                   "landings kept from crossing %llu",
                   u(win.gait_frames), win.cycle_hz_sum / g, win.duty_sum / g, u(win.flight_frames), u(win.crossing_fixed));
     }
+    body_align::report_window();
     if (win.two_hand == 0) return;
     MC2VR_LOG("body: two-hand grip frames %llu (blending %llu) | main-hand aim correction avg %.1f max %.1f deg | "
               "support pin from its tracked palm avg %.1f max %.1f cm | support hand err after IK max %.1f cm",

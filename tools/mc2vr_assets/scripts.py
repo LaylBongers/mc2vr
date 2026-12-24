@@ -3,11 +3,13 @@ docs/reverse_engineering/gui_scripts.md).
 
 A script file is a UCFX tree, as the script loader (FUN_0059cf80) reads it:
   INFO  u8 5, u16 name length, the name + NUL, u16 X, u8 Y
-        X: the number of distinct globals the main chunk assigns (the rule the stock data
-           follows in 201 of 240 scripts; no plaintext reader found), Y: the number of
-           inherit() calls (240 of 240)
-  DEPS  u8 n, n module name hashes (lowercased): the import()/inherit() targets in first-use
-        order (238 of 240); the loader requests each. Absent when n = 0, as in the stock files.
+        X: the number of distinct globals the main chunk assigns, other than import/inherit
+           targets (the layouts' `else` stubs, `MrxGuiBase = {}`) (the rule 603 of vz.wad's
+           645 distinct script files follow; no plaintext reader found), Y: the number of
+           inherit() calls (645 of 645)
+  DEPS  u8 n, n module name hashes (lowercased): the import()/inherit() targets, one per call
+        in code order, repeats kept (645 of 645); the loader requests each. Absent when n = 0,
+        as in the stock files.
   BINN  the Lua 5.1 chunk (float lua_Number), compiled by tools/luac (mc2vr_luac)
 
 Script sources are faithful transcriptions of stock modules (the chunk name is the module
@@ -83,19 +85,14 @@ def info_deps(name, chunk):
         raise ScriptError(f"{name}: trailing bytes after the chunk")
     if main.source != name:
         raise ScriptError(f"{name}: chunk named {main.source!r} (compile with the module name)")
+    calls = _calls(main, [])
+    targets = {module.lower() for _, module in calls}
     globals_set = set()
     for ins in main.code:
         op, _, _, _, bx, _ = lua_dis.fields(ins)
-        if lua_dis.OPS[op] == "SETGLOBAL":
+        if lua_dis.OPS[op] == "SETGLOBAL" and main.consts[bx].lower() not in targets:
             globals_set.add(main.consts[bx])
-    calls = _calls(main, [])
-    deps = []
-    for fn, module in calls:
-        if fn == "dynamic_import":
-            continue
-        h = hash_of(module.lower())
-        if h not in deps:
-            deps.append(h)
+    deps = [hash_of(module.lower()) for fn, module in calls if fn != "dynamic_import"]
     inherits = sum(1 for fn, _ in calls if fn == "inherit")
     raw = name.encode("latin-1")
     if len(globals_set) > 0xFFFF or inherits > 0xFF or len(deps) > 0xFF:

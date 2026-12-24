@@ -712,6 +712,14 @@ bool hand_aimed(uint32_t gun)
     return game::Rider_GetSeat(human) == 0 || held_in_hand(human, gun);
 }
 
+bool hud_hand_guns(uint32_t owner, uint32_t out[kHands])
+{
+    out[kLeftHand] = out[kRightHand] = 0;
+    if (!render_size::hmd_in_use() || owner == 0 || owner != vr_player()) return false;
+    hand_guns(owner, out);
+    return true;
+}
+
 uint32_t other_hand_gun(uint32_t human, uint32_t weapon)
 {
     uint32_t hands[kHands];

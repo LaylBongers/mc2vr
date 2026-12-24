@@ -338,6 +338,7 @@ struct Output {
     float foot_error[2] = {}; // |ankle − foot target| after the leg IK, m (0 without a tracked head)
     bool foot_reach[2] = {};  // the target was within the leg's reach
     float hand_error[2] = {}; // |hand − grip target| after IK, m (0 when no IK)
+    Vec3 hand[2];             // the posed hand bones after the arms, model space (the alignment check)
     // The elbows' swivel (the elbow's turn about the shoulder -> wrist axis
     // from its reference, degrees, positive outward, away from the body's
     // midline), in EgoPoser's own arm and as posed (0 when no IK), whether

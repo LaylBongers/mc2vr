@@ -905,6 +905,8 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
         }
     }
 
+    for (int s = 0; s < 2; s++) out.hand[s] = pos[kHand[s]];
+
     // 5. Locals. The Root's translation is locked (hkaBone lockTranslation:
     // the engine resets it to the reference, skeleton.md), so the Root stays on
     // its reference translation and its displacement goes into its children's

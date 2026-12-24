@@ -85,6 +85,8 @@ void remember_rewrite(const float *e)
     h.seq.store(s + 2, std::memory_order_relaxed);
 }
 
+PlayerFill g_player_fill;  // the alignment check's record (last_player_fill)
+
 uint64_t g_fills = 0, g_rewrites = 0;
 uint64_t g_no_pose = 0, g_bad_entry = 0, g_bad_rows = 0;
 
@@ -338,6 +340,8 @@ void on_entry_filled(uintptr_t rot, uintptr_t slot)
         g_no_pose++;
         return;
     }
+    float pre[16];
+    if (slot_idx == 0) std::memcpy(pre, e, sizeof pre);
 
     // DESIRED: rotate the rendered camera by the head rotation L, applied
     // about the camera's OWN axes (aim-following: nod always pitches, lean
@@ -373,6 +377,11 @@ void on_entry_filled(uintptr_t rot, uintptr_t slot)
     const Vec3 dpos = (s0 * hp.x) * r0 + (s1 * hp.y) * r1 + (s2 * -hp.z) * r2;
     math::store3(e + 12, cpos + dpos * view_rewrite::world_scale());
     remember_rewrite(e);
+    if (slot_idx == 0) {
+        std::memcpy(g_player_fill.pre, pre, sizeof pre);
+        std::memcpy(g_player_fill.out, e, sizeof g_player_fill.out);
+        g_player_fill.frame = hooks::frame_count();
+    }
 
     g_rewrites++;
     g_rewrite_frame = hooks::frame_count();
@@ -417,6 +426,13 @@ Vec3 union_offset_inverse(const float *mtx, Vec3 world)
     if (!(ws > 0.0f)) return {0, 0, 0};
     const float s0 = (float)g_s0, s1 = (float)g_s1, s2 = (float)g_s2;
     return Vec3{s0 * math::dot(world, r0), s1 * math::dot(world, r1), -s2 * math::dot(world, r2)} * (1.0f / ws);
+}
+
+bool last_player_fill(PlayerFill *out)
+{
+    if (g_player_fill.frame == 0) return false;
+    *out = g_player_fill;
+    return true;
 }
 
 void set_anchor(Vec3 local) { g_anchor = local; }

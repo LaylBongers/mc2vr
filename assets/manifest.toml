@@ -70,3 +70,7 @@ source = "scripts/MrxGuiHudReticle.lua"
 [assets.MrxGuiHudAmmoCountersNew]
 kind = "script"
 source = "scripts/MrxGuiHudAmmoCountersNew.lua"
+
+[assets.MrxGuiHudLayout2]
+kind = "script"
+source = "scripts/MrxGuiHudLayout2.lua"

@@ -88,6 +88,16 @@ inline math::Vec3 anchored(math::Vec3 local_pos)
     return {local_pos.x - a.x, local_pos.y - a.y, local_pos.z - a.z};
 }
 
+// The player's slot (0) as last rewritten, for the alignment check
+// (vr/body_align.hpp): the entry (4x4 layout, rows = axes, position at 12..14)
+// as filled, before the HMD compose, and as rendered, after it. Update thread.
+struct PlayerFill {
+    uint64_t frame = 0;  // hooks::frame_count() of the rewrite; 0 = none yet
+    float pre[16] = {};
+    float out[16] = {};
+};
+bool last_player_fill(PlayerFill *out);
+
 // The fill site (hooks/camera_table.cpp), once per filled slot: rot = the
 // just-filled entry+0x10 (3x3 rotation rows + position at +0x30, rewritten in
 // place), slot = its 0x620 slot base.

@@ -95,8 +95,11 @@ void release()
 {
     if (!g_tracking) return;
     g_tracking = false;
+    const Vec3 a = camera_table::anchor();
     camera_table::set_anchor({0, 0, 0});
     w.releases++;
+    MC2VR_LOG("room: released (no tracked first-person body) | anchor (%.3f, %.3f) -> LOCAL origin", (double)a.x,
+              (double)a.z);
 }
 
 void note_step(uint8_t *player)
@@ -131,15 +134,18 @@ Request on_pre_step(uint8_t *player, float dt, bool can_move)
     // Resets: becoming live, a teleport (the phantom jumped since last
     // frame's step), a recentre (the head jumped in LOCAL).
     bool reset = !g_tracking;
+    const char *why = reset ? "became live" : nullptr;
     if (g_stepped && g_have_last_p) {
         const float dx = g_p0[0] - g_last_p[0], dy = g_p0[1] - g_last_p[1], dz = g_p0[2] - g_last_p[2];
         if (dx * dx + dy * dy + dz * dz > kTeleport * kTeleport) {
             reset = true;
+            why = "teleport";
             w.teleports++;
         }
     }
     if (g_have_last_hp && math::distance(hp, g_last_hp) > kRecentre) {
         reset = true;
+        why = "recentre";
         w.recentres++;
     }
     g_last_hp = hp;
@@ -147,6 +153,10 @@ Request on_pre_step(uint8_t *player, float dt, bool can_move)
 
     const Vec3 neck = neck_point(hq, hp);
     if (reset) {
+        const Vec3 old_a = camera_table::anchor();
+        MC2VR_LOG("room: anchor reset (%s) | (%.3f, %.3f) -> (%.3f, %.3f) LOCAL m, under the head (%.3f, %.3f, %.3f)", why,
+                  (double)old_a.x, (double)old_a.z, (double)neck.x, (double)neck.z, (double)hp.x, (double)hp.y,
+                  (double)hp.z);
         camera_table::set_anchor(horizontal(neck));
         g_tracking = true;
         w.resets++;

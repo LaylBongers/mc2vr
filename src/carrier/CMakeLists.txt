@@ -72,7 +72,9 @@ add_library(mc2vr_carrier SHARED
     reimpl/weapons/lua_disable_weapons.cpp
     reimpl/weapons/lua_get_all_weapons.cpp
     reimpl/gui/draw_view_widgets.cpp
+    reimpl/hud/ammo_state.cpp
     reimpl/hud/hud_weapons_poll.cpp
+    reimpl/hud/reticle_state.cpp
     reimpl/weapons/weapon_scatter.cpp
     reimpl/weapons/weapon_trigger.cpp
     reimpl/weapons/weapon_update_fire.cpp
@@ -81,6 +83,7 @@ add_library(mc2vr_carrier SHARED
     vr/atlas_once.cpp
     vr/camera_table.cpp
     vr/cull_frustum.cpp
+    vr/body_align.cpp
     vr/body_retarget.cpp
     vr/body_timing.cpp
     vr/foot_plant.cpp

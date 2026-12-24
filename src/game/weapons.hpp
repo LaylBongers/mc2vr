@@ -111,6 +111,8 @@ inline constexpr uintptr_t kAmmoTemplate = 0x08;    // u32 GUID: the "same type"
 inline constexpr uintptr_t kMaxClip = 0x1c;         // u16
 inline constexpr uintptr_t kMaxReserve = 0x1e;      // s16
 inline constexpr uintptr_t kFireFromReticle = 0x20;
+inline constexpr uintptr_t kAmmoScale = 0x26;       // s8: the HUD's ammo multiplier (AmmoState +0x44)
+inline constexpr uintptr_t kReserveBias = 0x27;     // s8: the HUD's clip size is kMaxClip while kMaxReserve + it > 0, else kMaxReserve
 }  // namespace weapon_projectile_base
 
 namespace human_state {
@@ -227,6 +229,8 @@ inline constexpr Function<bool(uint32_t weapon)> Weapon_CanFire{"Weapon_CanFire"
 inline constexpr Function<int(const void *table, int32_t start, uint32_t handle)> PoseStore_HandleToSlot{
     "PoseStore_HandleToSlot", 0x00648d10u, {ESI, EAX, STK}};
 inline constexpr uintptr_t g_Table_00df8160 = 0x00df8160u;
+using g_Table_00df8154 = Global<const uint32_t *, 0x00df8154u>;  // its handles, by row
+using g_Table_00df8174 = Global<const int32_t *, 0x00df8174u>;   // its rows, by index
 inline constexpr uintptr_t g_Store_017bb9a8 = 0x017bb9a8u;  // thrown weapons' template (+4 == -1: infinite)
 inline constexpr uintptr_t g_Rel_InfiniteAmmo = 0x00df8b10u;
 // A reload is possible: EAX = weapon -> AL.

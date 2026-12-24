@@ -41,7 +41,9 @@
 #include "reimpl/camera/slot_settings.hpp"
 #include "reimpl/input/pad_masks.hpp"
 #include "reimpl/gui/draw_view_widgets.hpp"
+#include "reimpl/hud/ammo_state.hpp"
 #include "reimpl/hud/hud_weapons_poll.hpp"
+#include "reimpl/hud/reticle_state.hpp"
 #include "reimpl/player/aim_ray.hpp"
 #include "reimpl/player/context_action.hpp"
 #include "reimpl/render/begin_submit.hpp"
@@ -110,6 +112,11 @@ const std::array kReplacements = {
     replace<game::Player_SetContextAction, &reimpl::Player_SetContextAction>(0x006a0dcbu),
     replace<game::Player_UpdateAimRay, &reimpl::Player_UpdateAimRay>(0x006a2bceu),
     replace<game::HudWeapons_PollChanged, &reimpl::HudWeapons_PollChanged>(0x005f01a2u),
+    replace<game::Reticle_UpdateState, &reimpl::Reticle_UpdateState>(0x005f04e5u),
+    replace<game::ReticleState_Create, &reimpl::ReticleState_Create>(0x005f051eu),
+    replace<game::AmmoState_Create, &reimpl::AmmoState_Create>(0x005ee9aeu),
+    replace<game::AmmoState_PollChanged, &reimpl::AmmoState_PollChanged>(0x005ee702u),
+    replace<game::AmmoState_PublishVars, &reimpl::AmmoState_PublishVars>(0x005ee95fu),
     replace<game::GuiMgr_DrawViewWidgets, &reimpl::GuiMgr_DrawViewWidgets>(0x00619a84u),
     replace<game::Inventory_SwitchPrimary, &reimpl::Inventory_SwitchPrimary>(0x00527b62u),
     replace<game::Inventory_AttachToHardpoint, &reimpl::Inventory_AttachToHardpoint>(0x00527308u),

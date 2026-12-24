@@ -8,6 +8,7 @@
 
 #include "game/function.hpp"
 #include "game/global.hpp"
+#include "game/lua.hpp"
 
 namespace mc2vr::game {
 
@@ -37,7 +38,8 @@ inline constexpr Function<void(uint8_t *esi, uint32_t view)> GuiMgr_DrawView{"Gu
 // ReticleState_Create (0x005f04f0), vtable 0x00bbb320 (+8 HudWeapons_PollChanged,
 // +0xc Reticle_UpdateState, +0x10 the deleting destructor).
 struct ReticleState {
-    uint8_t x00[0x24];
+    uint8_t x00[0x20];
+    uint32_t x20;        // +0x20 key into the relation 0x00df8b90 (Reticle_UpdateState's lock-on radius; role unknown)
     uint32_t owner;      // +0x24 the human whose weapons the HUD shows
     uint32_t current;    // +0x28 the current gun
     uint32_t holstered;  // +0x2c
@@ -61,6 +63,146 @@ inline constexpr Function<bool(ReticleState *self, uint32_t a, uint32_t b)> HudW
 inline constexpr uintptr_t g_Table_00df7458 = 0x00df7458u;
 using g_Table_00df744c = Global<const uint32_t *, 0x00df744cu>;
 using g_Table_00df746c = Global<const int32_t *, 0x00df746cu>;
+
+// Reticle_UpdateState (0x005f01b0..0x005f04e5, vtable slot +0xc): thiscall
+// (ECX = state; stack = the event's &L, an unread word), ret 8. Publishes the
+// dirty parts as the GuiWeaponEquippedUpdate vars. Reimplemented
+// (reimpl/hud/reticle_state.hpp).
+inline constexpr Function<void(ReticleState *self, LuaState *const *lua, uint32_t b)> Reticle_UpdateState{
+    "Reticle_UpdateState", 0x005f01b0u, {ECX, STK, STK}, Pops{8}};
+// Its data: the gun's weapon-UI record (+0 the icon texture = uNewCurrentGun,
+// +4 uReticleTexture, +8 health type (1 straight), +0xc reticle type (1
+// Homing, 3 Laser, 4 None), +0x14 u8 crosshair), the lock-on record (+0 type,
+// 3 = none; +8 float max lock-on angle, degrees), the relation keyed by
+// ReticleState +0x20, the degrees-to-radians constant (a .data global).
+inline constexpr uintptr_t g_Store_WeaponUi = 0x017bba48u;
+inline constexpr uintptr_t g_Store_WeaponLockOn = 0x017bd618u;
+inline constexpr uintptr_t g_Rel_00df8b90 = 0x00df8b90u;
+using g_DegToRad = Global<float, 0x00df57d8u>;
+// tan(x) from the sine table (cdecl(x) -> XMM0).
+inline constexpr Function<float(float x)> Float_TanTable{"Float_TanTable", 0x00491110u, {STK}, RET_XMM0};
+// Builds the projection matrix of a view (ESI = out 4x4, 16-aligned; cdecl ctx
+// = the render shell's view block, shell + 0xe90 for view 1).
+inline constexpr Function<void(float *out, const uint8_t *view)> Camera_BuildProjection{
+    "Camera_BuildProjection", 0x005efd30u, {ESI, STK}};
+// The d3dx9 import thunk (jmp [0x00b05634]): stdcall(out, v, m).
+inline constexpr Function<float *(float *out, const float *v, const float *m)> D3DXVec4Transform{
+    "D3DXVec4Transform", 0x0096bda0u, {STK, STK, STK}};
+
+// ---- the script event publishers (static 2026-12-24) ----
+// The script-event registry 0x00d11270 rows {name, factory, free-list bucket}
+// (GuiAmmoUpdate -> AmmoState_Create, GuiWeaponEquippedUpdate ->
+// ReticleState_Create). One publisher per script event subscription:
+// LuaEvent_Create / LuaEvent_CreatePersistent (0x005f6990 / 0x005f69a0) ->
+// FUN_005f6600 -> FUN_005eb420, which reuses one of the same event from the
+// bucket's free list (mgr +0x4c[bucket], matched by +0x1a = the row index)
+// or calls the row's factory (`call edx`), then slot +0 (init from the Lua
+// args: +0x20 the key, +0x24 the owner; nothing else reset). Every handler
+// that subscribes gets its own instance (~36 GuiWeaponEquippedUpdate ones in
+// gameplay), each polled and published for its handler; each caches what it
+// last published in its own fields.
+// Allocation: cdecl(size, flags) with EAX = alignment (0: the heap's), ECX =
+// heap; freed by pointer (Mem_Free, ESI; finds the heap/pool from the
+// pointer, no size), from the shared publisher destructor 0x005ee960 (vtable +0x10).
+inline constexpr Function<void *(uint32_t align, uint32_t heap, uint32_t size, uint32_t flags)> Mem_Alloc{
+    "Mem_Alloc", 0x0084ae70u, {EAX, ECX, STK, STK}};
+inline constexpr uintptr_t kVtbl_ReticleState = 0x00bbb320u;
+inline constexpr uintptr_t kVtbl_AmmoState = 0x00bbb294u;
+// The publisher base fields the factories set (the rest is left as allocated).
+namespace event_publisher {
+inline constexpr uintptr_t kVtbl = 0x00, kX0c = 0x0c, kX18 = 0x18, kX08 = 0x08;
+}
+// Factories (cdecl, no arguments -> the object or null): 0x40 / 0x48 bytes
+// from Mem_Alloc(0, 0, size, 1); +0xc = 0, u16 +0x18 = 0, vtable, +8 = 7.
+// Reimplemented (reimpl/hud/reticle_state.hpp, ammo_state.hpp).
+inline constexpr Function<void *()> ReticleState_Create{"ReticleState_Create", 0x005f04f0u};
+inline constexpr Function<void *()> AmmoState_Create{"AmmoState_Create", 0x005ee980u};
+
+// ---- the GUI event var table (static 2026-12-24; Reticle_UpdateState's) ----
+// A table under construction in the publisher's frame. GuiVarTable_Begin
+// creates it on the event's Lua stack, each setter pushes the key and value
+// and GuiVarTable_Store sets them, GuiVarTable_End closes it. Every setter is
+// native: the number setter plaintext (one call gate), the bool and string
+// setters SecuROM-relocated native code (slots 0x024db48c / 0x024dc750, file
+// value = runtime value), the light-userdata setter a lazily patched VM-entry
+// slot (0x024d72c0: file VM stub 0x02565d00 -> native 0x024fb830; transcribed
+// in reimpl/hud/reticle_state.cpp rather than first-called from our code).
+struct GuiVarTable {
+    uint8_t active;  // +0 set by Begin
+    uint8_t pad1[3];
+    int32_t count;   // +4 entries set (End: only when > 0)
+    LuaState *L;     // +8
+};
+static_assert(sizeof(GuiVarTable) == 0xc && offsetof(GuiVarTable, L) == 8);
+// ECX = the event's &L, EAX = 3, stdcall(table, 3), ret 8 (the original's
+// arguments; their meaning not traced). Thunk, slot patched at startup to
+// native 0x00634200.
+inline constexpr Function<void(LuaState *const *lua, int a, GuiVarTable *t, int b)> GuiVarTable_Begin{
+    "GuiVarTable_Begin", 0x00515030u, {ECX, EAX, STK, STK}, Pops{8}};
+// stdcall(table), ret 4: sets the pushed key/value pair. Thunk, slot patched
+// at startup to native 0x024ebd90.
+inline constexpr Function<void(GuiVarTable *t)> GuiVarTable_Store{"GuiVarTable_Store", 0x0059df30u, {STK}, Pops{4}};
+// ESI = &table.count, EAX = &table.L; plain ret.
+inline constexpr Function<bool(int32_t *count, LuaState **L)> GuiVarTable_End{"GuiVarTable_End", 0x0059dbd0u, {ESI, EAX}};
+// EDI = table, stdcall(key, value), ret 8.
+inline constexpr Function<bool(GuiVarTable *t, const char *key, float value)> GuiVarTable_SetNumber{
+    "GuiVarTable_SetNumber", 0x0059f350u, {EDI, STK, STK}, Pops{8}};
+inline constexpr Function<bool(GuiVarTable *t, const char *key, uint32_t value)> GuiVarTable_SetBool{
+    "GuiVarTable_SetBool", 0x0059f2f0u, {EDI, STK, STK}, Pops{8}};
+// stdcall(table, key), EDI = value, ret 8.
+inline constexpr Function<bool(GuiVarTable *t, const char *key, const char *value)> GuiVarTable_SetString{
+    "GuiVarTable_SetString", 0x0059f410u, {STK, STK, EDI}, Pops{8}};
+
+// ---- the ammo state (Ghidra plates: AmmoState_Create, AmmoState_PollChanged,
+// AmmoState_PublishVars) ----
+
+// The GuiAmmoUpdate publisher: 0x48 bytes from the factory AmmoState_Create
+// (0x005ee980), vtable 0x00bbb294 (+8 AmmoState_PollChanged, +0xc
+// AmmoState_PublishVars). The primary values are stored scaled by +0x44.
+struct AmmoState {
+    uint8_t x00[0x24];
+    uint32_t owner;              // +0x24 the human whose ammo the HUD shows
+    int32_t primary_current;     // +0x28 PrimaryCurrentAmmo (x scale)
+    int32_t primary_stored;      // +0x2c PrimaryStoredAmmo (x scale)
+    int32_t primary_clip_size;   // +0x30 PrimaryClipSize (x scale)
+    int32_t holstered_current;   // +0x34 HolsteredPrimaryCurrentAmmo
+    int32_t holstered_stored;    // +0x38 HolsteredPrimaryStoredAmmo
+    int32_t explosives_current;  // +0x3c ExplosivesCurrentAmmo (nil when < 0)
+    int32_t explosives_stored;   // +0x40 ExplosivesStoredAmmo (nil when < 0)
+    int32_t ammo_scale;          // +0x44 the primary's WeaponProjectileBase +0x26 (1 without)
+};
+static_assert(offsetof(AmmoState, owner) == 0x24 && offsetof(AmmoState, ammo_scale) == 0x44 && sizeof(AmmoState) == 0x48);
+
+// AmmoState_PollChanged (0x005ee1a0..0x005ee702): thiscall (ECX = state; two
+// unread stack words), ret 8 -> AL: the values changed (then stored).
+// Reimplemented (reimpl/hud/ammo_state.hpp).
+inline constexpr Function<bool(AmmoState *self, uint32_t a, uint32_t b)> AmmoState_PollChanged{
+    "AmmoState_PollChanged", 0x005ee1a0u, {ECX, STK, STK}, Pops{8}};
+// AmmoState_PublishVars (0x005ee710..0x005ee95f): thiscall (ECX = state; stack
+// = the event's &L, an unread word), ret 8. Reimplemented (ammo_state.hpp).
+inline constexpr Function<void(AmmoState *self, LuaState *const *lua, uint32_t b)> AmmoState_PublishVars{
+    "AmmoState_PublishVars", 0x005ee710u, {ECX, STK, STK}, Pops{8}};
+// Its callees and data. The Logitech keyboard LCD applet (KeyboardLcd_Init;
+// object behind the global 0x00ed2b14, set by GameState3_Update), told each
+// poll about the primary (slot 0) and the explosive (slot 1) for its ammo
+// readout; returns at once without such a keyboard: ESI = the LCD object,
+// EAX = slot, stdcall(gun, current, clip size, stored), ret 0x10. Lazily patched VM-entry slot
+// 0x024d7a50 (file VM stub 0x0256ca30 -> native 0x02504ff0); AmmoState_PollChanged
+// is its only caller.
+inline constexpr Function<void(void *observer, uint32_t slot, uint32_t gun, int32_t current, int32_t clip,
+                               int32_t stored)>
+    KeyboardLcd_ShowAmmo{"KeyboardLcd_ShowAmmo", 0x004f6ad0u, {ESI, EAX, STK, STK, STK, STK}, Pops{0x10}};
+using g_KeyboardLcd = Global<void *, 0x00ed2b14u>;
+// The sub-weapon chain relation the vehicle path walks (Relation_FindRecord;
+// a record's +4 = the next key).
+inline constexpr uintptr_t g_Rel_00df6e08 = 0x00df6e08u;
+// lua_pushstring(L, s): ESI = L, cdecl s (null: nil).
+inline constexpr Function<void(LuaState *L, const char *s)> lua_pushstring{"lua_pushstring", 0x0085dc10u, {ESI, STK}};
+// Replaces the key/value pairs on the stack (count, -1: all above base) with
+// one table holding them (lua_createtable, lua_insert, lua_settable):
+// stdcall(&L, count), ret 8.
+inline constexpr Function<void(LuaState *const *lua, int count)> LuaStack_PackPairsIntoTable{
+    "LuaStack_PackPairsIntoTable", 0x005a12e0u, {STK, STK}, Pops{8}};
 
 // Hud_DrawQuad (0x00617c70) draws every world-marker quad. It is not
 // reimplemented: its material check is a SecuROM VM thunk (0x006188f0 ->

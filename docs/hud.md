@@ -53,7 +53,7 @@ With a VR gun in hand, shots follow the barrel ([weapons.md](weapons.md#aim-ray)
 Live 2026-12-24: no reticle in the headset; our script ran (`Vr.IsHandAimed(…) -> 0` before the HMD was in use, `-> 1` in it).
 
 OPEN:
-- **HMD taken off:** no re-publish was seen after `hud: layout -> eye image (stock)` (log ended 6 s later; the GUI may not poll while paused), so the reticle stayed hidden. Accepted for now: monitor-mode gunplay isn't emulated yet.
+- **HMD taken off:** no re-publish was seen after `hud: layout -> eye image (stock)` (log ended 6 s later; the GUI may not poll while paused), so the reticle stayed hidden. Accepted for now: monitor-mode gunplay isn't emulated yet. Likely cause found 2026-12-25: the hand-aim record in `HudWeapons_PollChanged` was one record shared by the engine's several publisher instances, so the alternating instances hid the change; now a member of each publisher object (`ReticleStateVr`, our `ReticleState_Create`, [gun_panels.md](gun_panels.md#per-hand-data)). Re-check live.
 - Not checked yet: a vehicle gunner seat (reticle expected), the stinger lock-on and the designator spinner.
 
 ## World markers per eye (live 2026-11-09, `vr/world_markers.cpp`)

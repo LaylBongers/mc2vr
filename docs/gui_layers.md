@@ -29,6 +29,6 @@ Reimplemented ([reimpl.md](reimpl.md)); RE on the Ghidra plate. While `gui_layer
 
 ## OPEN
 
-- Not live-verified: the stock-behaviour transcription (the HUD must look and sort as before) and the layer emission.
+- Live 2026-12-24: the HUD and menus look and sort as before; the right-hand gun counter is emitted as its layer and shown on its gun panel.
 - A layer emitted in two views of one build publishes only the first range (split-screen; not used on PC as far as known).
 - Layered widgets keep their HUD layout positions; the render side maps the root rect to the target.
