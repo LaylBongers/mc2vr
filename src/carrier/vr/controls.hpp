@@ -39,6 +39,14 @@ bool is_vr_player(const game::InputBinding *binding);
 // (9, 0xa): left − right; (0xb, 0xc): up − down; -1..1), 0 for other pairs.
 float move_axis(int id_pos, int id_neg);
 
+// Something other than the sprint button ends the VR player's sprint (the
+// physical crouch, vr/crouch.hpp), update thread: as the sprint button's own
+// toggle does, the sprint-off character command when the engine's sprint is
+// on, and the sprint button withheld from the L3 queries until released (its
+// held query would re-post the sprint): the sprint stays off until the next
+// click. True when it ended one.
+bool end_sprint();
+
 // This frame's state of the button command standing in for a logical pad id
 // (id 5: use; id 0x13: sprint); false for other ids.
 bool button_pressed(int pad_id);

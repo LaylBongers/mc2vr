@@ -57,6 +57,7 @@ struct Window {
     uint64_t held = 0;         // ... the engine not allowing the phase
     uint32_t resets = 0, teleports = 0, recentres = 0, releases = 0;
     uint64_t phases = 0;       // phases run
+    uint64_t turns = 0;        // base turns the anchor pivoted about the head
     double wanted_sum = 0;     // requested (clamped) per phase, m
     double moved_sum = 0;      // achieved per phase, m
     uint64_t clamped = 0;      // requests over kMaxSpeed
@@ -232,6 +233,21 @@ void on_room_moved(Vec3 moved)
     w.last_anchor[1] = a.z;
 }
 
+void on_base_turned(const float *old_rows, const float *new_rows)
+{
+    if (!g_tracking || std::memcmp(old_rows, new_rows, 12 * sizeof(float)) == 0) return;
+    Quat hq;
+    Vec3 hp;
+    if (!camera_table::frame_union(&hq, &hp)) return;
+    // Keep the head's horizontal world offset from the base: the same world
+    // vector along the new base, carried back into LOCAL.
+    const Vec3 head = horizontal(hp);
+    const Vec3 world = horizontal(camera_table::union_offset(old_rows, head - camera_table::anchor()));
+    const Vec3 a = head - horizontal(camera_table::union_offset_inverse(new_rows, world));
+    camera_table::set_anchor(a);
+    w.turns++;
+}
+
 void on_passes(uint8_t *player, int passes)
 {
     if (passes > w.loop_max) w.loop_max = passes;
@@ -300,12 +316,12 @@ void report_window()
               (double)avg(win.speed_vel_err_sum, win.moved), (double)win.dy_max, (double)win.last_pos[0],
               (double)win.last_pos[1], (double)win.last_pos[2]);
     MC2VR_LOG("room: follow | tracking=%llu held=%llu | resets %u (teleports %u recentres %u) releases %u | "
-              "phases=%llu wanted %.1f achieved %.1f mm/phase (clamped %llu) | gap avg %.1f max %.1f mm, blocked "
+              "phases=%llu wanted %.1f achieved %.1f mm/phase (clamped %llu) turns %llu | gap avg %.1f max %.1f mm, blocked "
               "%llu frames, fade max %.2f | anchor x %.2f z %.2f",
               (unsigned long long)win.tracking, (unsigned long long)win.held, win.resets, win.teleports,
               win.recentres, win.releases, (unsigned long long)win.phases,
               (double)avg(win.wanted_sum, win.phases) * 1000.0, (double)avg(win.moved_sum, win.phases) * 1000.0,
-              (unsigned long long)win.clamped, (double)avg(win.gap_sum, win.tracking) * 1000.0,
+              (unsigned long long)win.clamped, (unsigned long long)win.turns, (double)avg(win.gap_sum, win.tracking) * 1000.0,
               (double)win.gap_max * 1000.0, (unsigned long long)win.blocked, (double)win.fade_max,
               (double)win.last_anchor[0], (double)win.last_anchor[1]);
 }

@@ -61,13 +61,19 @@ Controllers post character commands, which `HumanPhysics_ApplyCommand` turns int
 
 ## Stances
 
-- The actor keeps 7 shape slots (`+0x2b8`): standing, crouch, two short ones, two from a constant, and one unknown. `+0x414` is the current stance index.
-- `HumanPhysics_TrySetStance(index, checkPenetration)` swaps the phantom's shape. With the check on, it reverts and returns false when the new shape would overlap geometry: "can't stand up here".
+- **Shapes.** The actor keeps 7 shape slots (`+0x2b8`), built in `HumanPhysicsActor_Init` from the component's radius R (`+4`), height H (`+8`) and crouch height CH (`+0xc`). Every capsule's bottom vertex is (0, R, 0): **the phantom origin is the feet**, and a lower capsule keeps the feet and lowers the top. [0] standing (H, 1.8 m), [1] crouch (CH: 1.35 m by default, 1.10 m in the data, read live 2026-12-24), [2]/[3] R + 0.1 (0.9 m), [4]/[5] 1.52 m, [6] built at run time from two pose bones (`HumanPhysics_EnterBoneCapsuleStance`). `+0x414` = the slot in use.
+- The shapes are `hkpCapsuleShape`s (RTTI-anchored, vtable `0x00b5701c`; `hkpCapsuleShape_Ctor` `0x008aa130`, thiscall(vertex A, vertex B, radius), 0x40 bytes): type `+0xc` = 6, radius `+0x10`, vertices `+0x20` / `+0x30`.
+- **The stock walk cap** (`HumanPhysics_SelectSpeedTier`, `0x00427d43`) tests the on-ground state's applied request (`+0x2dc` `+0x18` == 1, outside character states 4/5), not the slot: stance request 2 (slot 2) has no cap.
+- `HumanPhysics_TrySetStance` (ESI = actor, stdcall(index, check), `ret 8`, AL): swaps the phantom's shape; with the check (closest points under 0.01 m) it reverts and returns false: "can't stand up here".
+- **`HumanPhysicsActor_UpdateStance`** (vtable `+0xd0`, every actor every frame; reimplemented, `reimpl/physics/stance.cpp`): on the ground (`+0x170 == 0`) it applies the **requested stance `+0x158`** (0 stand, 1 crouch, 2) when it differs from the on-ground state's (`+0x2dc`) applied `+0x18`, checked; refused, it retries every frame. Then the one-shot switch `+0x240` (index `+0x244`, check `+0x248`), the one-shot stand-up `+0x236`, the bone capsule `+0x1a0`. No plaintext writers of `+0x240`/`+0x236` were found.
+- **Who requests crouch:** the action state machine. Its state change reaches the actor through the dispatcher's second message queue (`thunk 0x00426e70` → plain `0x004f9400`, ECX = actor, EDX = message): state hash `0x12c07b18` (idle) → 0, the hash in the runtime data slot `0x024dd920` (0 in the file, `0x004f940c` its only reader; not a code thunk, so not in the thunk tables; its value isn't needed, VR replaces the 0/1 request) → 1, `0xfc8d859d` → 2 if `+0x418`; other states leave it. So the crouch (e.g. aiming) holds until the state machine returns to idle. Character command 3 is the weapon stance, not crouch.
+- **Walk speed per stance:** the on-ground state at `+0x2dc` is the game's subclass of `hkpCharacterStateOnGround` (RTTI-anchored; vtable `0x00ba8ce4`); a fitted stance change sets its walk speed (`hkpCharacterStateOnGround_SetSpeed`, `+0xc`) from its per-stance table `+0x1c[stance]`. The bone capsule: `HumanPhysics_EnterBoneCapsuleStance` / `HumanPhysics_ExitBoneCapsuleStance`.
+- **Effects of the crouch slot:** `HumanPhysics_SelectSpeedTier` caps the tier at walk; `Cam_ObstructionAdjust` (`0x00713c56`) picks another constant; the post-step's AABB uses the current shape. No AI reader of `+0x414` was found. No slide-specific capsule was found statically (the stop/skid phase in `0x0042b4e0` doesn't swap shapes).
 
 ## OPEN
 
 - Where the stick magnitude is scaled into speed tiers (the controller or `HumanPhysics_ComputeMoveAndTurn`). The player-side writer is resolved ([player_input.md](player_input.md)).
-- What the stance indices 2–6 are (prone? swim? carry?); who calls the stance switch for the player; whether the player can crouch in stock gameplay (`CrouchWalkSpeed` suggests so, maybe in cover).
+- Which states use slots 2–6 and the one-shot switch (the slide?); whether aiming enters the crouch state. The `crouch: engine` report logs the player's stock requests, one-shots and slots live.
 - Whether a capsule's vertices can be changed in place for a continuous height (Havok `hkpCapsuleShape::setVertex` plus a phantom re-cache), compared with the discrete stance shapes.
 - Where the phantom transform is copied into the pose store (`SceneObject_SetPose` `0x00665820` is the writer API; the human-physics caller is not found).
 - How hits are tested: the capsule or pose-driven bodies ([character_pose.md](character_pose.md)).

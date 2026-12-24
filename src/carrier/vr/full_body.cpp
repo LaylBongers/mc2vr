@@ -1,6 +1,7 @@
 // The tracked full body, first slice — see full_body.hpp.
 
 #include "vr/full_body.hpp"
+#include "vr/room_scale.hpp"
 
 #include <windows.h>
 
@@ -786,6 +787,8 @@ void on_pose(uint32_t handle, bc::PoseView &v)
 
 bool on_view(const game::Pose &character, float *mtx, bool first_person_view)
 {
+    // A turn of the view pivots at the eyes (room-scale's anchor).
+    if (first_person_view) room_scale::on_base_turned(g_base_rows, mtx);
     std::memcpy(g_base_rows, mtx, sizeof(g_base_rows));
     if (!first_person_view || g_posed_frame != hooks::frame_count()) return false;
 

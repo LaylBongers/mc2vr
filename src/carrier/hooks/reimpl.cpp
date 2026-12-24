@@ -9,6 +9,7 @@
 #include <cstring>
 #include <utility>
 
+#include "game/ai.hpp"
 #include "game/bloom.hpp"
 #include "game/character.hpp"
 #include "game/camera.hpp"
@@ -25,10 +26,12 @@
 #include "hooks/controls.hpp"
 #include "reimpl/physics/frame_step.hpp"
 #include "reimpl/physics/human_commands.hpp"
+#include "reimpl/physics/stance.hpp"
 #include "hooks/entry.hpp"
 #include "log.hpp"
 #include "game/view_context.hpp"
 #include "game/weapons.hpp"
+#include "reimpl/ai/track_pose.hpp"
 #include "reimpl/camera/cam_car_update.hpp"
 #include "reimpl/vehicle/car_wheel_steer.hpp"
 #include "reimpl/vehicle/seat_controller_car.hpp"
@@ -116,6 +119,8 @@ const std::array kReplacements = {
     replace<game::Inventory_OnHolsterDone, &reimpl::Inventory_OnHolsterDone>(0x0052780du),
     replace<game::GameState2_Frontend_Update, &reimpl::GameState2_Frontend_Update>(0x004bfbf3u),
     replace<game::HumanPhysics_FrameStep, &reimpl::HumanPhysics_FrameStep>(0x00429de6u),
+    replace<game::HumanPhysicsActor_UpdateStance, &reimpl::HumanPhysicsActor_UpdateStance>(0x00426abbu),
+    replace<game::AiTrack_SetPose, &reimpl::AiTrack_SetPose>(0x0058b8ecu),
 };
 
 // Originals replaced at their plaintext call sites (`call rel32` to the

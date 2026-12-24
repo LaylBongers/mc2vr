@@ -220,6 +220,17 @@ bool button_down(int pad_id)
     return b != nullptr && b->down;
 }
 
+bool end_sprint()
+{
+    if (!reimpl::player_sprinting()) return false;
+    const uint8_t *player = game::Player_GetByIndex(0);
+    if (player == nullptr) return false;
+    post_sprint_off(*reinterpret_cast<const uint32_t *>(player + game::player::kHuman));
+    g_sprint_off_held = true;  // cleared by the sample once the button is up
+    g_sprint_offs.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
 float take_snap_turn()
 {
     const float t = g_sample.snap;

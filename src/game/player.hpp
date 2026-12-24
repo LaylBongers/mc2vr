@@ -167,7 +167,7 @@ inline constexpr Function<bool(uint32_t query, void *system, void *result)> Rayc
 namespace raycast_result {
 inline constexpr uintptr_t kEnd = 0x0c;     // vec3: the point reached (nothing hit)
 inline constexpr uintptr_t kHitPos = 0x54;  // vec3: the hit point
-inline constexpr uintptr_t kKey = 0x64;     // 6 bytes: the hit body's key (FUN_0041d4d0)
+inline constexpr uintptr_t kKey = 0x64;     // 6 bytes: the hit body's key (Raycast_GetHitBodyRecord)
 inline constexpr uintptr_t kObject = 0x6c;  // u32: the object hit, 0 = none
 inline constexpr uintptr_t kPart = 0x70;    // u32: the hit part (PhysicsActor_FindPart)
 inline constexpr size_t kSize = 0x74;
@@ -184,7 +184,7 @@ inline constexpr Function<void *()> FUN_00638610{"FUN_00638610", 0x00638610u};
 // (slot lazily patched to native 0x00528650).
 inline constexpr Function<void *(void *actor, uint32_t part)> PhysicsActor_FindPart{"PhysicsActor_FindPart", 0x004336a0u, {EDX, STK}};
 // ECX = &key (6 bytes), stdcall(part), ret 4 -> a record (+0x20 used) or 0.
-inline constexpr Function<uint8_t *(const void *key, void *part)> FUN_0041d4d0{"FUN_0041d4d0", 0x0041d4d0u, {ECX, STK}};
+inline constexpr Function<uint8_t *(const void *key, void *part)> Raycast_GetHitBodyRecord{"Raycast_GetHitBodyRecord", 0x0041d4d0u, {ECX, STK}};
 // ECX = that record's +0x20, EDI = the hit object's pose record -> the human
 // it belongs to. Thunk (slot lazily patched to native 0x004cefd0).
 inline constexpr Function<uint32_t(uint32_t v, const uint8_t *owner)> FUN_00690c90{

@@ -40,6 +40,13 @@ struct Request {
 Request on_pre_step(uint8_t *player, float dt, bool can_move);
 // The phase finished: the horizontal world motion it achieved.
 void on_room_moved(math::Vec3 moved);
+// The first-person camera's base turned (CamHuman_Update, via
+// full_body::on_view, before the camera position is written): old_rows =
+// last frame's base, new_rows = this frame's (4x4, rows = axes). The anchor
+// rotates about the HMD so the head stays put in the world and the turn
+// pivots at the eyes; the body follows behind the turned view through the
+// next phases.
+void on_base_turned(const float *old_rows, const float *new_rows);
 // After the pass loop (passes = the loop's count), before the post-step frees the owners.
 void on_passes(uint8_t *player, int passes);
 // After the post-step.

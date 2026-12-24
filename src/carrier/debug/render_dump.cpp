@@ -21,6 +21,7 @@
 #include "vr/weapons.hpp"
 #include "vr/full_body.hpp"
 #include "vr/room_scale.hpp"
+#include "vr/crouch.hpp"
 #include "vr/tracking.hpp"
 #include "vr/poser_link.hpp"
 #include "game/addresses.h"
@@ -271,6 +272,7 @@ void report_window()
     first_person::report_window();
     full_body::report_window();
     room_scale::report_window();
+    crouch::report_window();
     controls::report_window();
     interaction::report_window();
     grab_rings::report_window();

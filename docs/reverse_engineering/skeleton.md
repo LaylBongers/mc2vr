@@ -42,7 +42,7 @@ The order question: `BodyBoneTracker` (25) samples 12 body bones from the pose (
 - **Fingers:** `Index1–3` 62–64 / 84–86, `Middle1–3` 65–67 / 87–89, `Pinky1–3` 68–70 / 90–92, `Ring1–3` 71–73 / 93–95, `Thumb1–3` 74–76 / 96–98.
 - **SMPL-H 22-joint map** ([../egoposer.md](../egoposer.md)): pelvis → 3 Root (the parent of both the legs and the spine, as SMPL's pelvis is); hips → 9 / 13; knees → 10 / 14; ankles → 11 / 15; feet → 12 / 16; spine1–3 → 17 / 18 / 20; neck → 25; head → 26; collars → 55 / 77; shoulders → 57 / 79; elbows → 58 / 80; wrists → 60 / 82. Bone 4 `Bone_Hips` has no SMPL counterpart (it stays at rest relative to Root); the fingers come from the controllers, not EgoPoser.
 - **The player's controllers, in order:** 5 `AnimPoseController`; twelve at 10: ten × vtable `0x00bcd270` (a fixed 60 Hz spring step, likely secondary motion on the gear and helper bones) and two × `0x00bcd2b8` (a sine-driven oscillation, e.g. breathing); 25 `BodyBoneTracker`; 100 `FaceFxController` (FaceFX facial animation, the face bones only). The target bones of the 10s weren't read.
-- **Pose writer priority: 20.** That's after the 10s, so no procedural motion moves the tracked head or hands, and before 25, so `BodyBoneTracker` (the hit bodies) samples our pose. FaceFX at 100 only moves the face, which is hidden. The cost: the gear jiggle at 10 reacts to the pre-override pose; revisit if it lags visibly.
+- **Pose writer priority: 20.** That's after the 10s, so no procedural motion moves the tracked head or hands, and before 25, so `BodyBoneTracker` samples our pose (12 bones the ragdoll, kind 12, starts its velocities from when it activates; not hit bodies: bullets hit a living human's capsule, [ai_aim.md](ai_aim.md#what-shots-hit)). FaceFX at 100 only moves the face, which is hidden. The cost: the gear jiggle at 10 reacts to the pre-override pose; revisit if it lags visibly.
 - **The pose writer (built 2026-12-20, `hooks/body_controller.cpp`, [../full_body.md](../body_retarget.md)):** writes the Root's subtree (3–98) per the contract above; bones 0–2 and the helpers 99–115 keep the animation's values. It recognises the skeleton by its hierarchy (116 bones; the mapped chains' parents), not by name hash.
   - Needs the live run: that the edits reach the mesh the same frame; that the Root's reference pose and our Root translation land the body on the ground; whether bones 0–2 carry root motion that our Root write now counters; where weapons attach (if a weapon follows an attachment bone under 0, it stays where the animated hand was).
 - World: the pose-store record places model space (the character's yaw is about the world's Y). The world is Y-up as well.
@@ -51,7 +51,7 @@ The order question: `BodyBoneTracker` (25) samples 12 body bones from the pose (
 
 - **Havok Behavior** (`hkbHandIkModifier`, `hkbFootIkModifier`, `hkbLookAtModifier`, …) exists only as class-name strings. There is no RTTI or vtable for any `hkb` class, so it isn't usable code.
 - **Usable Havok IK code:** `hkaTwoJointsIkSolver_Solve` (`0x00886490`, timer string `LtTWOJOINTSOLVER`, called by `FUN_00746320` (five times) and `FUN_009efdf0`). `hkaFootPlacementIkSolver`, `hkaSkeletonMapper` and `hkaRagdollInstance` have RTTI. The solver's argument layout hasn't been read; our own analytic two-bone IK is the simpler fallback.
-- **Hit bodies / ragdoll following the pose:** not resolved. `BodyBones_Sample` is called only from `BodyBoneTracker_OnPose`, so it reads the controller pose at priority 25. The controller with type `0x045cf1fb` (vtable `0x00bcd5e8`, `OnPose` `FUN_006380c0`, priority 10, built in the runtime constructor next to `g_CompType_PhysicsActor`) is the likely `BoneCtrlPhysicsActor`; it wasn't read.
+- **Hit bodies:** a living human has none: bullets hit the stance capsule ([ai_aim.md](ai_aim.md#what-shots-hit)). **Ragdoll following the pose:** not resolved. `BodyBones_Sample` is called only from `BodyBoneTracker_OnPose`, so it reads the controller pose at priority 25. The controller with type `0x045cf1fb` (vtable `0x00bcd5e8`, `OnPose` `FUN_006380c0`, priority 10, built in the runtime constructor next to `g_CompType_PhysicsActor`) is the likely `BoneCtrlPhysicsActor`; it wasn't read.
 
 ## Live dump
 
@@ -63,4 +63,4 @@ The order question: `BodyBoneTracker` (25) samples 12 body bones from the pose (
 - Whether the other playable characters share this skeleton.
 - Live-confirm that the pose writer's edits move the rendered mesh and the published records the same frame.
 - Attachment bones 99–115: which carry the weapon, and whether they should follow our hands. Hardpoints resolve against the published bones ([weapon_attachment.md](weapon_attachment.md)).
-- Hit bodies vs pose (above).
+- Ragdoll vs pose (above).

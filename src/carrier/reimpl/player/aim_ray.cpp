@@ -18,7 +18,9 @@ using namespace game;
 namespace {
 
 constexpr uint32_t kRayType = 0x223f6fdau;
-constexpr int kActorKindHuman = 1, kActorKindHitBody = 6;
+// Physics actor kinds (vtable +0xe0): 1 a human (its stance capsule), 6 building
+// physics (BuildingPhysicsActor; parts per piece), docs/reverse_engineering/ai_aim.md.
+constexpr int kActorKindHuman = 1, kActorKindBuilding = 6;
 constexpr uintptr_t kSlotStride = 0x620, kSlotTable = 0x20, kEntryStride = 0x70;
 constexpr uintptr_t kEntryMatrix = 0x10, kEntryNear = 0x50, kEntryFov = 0x58;
 constexpr uintptr_t kActorBusy = 0x224;  // u8: no sticky target while set (with aim mode +0x2f4)
@@ -73,10 +75,10 @@ uint32_t collect_query(uint8_t *player, float *out)
     FUN_00638610();
     const uint8_t *owner = PoseStore_GetOwnerObject(hit);
     PhysicsActor *actor = actor_of(hit);
-    if (actor == nullptr || PhysicsActor_GetKind(actor) != kActorKindHitBody || owner == nullptr) return hit;
+    if (actor == nullptr || PhysicsActor_GetKind(actor) != kActorKindBuilding || owner == nullptr) return hit;
     void *part = PhysicsActor_FindPart(actor, at<uint32_t>(result, raycast_result::kPart));
     if (part == nullptr) return hit;
-    const uint8_t *rec = FUN_0041d4d0(result + raycast_result::kKey, part);
+    const uint8_t *rec = Raycast_GetHitBodyRecord(result + raycast_result::kKey, part);
     human = rec != nullptr ? FUN_00690c90(*reinterpret_cast<const uint32_t *>(rec + 0x20), owner) : 0;
     return hit;
 }

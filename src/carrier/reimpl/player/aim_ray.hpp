@@ -47,7 +47,7 @@
 //
 // Calls (original): RaycastResult_Init, Raycast_GetResult (thunk),
 // FUN_00638610, PoseStore_GetOwnerObject, ComponentStore_Find,
-// PhysicsActor_GetKind, PhysicsActor_FindPart (thunk), FUN_0041d4d0, FUN_00690c90
+// PhysicsActor_GetKind, PhysicsActor_FindPart (thunk), Raycast_GetHitBodyRecord, FUN_00690c90
 // (thunk), Matrix_Copy3x4, __libm_sse2_atan2, PlayerAimLock_GetPoint,
 // Vector_Normalize, PoseStore_HandleToSlot, Player_AimRayStart, Raycast_Issue, Player_ScanAimTarget,
 // Player_ValidateAimTarget.

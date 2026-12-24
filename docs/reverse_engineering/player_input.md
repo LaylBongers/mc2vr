@@ -38,7 +38,7 @@ The look stick (`0xf/0x10`, `0xe/0xd`) goes through the **VM-virtualized** thunk
 ## Aim ray
 
 `Player_UpdateAimRay` (`stdcall(player, out = player +0x124, dt)`, `ret 0xc`, one call site `0x006a09f6` after the controller; reimplemented, [../reimpl.md](../reimpl.md)), in order:
-1. **Last frame's raycast** (query `+0x174`): the aim point `*out` = its hit, else the point it reached; the hit object is the first target candidate; `+0x120` = the human the hit body belongs to.
+1. **Last frame's raycast** (query `+0x174`): the aim point `*out` = its hit, else the point it reached; the hit object is the first target candidate; `+0x120` = from a kind-6 hit with a part (`PhysicsActor_FindPart`): kind 6 is building physics (vtable `0x00ba9368`, the `_BuildingPhysics` component), so a building part, not a human's (static 2026-12-24, [ai_aim.md](ai_aim.md#what-shots-hit)).
 2. **The ray** from the player's camera-table slot (`[0x011751b0] + 0x20 + slot*0x620`, laid out like `g_CameraTable`) through the reticle: the vertical offset `+0x118` at the near plane, scaled by the fov (sine table) and the zoom `+0x4f0`, or toward the aim lock `+0x1b0`'s target. Origin `+0x130`, unit direction `+0x13c…+0x144`, reticle angle `+0x154`.
 3. **This frame's raycast** (`Raycast_Issue`, type `0x223f6fda`): from `Player_AimRayStart` (2–40 m out, past the character) to 200 m, ignoring the character or the vehicle it rides. Then `Player_ScanAimTarget` (amortised, **screen-space**: bounds through `World_ProjectToNdc` with the camera, depth gated along the ray) replaces the candidate if it finds one; the sticky target `+0x15c` (0.33 s, `+0x160`; none in aim mode or while `+0x24`); `+0x11c` = the target.
 
@@ -69,7 +69,7 @@ No reader of `+0x120` outside the function was found; the HUD reticle reads none
 
 The chain from the trigger to the projectile is in [weapon_fire.md](weapon_fire.md). The aim point (`+0x124`) is last frame's async raycast hit along this ray (or the 200 m point). The controller hands it to the weapon (`Weapon_SetAimPoint`) while the stance is raised, and `Weapon_UpdateFire` aims from the muzzle at it. No aim assist touches the ray, the aim point or the shot; aim assist is target selection (`+0x11c`, sticky `+0x15c`) plus the camera's look assist on that target (friction, acceleration damping, yaw pull: [camera_classes.md](camera_classes.md#camhuman-on-foot)), which VR first person turns off. The aim lock `+0x1b0` (step 2) bends only the head ray, never the barrel ray.
 
-- Other readers of the aim point: `VehicleSeat_UpdateWeapon` (seat weapons), `FUN_0056a9d0` (AI), and `CamHuman`'s lock-target choice `CamHuman_FindLockTarget`.
+- Other readers of the aim point: `VehicleSeat_UpdateWeapon` (seat weapons), `AiAgent_AimWeaponAt` (AI), and `CamHuman`'s lock-target choice `CamHuman_FindLockTarget`.
 
 ## Weapon model (schemas; values in the data archives)
 
