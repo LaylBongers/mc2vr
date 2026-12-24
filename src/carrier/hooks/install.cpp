@@ -8,6 +8,7 @@
 #include "hooks/device.hpp"
 #include "hooks/frame_tick.hpp"
 #include "hooks/hud.hpp"
+#include "hooks/scripts.hpp"
 #include "hooks/occlusion_queries.hpp"
 #include "hooks/reimpl.hpp"
 #include "hooks/render_outputs.hpp"
@@ -32,6 +33,7 @@ void install_attach()
     install_render_size();    // render_size=WxH policy
     install_adaptation();     // exposure continuity across render-size switches
     install_hud();            // HUD layer: record ranges published with the list
+    install_scripts();        // script system: the Vr script module
     install_interaction();    // VR interactions: the stage in the player update
     install_weapons();        // VR weapons: attachment queue, cinematic-mode entry
     // Device-hook chain root (vsync patch + device VmtHook at creation):

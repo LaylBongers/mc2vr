@@ -61,7 +61,7 @@ The look stick (`0xf/0x10`, `0xe/0xd`) goes through the **VM-virtualized** thunk
 | `LuaPlayer_GetTargetUnderReticle` | `+0x124`, `+0x11c` | aim point and target to mission scripts | aim point follows the barrel |
 | `PlayerModeDebug_Update` (a debug mode) | `+0x124` | teleport to the aim point | — |
 
-No reader of `+0x120` outside the function was found; the HUD reticle reads none of these ([../hud.md](../hud.md)).
+No reader of `+0x120` outside the function was found; the HUD reticle reads none of these ([../hud.md](../hud.md#reticle)).
 
 **The aim reads `g_CameraTable`.** `[g_pCameraManager]` is set to `g_CameraManager` (`0x014A2EC0`) in `GameState3_Update`, and `+0x20` is the table. So the stock aim already follows the HMD-injected camera, from the previous frame's fill ([../camera.md](../camera.md)).
 

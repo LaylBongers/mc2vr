@@ -15,5 +15,5 @@ Static, 2026-12-23. Reader: `tools/wad_extract.py` (list / extract blocks). The 
 
 ## OPEN
 
-- The textures' and scripts' formats (models: [asset_pipeline.md](asset_pipeline.md#model)) and the localization in `English.wad`.
+- The textures' format (scripts: compiled Lua, [gui_scripts.md](gui_scripts.md); models: [asset_pipeline.md](asset_pipeline.md#model)) and the localization in `English.wad`.
 - CSUM's first word.

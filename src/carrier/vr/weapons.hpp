@@ -70,6 +70,12 @@ uint32_t gun_in_hand(uint32_t human, int hand, uint32_t except = 0);
 // weapon is in one of the VR player's hands (link flag 1); false for every
 // other human.
 bool held_in_hand(uint32_t human, uint32_t weapon);
+// The VR player's shots with gun follow a tracked hand rather than the view:
+// the HMD is in use (render_size::hmd_in_use) and the VR player is on foot
+// (every gun it can fire is in a hand), or it holds gun in a hand in a seat.
+// False for seat weapons (camera-aimed) and without the HMD. For the HUD
+// (reimpl/hud/hud_weapons_poll, the Vr script module); update thread.
+bool hand_aimed(uint32_t gun);
 // The VR player's other in-hand gun (not weapon), 0 = none / other humans.
 uint32_t other_hand_gun(uint32_t human, uint32_t weapon);
 // The busy weapon (inv +0x20) is the VR player's in-hand gun in the OTHER

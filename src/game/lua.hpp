@@ -62,4 +62,29 @@ inline constexpr Function<int(int index, void *const *lua, uint8_t *out)> LuaArg
 inline constexpr Function<void(int count, void *const *lua)> LuaStack_PackIntoTable{
     "LuaStack_PackIntoTable", 0x005a1260u, {EAX, STK}, Pops{4}};
 
+// ---- the C API (lapi.c; static 2026-12-24, conventions from the disassembly and
+// the script system's state setup FUN_005a2c30, which uses all three) ----
+
+inline constexpr int kLuaGlobalsIndex = -10002;  // LUA_GLOBALSINDEX (a literal in FUN_005a2c30)
+using LuaCFunction = int(__cdecl *)(LuaState *L);
+
+// lua_pushcclosure(L, fn, n): ESI = L, EAX = n upvalues (popped), stack = fn,
+// caller-cleaned. Pushes the closure (tag 6).
+inline constexpr Function<void(LuaState *L, int n, LuaCFunction fn)> lua_pushcclosure{
+    "lua_pushcclosure", 0x0085dcb0u, {ESI, EAX, STK}};
+// lua_setfield(L, idx, k): ESI = L, ECX = idx, EDI = k. t[k] = the top value,
+// which it pops (luaV_settable: metamethods apply).
+inline constexpr Function<void(LuaState *L, int idx, const char *k)> lua_setfield{
+    "lua_setfield", 0x0085def0u, {ESI, ECX, EDI}};
+// lua_createtable(L, narr, nrec): ESI = L, stack = narr, nrec, caller-cleaned.
+// Pushes a new table.
+inline constexpr Function<void(LuaState *L, int narr, int nrec)> lua_createtable{
+    "lua_createtable", 0x0085de00u, {ESI, STK, STK}};
+
+// The script system's Lua state setup (FUN_005a2c30, cdecl(system)): the base
+// libraries, then every module of the registry 0x00dfc478 (bindings + init
+// script). Called once, at 0x005a1797 in FUN_005a1750; the system's +0x10 is
+// the lua_State.
+inline constexpr uintptr_t kScriptSystemLuaState = 0x10;
+
 }  // namespace mc2vr::game

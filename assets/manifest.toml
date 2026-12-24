@@ -28,3 +28,12 @@ kind = "rigid_model"
 source = "steering_wheel.blend"                         # authored at a 20 cm rim radius
 materials = { steering_wheel = "mc2vr_steering_wheel" } # Blender material -> [materials.*]
 variants = { range = [14, 26], reference = 20 }         # mc2vr_steering_wheel_r14..r26, scale n / 20
+
+# Scripts: our versions of stock Lua modules (docs/mod_scripts.md). The key is the module name as the
+# scripts import it (case-insensitive: the engine hashes it folded): ours overrides the stock module. Sources are faithful transcriptions with the VR changes in
+# `-- mc2vr {` ... `-- mc2vr }` regions; `python3 -I tools/mc2vr_assets check-scripts --game-data
+# <GAME_DIR>/data` checks that stripping them gives the stock module back.
+
+[assets.MrxGuiHudReticle]
+kind = "script"
+source = "scripts/MrxGuiHudReticle.lua"

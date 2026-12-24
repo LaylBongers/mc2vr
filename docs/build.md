@@ -48,6 +48,7 @@ Not Proton's built-in `d3dcompiler_47`: that is Wine's, backed by vkd3d-shader, 
 
 - SafetyHook v0.7.0 vendored in `vendor/safetyhook/` (amalgamated + Zydis, BSL-1.0, C++23).
 - OpenXR SDK 1.1.54 vendored; the carrier uses its headers only and has no loader ([xr_session.md](xr_session.md)).
+- Lua 5.1.5 vendored (`vendor/lua-5.1.5/`, float `lua_Number`; `README.mc2vr`): the core of the build-time script compiler `tools/luac` (`mc2vr_luac.exe`, run under Wine from the same prefix as `hlslc`; [mod_scripts.md](mod_scripts.md)). Nothing of it is linked into the carrier.
 - Vulkan-Headers 1.4.363 vendored (`vendor/vulkan-headers/`), headers only: the carrier takes Vulkan from the library DXVK loaded.
 - `tools/analyze_dumps.py [dir]` — measures eye-pair dumps (`debug_eye_dump_frames=N`).
 - `tools/test/test_vp_camera.cpp` — native g++ unit test for the camera math ([camera.md](camera.md)); build line in its header.
@@ -57,5 +58,6 @@ Not Proton's built-in `d3dcompiler_47`: that is Wine's, backed by vkd3d-shader, 
 - `tools/test/test_poser.cpp` (win64) — the poser server's features, forward pass and FK against the Python/PyTorch reference; `tools/test/test_poser_link.cpp` (win32) — the carrier link against the real server ([poser_server.md](poser_server.md#tests)).
 - `tools/egoposer_export.py` — EgoPoser weights, rest skeleton and test vectors from `data/` into `build/data/egoposer/` (never committed; [poser_server.md](poser_server.md#files)).
 - `tools/shader_iface.py <shader3.bin> [--modern]` — reimplemented shaders (classic builds; `--modern`: the modern builds) against the originals' interfaces ([shaders.md](shaders.md)).
+- `tools/lua_dis.py` — the game's compiled Lua scripts: list, disassemble, compare ([reverse_engineering/gui_scripts.md](reverse_engineering/gui_scripts.md)); `python3 -I tools/mc2vr_assets check-scripts --game-data <GAME_DIR>/data` — our scripts against the stock modules ([mod_scripts.md](mod_scripts.md)).
 - `tools/shader_equiv.py <shader3.bin> [--modern-finite]` — the same, numerically: original and ours emulated on random inputs (`--modern-finite`: the modern builds stay finite; [shaders.md](shaders.md)).
 - `tools/diagrams/render_pipeline.py` → `docs/render_pipeline.svg`: one frame end to end, for people (publishing), not for agents. It's ~70 KB of layout; the facts it shows are in the notes. Re-run it after notes change what it shows.

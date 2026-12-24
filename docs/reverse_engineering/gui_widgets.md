@@ -1,6 +1,6 @@
 # GUI widgets and the GUI manager
 
-The game's own widget layer on top of Scaleform ([gui_renderer.md](gui_renderer.md)): the HUD's images, text, minimap and flash movies. Scripts create and drive the widgets through `_GuiInternal` bindings ([lua_bindings.md](lua_bindings.md)). Per-address facts are on the Ghidra plates; names follow [ghidra-reva.md](ghidra-reva.md) § Naming.
+The game's own widget layer on top of Scaleform ([gui_renderer.md](gui_renderer.md)): the HUD's images, text, minimap and flash movies. Scripts create and drive the widgets through `_GuiInternal` bindings ([lua_bindings.md](lua_bindings.md)); the scripts themselves, the layouts and widget names: [gui_scripts.md](gui_scripts.md). Per-address facts are on the Ghidra plates; names follow [ghidra-reva.md](ghidra-reva.md) § Naming.
 
 ## Classes
 

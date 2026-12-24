@@ -425,6 +425,10 @@
 // GuiRenderer_BeginDisplay: the current view's x/y/W/H just copied into
 // renderer (EDI) +0x6c048..+0x6c054 (`cmp dword [ecx+0x2bc4],3`, 7 bytes).
 #define MC2_BEGINDISPLAY_VIEWRECT ((uintptr_t)0x004af05au)
+// FUN_005a1750 right after its call of the script system's Lua state setup
+// FUN_005a2c30 (0x005a1797): `mov edi,[esi+0x10]; mov eax,[edi+0x10]`, 6 bytes,
+// no branch target inside. ESI = the script system (+0x10 the lua_State).
+#define MC2_LUA_STATE_READY ((uintptr_t)0x005a179cu)
 // LtiRenderer_PublishIfNewFrame: `call PgPrimitive_PublishFrame` and its successor.
 #define MC2_PUBLISH_CALL ((uintptr_t)0x0074add1u)
 #define MC2_PUBLISH_RETURN ((uintptr_t)0x0074add6u)

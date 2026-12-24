@@ -6,6 +6,10 @@
   [assets.<name>]              one entry per source, dispatched on `kind`; the key is the model's
                                engine name (hashed), its variants' with their suffix appended:
     kind = "rigid_model"       new rigid model(s) from a .blend (exported to build/assets/<stem>.glb)
+    kind = "script"            a Lua script (assets/scripts/<Key>.lua, compiled by tools/luac to
+                               build/assets/<key, lowercase>.luac); the key is the module name in
+                               any case (hashed folded), so a stock module's name overrides it
+                               (docs/mod_scripts.md)
                                planned: "stock_patch" (a stock model read from the game's wad by
                                name, modified, repacked under its stock name)
 """
@@ -56,6 +60,19 @@ class Manifest:
         """The source files the build depends on (the .blend files)."""
         return [self.dir / a["source"] for a in self.assets if a["kind"] == "rigid_model"]
 
+    def scripts(self):
+        """[(module name, source path)] of the script assets. The key is the module name as the
+        scripts write it (`import "MrxGuiHudReticle"`); the engine hashes it case-folded, and the
+        name stored in the file (INFO, the chunk name) is lowercase, as in every stock script."""
+        out = []
+        for a in self.assets:
+            if a["kind"] != "script":
+                continue
+            if "name" in a:
+                raise ManifestError(f"[assets.{a['id']}]: no `name` field: the key is the module name")
+            out.append((a["id"].lower(), self.dir / a["source"]))
+        return out
+
     def material(self, key, game_data=None):
         """The serialized PgMaterial of [materials.<key>], named <key> (our own engine name, also
         for a copy of a stock material: a copy needs no stock identity)."""
@@ -91,11 +108,12 @@ class Manifest:
         """[(engine model name, RigidMesh, serialized material)] for every asset."""
         out = []
         for a in self.assets:
-            out += ASSET_KINDS[a["kind"]](self, a, Path(glb_dir), game_data)
+            if a["kind"] in MODEL_KINDS:
+                out += MODEL_KINDS[a["kind"]](self, a, Path(glb_dir), game_data)
         return out
 
     def model_names(self):
-        return [n for a in self.assets for n, _ in variants(a)]
+        return [n for a in self.assets if a["kind"] in MODEL_KINDS for n, _ in variants(a)]
 
 
 def variants(a):
@@ -140,4 +158,5 @@ def rigid_model(man, a, glb_dir, game_data):
     return [(name, mesh.scaled(s), material) for name, s in variants(a)]
 
 
-ASSET_KINDS = {"rigid_model": rigid_model}
+MODEL_KINDS = {"rigid_model": rigid_model}
+ASSET_KINDS = [*MODEL_KINDS, "script"]

@@ -39,10 +39,22 @@ Live: the HUD renders correctly on the panel at a comfortable distance; every he
 16:9 layout: Live 2026-11-09 with the earlier build-time swap: the main menu, the text, the minimap content (1528.5, 756, 225×225) and most HUD elements were correct. The minimap border and the edge-clamped objective icon were about 2× too large, with a rare flicker to the right size. Cause: `MinimapWidget_UpdateBorderRect` reads the live UI scale on the update thread, outside the swap. The swap raced it, and it would also race the camera's W/H reads ([reverse_engineering/view_blocks.md](reverse_engineering/view_blocks.md)). The swap and the TextWidget scale-cache hook are removed; the screen policy above replaces them. **Live 2026-11-09: fixed.** Border quad 346.5 px (154 × 2.25), view-1 UI scale 2.25 in HUD mode and stock 3.0 on the monitor, every headset frame layered. The border, the objective icon and the HUD elements line up, with no flicker.
 
 OPEN:
-- **The reticle with the barrel aim ray (static, 2026-12-22):** the reticle is a HUD script element on the panel at a fixed screen position; `Reticle_UpdateState` only sets its script vars (gun, reticle type and texture, lock-on radius) and reads none of the player's aim fields (`+0x124`/`+0x13c`/`+0x11c`). The stock ray is built to pass through that fixed spot (player `+0x118`), not the other way round. With a VR gun in hand the shots follow the barrel ([weapons.md](weapons.md#aim-ray)), so the panel reticle no longer marks them. A barrel reticle would be new drawing (a world marker at the aim point, placed per eye like the world markers below), not a change at the reticle's owner: not built. Options: that marker, or hiding the stock reticle while a VR gun is in hand.
-- `Reticle_UpdateState` reads view 1's W/H. Whether that should be the HUD or the eye screen depends on where the reticle lands. Four readers are unclassified ([reverse_engineering/view_blocks.md](reverse_engineering/view_blocks.md)).
+- `Reticle_UpdateState` reads view 1's W/H for the stinger reticle's size: HUD or eye screen still undecided. Four readers are unclassified ([reverse_engineering/view_blocks.md](reverse_engineering/view_blocks.md)).
 - Bink overlay rects (step 5, `Bink_DrawOverlays`) are cached at movie open from the render fields, so they still follow the eye-image size.
 - Destroyable-crate and helicopter-pickup icons fall in the HUD ranges and are on the panel: no longer uncomfortable, but they don't line up with their objects.
+
+## Reticle (live 2026-12-24)
+
+With a VR gun in hand, shots follow the barrel ([weapons.md](weapons.md#aim-ray)). The reticle sits at a fixed spot on the panel and no longer marks where they go, so it is hidden.
+- **Where:** the reticle script, as the original developers would have done it ([mod_scripts.md](mod_scripts.md)). Our `MrxGuiHudReticle` (`assets/scripts/MrxGuiHudReticle.lua`): `HandleReticleGunSwitchEvent` treats a `'Normal'` reticle as hidden when `Vr.IsHandAimed(tEvent.uNewCurrentGunGuid)`: the HMD in use and the VR player on foot (any gun, empty hands too), or holding the HUD's gun in a tracked hand while seated. Kept: seat weapons (camera-aimed), `'Homing'` (lock-on launchers), `'Laser'` (the designator), monitor mode.
+- **When:** the handler runs on the engine's `GuiWeaponEquippedUpdate`, sent when `HudWeapons_PollChanged` marks the current gun changed. Our reimplementation of it (`reimpl/hud/hud_weapons_poll.cpp`) also counts a change of the gun's hand-aim state (HMD on/off, a seat entered or left), so the event goes out again.
+- Log: `script_api: registered the Vr module …` at boot; `script_api: Vr.IsHandAimed(<gun>) -> 0|1` (the first 20 calls).
+
+Live 2026-12-24: no reticle in the headset; our script ran (`Vr.IsHandAimed(…) -> 0` before the HMD was in use, `-> 1` in it).
+
+OPEN:
+- **HMD taken off:** no re-publish was seen after `hud: layout -> eye image (stock)` (log ended 6 s later; the GUI may not poll while paused), so the reticle stayed hidden. Accepted for now: monitor-mode gunplay isn't emulated yet.
+- Not checked yet: a vehicle gunner seat (reticle expected), the stinger lock-on and the designator spinner.
 
 ## World markers per eye (live 2026-11-09, `vr/world_markers.cpp`)
 

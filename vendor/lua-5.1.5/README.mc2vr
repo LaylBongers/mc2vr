@@ -1,0 +1,10 @@
+Lua 5.1.5 (https://www.lua.org/ftp/lua-5.1.5.tar.gz,
+sha256 2640fc56a795f29d28ef15e13c34a47e223960b0240e8cb0a82d9b0738695333),
+src/, COPYRIGHT and README; src/Makefile dropped (CMakeLists.txt builds it).
+
+Local change: src/luaconf.h, lua_Number = float (LUA_NUMBER_DOUBLE undefined,
+LUA_NUMBER float, scan "%f", format "%.7g"). With the i686 build's 4-byte int
+and size_t this gives the bytecode header of Mercenaries 2's compiled scripts
+(1b 4c 75 61 51 00 01 04 04 04 04 00). Used only by the build-time script
+compiler tools/luac (docs/mod_scripts.md); nothing of it is linked into the
+carrier.

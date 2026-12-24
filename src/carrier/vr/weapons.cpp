@@ -10,6 +10,7 @@
 #include "game/animation.hpp"
 #include "game/camera.hpp"
 #include "game/player.hpp"
+#include "game/vehicle.hpp"
 #include "game/weapons.hpp"
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
@@ -18,6 +19,7 @@
 #include "reimpl/weapons/weapon_trigger.hpp"
 #include "vr/full_body.hpp"
 #include "vr/interaction.hpp"
+#include "vr/render_size.hpp"
 #include "vr/vec_math.hpp"
 #include "vr/weapons_engine.hpp"
 
@@ -700,6 +702,14 @@ bool held_in_hand(uint32_t human, uint32_t weapon)
     if (weapon == 0 || !is_vr_player(human)) return false;
     const uint8_t *link = equipment_link(weapon, human);
     return link != nullptr && in_hand(link) && slot_gun(human, find(g_Store_Equipment, weapon), link);
+}
+
+bool hand_aimed(uint32_t gun)
+{
+    if (!render_size::hmd_in_use()) return false;
+    const uint32_t human = vr_player();
+    if (human == 0) return false;
+    return game::Rider_GetSeat(human) == 0 || held_in_hand(human, gun);
 }
 
 uint32_t other_hand_gun(uint32_t human, uint32_t weapon)

@@ -39,6 +39,8 @@ include(cmake/hlsl.cmake)
 
 add_subdirectory(vendor/safetyhook)
 add_subdirectory(tools/hlslc)
+add_subdirectory(vendor/lua-5.1.5)
+add_subdirectory(tools/luac)
 add_subdirectory(src/launcher)
 add_subdirectory(src/game)
 add_subdirectory(src/carrier)
@@ -83,12 +85,42 @@ foreach(_src IN LISTS MC2VR_ASSET_SOURCES)
         VERBATIM)
     list(APPEND MC2VR_GLBS ${_glb})
 endforeach()
+# Scripts (docs/mod_scripts.md): assets/scripts/<module>.lua --(tools/luac under Wine)-->
+# build/assets/<module>.luac, the chunk named <module> as the game's are.
+execute_process(
+    COMMAND ${Python3_EXECUTABLE} -I ${MC2VR_ASSETS_TOOL} script-sources
+    OUTPUT_VARIABLE MC2VR_SCRIPT_SOURCES ERROR_VARIABLE _err RESULT_VARIABLE _rc
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT _rc EQUAL 0)
+    message(FATAL_ERROR "tools/mc2vr_assets script-sources failed: ${_err}")
+endif()
+string(REPLACE "\n" ";" MC2VR_SCRIPT_SOURCES "${MC2VR_SCRIPT_SOURCES}")
+if(MC2VR_SCRIPT_SOURCES AND NOT MC2VR_WINE)
+    message(FATAL_ERROR "wine not found: it runs the script compiler tools/luac (docs/build.md)")
+endif()
+set(MC2VR_LUACS)
+foreach(_line IN LISTS MC2VR_SCRIPT_SOURCES)
+    string(REGEX MATCH "^([^|]+)\\|(.+)$" _m "${_line}")
+    set(_module ${CMAKE_MATCH_1})
+    set(_src ${CMAKE_MATCH_2})
+    set(_luac ${MC2VR_ASSETS_OUT}/${_module}.luac)
+    add_custom_command(
+        OUTPUT ${_luac}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${MC2VR_ASSETS_OUT}
+        COMMAND ${CMAKE_COMMAND} -E env "WINEPREFIX=${MC2VR_HLSL_PREFIX}" WINEDEBUG=-all
+                "${MC2VR_WINE}" "$<TARGET_FILE:mc2vr_luac>" "Z:${_src}" "Z:${_luac}" ${_module}
+        DEPENDS mc2vr_luac ${_src}
+        COMMENT "Lua ${_module}"
+        VERBATIM)
+    list(APPEND MC2VR_LUACS ${_luac})
+endforeach()
 file(GLOB MC2VR_ASSETS_TOOL_SOURCES CONFIGURE_DEPENDS ${MC2VR_ASSETS_TOOL}/*.py)
 add_custom_command(
     OUTPUT ${MC2VR_WAD}
     COMMAND ${Python3_EXECUTABLE} -I ${MC2VR_ASSETS_TOOL} build -o ${MC2VR_WAD}
-            --glb-dir ${MC2VR_ASSETS_OUT} --model-dir ${MC2VR_ASSETS_OUT}
-    DEPENDS ${MC2VR_ASSETS_DIR}/manifest.toml ${MC2VR_GLBS} ${MC2VR_ASSETS_TOOL_SOURCES}
+            --glb-dir ${MC2VR_ASSETS_OUT} --model-dir ${MC2VR_ASSETS_OUT} --script-dir ${MC2VR_ASSETS_OUT}
+    DEPENDS ${MC2VR_ASSETS_DIR}/manifest.toml ${MC2VR_GLBS} ${MC2VR_LUACS} ${MC2VR_ASSETS_TOOL_SOURCES}
+            ${CMAKE_SOURCE_DIR}/tools/lua_dis.py
             ${CMAKE_SOURCE_DIR}/tools/tdb_dump.py
     COMMENT "Building mc2vr.wad"
     VERBATIM)

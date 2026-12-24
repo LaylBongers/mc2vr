@@ -30,7 +30,7 @@ textures = ["global_veh_civilian_interior"]
 # or: copy_stock = "CFC6F101", from_model = "9C318A56", wad = "vz.wad"  (build --game-data <GAME_DIR>/data); renamed to the key
 
 [assets.mc2vr_steering_wheel]        # the key is the model's engine name (hashed)
-kind = "rigid_model"                 # dispatch key; planned: "stock_patch"
+kind = "rigid_model"                 # dispatch key: "rigid_model", "script" (docs/mod_scripts.md); planned: "stock_patch"
 source = "steering_wheel.blend"      # → build/assets/steering_wheel.glb
 materials = { steering_wheel = "mc2vr_steering_wheel" }   # Blender material → [materials.*]
 variants = { range = [14, 26], reference = 20 }  # <key>_r14..r26 (suffix default "_r{n}"), uniform scale n / 20

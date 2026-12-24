@@ -18,6 +18,7 @@ add_library(mc2vr_carrier SHARED
     hooks/device.cpp
     hooks/frame_tick.cpp
     hooks/hud.cpp
+    hooks/scripts.cpp
     hooks/interaction.cpp
     hooks/weapons.cpp
     hooks/install.cpp
@@ -70,6 +71,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/weapons/inventory_visibility.cpp
     reimpl/weapons/lua_disable_weapons.cpp
     reimpl/weapons/lua_get_all_weapons.cpp
+    reimpl/hud/hud_weapons_poll.cpp
     reimpl/weapons/weapon_scatter.cpp
     reimpl/weapons/weapon_trigger.cpp
     reimpl/weapons/weapon_update_fire.cpp
@@ -108,6 +110,7 @@ add_library(mc2vr_carrier SHARED
     vr/poser_link.cpp
     vr/render_outputs.cpp
     vr/render_size.cpp
+    vr/script_api.cpp
     vr/reversed_z.cpp
     vr/tracking.cpp
     vr/shader_constants.cpp

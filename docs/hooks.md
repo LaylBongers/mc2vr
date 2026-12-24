@@ -53,6 +53,7 @@ Code: one file per group in `src/carrier/hooks/`, installed in the order of `hoo
 | world / pinned markers UI-scale loads | `0x0060f659` (ECX = view*0xe80) / `0x00611809` (EDI = view*0xe80); XMM0 | MidHook ×2 (attach) | the stock eye-image scale back for the two eye-image GUI readers ([hud.md](hud.md)) |
 | HUD step-4 W/H loads | `0x0061007d` (EAX/ECX), `0x00612b91` (XMM5/XMM2), `0x00612c7a` (EDI/EAX; x87 live) | MidHook ×3 (attach) | off-screen indicators on the HUD layer's screen ([hud.md](hud.md)) |
 | `GuiRenderer_BeginDisplay` view-rect copy | `0x004af05a` (EDI = renderer, rect at +0x6c048) | MidHook (attach) | Scaleform's display rect = the HUD layer's screen ([hud.md](hud.md)) |
+| script system Lua state ready | `0x005a179c` (`FUN_005a1750` after its call of `ScriptSystem_InitLuaState`; ESI = the script system, +0x10 the `lua_State`) | MidHook (attach) | registers the `Vr` script module after the game's own (`hooks/scripts.cpp`, [mod_scripts.md](mod_scripts.md)) |
 | camera-table fill | `0x0070AEF8` | MidHook | union HMD-pose injection ([camera.md](camera.md)) |
 | camera clearance | `0x007107F9` | MidHook | culling alignment ([culling.md](culling.md)) |
 | VR interactions (`hooks/interaction.cpp`) | `0x006a071b` (`Player_FrameUpdate` right after its prologue; EDI = player) | MidHook | the VR interaction stage for player 0, ahead of the function's early exits so it runs on every player update ([interaction.md](interaction_stage.md#where)) |

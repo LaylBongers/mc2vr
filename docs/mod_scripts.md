@@ -1,0 +1,31 @@
+# Mod scripts: our versions of the game's Lua modules
+
+The HUD's presentation logic (which widget shows, where) lives in the game's Lua scripts, not in the engine ([reverse_engineering/gui_scripts.md](reverse_engineering/gui_scripts.md)). VR changes to it are made where the original developers would have made them: in the script, against VR state the engine exposes to scripts. This is the script counterpart of [reimpl.md](reimpl.md). Since 2026-12-24.
+
+## The pieces
+
+- **Sources:** `assets/scripts/<Module>.lua`, one per stock module we change, named as the scripts import it (`MrxGuiHudReticle`): a faithful transcription of the stock module, with every VR change in a marked region:
+  ```lua
+  -- mc2vr {
+  ...
+  -- mc2vr }
+  ```
+  Formatted for reading, not on the original source lines: line numbers (in Lua error messages) are ours; everything else matches the stock chunk. A transcription can first be placed line for line (`lua_dis.py compare --debug` identical, as `MrxGuiHudReticle` was), then reformatted.
+- **Manifest:** `[assets.<Module>] kind = "script"`, `source = "scripts/<Module>.lua"` ([mod_assets.md](mod_assets.md)). The key is the module name; case doesn't matter, since the engine hashes names case-folded (`MrxGuiHudReticle` = `mrxguihudreticle` = `F2030F18`). The name stored in the file (`INFO`, the chunk name) is written lowercase, as in all 240 stock scripts. Our package is searched first, so ours overrides the stock module of that name ([reverse_engineering/asset_pipeline.md](reverse_engineering/asset_pipeline.md#the-mod-package)).
+- **Compiler:** `tools/luac` (`mc2vr_luac`, an i686 build run under Wine like `hlslc`) on the vendored Lua 5.1.5 with float `lua_Number` (`vendor/lua-5.1.5/README.mc2vr`). It names the chunk by the bare module name, as the game's chunks are. CMake compiles each script to `build/assets/<module, lowercase>.luac`.
+- **Packing:** `tools/mc2vr_assets/scripts.py` wraps the chunk as the game's UCFX script file (`INFO`, `DEPS`, `BINN`) under type `script`, ASET class 35. It rebuilds 200 of the 240 stock script files byte for byte; the others differ only in `INFO`'s unread X hint (39) or the `DEPS` order (2).
+- **The `Vr` script module** (`vr/script_api.cpp`): a global table registered right after the game's own modules (`hooks/scripts.cpp`, the return of `ScriptSystem_InitLuaState`, at boot and on each world reload), through the game's Lua C API (`lua_createtable`, `lua_pushcclosure`, `lua_setfield`; `game/lua.hpp`). Functions:
+  - `Vr.IsHandAimed(uGun)` → `weapons::hand_aimed`: the HMD is in use and the VR player is on foot, or holds this gun in a tracked hand in a seat.
+- **Engine-side events:** a script handler only runs when the engine sends its event. Where VR state changes what a handler would decide, the engine sends the event again, like any other change it tracks. Example: our `HudWeapons_PollChanged` ([hud.md](hud.md#reticle)).
+
+## Checking a transcription
+
+`python3 -I tools/mc2vr_assets check-scripts --game-data <GAME_DIR>/data` (needs Wine and the built `mc2vr_luac`): each script with its VR regions stripped is compiled and compared with the stock module in `vz.wad`. It compares code, constants, prototype shape, local and upvalue names (`lua_dis.py compare --names`; not line numbers), and the generated `INFO`/`DEPS` against the stock file's. Run it after editing a script.
+
+New transcription: `tools/lua_dis.py` disassembles the stock chunk (`<block> <module>`: constants, local names, source lines), and `tools/lua_dis.py compare` reports the first difference. Codegen hints that came up: the original code writes constants first in comparisons (`"Homing" == x`, kept by `EQ`); `>`/`>=` look like flipped `<`/`<=` except when both operands are registers (the load order shows it); a jump's line is the previous block's last token.
+
+## Status
+
+- `MrxGuiHudReticle`: the reticle hidden for hand-aimed guns ([hud.md](hud.md#reticle)). Live 2026-12-24.
+
+Live 2026-12-24: our package's script overrides the stock `resident` copy, and module code resolves the global `Vr` (through `_SYS._MODULEINDEX`, as stock modules reach `pairs` and `Gui`). `ScriptSystem_InitLuaState` runs at boot and again on the world reload (same `lua_State`); `Vr` is registered each time.

@@ -4,7 +4,11 @@ Usage (python3 -I tools/mc2vr_assets <command>):
   build [-o build/data/mc2vr.wad]       read assets/manifest.toml and the exported build/assets/*.glb
                                         (step A: tools/blender_export_gltf.py), write each model to
                                         build/assets/<name>.model and pack the wad
-  sources                               the source files the manifest names (for CMake's DEPENDS)
+  sources                               the .blend sources the manifest names (for CMake's DEPENDS)
+  script-sources                        the script assets as "<module>|<source>" lines (for CMake)
+  check-scripts --game-data <dir> --luac <mc2vr_luac.exe>
+                                        each script with its VR regions stripped, compiled, against
+                                        the stock module in vz.wad (needs Wine); exit 1 on a mismatch
   list                                  the models the manifest builds, with their name hashes
   verify <wad>                          read a wad back (ours or stock): header, INDX, ASET, blocks,
                                         every UCFX CSUM, our models' geometry
@@ -26,6 +30,8 @@ from mc2vr_assets.formats import (ASSET_CLASS_MODEL, PTHS_TRAILER, SECTOR, TYPE_
                                   ucfx_read, wad_write)
 from mc2vr_assets.manifest import Manifest, ManifestError  # noqa: E402
 from mc2vr_assets.rigid import build_model, check_geometry  # noqa: E402
+from mc2vr_assets.scripts import (ASSET_CLASS_SCRIPT, TYPE_SCRIPT, ScriptError, has_vr,  # noqa: E402
+                                  read_script_file, script_file, strip_vr)
 
 REPO = Path(__file__).resolve().parent.parent.parent
 
@@ -46,11 +52,64 @@ def cmd_build(a):
         write_atomic(Path(a.model_dir) / f"{name}.model", data)
         files.append((h, TYPE_MODEL, data))
         assets.append((h, (0xFFFF, 0xFFFF, 0xFFFF, 0), ASSET_CLASS_MODEL))
-    if len({h for h, _, _ in files}) != len(files):
-        raise ManifestError("two models share a name hash")
+    n_models = len(files)
+    for name, _ in man.scripts():
+        chunk = Path(a.script_dir) / f"{name}.luac"
+        if not chunk.is_file():
+            raise ManifestError(f"{chunk} missing: compile the script first (cmake --build build/win32 --target mc2vr_wad)")
+        h = name_hash(name.encode())
+        files.append((h, TYPE_SCRIPT, script_file(name, chunk.read_bytes())))
+        assets.append((h, (0xFFFF, 0xFFFF, 0xFFFF, 0), ASSET_CLASS_SCRIPT))
+    if len({(h, t) for h, t, _ in files}) != len(files):
+        raise ManifestError("two assets of one type share a name hash")
     wad = wad_write([(man.block, 0, files)], assets)
     write_atomic(Path(a.out), wad)
-    print(f"wrote {a.out} ({len(wad)} B, {len(files)} models; per-model files in {a.model_dir})")
+    print(f"wrote {a.out} ({len(wad)} B, {n_models} models, {len(files) - n_models} scripts; "
+          f"per-model files in {a.model_dir})")
+
+
+def cmd_check_scripts(a):
+    """Stripped of their VR regions, our scripts compile to the stock modules (code, constants,
+    prototype shape, local and upvalue names; not line numbers: the sources are formatted for
+    reading), and the INFO/DEPS we generate equal the stock file's."""
+    import os
+    import subprocess
+    import tempfile
+    import lua_dis
+    wad = WadReader(Path(a.game_data) / "vz.wad")
+    failed = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, src in Manifest(a.manifest).scripts():
+            text = src.read_text(encoding="latin-1")
+            stripped = Path(tmp) / f"{name}.lua"
+            stripped.write_text(strip_vr(text, src), encoding="latin-1")
+            out = Path(tmp) / f"{name}.luac"
+            env = dict(os.environ, WINEDEBUG="-all")
+            r = subprocess.run(["wine", a.luac, str(stripped), str(out), name], env=env,
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                print(f"{name}: compile failed: {r.stderr.strip()}")
+                failed += 1
+                continue
+            stock_file = wad.find_file(name, TYPE_SCRIPT)
+            if stock_file is None:
+                print(f"{name}: no stock script of that name in vz.wad (a new module: nothing to check)")
+                continue
+            stock = read_script_file(stock_file)
+            ours_chunk = out.read_bytes()
+            diff = lua_dis.compare(lua_dis.parse_chunk(ours_chunk, 0)[0],
+                                   lua_dis.parse_chunk(stock["BINN"], 0)[0], "names")
+            mine = read_script_file(script_file(name, ours_chunk))
+            meta = [t for t in ("INFO", "DEPS") if mine.get(t) != stock.get(t)]
+            if diff or meta:
+                failed += 1
+                print(f"{name}: DIFFERS" + (f" (INFO/DEPS: {', '.join(meta)})" if meta else ""))
+                for line in diff:
+                    print(f"  {line}")
+            else:
+                print(f"{name}: identical to stock (code, constants, local and upvalue names"
+                      f"{'; VR regions stripped' if has_vr(text) else ''}), INFO/DEPS identical")
+    sys.exit(1 if failed else 0)
 
 
 def cmd_verify(path, quiet=False, manifest=None):
@@ -108,8 +167,13 @@ def main():
     b.add_argument("-o", "--out", default=str(REPO / "build/data/mc2vr.wad"))
     b.add_argument("--glb-dir", default=str(REPO / "build/assets"))
     b.add_argument("--model-dir", default=str(REPO / "build/assets"))
+    b.add_argument("--script-dir", default=str(REPO / "build/assets"))
     b.add_argument("--game-data", help="<GAME_DIR>/data: only for materials copied from stock models")
     sub.add_parser("sources")
+    sub.add_parser("script-sources")
+    cs = sub.add_parser("check-scripts")
+    cs.add_argument("--game-data", required=True, help="<GAME_DIR>/data")
+    cs.add_argument("--luac", default=str(REPO / "build/win32/bin/mc2vr_luac.exe"))
     sub.add_parser("list")
     v = sub.add_parser("verify")
     v.add_argument("wad")
@@ -127,6 +191,11 @@ def main():
         elif a.cmd == "sources":
             for s in Manifest(a.manifest).sources():
                 print(s.resolve())
+        elif a.cmd == "script-sources":
+            for name, src in Manifest(a.manifest).scripts():
+                print(f"{name}|{src.resolve()}")
+        elif a.cmd == "check-scripts":
+            cmd_check_scripts(a)
         elif a.cmd == "list":
             for n in Manifest(a.manifest).model_names():
                 print(f"{name_hash(n.encode()):08X} {n}")
@@ -138,7 +207,7 @@ def main():
             sys.exit(0 if n == same else 1)
         elif a.cmd == "materials":
             cmd_materials(a.wad, a.model)
-    except (ManifestError, KeyError, OSError) as e:
+    except (ManifestError, ScriptError, KeyError, OSError) as e:
         sys.exit(f"mc2vr_assets: error: {e}")
 
 
