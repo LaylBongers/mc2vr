@@ -20,6 +20,7 @@
 #include "game/scene_objects.hpp"
 #include "game/sky.hpp"
 #include "game/terrain.hpp"
+#include "hooks/camera_shake.hpp"
 #include "hooks/controls.hpp"
 #include "reimpl/physics/human_commands.hpp"
 #include "hooks/entry.hpp"
@@ -143,6 +144,10 @@ const std::array kCallSites = {
     CallSites{replace<game::thunk_Input_IsDown, &Button_IsDown>(0x004be0a0u), {0x0069d353u}},
     // PhysicsActor_DispatchMessages: the human commands, ours included.
     CallSites{replace<game::HumanPhysics_ApplyCommand, &reimpl::HumanPhysics_ApplyCommand>(0x00426ee0u), {0x00404a16u}},
+    // Cam_Update: the shake on the output pose, dropped in the HMD (docs/camera_shake.md).
+    // Plaintext, not a thunk: replaced at its one call site so ours can call it.
+    CallSites{replace<game::CamShake_ApplyToPose, &Cam_ApplyShake>(0x0070c350u),
+              {game::kCamUpdate_CallApplyShake}},
 };
 
 // A redirected call site as a Replacement range (for the guard).

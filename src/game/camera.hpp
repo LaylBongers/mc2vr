@@ -200,6 +200,19 @@ inline constexpr Function<void(const float *matrix, float *quat)> FUN_00823400{
     "FUN_00823400", 0x00823400u, {ESI, STK}};
 inline constexpr Function<void(Cam *self, float dt)> Cam_Update{"Cam_Update", 0x0070fe60u, {ECX, STK}};
 
+// The camera's shake state (cam+0x80; layout on the CamShake_ApplyToPose
+// plate): the timed shake list, impulse accumulators and springs that
+// Cam_HandleEvent's shake events feed.
+struct CamShake;
+// Steps the shake state over dt (expires list entries, settles the springs,
+// advances the global LCG) and applies it to pose: a rotation and offset
+// (clamped), serial bumped. Its only caller is Cam_Update, last, on the output
+// pose (cam+0x44). EAX = shake, ret 8.
+inline constexpr Function<void(CamShake *shake, float dt, Pose *pose)> CamShake_ApplyToPose{
+    "CamShake_ApplyToPose", 0x0070c350u, {EAX, STK, STK}, Pops{8}};
+// Cam_Update's call of it (`call rel32`).
+inline constexpr uintptr_t kCamUpdate_CallApplyShake = 0x0070fef6u;
+
 // out = parent o local (position parent.pos + R(parent) * local.pos, rotation
 // parent * local); cdecl(out, parent), EDI = local, returns out. The out
 // serial is not written.
