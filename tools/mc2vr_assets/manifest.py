@@ -1,9 +1,10 @@
 """assets/manifest.toml: what a .blend can't hold (docs/mod_assets.md "Manifest").
 
   [package]                    the wad: its one block's path
-  [materials.<key>]            engine materials (serialized PgMaterials), explicit or copied from
-                               a stock model
-  [[asset]]                    one entry per source, dispatched on `kind`:
+  [materials.<name>]           engine materials (serialized PgMaterials), explicit or copied from
+                               a stock model; the key is the material's engine name (hashed)
+  [assets.<name>]              one entry per source, dispatched on `kind`; the key is the model's
+                               engine name (hashed), its variants' with their suffix appended:
     kind = "rigid_model"       new rigid model(s) from a .blend (exported to build/assets/<stem>.glb)
                                planned: "stock_patch" (a stock model read from the game's wad by
                                name, modified, repacked under its stock name)
@@ -41,18 +42,23 @@ class Manifest:
             self.data = tomllib.load(f)
         self.block = self.data.get("package", {}).get("block", "blocks\\MC2VR\\mc2vr_P000_Q3.block")
         self.materials = self.data.get("materials", {})
-        self.assets = self.data.get("asset", [])
-        for a in self.assets:
+        assets = self.data.get("assets", {})
+        if not isinstance(assets, dict):
+            raise ManifestError(f"{self.path}: assets are keyed tables, [assets.<key>]")
+        self.assets = []  # file order
+        for key, a in assets.items():
             if a.get("kind") not in ASSET_KINDS:
-                raise ManifestError(f"{self.path}: asset kind {a.get('kind')!r} unknown "
+                raise ManifestError(f"{self.path}: [assets.{key}] kind {a.get('kind')!r} unknown "
                                     f"(known: {', '.join(ASSET_KINDS)}; 'stock_patch' is planned)")
+            self.assets.append(dict(a, id=key))
 
     def sources(self):
         """The source files the build depends on (the .blend files)."""
         return [self.dir / a["source"] for a in self.assets if a["kind"] == "rigid_model"]
 
     def material(self, key, game_data=None):
-        """The serialized PgMaterial of [materials.<key>]."""
+        """The serialized PgMaterial of [materials.<key>], named <key> (our own engine name, also
+        for a copy of a stock material: a copy needs no stock identity)."""
         if key not in self.materials:
             raise ManifestError(f"{self.path}: no [materials.{key}]")
         e = self.materials[key]
@@ -64,13 +70,15 @@ class Manifest:
             found = next((x for x in m.materials if x.name == want), None)
             if found is None:
                 raise ManifestError(f"[materials.{key}]: model {e['from_model']} has no material {e['copy_stock']}")
+            found.name = hash_of(key)
             return found.pack()
+        if "name" in e:
+            raise ManifestError(f"[materials.{key}]: no `name` field: the key is the engine name")
+        if "shader" not in e:
+            raise ManifestError(f"[materials.{key}]: `shader` missing")
         v = {**MATERIAL_DEFAULTS, **e}
-        for need in ("name", "shader"):
-            if need not in e:
-                raise ManifestError(f"[materials.{key}]: `{need}` missing")
         m = Material()
-        m.name, m.colours, m.scalars, m.v40, m.uv = hash_of(v["name"]), v["colours"], v["scalars"], v["v40"], v["uv"]
+        m.name, m.colours, m.scalars, m.v40, m.uv = hash_of(key), v["colours"], v["scalars"], v["v40"], v["uv"]
         m.flags, m.textures = v["flags"], [hash_of(t) for t in v["textures"]]
         m.shader, m.surface = hash_of(v["shader"]), hash_of(v["surface"])
         return m.pack()
@@ -87,14 +95,17 @@ class Manifest:
 
 
 def variants(a):
-    """[(name, uniform scale)]: `variants = {range = [lo, hi], reference = r}` gives names
-    name.format(n=n) for n in lo..hi at scale n / r (the source authored at n = r); without
-    `variants`, one model at `scale` (default 1)."""
+    """[(engine model name, uniform scale)]: `variants = {range = [lo, hi], reference = r}`
+    gives <key> + suffix.format(n=n) (suffix default "_r{n}") for n in lo..hi at scale n / r
+    (the source authored at n = r); without `variants`, one model <key> at `scale` (default 1)."""
+    if "name" in a:
+        raise ManifestError(f"[assets.{a['id']}]: no `name` field: the key is the engine model name")
     v = a.get("variants")
     if not v:
-        return [(a["name"], float(a.get("scale", 1.0)))]
+        return [(a["id"], float(a.get("scale", 1.0)))]
     lo, hi = v["range"]
-    return [(a["name"].format(n=n), n / v["reference"]) for n in range(lo, hi + 1)]
+    suffix = v.get("suffix", "_r{n}")
+    return [(a["id"] + suffix.format(n=n), n / v["reference"]) for n in range(lo, hi + 1)]
 
 
 def rigid_model(man, a, glb_dir, game_data):

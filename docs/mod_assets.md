@@ -22,25 +22,21 @@ The mod's own wad: new models in the engine's own formats, laid out as the origi
 ## Manifest
 
 ```toml
-[package]
-block = 'blocks\MC2VR\mc2vr_P000_Q3.block'
-
-[materials.w8_interior]              # explicit; unset fields: MATERIAL_DEFAULTS
-name = "CFC6F101"                    # 8 hex digits = a hash, else a name to hash
+[materials.mc2vr_steering_wheel]     # the key is the material's engine name (hashed)
 shader = "PgDiffFP"
 surface = "None"
 flags = 0x80
 textures = ["global_veh_civilian_interior"]
-# or: copy_stock = "CFC6F101", from_model = "9C318A56", wad = "vz.wad"  (build --game-data <GAME_DIR>/data)
+# or: copy_stock = "CFC6F101", from_model = "9C318A56", wad = "vz.wad"  (build --game-data <GAME_DIR>/data); renamed to the key
 
-[[asset]]
+[assets.mc2vr_steering_wheel]        # the key is the model's engine name (hashed)
 kind = "rigid_model"                 # dispatch key; planned: "stock_patch"
 source = "steering_wheel.blend"      # → build/assets/steering_wheel.glb
-materials = { steering_wheel = "w8_interior" }   # Blender material → [materials.*]
-name = "mc2vr_steering_wheel_r{n}"
-variants = { range = [14, 26], reference = 20 }  # n = 14..26, uniform scale n / 20
+materials = { steering_wheel = "mc2vr_steering_wheel" }   # Blender material → [materials.*]
+variants = { range = [14, 26], reference = 20 }  # <key>_r14..r26 (suffix default "_r{n}"), uniform scale n / 20
 ```
 
+- Keys are engine names (no separate ids, no raw hashes): a material's key names it in the wad, an asset's key is its model name, with the variant suffix appended. Each model carries its own copy of its material (MTRL), so a copy of a stock material needs no stock name; only the texture and shader are stock resources, by name. Hashes (8 hex digits) are still accepted where a stock name is unknown (`copy_stock`, `from_model`).
 - `rigid_model`: all mesh objects of the .blend's scene joined into one model per variant; without `variants`, one model `name` at `scale` (default 1).
 - Each Blender material must be mapped; one engine material per model for now (OPEN).
 
