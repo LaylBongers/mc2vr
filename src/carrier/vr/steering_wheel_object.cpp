@@ -30,7 +30,7 @@ constexpr float kPi = 3.14159265f;
 // physics, AI or effects), made to be spawned and attached to a hand
 // hardpoint by the hijack animations. Its own model is replaced at once.
 constexpr uint32_t kTemplate = 0x800075e3u;
-// The wheel models, rim radius 14..26 cm (tools/mc2vr_wad.py, docs/mod_assets.md).
+// The wheel models, rim radius 14..26 cm (tools/mc2vr_assets (assets/manifest.toml), docs/mod_assets.md).
 constexpr int kMinCm = 14, kMaxCm = 26;
 constexpr uint32_t kModelHash[kMaxCm - kMinCm + 1] = {
     0x7d58eea1u, 0x0355effcu, 0xdd537593u, 0xfb516636u, 0xe54f04fdu, 0x7b4c1f88u, 0xd0e81f84u,

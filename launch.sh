@@ -18,7 +18,8 @@ DEPLOY_DIR="$GAME_DIR/mc2vr"
 LAUNCHER_BIN="$MC2VR_ROOT/build/win32/bin/mc2vr_launcher.exe"
 CARRIER_BIN="$MC2VR_ROOT/build/win32/bin/mc2vr_carrier.dll"
 POSER_BIN="$MC2VR_ROOT/build/win64/bin/mc2vr_poser.exe"
-EGO_DIR="$MC2VR_ROOT/data/egoposer"
+EGO_DIR="$MC2VR_ROOT/data/egoposer"          # licensed inputs (README)
+EGO_OUT="$MC2VR_ROOT/build/data/egoposer"    # exported from them (tools/egoposer_export.py)
 MC2VR_WAD="$MC2VR_ROOT/build/data/mc2vr.wad"
 SYMBOLS="$MC2VR_ROOT/data/symbols/mercenaries2_functions.tsv"
 
@@ -49,8 +50,8 @@ build_binaries() {
     fi
 }
 
-# The poser server's data, derived from the licensed downloads (README
-# "Full-body pose models"); never committed, copied to the deploy dir only.
+# The poser server's data, derived from the licensed downloads in data/ (README
+# "Full-body pose models") into build/data/egoposer/; copied to the deploy dir only.
 prepare_egoposer_data() {
     for f in "$EGO_DIR/egoposer.pth" "$MC2VR_ROOT/data/smplh/male/model.npz"; do
         if [ ! -f "$f" ]; then
@@ -58,18 +59,20 @@ prepare_egoposer_data() {
             exit 1
         fi
     done
-    if [ ! -f "$EGO_DIR/egoposer.weights" ] || [ ! -f "$EGO_DIR/rest_joints.bin" ]; then
+    if [ ! -f "$EGO_OUT/egoposer.weights" ] || [ ! -f "$EGO_OUT/rest_joints.bin" ]; then
         echo "Exporting the EgoPoser data (tools/egoposer_export.py):"
         python3 -I "$MC2VR_ROOT/tools/egoposer_export.py" >&2
     fi
 }
 
-# The mod's own wad (docs/mod_assets.md): the build makes it; remade here if
-# it is missing or older than its tool.
+# The mod's own wad (docs/mod_assets.md): the win32 build makes it (target
+# mc2vr_wad, from assets/); built here only if it is missing.
 build_mod_wad() {
-    if [ ! -f "$MC2VR_WAD" ] || [ "$MC2VR_ROOT/tools/mc2vr_wad.py" -nt "$MC2VR_WAD" ]; then
-        echo "Building mc2vr.wad (tools/mc2vr_wad.py):"
-        python3 -I "$MC2VR_ROOT/tools/mc2vr_wad.py" build -o "$MC2VR_WAD" >&2
+    if [ ! -f "$MC2VR_WAD" ]; then
+        echo "Building mc2vr.wad (CMake target mc2vr_wad):"
+        cmake -B "$MC2VR_ROOT/build/win32" -S "$MC2VR_ROOT" \
+            -DCMAKE_TOOLCHAIN_FILE="$MC2VR_ROOT/cmake/i686-w64-mingw32.cmake" >&2
+        cmake --build "$MC2VR_ROOT/build/win32" --target mc2vr_wad >&2
     fi
 }
 
@@ -78,7 +81,7 @@ build_mod_wad() {
 deploy() {
     mkdir -p "$DEPLOY_DIR/data"
     cp -u "$LAUNCHER_BIN" "$CARRIER_BIN" "$POSER_BIN" "$DEPLOY_DIR/"
-    cp -u "$EGO_DIR/egoposer.weights" "$EGO_DIR/rest_joints.bin" "$DEPLOY_DIR/data/"
+    cp -u "$EGO_OUT/egoposer.weights" "$EGO_OUT/rest_joints.bin" "$DEPLOY_DIR/data/"
     cp -u "$MC2VR_WAD" "$DEPLOY_DIR/data/"
     # Function names for debug_trace_samples (tools/ghidra_export_functions.py), if exported.
     if [ -f "$SYMBOLS" ]; then

@@ -2,7 +2,7 @@
 
 The reference for src/poser/features.cpp and src/poser/body.cpp: both follow
 docs/egoposer.md and docs/poser_server.md ("Feature builder"), and
-tools/test/test_poser.cpp compares them through data/egoposer/reference.bin
+tools/test/test_poser.cpp compares them through build/data/egoposer/reference.bin
 (written by tools/egoposer_export.py). Keep the two in step: every constant
 below has a twin in src/poser/features.hpp.
 
@@ -105,7 +105,7 @@ def sixd(R):
 
 
 class Rest:
-    """data/egoposer/rest_joints.bin, as the server reads it."""
+    """build/data/egoposer/rest_joints.bin, as the server reads it."""
 
     def __init__(self, parent, joint, eye_mid, sole_y, grip_rot, grip_off):
         self.parent = np.asarray(parent, int)

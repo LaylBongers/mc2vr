@@ -93,14 +93,14 @@ A one-euro filter (Casiez, Roussel & Vogel, CHI 2012) on the network's output, o
 
 ## Files
 
-`tools/egoposer_export.py` reads `data/egoposer/egoposer.pth` and `data/smplh/male/model.npz` (README "Full-body pose models"). It writes to `data/egoposer/` (formats are in its docstring):
+`tools/egoposer_export.py` reads `data/egoposer/egoposer.pth` and `data/smplh/male/model.npz` (README "Full-body pose models"). It writes to `build/data/egoposer/` (`--out`; formats are in its docstring):
 
 - `egoposer.weights`: 48 named fp32 tensors, 16.5 MB.
 - `rest_joints.bin` (v2): the 22 rest joints from `J_regressor · v_template` (betas 0), the parents, the eye midpoint (SMPL-H vertices 2800/6260), the sole height, and the grip → wrist `C` and `O` per hand. The server refuses any other version.
 - `reference.bin` (v2): test vectors, each stream case also after the temporal filter (run over every sample's inference).
 - `filter_streams.bin`: written by `tools/egoposer_filter_fit.py`, the filter's derivation streams (noisy and clean samples) and the fit's numbers, for `mc2vr_poser_test`.
 
-These files derive from licensed models: they stay under `data/` and the deploy dir and are never committed. `launch.sh` runs the export if the outputs are missing, and deploys the two runtime files to `<deploy>/data/`.
+These files derive from licensed models: they stay under `build/data/egoposer/` and the deploy dir and are never committed (`data/` keeps only the downloaded inputs). `launch.sh` runs the export if the outputs are missing, and deploys the two runtime files to `<deploy>/data/`.
 
 
 The checkpoint's keys are in the module's order with identical names, so the repo's positional load is the same as a load by name; the tool checks this. The reference forward pass is the repo's `AvatarNet`, vendored in `tools/egoposer_net.py` (MIT). The Python feature builder and FK are `tools/egoposer_features.py`, twins of the C++ ones. The export asserts that its preprocessing matches `AvatarNet.forward` (6.6e-7).
@@ -111,7 +111,7 @@ The checkpoint's keys are in the module's order with identical names, so the rep
 
 ## Tests
 
-- `mc2vr_poser_test` (x86_64, `wine build/win64/bin/mc2vr_poser_test.exe data/egoposer`): replays the reference stream (standing, walking a circle, a grid jump, a stall gap, a controller that is off at first, a left-hand dropout). It checks against Python and PyTorch:
+- `mc2vr_poser_test` (x86_64, `wine build/win64/bin/mc2vr_poser_test.exe build/data/egoposer`, the default): replays the reference stream (standing, walking a circle, a grid jump, a stall gap, a controller that is off at first, a left-hand dropout). It checks against Python and PyTorch:
   - features: max abs 3.0e-7;
   - network: max rel 9.9e-7 (abs 1.1e-6);
   - FK: rotation entries 1.5e-6, positions 5.8e-7 m;
@@ -119,7 +119,7 @@ The checkpoint's keys are in the module's order with identical names, so the rep
   - the temporal filter over every sample's inference against its Python twin (`OneEuro6D` in `tools/egoposer_features.py`): max rel 7.1e-7, the filtered body 9.9e-7 / 5.1e-7 m;
   - the filter on `filter_streams.bin` through the C++ path: the standing noise jitter reduced at least 5× (5.5×, pelvis 5.6×), the lag on the walking and reaching streams at most 20 ms (18, 17 ms), and the fit's numbers reproduced;
   - it also times the pass.
-- `mc2vr_poser_link_test` (i386; `wine build/win32/bin/mc2vr_poser_link_test.exe build/win64/bin/mc2vr_poser.exe data/egoposer`): the real `poser_link.cpp` against the real server, across the architectures under Wine. It starts a stand-in game and publishes the stream one sample at a time, each waiting for its body, so the server infers every sample as the reference's filter run does. The published grip → wrist mapping equals `rest_joints.bin`'s (9.9e-8), the last body matches the filtered reference (3.4e-7 rotation entries, 2.4e-7 m) and its unfiltered pelvis the unfiltered one (8.5e-8), and the server exits with the "game".
+- `mc2vr_poser_link_test` (i386; `wine build/win32/bin/mc2vr_poser_link_test.exe build/win64/bin/mc2vr_poser.exe build/data/egoposer`): the real `poser_link.cpp` against the real server, across the architectures under Wine. It starts a stand-in game and publishes the stream one sample at a time, each waiting for its body, so the server infers every sample as the reference's filter run does. The published grip → wrist mapping equals `rest_joints.bin`'s (9.9e-8), the last body matches the filtered reference (3.4e-7 rotation entries, 2.4e-7 m) and its unfiltered pelvis the unfiltered one (8.5e-8), and the server exits with the "game".
 
 ## Logs
 

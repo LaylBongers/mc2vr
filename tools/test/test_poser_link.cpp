@@ -4,7 +4,7 @@
 // named shared memory (docs/poser_server.md "Tests"). Checks:
 //   - the server comes up ready and exposes the rest skeleton, with the grip
 //     -> wrist mapping of rest_joints.bin (the carrier's only source of it);
-//   - the reference sample stream (data/egoposer/reference.bin) published
+//   - the reference sample stream (build/data/egoposer/reference.bin) published
 //     through poser_link, one sample at a time (each waits for its body, so
 //     the server infers every sample as the reference's filter run assumes),
 //     yields for its last sample the reference body after the temporal
@@ -12,7 +12,7 @@
 //   - the server exits when the "game" exits.
 // Run under Wine from the repo root, after both builds:
 //   cmake --build build/win32 --target mc2vr_poser_link_test && \
-//   wine build/win32/bin/mc2vr_poser_link_test.exe build/win64/bin/mc2vr_poser.exe data/egoposer
+//   wine build/win32/bin/mc2vr_poser_link_test.exe build/win64/bin/mc2vr_poser.exe build/data/egoposer
 
 #include <windows.h>
 
@@ -70,7 +70,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc < 3) {
-        printf("usage: %s <mc2vr_poser.exe> <data/egoposer>\n", argv[0]);
+        printf("usage: %s <mc2vr_poser.exe> <build/data/egoposer>\n", argv[0]);
         return 2;
     }
     log_init();

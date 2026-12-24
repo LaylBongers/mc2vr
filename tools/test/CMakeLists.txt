@@ -1,8 +1,8 @@
 # The poser server's forward pass, feature builder and body against the
-# PyTorch / Python reference (data/egoposer/reference.bin from
+# PyTorch / Python reference (build/data/egoposer/reference.bin from
 # tools/egoposer_export.py; docs/poser_server.md "Tests"). x86_64, built by the
 # 64-bit configure only:
-#   cmake --build build/win64 --target mc2vr_poser_test && wine build/win64/bin/mc2vr_poser_test.exe data/egoposer
+#   cmake --build build/win64 --target mc2vr_poser_test && wine build/win64/bin/mc2vr_poser_test.exe build/data/egoposer
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     add_executable(mc2vr_poser_test EXCLUDE_FROM_ALL test_poser.cpp)
     target_link_libraries(mc2vr_poser_test PRIVATE mc2vr_poser_core)
@@ -64,7 +64,7 @@ target_link_options(mc2vr_hlsl_test PRIVATE -static -static-libgcc -static-libst
 # drives the real vr/poser_link.cpp against the real x86_64 server (needs both
 # builds and the exported data; docs/poser_server.md "Tests"):
 #   cmake --build build/win32 --target mc2vr_poser_link_test && \
-#   wine build/win32/bin/mc2vr_poser_link_test.exe build/win64/bin/mc2vr_poser.exe data/egoposer
+#   wine build/win32/bin/mc2vr_poser_link_test.exe build/win64/bin/mc2vr_poser.exe build/data/egoposer
 add_executable(mc2vr_poser_link_test EXCLUDE_FROM_ALL
     test_poser_link.cpp
     ${PROJECT_SOURCE_DIR}/src/carrier/vr/poser_link.cpp

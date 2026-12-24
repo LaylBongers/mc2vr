@@ -7,13 +7,13 @@
 //   - the temporal filter (poser/filter.cpp) over every sample's inference,
 //     against its Python twin (ef.OneEuro6D), and the filtered body;
 //   - the filter on tools/egoposer_filter_fit.py's streams
-//     (data/egoposer/filter_streams.bin, noisy and clean tracking through the
+//     (build/data/egoposer/filter_streams.bin, noisy and clean tracking through the
 //     whole server path): the standing noise jitter reduced at least
 //     kMinJitterFactor times, the lag on the motion streams at most kMaxLagMs,
 //     and the fit's numbers reproduced;
 //   - the time per forward pass.
 // x86_64, run under Wine from the repo root:
-//   cmake --build build/win64 --target mc2vr_poser_test && wine build/win64/bin/mc2vr_poser_test.exe data/egoposer
+//   cmake --build build/win64 --target mc2vr_poser_test && wine build/win64/bin/mc2vr_poser_test.exe build/data/egoposer
 // Exit code 0 = every check within its tolerance.
 
 #include <windows.h>
@@ -155,7 +155,7 @@ double now_us()
 
 int wmain(int argc, wchar_t **argv)
 {
-    const std::wstring dir = argc > 1 ? argv[1] : L"data/egoposer";
+    const std::wstring dir = argc > 1 ? argv[1] : L"build/data/egoposer";
     if (!cpu_supported()) {
         printf("SKIP: this CPU lacks AVX2/FMA\n");
         return 1;

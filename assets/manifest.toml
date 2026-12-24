@@ -1,0 +1,30 @@
+# The mod's assets: what the .blend files can't hold. Built by tools/mc2vr_assets into
+# build/data/mc2vr.wad (docs/mod_assets.md). Hashes: 8 hex digits, or a name the tool hashes.
+
+[package]
+block = 'blocks\MC2VR\mc2vr_P000_Q3.block'   # the wad's one block (P000, Q3)
+
+# Engine materials: serialized PgMaterials, referenced by the assets' material maps.
+# Explicit fields (defaults: tools/mc2vr_assets/manifest.py MATERIAL_DEFAULTS), or
+#   copy_stock = "<material>", from_model = "<model>", wad = "vz.wad"
+# to copy one from a stock model (needs `build --game-data <GAME_DIR>/data`).
+# `python3 -I tools/mc2vr_assets materials <wad> <model>` prints a model's materials in this form.
+
+[materials.w8_interior]
+# The W8's own steering-wheel material (stock model 9C318A56, material 3): a uniform dark grey
+# patch of the shared interior texture, at UV (0.875-0.935, 0.075-0.125).
+name = "CFC6F101"
+shader = "PgDiffFP"
+surface = "None"
+flags = 0x80
+textures = ["global_veh_civilian_interior"]
+
+# Assets, by kind: "rigid_model" = new rigid model(s) from a .blend; planned: "stock_patch".
+
+[[asset]]
+kind = "rigid_model"
+source = "steering_wheel.blend"                 # authored at a 20 cm rim radius
+materials = { steering_wheel = "w8_interior" }  # Blender material -> [materials.*]
+# The runtime picks these by name hash (src/carrier/vr/steering_wheel_object.cpp): keep the names.
+name = "mc2vr_steering_wheel_r{n}"
+variants = { range = [14, 26], reference = 20 } # n = 14..26 cm, uniform scale n / 20

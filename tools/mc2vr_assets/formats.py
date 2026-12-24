@@ -1,30 +1,14 @@
-#!/usr/bin/env python3
-"""Build the mod's own wad, `mc2vr.wad`: new rigid models in the engine's own formats.
-
-Usage:
-  mc2vr_wad.py build [-o build/data/mc2vr.wad]      write the wad (no game data needed)
-  mc2vr_wad.py roundtrip <wad> <block-regex>        parse every Model in the matching blocks and
-                                                    re-serialize it through the data model; byte compare
-  mc2vr_wad.py verify <wad>                         read a wad back (ours or stock): header, INDX,
-                                                    ASET, blocks, every UCFX CSUM, and our models' geometry
-  mc2vr_wad.py list                                 the models this tool builds, with their name hashes
-
-Formats: docs/reverse_engineering/asset_pipeline.md, wad_format.md, tdb_format.md (UCFX).
-What it builds and why: docs/mod_assets.md.
-
-Steering wheel axes (model space, metres): centre at the origin, the wheel plane is XY, the column
-axis is +Z and points toward the driver; +Y is the wheel's 12 o'clock. Spokes at 3, 6 and 9 o'clock.
-The hub sits on the column side (-Z, dished away from the driver).
-"""
-import argparse
-import math
+"""The engine's container and model formats: UCFX chunk trees, the typed Model data model
+(ModelResource_Load and its chunk readers), blocks and the wad (writer and reader), and the stock
+round trip that validates the data model. Formats: docs/reverse_engineering/asset_pipeline.md,
+wad_format.md, tdb_format.md (UCFX)."""
 import re
 import struct
 import sys
 import zlib
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tdb_dump import name_hash  # noqa: E402  (the engine's Lti_LazyNameHash)
 
 SECTOR = 0x8000
@@ -32,6 +16,14 @@ TYPE_MODEL = name_hash(b"Model")       # 5B724250
 TYPE_TEXTURE = name_hash(b"texture")   # F011157A
 ASSET_CLASS_MODEL = 19                 # ASET type class of a Model (vz.wad: 3007 entries)
 
+
+def hash_of(name):
+    """A name hash from a name, or from 8 hex digits (a hash whose name is unknown)."""
+    if isinstance(name, int):
+        return name
+    if re.fullmatch(r"[0-9A-Fa-f]{8}", name):
+        return int(name, 16)
+    return name_hash(name.encode())
 
 def ucfx_csum(b):
     """UCFX trailer checksum: CRC-32 (reflected 0xEDB88320) with init 0 and no final xor,
@@ -555,304 +547,32 @@ class WadReader:
         return bytes(out)
 
 
-# ---------------------------------------------------------------------------------------------
-# The steering wheel family
-# ---------------------------------------------------------------------------------------------
+    def find_file(self, name, type_hash=TYPE_MODEL):
+        """A file by name (or hex hash) through the ASET table, as the engine finds it: the asset's
+        Q3 block (else its best quality), then the file in that block. None if absent."""
+        h = hash_of(name)
+        for nh, *q, cls in self.assets:
+            if nh != h:
+                continue
+            for b in reversed(q):
+                if b != 0xFFFF:
+                    for fh, th, f in block_files(self.block(b)):
+                        if fh == h and th == type_hash:
+                            return f
+        return None
 
-# Stock material CFC6F101 of civ_veh_car_w8 (Model 9C318A56, MTRL entry 3): PgDiffFP (343AF931), one
-# texture 54255BDB = "global_veh_civilian_interior" (vz.wad c39999_P000_Q3, 512x512 DXT1), surface
-# None (4FF9F863), flags 0x80. The W8's own steering wheel rim is drawn with it (UV ~0.87-0.95,
-# 0.06-0.14: a uniform dark grey, ~62/255). Serialized bytes copied verbatim.
-WHEEL_MATERIAL = bytes.fromhex(
-    "01f1c6cf0000803f0000803f0000803f0000000000000000000000000000803f0000803f0000803f0000000000000000"
-    "000000000000803f0000803f0000803f0000803f0000000000000000000000000000000000000000000000000000803f"
-    "0000803f0000000080000100db5b255431f93a3463f8f94f")
-# Vertex layout and shader keys of the W8's PgDiffFP sub-meshes (18 ranges): stride 20,
-# position FLOAT16_4 (w 1), texcoord FLOAT16_2, normal FLOAT16_4 (w 1); no tangent (no normal map).
-DECL_PNT20 = [(0, 0, 16, 0, 0, 0), (0, 8, 15, 0, 5, 0), (0, 12, 16, 0, 3, 0), (255, 0, 17, 0, 0, 0)]
-VS_KEYS_PNT20 = (0x35957B11, 0xA9EA4CF7)
-UV_PATCH = (0.875, 0.935, 0.075, 0.125)   # u0 u1 v0 v1 inside the W8 rim's texture region
-
-WHEEL_RADII_CM = range(14, 27)            # rim radius (centre of the tube), 1 cm steps
-RIM_TUBE = 0.016
-RIM_SEGS, TUBE_SEGS = 36, 8
-SPOKE_W, SPOKE_T = 0.028, 0.010           # spoke width (in the wheel plane) and thickness
-HUB_R, HUB_Z0, HUB_Z1, HUB_SEGS = 0.042, -0.040, -0.010, 16
-SPOKE_ANGLES = (0.0, 180.0, 270.0)        # degrees from +X about +Z: 3, 9 and 6 o'clock
+    def load_model(self, name):
+        """A stock Model by name or hash (e.g. to copy a material, or, later, to patch it)."""
+        f = self.find_file(name)
+        if f is None:
+            raise KeyError(f"no Model {name} in {self.f.name}")
+        return Model(f)
 
 
-def wheel_name(r_cm):
-    return f"mc2vr_steering_wheel_r{r_cm}"
-
-
-def _norm(v):
-    l = math.sqrt(sum(x * x for x in v))
-    return [x / l for x in v]
-
-
-def _cross(a, b):
-    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-
-
-def _sub(a, b):
-    return [a[i] - b[i] for i in range(3)]
-
-
-class MeshBuilder:
-    """Vertices (pos, uv, normal) and triangle strips joined with degenerates. Winding: as the stock
-    strips, for an even strip triangle (a, b, c) cross(b - a, c - a) points along the outward normal."""
-
-    def __init__(self):
-        self.verts, self.strips = [], []
-
-    def vert(self, p, n, uv):
-        self.verts.append((list(p), list(uv), _norm(n)))
-        return len(self.verts) - 1
-
-    def strip(self, s):
-        """Add a strip, oriented: if its first triangle's winding (strip parity applied) disagrees
-        with the vertex normals, a leading duplicate shifts the parity of the whole strip."""
-        P = [self.verts[k][0] for k in s[:3]]
-        cr = _cross(_sub(P[1], P[0]), _sub(P[2], P[0]))
-        n = [sum(self.verts[k][2][j] for k in s[:3]) for j in range(3)]
-        self.strips.append(s if sum(cr[j] * n[j] for j in range(3)) > 0 else [s[0]] + s)
-
-    def grid(self, rows):
-        """rows: equal-length vertex-index lists; one strip per pair of neighbouring rows."""
-        for j in range(len(rows) - 1):
-            s = []
-            for a, b in zip(rows[j], rows[j + 1]):
-                s += [b, a]
-            self.strip(s)
-
-    def cap(self, ring):
-        """A convex polygon (ring without the closing duplicate) as one zig-zag strip."""
-        s, lo, hi = [ring[0]], 1, len(ring) - 1
-        while lo <= hi:
-            s.append(ring[lo])
-            if lo != hi:
-                s.append(ring[hi])
-            lo, hi = lo + 1, hi - 1
-        self.strip(s)
-
-    def indices(self):
-        out = []
-        for s in self.strips:
-            if out:
-                if len(out) % 2:      # keep the next strip on an even position
-                    out.append(out[-1])
-                out += [out[-1], s[0]]
-            out += s
-        return out
-
-
-def build_wheel_geometry(R):
-    mb = MeshBuilder()
-    u0, u1, v0, v1 = UV_PATCH
-    # rim: torus around +Z; phi around the wheel, theta around the tube
-    rows = []
-    for j in range(TUBE_SEGS + 1):
-        th = 2 * math.pi * j / TUBE_SEGS
-        row = []
-        for i in range(RIM_SEGS + 1):
-            ph = 2 * math.pi * i / RIM_SEGS
-            c, s = math.cos(ph), math.sin(ph)
-            n = [math.cos(th) * c, math.cos(th) * s, math.sin(th)]
-            p = [(R + RIM_TUBE * math.cos(th)) * c, (R + RIM_TUBE * math.cos(th)) * s, RIM_TUBE * math.sin(th)]
-            row.append(mb.vert(p, n, (u0 + (u1 - u0) * i / RIM_SEGS, v0 + (v1 - v0) * j / TUBE_SEGS)))
-        rows.append(row)
-    mb.grid(rows)
-    # spokes: flat bars from the hub rim to the inside of the rim tube, dished toward -Z at the hub
-    for ang in SPOKE_ANGLES:
-        a = math.radians(ang)
-        d = [math.cos(a), math.sin(a), 0.0]          # along the spoke
-        w = [-math.sin(a), math.cos(a), 0.0]         # across, in the wheel plane
-        z_in, z_out = (HUB_Z0 + HUB_Z1) / 2, 0.0
-        r_in, r_out = HUB_R * 0.8, R - RIM_TUBE * 0.5
-        axis = _norm([d[0] * (r_out - r_in), d[1] * (r_out - r_in), z_out - z_in])
-        up = _norm(_cross(axis, w))                  # spoke face normal, toward +Z (driver side)
-        faces = [((+1, +1), (+1, -1), w), ((-1, +1), (+1, +1), up),
-                 ((-1, -1), (-1, +1), [-x for x in w]), ((+1, -1), (-1, -1), [-x for x in up])]
-        for ca, cb, n in faces:
-            row_in, row_out = [], []
-            for sa, su in (ca, cb):
-                off = [sa * SPOKE_W / 2 * w[k] + su * SPOKE_T / 2 * up[k] for k in range(3)]
-                pin = [d[0] * r_in + off[0], d[1] * r_in + off[1], z_in + off[2]]
-                pout = [d[0] * r_out + off[0], d[1] * r_out + off[1], z_out + off[2]]
-                row_in.append(mb.vert(pin, n, (u0, v0)))
-                row_out.append(mb.vert(pout, n, (u1, v1)))
-            mb.grid([row_in, row_out])
-    # hub: a cylinder from HUB_Z0 to HUB_Z1 with both caps
-    side_lo, side_hi, cap_lo, cap_hi = [], [], [], []
-    for i in range(HUB_SEGS + 1):
-        a = 2 * math.pi * i / HUB_SEGS
-        c, s = math.cos(a), math.sin(a)
-        uv = (u0 + (u1 - u0) * i / HUB_SEGS, v0)
-        side_lo.append(mb.vert((HUB_R * c, HUB_R * s, HUB_Z0), (c, s, 0), uv))
-        side_hi.append(mb.vert((HUB_R * c, HUB_R * s, HUB_Z1), (c, s, 0), (uv[0], v1)))
-    for i in range(HUB_SEGS):
-        a = 2 * math.pi * i / HUB_SEGS
-        c, s = math.cos(a), math.sin(a)
-        uv = (u0 + (u1 - u0) * (0.5 + 0.5 * c), v0 + (v1 - v0) * (0.5 + 0.5 * s))
-        cap_lo.append(mb.vert((HUB_R * c, HUB_R * s, HUB_Z0), (0, 0, -1), uv))
-        cap_hi.append(mb.vert((HUB_R * c, HUB_R * s, HUB_Z1), (0, 0, 1), uv))
-    mb.grid([side_lo, side_hi])
-    mb.cap(cap_hi)
-    mb.cap(cap_lo)
-    return mb
-
-
-def _half(x):
-    return struct.unpack("<e", struct.pack("<e", x))[0]
-
-
-def build_wheel_model(r_cm):
-    """A Model laid out as the stock one-node props without collision (vz.wad c30001 E55C541A,
-    resident2 58B3F137: INFO, HIER, MTRL, SEGM, GEOM{INFO, INDX, MESH{INFO, PRMG{INFO, STRM, AREA,
-    IBUF, PRMT}}}), with the one-LOD-set INFO values of resident2's single-node props (17893A0B)."""
-    R = r_cm / 100.0
-    name = wheel_name(r_cm)
-    h = name_hash(name.encode())
-    mb = build_wheel_geometry(R)
-    idx = mb.indices()
-    assert len(mb.verts) < 0x10000
-    vdata = bytearray()
-    for p, uv, n in mb.verts:
-        vdata += struct.pack("<4e2e4e", p[0], p[1], p[2], 1.0, uv[0], uv[1], n[0], n[1], n[2], 1.0)
-    mn = [min(v[0][k] for v in mb.verts) for k in range(3)]
-    mx = [max(v[0][k] for v in mb.verts) for k in range(3)]
-    centre = [(mn[k] + mx[k]) / 2 for k in range(3)]
-    radius = math.dist(mn, mx) / 2
-    # AREA: one half-float per strip triangle, its area (0 for the degenerates)
-    hp = [[_half(x) for x in v[0]] for v in mb.verts]
-    areas = []
-    for t in range(len(idx) - 2):
-        a, b, c = idx[t:t + 3]
-        cr = _cross(_sub(hp[b], hp[a]), _sub(hp[c], hp[a]))
-        areas.append(0.0 if len({a, b, c}) < 3 else 0.5 * math.sqrt(sum(x * x for x in cr)))
-    prims = len(idx) - 2
-    rng = PrimRange(material=0, start_index=0, prim_count=prims, min_index=0,
-                    max_index=len(mb.verts) - 1, vertex_count=len(mb.verts))
-    pg = Prmg()
-    pg.info = PrmgInfo(range_count=1, merged_count=1, blend_shape_count=0,
-                       vs_key0=VS_KEYS_PNT20[0], vs_key1=VS_KEYS_PNT20[1],
-                       sphere=centre + [radius], bbox=mn + mx)
-    st = Stream()
-    st.kid_tags, st.n_elems, st.stride, st.count = ["info", "decl", "data"], len(DECL_PNT20), 20, len(mb.verts)
-    st.decl, st.data = DECL_PNT20, bytes(vdata)
-    pg.stream = st
-    pg.area = (prims, struct.pack("<%de" % prims, *areas))
-    pg.ibuf = (len(idx), struct.pack("<%dH" % len(idx), *idx))
-    pg.ranges, pg.merged = [rng], [PrimRange.unpack(rng.pack())]   # one range: merged = a copy
-    pg.items = [("INFO", None), ("STRM", None), ("AREA", None), ("IBUF", None), ("PRMT", None)]
-    mesh = Mesh()
-    mesh.items = [("INFO", None), ("PRMG", pg)]
-    m = Model()
-    m.info = ModelInfo(version=0x39, bbox=mn + mx, flags=0x290, node_count=1, material_count=1,
-                       segm_count=1, slot_count=1, u30=0, lod_set_count=1, f38=30.0, f3c=5.0,
-                       u40=0, lod_masks=[0, 0, 1, 0])
-    ident = [1.0, 0.0, -0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
-    m.nodes = [HierNode(hash=h, flag=1, first_child=-1, parent=-1, next_sibling=-1, pad=0,
-                        local=ident, inv_bind=[1.0 if i % 5 == 0 else 0.0 for i in range(16)],
-                        bbox=mn + [1.0] + mx + [1.0])]
-    m.materials = [Material(WHEEL_MATERIAL)]
-    assert m.materials[0].end == len(WHEEL_MATERIAL)
-    m.segm = [Segm(node=0, slot=0, lod_mask=1)]
-    m.slots = [0]
-    m.geom_items = [("INFO", None), ("INDX", None), ("MESH", mesh)]
-    m.items = [("INFO", None), ("HIER", None), ("MTRL", None), ("SEGM", None), ("GEOM", None)]
-    return name, h, m
-
-
-BLOCK_PATH = "blocks\\MC2VR\\mc2vr_P000_Q3.block"
-
-
-def build_wad():
-    files, assets = [], []
-    for r in WHEEL_RADII_CM:
-        name, h, m = build_wheel_model(r)
-        files.append((h, TYPE_MODEL, m.serialize()))
-        assets.append((h, (0xFFFF, 0xFFFF, 0xFFFF, 0), ASSET_CLASS_MODEL))
-    return wad_write([(BLOCK_PATH, 0, files)], assets)
-
-
-# ---------------------------------------------------------------------------------------------
-# Validation
-# ---------------------------------------------------------------------------------------------
-
-def check_geometry(m, name):
-    """Sanity of one of our models: index range, strip winding vs normals, bbox, AREA, counts."""
-    pg = m.meshes()[0].prmgs()[0]
-    st = pg.stream
-    V = [struct.unpack_from("<4e2e4e", st.data, st.stride * i) for i in range(st.count)]
-    I = struct.unpack("<%dH" % pg.ibuf[0], pg.ibuf[1])
-    r = pg.ranges[0]
-    assert max(I) == r.max_index == st.count - 1 and min(I) == r.min_index == 0
-    assert r.prim_count == len(I) - 2 == pg.area[0]
-    tris = out = 0
-    for t in range(len(I) - 2):
-        a, b, c = I[t:t + 3]
-        if len({a, b, c}) < 3:
-            continue
-        tris += 1
-        P = [V[k] for k in (a, b, c)]
-        cr = _cross(_sub(P[1][:3], P[0][:3]), _sub(P[2][:3], P[0][:3]))
-        if t % 2:
-            cr = [-x for x in cr]
-        nrm = [sum(P[k][6 + j] for k in range(3)) for j in range(3)]
-        out += sum(cr[j] * nrm[j] for j in range(3)) > 0
-    # normals outward: rim normals point away from the tube centre circle
-    R = int(name.rsplit("_r", 1)[1]) / 100.0
-    bad_n = 0
-    for v in V[:(RIM_SEGS + 1) * (TUBE_SEGS + 1)]:
-        x, y, z = v[:3]
-        rho = math.hypot(x, y)
-        tube_c = [x / rho * R, y / rho * R, 0.0]
-        bad_n += sum((v[k] - tube_c[k]) * v[6 + k] for k in range(3)) <= 0
-    mn = [min(v[k] for v in V) for k in range(3)]
-    mx = [max(v[k] for v in V) for k in range(3)]
-    return dict(verts=st.count, indices=len(I), triangles=tris, front_facing=out, rim_normals_inward=bad_n,
-                bbox=[round(x, 4) for x in mn + mx])
-
-
-def cmd_verify(path, quiet=False):
+def roundtrip(path, pat):
+    """Parse every Model in the blocks whose path matches `pat` and re-serialize it through the
+    data model; byte compare. Returns (models, byte-identical)."""
     w = WadReader(path)
-    print(f"{path}: chunks {w.chunks}")
-    print(f"  salts {'= stock' if w.salts == TYPE_SALTS else 'DIFFER from stock'}, "
-          f"PTHS trailer {'= stock' if w.trailer == PTHS_TRAILER else repr(w.trailer[:20])}")
-    max_files = 0
-    blocks = {}
-    for i, (w0, w1, w2) in enumerate(w.index):
-        data = w.block(i)
-        files = list(block_files(data))
-        max_files = max(max_files, len(files))
-        pages = sum(-(-len(f) // 4096) for _, th, f in files if th == TYPE_MODEL)
-        assert w1 & 0xFFFFFF == -(-len(data) // SECTOR), "INDX unpacked size"
-        p = int(re.search(r"_P(\d+)_Q", w.paths[i]).group(1))
-        assert (w1 >> 24) & 0xF == p, "INDX P index"
-        print(f"  block {i} {w.paths[i]}: sector {w0:#x} x{w2 & 0xFFFF}, {len(files)} files, "
-              f"{len(data)} B unpacked, pages {(w2 >> 16) & 0x7FFF} (models {pages})")
-        blocks[i] = files
-        for nh, th, f in files:
-            if f[:4] == b"UCFX":
-                ucfx_read(f)   # checks the tree and the CSUM
-            if th == TYPE_MODEL:
-                m = Model(f)
-                assert m.serialize() == f, "model re-serialization differs"
-                name = next((wheel_name(r) for r in WHEEL_RADII_CM if name_hash(wheel_name(r).encode()) == nh), None)
-                if name and not quiet:
-                    g = check_geometry(m, name)
-                    print(f"    {nh:08X} {name}: {len(f)} B, {g}")
-    assert w.chunks["CSUM"][1] >= max_files
-    for h, q0, q1, q2, q3, cls in w.assets:
-        assert q3 in blocks and any(nh == h for nh, _, _ in blocks[q3]), f"ASET {h:08X} not in block {q3}"
-    print(f"  ASET {len(w.assets)} entries, all resolve to their Q3 block")
-
-
-def cmd_roundtrip(path, pat):
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from wad_extract import Wad
-    w = Wad(path)
     rx = re.compile(pat, re.I)
     n = same = 0
     for i, p in enumerate(w.paths):
@@ -865,48 +585,11 @@ def cmd_roundtrip(path, pat):
             try:
                 out = Model(f).serialize()
             except AssertionError as e:
-                tail = f[-12:].hex()
-                print(f"  {p} {nh:08X}: parse failed: {e} (tail {tail}, {len(f)} B)")
+                print(f"  {p} {nh:08X}: parse failed: {e} (tail {f[-12:].hex()}, {len(f)} B)")
                 continue
             ok = out == f
             same += ok
             if not ok:
                 k = next((j for j in range(min(len(f), len(out))) if f[j] != out[j]), None)
                 print(f"  {p} {nh:08X}: DIFFERS at {k} ({len(f)} vs {len(out)} B)")
-    print(f"{n} models, {same} byte-identical")
-    return n == same
-
-
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    b = sub.add_parser("build")
-    b.add_argument("-o", "--out", default=str(Path(__file__).resolve().parent.parent / "build/data/mc2vr.wad"))
-    r = sub.add_parser("roundtrip")
-    r.add_argument("wad")
-    r.add_argument("regex")
-    v = sub.add_parser("verify")
-    v.add_argument("wad")
-    v.add_argument("-q", "--quiet", action="store_true")
-    sub.add_parser("list")
-    a = ap.parse_args()
-    if a.cmd == "build":
-        out = Path(a.out)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        data = build_wad()
-        tmp = out.with_suffix(".tmp")
-        tmp.write_bytes(data)
-        tmp.replace(out)
-        print(f"wrote {out} ({len(data)} B, {len(WHEEL_RADII_CM)} models)")
-    elif a.cmd == "roundtrip":
-        sys.exit(0 if cmd_roundtrip(a.wad, a.regex) else 1)
-    elif a.cmd == "verify":
-        cmd_verify(a.wad, a.quiet)
-    elif a.cmd == "list":
-        for r in WHEEL_RADII_CM:
-            n = wheel_name(r)
-            print(f"{name_hash(n.encode()):08X} {n}")
-
-
-if __name__ == "__main__":
-    main()
+    return n, same

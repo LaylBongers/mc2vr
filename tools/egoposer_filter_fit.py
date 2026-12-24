@@ -40,10 +40,10 @@ alone: the rotation from the clean output to the noisy one, filtered: F(noisy) t
 filtered, overall and for the pelvis; the filter's lag on the clean output (the time shift that best
 aligns filtered and clean, ms).
 
-Writes data/egoposer/filter_streams.bin (the noisy and clean sample streams and the fit's numbers)
+Writes build/data/egoposer/filter_streams.bin (the noisy and clean sample streams and the fit's numbers)
 for tools/test/test_poser.cpp, which runs them through the C++ server path and checks the bounds.
 
-Usage: python3 -I tools/egoposer_filter_fit.py [--data DIR]   (needs torch and numpy; ~2 min)
+Usage: python3 -I tools/egoposer_filter_fit.py [--data DIR] [--out DIR]   (needs torch and numpy; ~2 min)
 """
 import argparse
 import math
@@ -212,7 +212,8 @@ def lag_ms(Ef, Ec):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--data', default=os.path.join(REPO, 'data'))
+    ap.add_argument('--data', default=os.path.join(REPO, 'data'), help='the licensed inputs')
+    ap.add_argument('--out', default=os.path.join(REPO, 'build', 'data', 'egoposer'), help='where filter_streams.bin goes')
     a = ap.parse_args()
     ckpt = os.path.join(a.data, 'egoposer', 'egoposer.pth')
     npz = os.path.join(a.data, 'smplh', 'male', 'model.npz')
@@ -274,7 +275,8 @@ def main():
               f'noise jitter {row["noise_raw"]:.4f} -> {row["noise_filt"]:.4f} (x{row["noise_raw"] / row["noise_filt"]:.1f}),'
               f' pelvis {row["pel_raw"]:.4f} -> {row["pel_filt"]:.4f} | lag on clean {row["lag"]:.1f} ms')
 
-    out = os.path.join(a.data, 'egoposer', 'filter_streams.bin')
+    os.makedirs(a.out, exist_ok=True)
+    out = os.path.join(a.out, 'filter_streams.bin')
     with open(out, 'wb') as f:
         f.write(struct.pack('<8sIIIfff', b'MC2EGOFL', 1, len(STREAMS), WARM + N, EYE, fc, beta))
         for k, row in zip(STREAMS, rows):

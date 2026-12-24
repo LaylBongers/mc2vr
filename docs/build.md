@@ -7,7 +7,7 @@ cmake -B build/win32 -DCMAKE_TOOLCHAIN_FILE=cmake/i686-w64-mingw32.cmake
 cmake --build build/win32 --parallel "$(nproc)"
 ```
 
-→ `build/win32/bin/{mc2vr_launcher.exe,mc2vr_carrier.dll}`. The game side is 32-bit; a native configure is refused.
+→ `build/win32/bin/{mc2vr_launcher.exe,mc2vr_carrier.dll}`, and `build/data/mc2vr.wad` from `assets/` (needs Blender, [mod_assets.md](mod_assets.md)). The game side is 32-bit; a native configure is refused.
 
 ## Build (win64: the poser server)
 
@@ -16,7 +16,7 @@ cmake -B build/win64 -DCMAKE_TOOLCHAIN_FILE=cmake/x86_64-w64-mingw32.cmake
 cmake --build build/win64 --parallel "$(nproc)"
 ```
 
-→ `build/win64/bin/mc2vr_poser.exe`. Same root `CMakeLists.txt`: a 64-bit configure builds only `src/poser/` and its test ([poser_server.md](poser_server.md#build)). `-O3`; the forward pass with `-mavx2 -mfma` (runtime CPU check). Its data comes from `python3 tools/egoposer_export.py` (README). `launch.sh` builds and exports what's missing, non-fatally.
+→ `build/win64/bin/mc2vr_poser.exe`. Same root `CMakeLists.txt`: a 64-bit configure builds only `src/poser/` and its test ([poser_server.md](poser_server.md#build)). `-O3`; the forward pass with `-mavx2 -mfma` (runtime CPU check). Its data comes from `python3 tools/egoposer_export.py` (README), into `build/data/egoposer/`. `launch.sh` builds and exports what's missing, non-fatally.
 
 ## Editor / clangd
 
@@ -55,7 +55,7 @@ Not Proton's built-in `d3dcompiler_47`: that is Wine's, backed by vkd3d-shader, 
 - `tools/test/test_game_entry.cpp` — the entry for replacements under Wine ([reimpl.md](reimpl.md#tests)).
 - `tools/test/test_hlsl.cpp` — the build-time HLSL pipeline under Wine (above).
 - `tools/test/test_poser.cpp` (win64) — the poser server's features, forward pass and FK against the Python/PyTorch reference; `tools/test/test_poser_link.cpp` (win32) — the carrier link against the real server ([poser_server.md](poser_server.md#tests)).
-- `tools/egoposer_export.py` — EgoPoser weights, rest skeleton and test vectors into `data/egoposer/` (never committed; [poser_server.md](poser_server.md#files)).
+- `tools/egoposer_export.py` — EgoPoser weights, rest skeleton and test vectors from `data/` into `build/data/egoposer/` (never committed; [poser_server.md](poser_server.md#files)).
 - `tools/shader_iface.py <shader3.bin> [--modern]` — reimplemented shaders (classic builds; `--modern`: the modern builds) against the originals' interfaces ([shaders.md](shaders.md)).
 - `tools/shader_equiv.py <shader3.bin> [--modern-finite]` — the same, numerically: original and ours emulated on random inputs (`--modern-finite`: the modern builds stay finite; [shaders.md](shaders.md)).
 - `tools/diagrams/render_pipeline.py` → `docs/render_pipeline.svg`: one frame end to end, for people (publishing), not for agents. It's ~70 KB of layout; the facts it shows are in the notes. Re-run it after notes change what it shows.

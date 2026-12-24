@@ -67,8 +67,12 @@ SteamVR as the OpenXR runtime.
    ```sh
    WINEPREFIX="$PWD/.wine" winetricks -q d3dcompiler_43
    ```
-4. Run `./launch.sh`. It builds what's missing, deploys to `<game dir>/mc2vr/` and starts the
-   game. Logs land next to the deployed files.
+4. Install [Blender](https://www.blender.org/) (e.g. `pacman -S blender`), a build dependency: the
+   build exports the mod's models from `assets/*.blend` and packs them into `build/data/mc2vr.wad`.
+   CMake finds `blender` on the `PATH` (or pass `-DBLENDER_EXECUTABLE=<path>`).
+5. Run `./launch.sh`. It builds what's missing, deploys to `<game dir>/mc2vr/` and starts the
+   game. Logs land next to the deployed files. After editing `assets/`, rebuild with
+   `cmake --build build/win32`.
 
 To play without VR, run `./launch_novr.sh`: the same Proton setup, without the mod.
 
@@ -98,10 +102,10 @@ data/
    python3 tools/egoposer_export.py
    ```
 
-   This writes `egoposer.weights`, `rest_joints.bin` and `reference.bin` to `data/egoposer/`.
-   They are derived from the licensed files, so they stay in `data/` too. `./launch.sh` runs the
-   export itself when the outputs are missing, and deploys them next to the 64-bit poser server
-   it builds.
+   This writes `egoposer.weights`, `rest_joints.bin` and `reference.bin` to
+   `build/data/egoposer/`. They are derived from the licensed files, so they are never committed
+   either. `./launch.sh` runs the export itself when the outputs are missing, and deploys them
+   next to the 64-bit poser server it builds.
 
 ## Ghidra
 

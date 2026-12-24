@@ -4,13 +4,13 @@
 Reads (licensed, git-ignored, README "Full-body pose models"):
   data/egoposer/egoposer.pth      the published checkpoint (hands always visible)
   data/smplh/male/model.npz       the AMASS SMPL+H male body model
-Writes (derived from them: same licences, never commit; under data/):
-  data/egoposer/egoposer.weights  the network as flat float32 tensors
-  data/egoposer/rest_joints.bin   the 22 SMPL-H rest joints, parents, eye midpoint, sole height,
-                                  the grip -> wrist mapping
-  data/egoposer/reference.bin     test vectors for tools/test/test_poser.cpp
+Writes (derived from them: same licences, never commit; generated, so under build/):
+  build/data/egoposer/egoposer.weights  the network as flat float32 tensors
+  build/data/egoposer/rest_joints.bin   the 22 SMPL-H rest joints, parents, eye midpoint, sole
+                                        height, the grip -> wrist mapping
+  build/data/egoposer/reference.bin     test vectors for tools/test/test_poser.cpp
 
-Usage: python3 tools/egoposer_export.py [--data DIR]   (needs torch and numpy)
+Usage: python3 tools/egoposer_export.py [--data DIR] [--out DIR]   (needs torch and numpy)
 
 File formats (little-endian; parsed by src/poser/files.cpp):
 
@@ -242,14 +242,16 @@ def pack_sample(s):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--data', default=os.path.join(REPO, 'data'))
+    ap.add_argument('--data', default=os.path.join(REPO, 'data'), help='the licensed inputs')
+    ap.add_argument('--out', default=os.path.join(REPO, 'build', 'data', 'egoposer'), help='the exported files')
     a = ap.parse_args()
     ckpt = os.path.join(a.data, 'egoposer', 'egoposer.pth')
     npz = os.path.join(a.data, 'smplh', 'male', 'model.npz')
     for p in (ckpt, npz):
         if not os.path.isfile(p):
             sys.exit(f'missing {p} (download steps: README.md "Full-body pose models")')
-    out_dir = os.path.join(a.data, 'egoposer')
+    out_dir = a.out
+    os.makedirs(out_dir, exist_ok=True)
 
     state = torch.load(ckpt, map_location='cpu', weights_only=True)
     if 'params' in state:

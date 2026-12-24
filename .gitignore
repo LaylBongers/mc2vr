@@ -4,6 +4,7 @@
 /data
 /.wine
 __pycache__
+*.blend1
 
 # Agent local configurations
 AGENTS.local.md
