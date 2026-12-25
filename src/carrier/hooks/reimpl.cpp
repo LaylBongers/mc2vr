@@ -58,6 +58,7 @@
 #include "reimpl/render/setup_viewports.hpp"
 #include "reimpl/render/shadow_surfaces.hpp"
 #include "reimpl/render/sky_emit.hpp"
+#include "reimpl/render/spatial_grid.hpp"
 #include "reimpl/render/submit_to_gpu.hpp"
 #include "reimpl/render/view_objects.hpp"
 #include "reimpl/resources/frontend_packages.hpp"
@@ -108,6 +109,7 @@ const std::array kReplacements = {
     replace<game::ObjectOcclusionQueries_PollAndMarkVisible, &reimpl::ObjectOcclusionQueries_PollAndMarkVisible>(
         0x00468cfau),
     replace<game::MeshBatch_EmitDepthPrepass, &reimpl::MeshBatch_EmitDepthPrepass>(0x00479330u),
+    replace<game::SpatialGrid_RasterizeTriangle, &reimpl::SpatialGrid_RasterizeTriangle>(0x00469f6cu),
     replace<game::PgMaterial_UnpackFlags, &reimpl::PgMaterial_UnpackFlags>(0x0084f133u),
     replace<game::Weapon_UpdateFire, &reimpl::Weapon_UpdateFire>(0x0051b084u),
     replace<game::PadState_UpdateMasks, &reimpl::PadState_UpdateMasks>(0x004fb3aau),

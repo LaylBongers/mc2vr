@@ -195,4 +195,36 @@ inline constexpr Function<uint32_t(uint32_t serialized)> PgMaterial_UnpackFlags{
 inline constexpr Function<void(MeshBatch *batch, MeshInstance *inst)> MeshBatch_EmitDepthPrepass{
     "MeshBatch_EmitDepthPrepass", 0x00478fd0u, {ECX, STK}, Pops{4}};
 
+// ---- the spatial grid (docs/reverse_engineering/spatial_grid.md) -----------------
+
+// A cell membership: linked from a cell head (or the overflow head) by index.
+struct SpatialGridNode {
+    RenderObject *obj;  // +0x0
+    int32_t next;       // +0x4: next node index, < 0 = end
+};
+static_assert(sizeof(SpatialGridNode) == 8);
+
+// The scene's coarse XZ grid of render objects (SpatialGrid_Init 0x004694f0:
+// 256x256 cells of 50 m, +-6400 m), queried per view with a footprint
+// triangle by SpatialGrid_RasterizeTriangle. Partial layout.
+struct SpatialGrid {
+    SpatialGridNode *nodes;  // +0x00: pool of 0x4000
+    int32_t freeHead;        // +0x04
+    int32_t *cellHeads;      // +0x08: (2N)^2 node indices, -1 = empty; cell (x, z) at x + z * 2N
+    float cellSize;          // +0x0c: 50.0 (world units)
+    float scale;             // +0x10: world -> cell, 0.02
+    int32_t halfCells;       // +0x14: N = 128; cell = (int)(scale * coord) + N, truncated
+    uint8_t r18[0x1c - 0x18];
+    int32_t overflowHead;    // +0x1c: objects in no cell, appended by every query
+    float triangle[6];       // +0x20: the query triangle, 3 x {x, z}, written by the caller
+};
+static_assert(offsetof(SpatialGrid, cellHeads) == 0x08 && offsetof(SpatialGrid, cellSize) == 0x0c &&
+              offsetof(SpatialGrid, scale) == 0x10 && offsetof(SpatialGrid, halfCells) == 0x14 &&
+              offsetof(SpatialGrid, overflowHead) == 0x1c && offsetof(SpatialGrid, triangle) == 0x20);
+
+// stdcall(grid, out, typeMask, count), `ret 0x10`, returns the new count.
+// Reimplemented (reimpl/render/spatial_grid.hpp); this declares its entry.
+inline constexpr Function<int32_t(SpatialGrid *grid, RenderObject **out, uint32_t typeMask, int32_t count)>
+    SpatialGrid_RasterizeTriangle{"SpatialGrid_RasterizeTriangle", 0x00469c00u, {STK, STK, STK, STK}, Pops{16}};
+
 } // namespace mc2vr::game

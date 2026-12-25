@@ -64,20 +64,12 @@ One builder view per frame is not HMD-driven (`otherView` ≈ 1 per frame in `cu
 
 The widened extents are also written to the ctx tans (ctx+0x30/+0x34), so the ctx keeps the tans its projection was built from. Their only reader is the clouds' sky matrix (`PgClouds_EmitCloudRender1`/`2`). On HMD views it is rebuilt per eye with the eye's own FOV ([view_rewrite.md](view_rewrite.md#clouds)), so the ctx tans reach the screen only through the mono fallback (no stamp or pose). There, the game's narrower tans made the cloud layer slide with head pitch (2026-11-11, before the per-eye matrices).
 
-## OPEN: scenery culled and ghost images when looking steeply up or down
+## Props lost in a pitch band (fixed 2026-12-25)
 
-Looking up steeply (around 50–60° in the HMD), parts of the scenery stop being drawn, without the stale-colour smear of an occlusion miss ([occluder_boxes.md](occluder_boxes.md)): something rejects them before drawing. Sweeping slowly through that band excludes different parts of the scene in turn, as if a single cull plane sweeps through the view; past it they come back. Separately, at steep pitch ghost images of nearby trees and terrain appear in the sky, behind all other scenery and in the wrong place, fading in until solid: drawn with a wrong camera or depth, not a culling result.
+Looking up or down steeply (a narrow band, symmetric about the horizon), props near the camera stopped being drawn while terrain stayed, dropping in a sweep as the pitch changed.
 
-Measured (a temporary per-pitch record count): draw records per frame fall gently up to 50° and drop sharply between 50° and 60°; no single frame loses half its records.
+Cause: the coarse grid query ahead of the frustum tests ([reverse_engineering/spatial_grid.md](reverse_engineering/spatial_grid.md)). `SpatialGrid_RasterizeTriangle` clamped each grown footprint vertex to the ±6400 m grid on its own instead of cutting the triangle, deforming every triangle that reaches off the grid. That happens at every pitch (the far corners leave the grid routinely, level view included); the loss shows only where the dropped cells are next to the camera. With the widened vertical extent (54.7°) the footprint's apex triangle becomes a sliver in that band, `Triangle2D_Grow` mitres its sharp vertex kilometres out (or non-finite), and the clamped triangle misses a wedge near the camera. The stock frustum never makes such a sliver; the frustum's plane tests are correct for any frustum.
 
-Ruled out:
-- The widened frustum passing the vertical: it would start at 90° − 54.7° ≈ 35°, and the frustum's plane tests (`Frustum_TestPoints`, the terrain pass's `Terrain_BuildFrustumPlaneSet`) are correct for any frustum `Frustum_Build` makes.
-- The per-player focus point (`FUN_00504040`, camera position + 5 or 15 m ahead): its direction is already horizontal.
+Fix: both functions are reimplemented ([reimpl.md](reimpl.md)): the grown polygon is clipped to the grid, fanned, and filled per triangle by the original's scan fill; the growth bevels corners past a miter limit of 4 margins; the 0x1000-entry candidate buffer is capped. Live-verified 2026-12-25 (no props lost through the band; candidate count peak ~1900).
 
-- Frustum culling: past 50° the extra `Frustum_TestPoints` rejections are by the view's bottom plane (`debug_cull_probe`: caller, frustum, plane by pitch), but 10° of extra vertical cull extent changed nothing, and the scenery cuts out anywhere in the view, not near the bottom edge.
-- The per-eye rewrite using a wrong head pose: every main-pass camera upload matches an HMD view stamp exactly ([view_rewrite.md](view_rewrite.md#hmd-view-stamps)).
-- For the ghosts: `g_ViewProjMtx` draws (the clouds' sky matrices) — the ghosts remain with all of them hidden (`debug_camera_census_skip=g_ViewProjMtx`).
-
-- `ParticleRecord_UpdateBounds` (`0x00876a90`, formerly misnamed `ViewEntry_DeriveCullTask`): an effect update and bounds step, not a view cull.
-
-Pitching the game camera (mouse, head level) in the HMD cuts scenery out too; with the HMD off (no widening, no per-eye passes) it doesn't. So it needs the VR rendering state, at steep pitch, but not through the plane-based cullers. Next leads: a coarse spatial or streaming query built from the camera position and forward direction (the `Matrix_MakeWorldToView` call sites that feed `Box_ExpandByLocalPoint`); `LocalToProj` draws for the ghosts (`debug_camera_census_skip=LocalToProj`).
+Regression check: boot line `reimpl: SpatialGrid_RasterizeTriangle @ 00469c00 replaced`; a `gridquery: candidate buffer full` line means the cap dropped objects.

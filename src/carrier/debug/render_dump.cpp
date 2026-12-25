@@ -47,7 +47,6 @@
 #include "watch.hpp"
 #include "crash_log.hpp"
 #include "debug/camera_census.hpp"
-#include "debug/cull_probe.hpp"
 #include "debug/gameplay_census.hpp"
 #include "debug/vm_dump.hpp"
 #include "debug/gui_census.hpp"
@@ -58,6 +57,7 @@
 #include "reimpl/render/bloom_emit_passes.hpp"
 #include "hooks/linear_scene.hpp"
 #include "reimpl/render/sky_emit.hpp"
+#include "reimpl/render/spatial_grid.hpp"
 #include "reimpl/render/submit_to_gpu.hpp"
 #include "reimpl/render/view_objects.hpp"
 #include "reimpl/render/fit_shadow_cascades.hpp"
@@ -268,13 +268,13 @@ void report_window()
     reimpl::shadow_fit_report_window();
     reimpl::sky_report_window();
     reimpl::view_objects_report_window();
+    reimpl::grid_query_report_window();
     reimpl::submit_report_window();
     reimpl::bloom_report_window();
     adaptation::report_window();
     atlas_once::report_window();
     hooks::shader_reimpl::report_window();
     hooks::linear_scene::report_window();
-    cull_probe::report_window();
     first_person::report_window();
     full_body::report_window();
     head_hide::report_window();
@@ -379,8 +379,6 @@ void install_early()
     build_census::install();
     // debug_trace: scopes inside the scene build (debug/prof_scopes.hpp).
     prof_scopes::install();
-    // Optional frustum-plane rejection probe (mc2vr.conf debug_cull_probe=on).
-    cull_probe::install();
     // Optional gameplay census (mc2vr.conf debug_gameplay_census=on).
     gameplay_census::install();
 }

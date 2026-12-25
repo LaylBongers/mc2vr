@@ -50,6 +50,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/render/end_sub_view.cpp
     reimpl/render/fit_shadow_cascades.cpp
     reimpl/render/mesh_batch.cpp
+    reimpl/render/spatial_grid.cpp
     reimpl/render/material_flags.cpp
     reimpl/render/render_cmd.cpp
     reimpl/render/sampler_states.cpp
@@ -134,7 +135,6 @@ add_library(mc2vr_carrier SHARED
     debug/build_census.cpp
     debug/camera_census.cpp
     debug/census_hooks.cpp
-    debug/cull_probe.cpp
     debug/gameplay_census.cpp
     debug/pe_image.cpp
     debug/weapon_nodes.cpp

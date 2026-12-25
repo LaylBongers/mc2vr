@@ -85,10 +85,6 @@ void on_hmd_view_built(const float *vp, const camera_table::UnionSample &sample,
 // True while RT0 has the main scene size: the passes the rewrite applies to.
 bool main_pass_active();
 
-// The main view camera's pitch in degrees (world +y up) as last seen by the
-// rewrite (pass 1), and whether it has been seen. Diagnostics.
-bool main_camera_pitch(float *degrees);
-
 // A camera-anchored instance matrix (the sky dome's and the sun's, placed at
 // the camera by Sky_EmitRecords) about to be uploaded as the record's
 // objectData (`m`: the upload layout, vec4_count rows) with view record `v`

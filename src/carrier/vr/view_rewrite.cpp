@@ -271,21 +271,6 @@ double g_age_ms_sum = 0.0, g_age_ms_max = 0.0, g_age_deg_sum = 0.0, g_age_deg_ma
 constexpr int kAgeHist = 4;  // age in OpenXR frames: 0, 1, 2, 3+
 uint64_t g_age_hist[kAgeHist] = {};
 
-// The main view camera's pitch (cull_probe's bins): pass 1's first main-view
-// upload, world +y up.
-std::atomic<float> g_last_pitch{1000.0f};  // main_camera_pitch; 1000 = none yet
-bool g_pitch_seen = false;  // this pass
-
-void note_pitch(const vp_camera::Camera &game)
-{
-    if (g_pass_eye >= 0 || g_pitch_seen) {
-        return;
-    }
-    g_pitch_seen = true;
-    const float fy = game.F.y < -1.0f ? -1.0f : game.F.y > 1.0f ? 1.0f : game.F.y;
-    g_last_pitch.store(std::asin(fy) * 57.29578f, std::memory_order_relaxed);
-}
-
 void measure_pose_age(const math::Quat &u_rot, const camera_table::UnionSample &smp)
 {
     if (g_age_measured || g_pass_eye >= 0) {
@@ -424,7 +409,6 @@ void produce(EyeEntry &e)
         }
         g_stamp_hits++;
         measure_pose_age(u_rot, smp);
-        note_pitch(game);
         const vp_camera::EyePose delta = eye_delta(u_rot, u_pos, g_hmd.eye[eye]);
         cam = vp_camera::apply_eye(game, delta, world_scale());
         eye_off = vp_camera::eye_offset(game, delta, world_scale());
@@ -482,14 +466,6 @@ void on_hmd_view_built(const float *vp, const camera_table::UnionSample &sample,
     st.pos = pos;
     std::atomic_thread_fence(std::memory_order_release);
     st.seq.store(s + 2, std::memory_order_relaxed);
-}
-
-bool main_camera_pitch(float *degrees)
-{
-    const float p = g_last_pitch.load(std::memory_order_relaxed);
-    if (p > 999.0f) return false;
-    *degrees = p;
-    return true;
 }
 
 bool main_pass_active()
@@ -1159,7 +1135,6 @@ const xr_session::ViewState *begin_frame(const xr_session::ViewState *views)
 void set_pass_eye(int sign)
 {
     if (sign != g_pass_eye) {
-        g_pitch_seen = false;
         g_delta_valid = false;  // per-pass camera delta
         g_age_measured = false;
         g_eye_n = 0;  // per-pass eye records
