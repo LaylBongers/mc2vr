@@ -194,19 +194,43 @@ struct Window {
     } arm_pose[2][2];  // [forward, sideways][side]
     // The gait cycle: frames on, its frequency and duty, frames with both
     // feet in the air, landings kept from crossing; the stance travel per
-    // step carried and demanded, the slip (and standing foot-frames, of them
-    // slipping); over its frames the hip below straight legs, the feet's pull
-    // below it (the old reach drop, measured only), the spine's largest
-    // bend, unreachable feet.
+    // step in exact contact and planned, the slip (and standing foot-frames
+    // slipping); over its frames the hip below straight legs, the spine's
+    // largest bend, unreachable feet.
     uint64_t gait_frames = 0, flight_frames = 0, crossing_fixed = 0;
     double cycle_hz_sum = 0, duty_sum = 0;
     float cycle_hz_max = 0;
     double carry_sum = 0, demand_sum = 0, slip_sum = 0;
     float slip_max = 0;
     uint64_t stance_n = 0, stance_slip = 0;
-    double gait_below_sum = 0, gait_pull_sum = 0, gait_bend_sum = 0;
-    float gait_below_max = -1e9f, gait_pull_max = 0, gait_bend_max = 0;
-    uint64_t gait_pull_capped = 0, gait_unreachable[2] = {};
+    double gait_below_sum = 0, gait_bend_sum = 0;
+    float gait_below_max = -1e9f, gait_bend_max = 0;
+    uint64_t gait_unreachable[2] = {};
+    // The gait's shape: the stride planned and the human gait's for the
+    // speed; at touchdowns the ankle's lead ahead of the hips and the toes'
+    // lift, at lift-offs the trail behind them and the heel's lift; the
+    // standing foot-frames beyond the leg's reach and their contact error.
+    double stride_sum = 0, stride_human_sum = 0;
+    uint64_t touchdowns = 0, liftoffs = 0, stance_out = 0;
+    double td_lead_sum = 0, td_toes_sum = 0, lo_trail_sum = 0, lo_heel_sum = 0, contact_err_sum = 0;
+    float td_lead_max = -1e9f, lo_trail_max = -1e9f, lo_heel_max = -1e9f, contact_err_max = 0;
+    // The swing: per finished gait swing its peak knee flexion and heel
+    // height, over the gait's frames the human swing's for the speed; the
+    // travel angle from the facing and the legs' turn at the hips (|deg|),
+    // each hip's rotation (+ external) and abduction (+ out), the spine twist
+    // the solve added (|deg|); at touchdowns the ankle across the legs from
+    // its hip (+ outward) and the abduction's reach, the foot progression
+    // angle from the travel direction (|deg|); the contact error by travel direction (|angle|
+    // from the facing: < 22.5, 22.5-67.5, 67.5-112.5, 112.5-157.5, beyond).
+    uint64_t swings = 0;
+    double swing_knee_sum = 0, swing_heel_sum = 0, knee_human_sum = 0, heel_human_sum = 0;
+    float swing_knee_max = 0, swing_heel_max = 0;
+    double travel_sum = 0, turn_sum = 0, twist_sum = 0, hip_rot_sum[2] = {}, abduct_sum[2] = {}, prog_sum = 0;
+    float turn_max = 0, twist_max = 0, hip_rot_max[2] = {}, abduct_max[2] = {}, prog_max = 0;
+    double td_lat_sum = 0, lat_limit_sum = 0;
+    float td_lat_max = -1e9f;
+    uint64_t dir_frames[5] = {}, dir_out[5] = {};
+    double dir_err_sum[5] = {};
     // Timing: the hand targets' age (the display time minus the time of the
     // poses the latched grips came from; 0 while tracked), the body's target
     // time past the newest body, the frames carried past it.
@@ -233,6 +257,12 @@ struct Window {
     float last_eye_y = 0, last_hmd_y = 0, last_yaw_deg = 0, last_scale = 0, last_ground = 0;
 };
 Window w;
+// A gait swing in progress per side: its peak knee flexion and heel height
+// so far (outlives the window: a swing may straddle one).
+struct SwingTrack {
+    bool on[2] = {};
+    float knee[2] = {}, heel[2] = {};
+} g_swing;
 bool g_error_logged[kSkipCount];  // this window
 
 void skip(Skip why)
@@ -856,16 +886,72 @@ void on_pose(uint32_t handle, bc::PoseView &v)
         w.gait_bend_max = std::fmax(w.gait_bend_max, bend);
         w.gait_below_sum += out.hip_below_posed;
         w.gait_below_max = std::fmax(w.gait_below_max, out.hip_below_posed);
-        w.gait_pull_sum += out.reach_drop;
-        w.gait_pull_max = std::fmax(w.gait_pull_max, out.reach_drop);
-        if (out.reach_drop_capped) w.gait_pull_capped++;
+        w.stride_sum += out.stride;
+        w.stride_human_sum += out.stride_human;
+        w.knee_human_sum += out.swing_knee_human_deg;
+        w.heel_human_sum += out.swing_heel_human;
+        w.travel_sum += std::fabs(out.travel_deg);
+        w.turn_sum += std::fabs(out.legs_turn_deg);
+        w.turn_max = std::fmax(w.turn_max, std::fabs(out.legs_turn_deg));
+        w.twist_sum += std::fabs(out.spine_twist_deg);
+        w.twist_max = std::fmax(w.twist_max, std::fabs(out.spine_twist_deg));
+        for (int side = 0; side < 2; side++) {
+            w.hip_rot_sum[side] += out.hip_rot_deg[side];
+            w.hip_rot_max[side] = std::fmax(w.hip_rot_max[side], std::fabs(out.hip_rot_deg[side]));
+            w.abduct_sum[side] += out.abduct_deg[side];
+            w.abduct_max[side] = std::fmax(w.abduct_max[side], std::fabs(out.abduct_deg[side]));
+        }
+        const float ta = std::fabs(out.travel_deg);
+        const int bucket = ta < 22.5f ? 0 : ta < 67.5f ? 1 : ta < 112.5f ? 2 : ta < 157.5f ? 3 : 4;
         for (int side = 0; side < 2; side++) {
             if (!out.foot_reach[side]) w.gait_unreachable[side]++;
+            const bool swinging = out.foot_mode[side] == br::FootMode::kStep;
+            if (swinging) {
+                if (!g_swing.on[side]) g_swing.knee[side] = g_swing.heel[side] = 0.0f;
+                g_swing.knee[side] = std::fmax(g_swing.knee[side], out.knee_flex_deg[side]);
+                g_swing.heel[side] = std::fmax(g_swing.heel[side], out.swing_heel[side]);
+            } else if (g_swing.on[side]) {
+                w.swings++;
+                w.swing_knee_sum += g_swing.knee[side];
+                w.swing_heel_sum += g_swing.heel[side];
+                w.swing_knee_max = std::fmax(w.swing_knee_max, g_swing.knee[side]);
+                w.swing_heel_max = std::fmax(w.swing_heel_max, g_swing.heel[side]);
+            }
+            g_swing.on[side] = swinging;
+            if (out.touchdown[side]) {
+                w.td_lat_sum += out.td_lateral[side];
+                w.td_lat_max = std::fmax(w.td_lat_max, out.td_lateral[side]);
+                w.lat_limit_sum += out.lateral_limit;
+                w.prog_sum += std::fabs(out.td_progression_deg[side]);
+                w.prog_max = std::fmax(w.prog_max, std::fabs(out.td_progression_deg[side]));
+            }
+            if (out.touchdown[side]) {
+                w.touchdowns++;
+                w.td_lead_sum += out.gait_lead[side];
+                w.td_lead_max = std::fmax(w.td_lead_max, out.gait_lead[side]);
+                w.td_toes_sum += -out.foot_pitch_deg[side];
+            }
+            if (out.liftoff[side]) {
+                w.liftoffs++;
+                w.lo_trail_sum += -out.gait_lead[side];
+                w.lo_trail_max = std::fmax(w.lo_trail_max, -out.gait_lead[side]);
+                w.lo_heel_sum += out.foot_pitch_deg[side];
+                w.lo_heel_max = std::fmax(w.lo_heel_max, out.foot_pitch_deg[side]);
+            }
             if (out.foot_mode[side] != br::FootMode::kPlanted) continue;
             w.stance_n++;
+            w.dir_frames[bucket]++;
             if (out.slip > 0.01f) w.stance_slip++;  // over 1 cm/s
+            if (!out.foot_reach[side]) {
+                w.stance_out++;
+                w.contact_err_sum += out.foot_error[side];
+                w.contact_err_max = std::fmax(w.contact_err_max, out.foot_error[side]);
+                w.dir_out[bucket]++;
+                w.dir_err_sum[bucket] += out.foot_error[side];
+            }
         }
     }
+    if (!out.gait) g_swing.on[0] = g_swing.on[1] = false;  // the stepper's steps aren't gait swings
     for (int side = 0; side < 2; side++) {
         if (out.crossing_fixed[side]) w.crossing_fixed++;
     }
@@ -1072,17 +1158,44 @@ void report_window()
                       u(win.knee_swivel_n[0]), u(win.knee_swivel_n[1]));
         }
         const double g = win.gait_frames ? (double)win.gait_frames : 1.0;
+        const double td = win.touchdowns ? (double)win.touchdowns : 1.0;
+        const double lo = win.liftoffs ? (double)win.liftoffs : 1.0;
+        const double sw = win.swings ? (double)win.swings : 1.0;
+        auto dir_err = [&](int b) { return win.dir_out[b] ? win.dir_err_sum[b] / (double)win.dir_out[b] * 100.0 : 0.0; };
         MC2VR_LOG("body: gait | cycle frames %llu, frequency avg %.2f max %.2f Hz, duty avg %.2f, both feet in the air %llu "
-                  "frames | landings kept from crossing %llu | stance travel per step carried avg %.1f, demanded avg %.1f "
-                  "cm | slip avg %.2f max %.2f m/s, standing foot-frames slipping %llu of %llu | hip below straight "
-                  "legs avg %.1f max %.1f cm, the feet's pull below it (old drop, not applied) avg %.1f max %.1f cm "
-                  "(past the straight spine %llu frames) | spine bend avg %.1f max %.1f deg | unreachable L %llu R %llu",
+                  "frames | stride avg %.2f m, the human gait's for the speed avg %.2f m | touchdowns %llu: ankle ahead of "
+                  "the hips avg %.1f max %.1f cm, toes up avg %.0f deg | lift-offs %llu: ankle behind the hips avg %.1f "
+                  "max %.1f cm, heel lifted avg %.0f max %.0f deg | standing foot-frames beyond reach %llu of %llu, "
+                  "contact error avg %.1f max %.1f cm | stance travel per step planned avg %.1f, in exact contact avg "
+                  "%.1f cm | landings kept from crossing %llu | slip avg %.2f max %.2f m/s, standing foot-frames "
+                  "slipping %llu | hip below straight legs avg %.1f max %.1f cm | spine bend avg %.1f max %.1f deg | "
+                  "unreachable L %llu R %llu",
                   u(win.gait_frames), win.cycle_hz_sum / g, win.cycle_hz_max, win.duty_sum / g, u(win.flight_frames),
-                  u(win.crossing_fixed), win.carry_sum / g * 100.0, win.demand_sum / g * 100.0, win.slip_sum / g,
-                  win.slip_max, u(win.stance_slip), u(win.stance_n), win.gait_below_sum / g * 100.0,
-                  win.gait_frames ? win.gait_below_max * 100.0f : 0.0f, win.gait_pull_sum / g * 100.0,
-                  win.gait_pull_max * 100.0f, u(win.gait_pull_capped), win.gait_bend_sum / g, win.gait_bend_max,
-                  u(win.gait_unreachable[0]), u(win.gait_unreachable[1]));
+                  win.stride_sum / g, win.stride_human_sum / g, u(win.touchdowns), win.td_lead_sum / td * 100.0,
+                  win.touchdowns ? win.td_lead_max * 100.0f : 0.0f, win.td_toes_sum / td, u(win.liftoffs),
+                  win.lo_trail_sum / lo * 100.0, win.liftoffs ? win.lo_trail_max * 100.0f : 0.0f, win.lo_heel_sum / lo,
+                  win.liftoffs ? win.lo_heel_max : 0.0f, u(win.stance_out), u(win.stance_n),
+                  win.stance_out ? win.contact_err_sum / (double)win.stance_out * 100.0 : 0.0,
+                  win.contact_err_max * 100.0f, win.demand_sum / g * 100.0, win.carry_sum / g * 100.0,
+                  u(win.crossing_fixed), win.slip_sum / g, win.slip_max, u(win.stance_slip),
+                  win.gait_below_sum / g * 100.0, win.gait_frames ? win.gait_below_max * 100.0f : 0.0f,
+                  win.gait_bend_sum / g, win.gait_bend_max, u(win.gait_unreachable[0]), u(win.gait_unreachable[1]));
+        MC2VR_LOG("body: gait swing | swings %llu: peak knee flexion avg %.0f max %.0f deg (human %.0f), heel "
+                  "height avg %.1f max %.1f cm (human %.1f) | travel from the facing avg %.0f deg, legs' turn at the hips "
+                  "avg %.0f max %.0f, hip rotation L avg %.0f max %.0f R %.0f/%.0f, abduction L %.0f/%.0f R %.0f/%.0f, "
+                  "spine twist avg %.1f max %.1f deg | touchdowns across the legs from the hip avg %.1f max %.1f cm "
+                  "(abduction reach %.1f), foot from travel avg %.0f max %.0f deg | contact error by travel (fwd/diag/side/back-diag/back) %.1f/%.1f/%.1f/%.1f/%.1f cm over "
+                  "standing frames %llu/%llu/%llu/%llu/%llu (out of reach %llu/%llu/%llu/%llu/%llu)",
+                  u(win.swings), win.swing_knee_sum / sw, win.swing_knee_max, win.knee_human_sum / g,
+                  win.swing_heel_sum / sw * 100.0, win.swing_heel_max * 100.0f, win.heel_human_sum / g * 100.0,
+                  win.travel_sum / g, win.turn_sum / g, win.turn_max, win.hip_rot_sum[0] / g, win.hip_rot_max[0],
+                  win.hip_rot_sum[1] / g, win.hip_rot_max[1], win.abduct_sum[0] / g, win.abduct_max[0],
+                  win.abduct_sum[1] / g, win.abduct_max[1], win.twist_sum / g, win.twist_max,
+                  win.td_lat_sum / td * 100.0, win.touchdowns ? win.td_lat_max * 100.0f : 0.0f,
+                  win.lat_limit_sum / td * 100.0, win.prog_sum / td, win.prog_max, dir_err(0),
+                  dir_err(1), dir_err(2), dir_err(3), dir_err(4), u(win.dir_frames[0]), u(win.dir_frames[1]),
+                  u(win.dir_frames[2]), u(win.dir_frames[3]), u(win.dir_frames[4]), u(win.dir_out[0]),
+                  u(win.dir_out[1]), u(win.dir_out[2]), u(win.dir_out[3]), u(win.dir_out[4]));
     }
     body_align::report_window();
     if (win.two_hand == 0) return;

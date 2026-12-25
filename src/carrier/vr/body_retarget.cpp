@@ -781,13 +781,20 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
     };
     const float pelvis_yaw = ego.pelvis_yaw;
     const bool seated = in.seated.on && in.seated.anim_q != nullptr;
+    // The legs turned toward the travel direction at the hip joints
+    // (foot_plant::legs_turn: diagonal motion sagittal for the legs, the
+    // femurs rotating about their axes); the pelvis and the spine keep
+    // EgoPoser's rotations (no waist twist).
+    float travel = 0.0f;
+    const float turn = in.head.valid && !seated ? foot_plant::legs_turn(in, plant, pelvis_yaw, &travel) : 0.0f;
+    const float legs_yaw = foot_plant::wrap(pelvis_yaw + turn);
     for (int b = bn.root; b < rig.bones; b++) {
         if (!rig.in_root[b]) continue;
         const int j = rig.joint_of[b];
         if (seated && (b == bn.root || b == bn.hips || is_leg(b))) {
             G[b] = normalized(in.seated.anim_q[b]);  // the seat animation's
         } else if (j >= 0 && is_leg(b)) {
-            G[b] = normalized(math::quat_yaw(pelvis_yaw) * rig.ref_model_q[b]);
+            G[b] = normalized(math::quat_yaw(legs_yaw) * rig.ref_model_q[b]);
         } else if (j >= 0) {
             Quat r = ego.rot[j];  // the seed (EgoFeatures::rot)
             if (j == kJointHead && in.head.valid) {
@@ -821,6 +828,17 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
     out.reach_drop = 0.0f;
     out.reach_drop_capped = out.posture_capped = false;
     out.stance_carry = out.stance_demand = out.slip = 0.0f;
+    out.stride = out.stride_human = 0.0f;
+    for (int s = 0; s < 2; s++) {
+        out.touchdown[s] = out.liftoff[s] = false;
+        out.gait_lead[s] = out.foot_pitch_deg[s] = 0.0f;
+        out.td_lateral[s] = out.swing_heel[s] = 0.0f;
+    }
+    out.travel_deg = travel * 180.0f / kPi;
+    out.legs_turn_deg = turn * 180.0f / kPi;
+    out.spine_twist_deg = 0.0f;
+    for (int s = 0; s < 2; s++) out.hip_rot_deg[s] = out.abduct_deg[s] = out.td_progression_deg[s] = 0.0f;
+    out.lateral_limit = out.swing_knee_human_deg = out.swing_heel_human = 0.0f;
     out.posture_on = false;
     out.posture_raw = out.stand_ref = out.posture = 0.0f;
     out.hip_below_naive = out.hip_below_posture = out.hip_below_posed = 0.0f;
@@ -872,9 +890,9 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
             leg_length[s] = rig.thigh_len[s] + rig.shin_len[s];
         }
         foot_plant::Stance st;
-        foot_plant::begin(rig, in, plant, root_t, pelvis_yaw, ground_ankle, st);
+        foot_plant::begin(rig, in, plant, root_t, pelvis_yaw, legs_yaw, ground_ankle, st);
         Leg leg[2];
-        for (int s = 0; s < 2; s++) leg[s] = leg_of(rig, pose, s, rotate(math::quat_yaw(pelvis_yaw), Vec3{1, 0, 0}));
+        for (int s = 0; s < 2; s++) leg[s] = leg_of(rig, pose, s, rotate(math::quat_yaw(legs_yaw), Vec3{1, 0, 0}));
         // 2c. The hip height, the one owner of the pelvis's height in every
         // mode (standing, crouching, stepping, the gait cycle): EgoPoser
         // decides the leg posture, the character's proportions the geometry.
@@ -893,10 +911,11 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
         //     knees (a real crouch);
         //   - a drop (the head higher than the posture's hip and the seeded
         //     spine reach) stretches it, no farther than the chain straight.
-        // The feet don't move the pelvis: the stride is planned from the legs'
-        // reach at this height (foot_plant: the gait cycle's step length and
-        // cadence, ground speed past that as stance slip; the stepper's spots
-        // pulled into reach, a foot out of reach rolled or stepped). A drop
+        // The feet don't move the pelvis: they are planned at this height
+        // (foot_plant: the gait cycle's human stride, the feet rolled toward
+        // the hip and the straight leg pointing at what the hip can't reach;
+        // the stepper's spots pulled into reach, a foot out of reach rolled
+        // or stepped). A drop
         // for the feet (before 2026-12-25) had only the spine's last
         // centimetre before straight to work with, where its bend is singular:
         // walking, it pumped and snapped the chest every step. The offset eases
@@ -997,6 +1016,11 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
             out.spine_bend_deg[c] = local_change_deg(seed_parent, seed[c], G[rig.parent[b]], G[b]);
         }
         refresh_below(rig, pose, bn.spine1);
+        // The twist the solve added between the pelvis and the chest (the
+        // Root keeps its seed): the chest's yaw against its seed's.
+        out.spine_twist_deg =
+            foot_plant::wrap(foot_plant::yaw_angle(G[bn.chest] * conj(rig.ref_model_q[bn.chest])) -
+                             foot_plant::yaw_angle(seed[2] * conj(rig.ref_model_q[bn.chest]))) * 180.0f / kPi;
 
         // 3. Legs: the stride at this hip (the gait cycle's, or which planted
         // feet step: out of reach, too far from their spots, or turned too
@@ -1011,16 +1035,34 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
             out.leg_gap[s] = (hip[s].y - ground_ankle[s]) - reach[s];
         }
         foot_plant::decide(rig, in, plant, st, ground_ankle, hip, reach, leg_length, out.step_why, &out);
+        // The gait's shape (diagnostic): a touchdown's or lift-off's ankle
+        // target ahead of the hip joints' midpoint along the motion.
+        const Vec3 hip_mid = (hip[0] + hip[1]) * 0.5f;
+        Vec3 motion = rotate(conj(in.world_q), plant.velocity);
+        motion.y = 0.0f;
+        if (!normalize(motion, &motion, 1e-4f)) motion = {};
         for (int s = 0; s < 2; s++) {
             FootPlant &f = plant.foot[s];
             float foot_yaw = 0.0f, pitch = 0.0f;
-            const Vec3 target = foot_plant::advance(rig, in, f, st, s, ground_ankle[s], &foot_yaw, &pitch);
+            const Vec3 target = foot_plant::advance(rig, in, f, st, s, ground_ankle[s], hip[s], reach[s], &foot_yaw,
+                                                    &pitch);
+            out.liftoff[s] = out.step_why[s] == StepWhy::kGait;
+            if (out.touchdown[s] || out.liftoff[s]) out.gait_lead[s] = dot(target - hip_mid, motion);
+            if (out.touchdown[s]) {
+                const Vec3 outward = rotate(math::quat_yaw(legs_yaw), Vec3{s == 0 ? 1.0f : -1.0f, 0, 0});
+                out.td_lateral[s] = dot(target - hip[s], outward);
+                if (motion.x * motion.x + motion.z * motion.z > 0.5f)
+                    out.td_progression_deg[s] =
+                        foot_plant::wrap(foot_yaw - std::atan2(motion.x, motion.z)) * 180.0f / kPi;
+            }
+            out.swing_heel[s] = f.mode == FootMode::kStep ? f.heel_h : 0.0f;
+            out.foot_pitch_deg[s] = pitch * 180.0f / kPi;
             // EgoPoser's knee swivel carried onto our leg (hip -> foot target),
             // as the yaw of that knee direction.
             float ego_knee_yaw = 0.0f;
             bool has_ego_knee = false;
             SwivelFrame lf;
-            if (ego.knee_ok[s] && swivel_frame(hip[s], target, leg_reference(pelvis_yaw), &lf)) {
+            if (ego.knee_ok[s] && swivel_frame(hip[s], target, leg_reference(legs_yaw), &lf)) {
                 const Vec3 kd = swivel_dir(lf, ego.knee[s]);
                 if (kd.x * kd.x + kd.z * kd.z > 1e-4f) {
                     ego_knee_yaw = std::atan2(kd.x, kd.z);
@@ -1028,7 +1070,7 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
                 }
             }
             out.knee_swivel_ego_deg[s] = ego.knee_ok[s] ? ego.knee_out_deg[s] : 0.0f;
-            const float ky = knee_yaw(pelvis_yaw, foot_yaw, has_ego_knee, ego_knee_yaw, &out.knee_hint_deg[s]);
+            const float ky = knee_yaw(legs_yaw, foot_yaw, has_ego_knee, ego_knee_yaw, &out.knee_hint_deg[s]);
             seed_leg(rig, pose, s, ky, foot_yaw, pitch);
             const Leg l = leg_of(rig, pose, s, rotate(math::quat_yaw(ky), Vec3{1, 0, 0}));
             out.foot_target[s] = target;
@@ -1038,6 +1080,18 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
             float flex = 0.0f;
             fit_leg(rig, pose, s, target, l, &flex);
             out.knee_flex_deg[s] = flex * 180.0f / kPi;
+            // The hip against the pelvis (EgoPoser's facing): its rotation
+            // (the knee's hinge yaw, + external) and abduction (the
+            // thigh out of the pelvis's sagittal plane, + out).
+            {
+                const float sign = s == 0 ? 1.0f : -1.0f;
+                out.hip_rot_deg[s] = sign * foot_plant::wrap(ky - pelvis_yaw) * 180.0f / kPi;
+                Vec3 thigh;
+                if (normalize(pos[bn.shin[s]] - pos[bn.thigh[s]], &thigh, 1e-6f)) {
+                    const Vec3 outward = rotate(math::quat_yaw(pelvis_yaw), Vec3{sign, 0, 0});
+                    out.abduct_deg[s] = std::asin(std::fmax(-1.0f, std::fmin(1.0f, dot(thigh, outward)))) * 180.0f / kPi;
+                }
+            }
             out.foot_error[s] = length(pos[bn.foot[s]] - target);
             out.slide[s] = foot_plant::settle(in, f, pos[bn.foot[s]]);
             out.foot_mode[s] = f.mode;

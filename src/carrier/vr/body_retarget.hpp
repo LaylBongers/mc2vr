@@ -36,7 +36,7 @@
 //      moves along that line; a raise (the chain shortened) only as far as
 //      the spine takes it (soft cap kSpineAbsorb; the rest bends the knees),
 //      a drop no farther than the chain straight. The feet don't move it:
-//      the stride is planned from the legs' reach at that height (step 3).
+//      they are planned at that height (step 3).
 //      The chain (joints Spine1, Spine2, Chest, Neck) is then solved so the head
 //      lands exactly: the smallest change of the joints' local rotations
 //      (sum of squares over those four and the head joint, whose local
@@ -53,8 +53,9 @@
 //      rest spot under the pelvis (led by the pelvis's velocity), turned too
 //      far from the pelvis, or out of reach steps there in an arc. The legs
 //      are seeded from the reference pose: the thigh and shin turned to the
-//      knee yaw (halfway between the pelvis's and the foot's, pulled toward
-//      EgoPoser's knee by kKneeHint), the foot to its yaw. The knee flexes
+//      knee yaw (halfway between the legs' and the foot's, pulled toward
+//      EgoPoser's knee by kKneeHint; the legs' yaw is the pelvis's turned
+//      at the hips toward diagonal travel), the foot to its yaw. The knee flexes
 //      about that yaw's hinge (+X turned) until the hip–ankle distance is
 //      right, then the leg swings onto the target. Out of reach the leg
 //      straightens toward the target and the gap stays (foot_error): the head
@@ -308,16 +309,32 @@ struct FootPlant {
     // Planted: the heel's lift (toe-off), radians: the foot pivots about its
     // toe so the leg keeps reaching it as the body moves past.
     float pitch = 0;
-    Vec3 step_from;         // stepping: where the step started (the rolled ankle on the ground), world
+    Vec3 step_from;         // stepping: where the step started (the flat lock), world
     float step_from_yaw = 0;
-    float step_from_lift = 0;   // stepping: the ankle's height above the ground at the start (toe-off)
-    float step_from_pitch = 0;  // stepping: the heel's lift at the start
+    float step_from_pitch = 0;  // stepping: the foot's roll at the start (+ heel lifted)
+    float step_from_lift = 0;   // stepping: the target's height above the ground at the start (re-planned in the air)
     float step_u = 0.0f;    // stepping: progress 0..1
     float step_s = 0.0f;    // stepping: its duration, s
     float step_arc = 0.0f;  // stepping: the ankle's peak lift, m
     bool phase_driven = false;  // stepping: a gait-cycle swing (its progress is the cycle's phase)
+    bool articulated = false;   // planted by a gait touchdown: its roll follows the gait's articulation
     float strike = 0.0f;        // stepping: the landing contact's roll, -1 heel first (forward) .. +1 forefoot first
     Vec3 target;            // the last target, model space
+    Vec3 target_world;      // ... in the world, and the foot's pitch then (a swing re-planned in flight starts there)
+    float target_pitch = 0;
+    float heel_h = 0;       // stepping: the heel's height above the ground at the target, m (diagnostic)
+    // A gait swing's human profile (foot_plant's), kept from its first
+    // frame: launched, a swing doesn't turn round or fold away in the air
+    // when the motion reverses through standing. The peak knee flexion
+    // (radians), the walk -> run and run -> sprint blends of the curves, the
+    // motion's shares along the legs (forward, backward) and across them, and
+    // the profile's weight (the fade-in by speed).
+    struct SwingProfile {
+        float knee = 0, run = 0, sprint = 0;
+        float fwd = 1, back = 0, lat = 0;
+        float weight = 0;
+    } swing;
+    bool swing_set = false;
     bool settled = false;   // planted last frame (the slide is measured from there)
     Vec3 ankle_world;       // the posed ankle last frame, world
 };
@@ -342,6 +359,11 @@ struct Plant {
     bool gait = false;
     float phase = 0;
     float cycle_hz = 0;
+    // The legs' turn at the hips away from the pelvis's facing (radians,
+    // foot_plant::legs_turn, eased) and the travel direction's angle from
+    // the facing (radians).
+    float legs_turn = 0;
+    float travel = 0;
     FootPlant foot[2];
     void reset()
     {
@@ -399,13 +421,43 @@ struct Output {
     // The gait cycle: on this frame, its frequency (Hz) and duty factor (the
     // share of a cycle each foot stands); a landing kept from crossing the
     // other foot; the stance travel per step (m, the hip's travel over a
-    // standing foot) the legs carry at this hip height and the one the ground
-    // speed asks at this cadence; the stance feet's slip (m/s, along the
-    // motion: the speed the stride can't carry).
+    // standing foot) the legs carry in exact contact at this hip height and
+    // the one the gait plans; the stance feet's slip (m/s, along the motion:
+    // the speed past what the gait carries).
     bool gait = false;
     float cycle_hz = 0, duty = 0;
     bool crossing_fixed[2] = {};
     float stance_carry = 0, stance_demand = 0, slip = 0;
+    // The gait's shape: the stride (m, one foot's touchdown to its next over
+    // the ground the legs carry) as planned at this cadence and the human
+    // gait's for the speed; a foot touching down or lifting off this frame,
+    // its ankle target's distance ahead of the hip joints' midpoint along the
+    // motion then (m, - behind) and each foot's pitch (deg, + heel lifted).
+    float stride = 0, stride_human = 0;
+    bool touchdown[2] = {}, liftoff[2] = {};
+    float gait_lead[2] = {};
+    float foot_pitch_deg[2] = {};
+    // Direction and swing (0 without a tracked head): the travel direction's
+    // angle from the pelvis's facing (EgoPoser's pelvis yaw; deg, signed, +
+    // toward the left) and the legs' turn toward it at the hips (deg); as
+    // posed, each hip's rotation (the knee's hinge from the pelvis's
+    // lateral, deg, + external) and abduction (the thigh out of the
+    // pelvis's sagittal plane, deg, + out), the spine's twist the solve
+    // added (the chest's yaw from the pelvis's against EgoPoser's, deg) and
+    // a touchdown's foot progression angle (the foot's yaw from the travel
+    // direction, deg); a touchdown's ankle across the legs from its own hip
+    // joint (m, + outward) and the hip abduction's lateral reach (m); a
+    // swinging foot's heel height above the ground (m, 0 standing); the
+    // human swing's peak knee flexion (deg) and peak heel height (m) for the
+    // gait's speed and direction (the gait cycle's frames).
+    float travel_deg = 0, legs_turn_deg = 0;
+    float hip_rot_deg[2] = {}, abduct_deg[2] = {};
+    float spine_twist_deg = 0;
+    float td_progression_deg[2] = {};
+    float td_lateral[2] = {};
+    float lateral_limit = 0;
+    float swing_heel[2] = {};
+    float swing_knee_human_deg = 0, swing_heel_human = 0;
     // The hip height from EgoPoser's posture (0 without a tracked head or
     // seated): its posture value raw (EgoFeatures::posture), its standing
     // reference (Plant::stand_ref) and as applied (1 = straight legs); the Root below its
