@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <d3d9.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 
@@ -23,7 +24,9 @@
 #include "game/dx9.hpp"
 #include "game/lti.hpp"
 #include "game/pg_primitive.hpp"
+#include "game/render_cmd.hpp"
 #include "game/render_shell.hpp"
+#include "log.hpp"
 #include "vr/view_fade.hpp"
 #include "vr/adaptation.hpp"
 #include "vr/atlas_once.hpp"
@@ -190,6 +193,37 @@ bool frame_prologue()  // 0x8556a7-0x855754
         }
     }
     return true;
+}
+
+// Fix (stock bug, docs/reverse_engineering/submit_to_gpu.md#stream-dedupe):
+// RenderCmd_ExecuteStream skips a stream equal to the last one it ran, so the
+// ranges of one mesh (one stream: the skinning palette, morph streams) upload
+// once. But the records between two of them may upload their own constants
+// into the same registers: a skinned VS keeps BoneMatrixArray in c0-c191,
+// where a rigid VS keeps viewContextData / objectData / globalLightData /
+// materialData, all re-uploaded by SubmitToGPU when the technique changes.
+// The second range then draws with those as bone rows. Records sort by depth
+// key, then material, so two ranges of one sub-batch can be split by another
+// record. On such a technique or pass change, a stream made only of constant
+// and stream-source uploads (the batch emitters' streams; idempotent) runs
+// again; any other stream keeps the stock dedupe.
+std::atomic<uint32_t> g_stream_reruns{0};  // this window
+
+bool upload_only_stream(const uint32_t *c)
+{
+    for (;;) {
+        switch (c[0]) {
+        case (uint32_t)RenderCmdOp::End:
+            return true;
+        case (uint32_t)RenderCmdOp::SetVSConstants:
+        case (uint32_t)RenderCmdOp::SetPSConstants:
+        case (uint32_t)RenderCmdOp::SetStreamSource:
+            c += kRenderCmdSize[c[0]];
+            break;
+        default:
+            return false;
+        }
+    }
 }
 
 // VR: draw = false runs the record's state and stream without its draw
@@ -391,6 +425,14 @@ void submit_record(PgPrimitive *rec, bool draw = true)
     }
 
     // ---- command stream + draw 0x8562b4-0x856354 ----
+    // Fix: the stream again after another technique's or pass's constants
+    // (g_stream_reruns, above). g_LastTechnique / g_LastPass still hold the
+    // previous record's here.
+    if (rec->cmdStream != nullptr && rec->cmdStream == g_LastExecuteStream::get() &&
+        (g_LastTechnique::get() != tech || g_LastPass::get() != pass) && upload_only_stream(rec->cmdStream)) {
+        g_LastExecuteStream::set(nullptr);
+        g_stream_reruns.fetch_add(1, std::memory_order_relaxed);
+    }
     reimpl::RenderCmd_ExecuteStream(rec->cmdStream, tech, pass);
     // VR: a world marker's quad placed for this eye (vr/world_markers.hpp).
     const bool marker = world_markers::before_draw((uint32_t)(rec - g_PrimitiveBase::get()), rec, tech);
@@ -613,6 +655,12 @@ void PgPrimitive_SubmitToGPU()
     eye_share::Pair pair;
     const bool have_pair = eye_replay::end_frame(xr.show, &pair);  // RIGHT captured, pair flushed
     xr_session::end_frame(xr, rendered, have_pair ? &pair : nullptr);  // copy + xrEndFrame
+}
+
+void submit_report_window()
+{
+    MC2VR_LOG("submit: stream reruns=%u (a mesh's upload stream run again after another technique's constants)",
+              g_stream_reruns.exchange(0));
 }
 
 } // namespace mc2vr::reimpl

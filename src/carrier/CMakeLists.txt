@@ -21,6 +21,7 @@ add_library(mc2vr_carrier SHARED
     hooks/scripts.cpp
     hooks/interaction.cpp
     hooks/weapons.cpp
+    hooks/head_hide.cpp
     hooks/install.cpp
     hooks/occlusion_queries.cpp
     hooks/shader_reimpl.cpp
@@ -49,6 +50,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/render/end_sub_view.cpp
     reimpl/render/fit_shadow_cascades.cpp
     reimpl/render/mesh_batch.cpp
+    reimpl/render/material_flags.cpp
     reimpl/render/render_cmd.cpp
     reimpl/render/sampler_states.cpp
     reimpl/render/setup_viewports.cpp
@@ -113,6 +115,7 @@ add_library(mc2vr_carrier SHARED
     vr/steering_wheel.cpp
     vr/steering_wheel_object.cpp
     vr/gun_panels.cpp
+    vr/head_hide.cpp
     vr/view_fade.cpp
     vr/poser_link.cpp
     vr/render_outputs.cpp
@@ -147,6 +150,7 @@ add_library(mc2vr_carrier SHARED
     debug/occlusion_off.cpp
     debug/render_dump.cpp
     debug/skeleton_dump.cpp
+    debug/pose_tear.cpp
     debug/vm_dump.cpp
     debug/watch.cpp
 )

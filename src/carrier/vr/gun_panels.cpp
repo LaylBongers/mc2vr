@@ -27,7 +27,7 @@ const char *const kHandName[kHands] = {"left", "right"};
 // "Action Hijack Prop (Pistol)": ModelName + Name only (no physics), made to
 // ride a hardpoint; its model is replaced at once (as the steering wheel's).
 constexpr uint32_t kTemplate = 0x800075e3u;
-// mc2vr_gun_panel_left / _right (assets/manifest.toml; keep the names).
+// mc2vr_gun_panel_left / _right (assets/models/mc2vr_gun_panel_*.toml; keep the names).
 constexpr uint32_t kModelHash[kHands] = {0x16786d77u, 0x45baf8f6u};
 const char *const kModelName[kHands] = {"mc2vr_gun_panel_left", "mc2vr_gun_panel_right"};
 // After the engine removed a wanted panel, wait this many frames before spawning again.

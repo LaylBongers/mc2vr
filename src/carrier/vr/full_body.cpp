@@ -65,6 +65,11 @@ uint32_t g_attaches = 0, g_attach_fails = 0;
 br::Rig g_rig;
 const void *g_rig_skeleton = nullptr;  // the skeleton g_rig (or its failure) is for
 bool g_rig_failed = false;
+// The solve's bones, per skeleton (also for the rider pose, which needs no
+// rig): resolved by name hash (br::resolve_bones).
+br::Bones g_bones;
+const void *g_bones_skeleton = nullptr;
+bool g_bones_ok = false;
 
 // The camera base (the view's rows, last frame): the facing's K.
 float g_base_rows[12];
@@ -119,7 +124,7 @@ const char *const kErrorText[kSkipCount] = {
     nullptr,
     nullptr,
     "the pose handed to the controller could not be decoded",
-    "the character's skeleton is not the mapped player skeleton",
+    "the body solve's bones don't resolve on the character's skeleton",
     "no body from the poser server (link not connected or server not serving: see the poser: lines)",
     "the poser server's newest body trails the frame's display time by more than 0.5 s (server stalled)",
     "no HMD pose for this frame (camera-table union pose or STAGE-in-LOCAL missing)",
@@ -156,16 +161,52 @@ struct Window {
     double knee_swivel_sum[2] = {};
     uint64_t knee_swivel_n[2] = {};
     // Reach: planted feet off their target (> 1 cm after the leg IK), the leg
-    // gap under the hip, the pelvis drop wanted / applied, capped frames.
+    // gap under the hip, the feet's pull below the posture's hip (the old
+    // reach drop, measured only) and its frames past the straight spine, the
+    // posture's offset capped by the straight spine.
     uint64_t planted_off[2] = {};
     double gap_sum[2] = {};
     float gap_max[2] = {-1e9f, -1e9f};
-    double drop_wanted_sum = 0, drop_applied_sum = 0;
+    double reach_drop_sum = 0;
+    float reach_drop_max = 0;
+    uint64_t reach_drop_capped = 0, posture_capped = 0;
+    // The hip height from EgoPoser's posture (standing frames): its posture
+    // raw and applied, the Root below its straight-legged height (the seeded
+    // spine's old placement, the posture's, as posed), the spine's share
+    // (+ compressed) and the knees' (a raise the spine left), the knee flexion.
+    uint64_t posture_n = 0, posture_bent = 0, spine_saturated = 0;
+    double posture_raw_sum = 0, posture_sum = 0, stand_ref_sum = 0;
+    float posture_raw_min = 1e9f, posture_raw_max = -1e9f;
+    double below_sum[3] = {};
+    float below_max[3] = {-1e9f, -1e9f, -1e9f};
+    double spine_took_sum = 0, knees_took_sum = 0;
+    float spine_took_max = -1e9f, spine_took_min = 1e9f, knees_took_max = 0;
+    double knee_flex_sum[2] = {};
+    float knee_flex_max[2] = {};
+    // Arms: split by the reach's direction (shoulder -> target in the body
+    // frame: forward when its z > 0.8, sideways when |x| > 0.8): per
+    // direction and side, the straightest frame, its elbow bend, shoulder
+    // offset from the eyes, collar displacement and the spine's largest bend.
+    struct ArmPose {
+        float straight = 0, flex = 0, spine = 0, collar = 0;
+        Vec3 shoulder;
+        uint64_t frames = 0;
+    } arm_pose[2][2];  // [forward, sideways][side]
     // The gait cycle: frames on, its frequency and duty, frames with both
-    // feet in the air, landings kept from crossing.
+    // feet in the air, landings kept from crossing; the stance travel per
+    // step carried and demanded, the slip (and standing foot-frames, of them
+    // slipping); over its frames the hip below straight legs, the feet's pull
+    // below it (the old reach drop, measured only), the spine's largest
+    // bend, unreachable feet.
     uint64_t gait_frames = 0, flight_frames = 0, crossing_fixed = 0;
     double cycle_hz_sum = 0, duty_sum = 0;
-    uint64_t drop_capped = 0;
+    float cycle_hz_max = 0;
+    double carry_sum = 0, demand_sum = 0, slip_sum = 0;
+    float slip_max = 0;
+    uint64_t stance_n = 0, stance_slip = 0;
+    double gait_below_sum = 0, gait_pull_sum = 0, gait_bend_sum = 0;
+    float gait_below_max = -1e9f, gait_pull_max = 0, gait_bend_max = 0;
+    uint64_t gait_pull_capped = 0, gait_unreachable[2] = {};
     // Timing: the hand targets' age (the display time minus the time of the
     // poses the latched grips came from; 0 while tracked), the body's target
     // time past the newest body, the frames carried past it.
@@ -213,7 +254,7 @@ void skip(Skip why)
 // space out of sync.
 void write_locals(bc::PoseView &v, const Vec3 *t, const Quat *q)
 {
-    for (int b = br::bone::kRoot; b < g_rig.bones; b++) {
+    for (int b = g_rig.bone.root; b < g_rig.bones; b++) {
         if (!g_rig.in_root[b]) continue;
         game::QsTransform &l = v.local[b];
         l.t[0] = t[b].x;
@@ -274,9 +315,9 @@ void model_of(const bc::PoseView &v, int i, Quat *q, Vec3 *t, int depth = 0)
 // Bone_Spine1's) translation: the effective Root is where the Root would be
 // with Bone_Hips on its reference offset. The same displacement rule as the
 // solve's locals (body_retarget step 5), which writes it back into Bone_Hips.
-Vec3 effective_pelvis(const bc::PoseView &v, Quat root_q, Vec3 hips)
+Vec3 effective_pelvis(const bc::PoseView &v, const br::Bones &bn, Quat root_q, Vec3 hips)
 {
-    const game::QsTransform &h = v.ref[br::bone::kHips];
+    const game::QsTransform &h = v.ref[bn.hips];
     return hips - rotate(root_q, Vec3{h.t[0], h.t[1], h.t[2]});
 }
 
@@ -325,25 +366,65 @@ void ref_model_of(const bc::PoseView &v, int i, Quat *q, Vec3 *t, int depth = 0)
     *t = pt + rotate(pq, lt);
 }
 
+// The skeleton as body_retarget takes it: the reference pose and the bone
+// name hashes (from the hkaBone names). Static storage: one at a time.
+br::Skeleton skeleton_of(const bc::PoseView &v)
+{
+    static Vec3 ref_t[br::kMaxBones];
+    static Quat ref_q[br::kMaxBones];
+    static uint32_t hash[br::kMaxBones];
+    const int n = v.bones < br::kMaxBones ? v.bones : br::kMaxBones;
+    for (int i = 0; i < n; i++) {
+        ref_t[i] = {v.ref[i].t[0], v.ref[i].t[1], v.ref[i].t[2]};
+        ref_q[i] = {v.ref[i].q[0], v.ref[i].q[1], v.ref[i].q[2], v.ref[i].q[3]};
+        const uint8_t *b = v.bone[i];
+        const char *name = b != nullptr ? *reinterpret_cast<const char *const *>(b + game::hka_bone::kName) : nullptr;
+        hash[i] = game::hka_bone_name_hash(name);
+    }
+    br::Skeleton sk;
+    sk.bones = n;  // more than kMaxBones: init() refuses it (v.bones), resolve_bones sees the first kMaxBones
+    sk.parent = v.parent;
+    sk.name_hash = hash;
+    sk.ref_t = ref_t;
+    sk.ref_q = ref_q;
+    return sk;
+}
+
+// The solve's bones for this skeleton, resolved and logged once per skeleton.
+bool ensure_bones(const bc::PoseView &v)
+{
+    if (v.skeleton == g_bones_skeleton) return g_bones_ok;
+    g_bones_skeleton = v.skeleton;
+    const char *reason = "";
+    const br::Skeleton sk = skeleton_of(v);
+    g_bones_ok = v.bones <= br::kMaxBones && br::resolve_bones(sk, g_bones, &reason);
+    if (!g_bones_ok) {
+        MC2VR_LOG("body: ERROR — skeleton %p (%d bones): the body solve's bones don't resolve: %s", v.skeleton,
+                  v.bones, v.bones > br::kMaxBones ? "more bones than kMaxBones" : reason);
+        return false;
+    }
+    const br::Bones &b = g_bones;
+    MC2VR_LOG("body: skeleton %p (%d bones) bones: root %d hips %d spine %d/%d/%d neck %d head %d eyes %d/%d | "
+              "L leg %d/%d/%d/%d arm %d/%d/%d/%d middle %d palm %d | R leg %d/%d/%d/%d arm %d/%d/%d/%d middle %d "
+              "palm %d | hierarchy fallback 0x%x",
+              v.skeleton, v.bones, b.root, b.hips, b.spine1, b.spine2, b.chest, b.neck, b.head, b.eye[0], b.eye[1],
+              b.thigh[0], b.shin[0], b.foot[0], b.toe[0], b.shoulder[0], b.bicep[0], b.forearm[0], b.hand[0],
+              b.middle1[0], b.palm[0], b.thigh[1], b.shin[1], b.foot[1], b.toe[1], b.shoulder[1], b.bicep[1],
+              b.forearm[1], b.hand[1], b.middle1[1], b.palm[1], (unsigned)b.fallback);
+    return true;
+}
+
 bool ensure_rig(const bc::PoseView &v)
 {
     if (v.skeleton == g_rig_skeleton) return !g_rig_failed;
     poser_link::RestSkeleton rs;
     if (!poser_link::rest(rs)) return false;  // the link isn't serving: noBody
-    static Vec3 ref_t[br::kMaxBones];
-    static Quat ref_q[br::kMaxBones];
-    const int n = v.bones < br::kMaxBones ? v.bones : br::kMaxBones;
-    for (int i = 0; i < n; i++) {
-        ref_t[i] = {v.ref[i].t[0], v.ref[i].t[1], v.ref[i].t[2]};
-        ref_q[i] = {v.ref[i].q[0], v.ref[i].q[1], v.ref[i].q[2], v.ref[i].q[3]};
-    }
-    br::Skeleton sk;
+    ensure_bones(v);  // its log line first; init() resolves the same bones
+    br::Skeleton sk = skeleton_of(v);
     sk.bones = v.bones;
-    sk.parent = v.parent;
-    sk.ref_t = ref_t;
-    sk.ref_q = ref_q;
     br::SmplRest sr;
     sr.eye_height = rs.eye_height;
+    sr.head_height = rs.head_height;
     for (int j = 0; j < br::kJoints; j++) {
         sr.parent[j] = rs.parent[j];
         sr.joint[j] = {rs.joint[j][0], rs.joint[j][1], rs.joint[j][2]};
@@ -357,11 +438,11 @@ bool ensure_rig(const bc::PoseView &v)
     g_rig_skeleton = v.skeleton;
     g_rig_failed = !br::init(sk, sr, g_rig, &reason);
     if (g_rig_failed) {
-        fatal("body: skeleton %p (%d bones) is not the mapped player skeleton: %s", v.skeleton, v.bones, reason);
+        fatal("body: skeleton %p (%d bones) can't be posed: %s", v.skeleton, v.bones, reason);
     }
     // The playspace scaled to the character: the player's standing eye height
     // maps onto the character's rest eye height (docs/body_placement.md).
-    const float char_eye = 0.5f * (g_rig.ref_model_t[br::bone::kEyeL].y + g_rig.ref_model_t[br::bone::kEyeR].y);
+    const float char_eye = 0.5f * (g_rig.ref_model_t[g_rig.bone.eye[0]].y + g_rig.ref_model_t[g_rig.bone.eye[1]].y);
     view_rewrite::set_playspace_scale(char_eye / player_calibration::eye_height());
     const float *d = g_rig.align_deg;
     MC2VR_LOG("body: rig ready for skeleton %p: rest alignment (deg) pelvis %.0f hips %.0f/%.0f knees %.0f/%.0f "
@@ -466,23 +547,24 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     // the reference pose's upright pelvis -> eyes give the seat view its eye
     // (vr/seat_view.hpp).
     if (handle == g_cam_handle && game::Rider_GetSeat(handle) != 0) {
-        if (v.bones > br::bone::kEyeR) {
+        if (ensure_bones(v)) {
+            const br::Bones &bn = g_bones;
             Quat q, root_q, hips_q;
             Vec3 pelvis, hips, l, r, ref_pelvis, ref_l, ref_r;
-            model_of(v, br::bone::kRoot, &root_q, &pelvis);
-            model_of(v, br::bone::kHips, &hips_q, &hips);
-            pelvis = effective_pelvis(v, root_q, hips);
-            model_of(v, br::bone::kEyeL, &q, &l);
-            model_of(v, br::bone::kEyeR, &q, &r);
-            ref_model_of(v, br::bone::kRoot, &q, &ref_pelvis);
-            ref_model_of(v, br::bone::kEyeL, &q, &ref_l);
-            ref_model_of(v, br::bone::kEyeR, &q, &ref_r);
+            model_of(v, bn.root, &root_q, &pelvis);
+            model_of(v, bn.hips, &hips_q, &hips);
+            pelvis = effective_pelvis(v, bn, root_q, hips);
+            model_of(v, bn.eye[0], &q, &l);
+            model_of(v, bn.eye[1], &q, &r);
+            ref_model_of(v, bn.root, &q, &ref_pelvis);
+            ref_model_of(v, bn.eye[0], &q, &ref_l);
+            ref_model_of(v, bn.eye[1], &q, &ref_r);
             seat_view::RiderPose rp;
             rp.pelvis = pelvis;
             rp.eyes = (l + r) * 0.5f;
             rp.upright = (ref_l + ref_r) * 0.5f - ref_pelvis;
-            for (int s = 0; s < 2; s++) model_of(v, br::bone::kPalm[s], &q, &rp.palm[s]);
-            model_of(v, br::bone::kChest, &q, &rp.chest);
+            for (int s = 0; s < 2; s++) model_of(v, bn.palm[s], &q, &rp.palm[s]);
+            model_of(v, bn.chest, &q, &rp.chest);
             seat_view::on_rider_pose(handle, rp);
         }
         // Seated in a first-person seat: the upper body follows the trackers
@@ -618,7 +700,7 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     in.ground_y = ground_t.y;
     w.last_ground = ground_t.y;
     w.last_scale = scale;
-    model_of(v, v.parent[br::bone::kRoot], &in.root_parent_q, &in.root_parent_t);
+    model_of(v, v.parent[g_rig.bone.root], &in.root_parent_q, &in.root_parent_t);
     in.world_q = wq;
     in.world_t = {world.pos[0], world.pos[1], world.pos[2]};
     // Seated: the seat animation's pelvis and legs (model space).
@@ -634,7 +716,7 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     if (seated) {
         anim_model_all(v, anim_q, anim_t);
         in.seated.anim_q = anim_q;
-        in.seated.root_t = effective_pelvis(v, anim_q[br::bone::kRoot], anim_t[br::bone::kHips]);
+        in.seated.root_t = effective_pelvis(v, g_rig.bone, anim_q[g_rig.bone.root], anim_t[g_rig.bone.hips]);
         g_plant.reset();  // no stepping: the feet restart when standing
     }
     LARGE_INTEGER now_qpc, freq;
@@ -761,15 +843,76 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     if (out.gait) {
         w.gait_frames++;
         w.cycle_hz_sum += out.cycle_hz;
+        w.cycle_hz_max = std::fmax(w.cycle_hz_max, out.cycle_hz);
         w.duty_sum += out.duty;
         if (out.foot_mode[0] == br::FootMode::kStep && out.foot_mode[1] == br::FootMode::kStep) w.flight_frames++;
+        w.carry_sum += out.stance_carry;
+        w.demand_sum += out.stance_demand;
+        w.slip_sum += out.slip;
+        w.slip_max = std::fmax(w.slip_max, out.slip);
+        float bend = 0.0f;
+        for (float d : out.spine_bend_deg) bend = std::fmax(bend, d);
+        w.gait_bend_sum += bend;
+        w.gait_bend_max = std::fmax(w.gait_bend_max, bend);
+        w.gait_below_sum += out.hip_below_posed;
+        w.gait_below_max = std::fmax(w.gait_below_max, out.hip_below_posed);
+        w.gait_pull_sum += out.reach_drop;
+        w.gait_pull_max = std::fmax(w.gait_pull_max, out.reach_drop);
+        if (out.reach_drop_capped) w.gait_pull_capped++;
+        for (int side = 0; side < 2; side++) {
+            if (!out.foot_reach[side]) w.gait_unreachable[side]++;
+            if (out.foot_mode[side] != br::FootMode::kPlanted) continue;
+            w.stance_n++;
+            if (out.slip > 0.01f) w.stance_slip++;  // over 1 cm/s
+        }
     }
     for (int side = 0; side < 2; side++) {
         if (out.crossing_fixed[side]) w.crossing_fixed++;
     }
-    w.drop_wanted_sum += out.drop_wanted;
-    w.drop_applied_sum += out.drop_applied;
-    if (out.drop_capped) w.drop_capped++;
+    if (out.posture_on) {
+        w.posture_n++;
+        w.posture_raw_sum += out.posture_raw;
+        w.posture_raw_min = std::fmin(w.posture_raw_min, out.posture_raw);
+        w.posture_raw_max = std::fmax(w.posture_raw_max, out.posture_raw);
+        w.posture_sum += out.posture;
+        w.stand_ref_sum += out.stand_ref;
+        if (out.posture < 0.999f) w.posture_bent++;
+        const float below[3] = {out.hip_below_naive, out.hip_below_posture, out.hip_below_posed};
+        for (int i = 0; i < 3; i++) {
+            w.below_sum[i] += below[i];
+            w.below_max[i] = std::fmax(w.below_max[i], below[i]);
+        }
+        w.spine_took_sum += out.spine_took;
+        w.spine_took_max = std::fmax(w.spine_took_max, out.spine_took);
+        w.spine_took_min = std::fmin(w.spine_took_min, out.spine_took);
+        w.knees_took_sum += out.knees_took;
+        w.knees_took_max = std::fmax(w.knees_took_max, out.knees_took);
+        if (out.knees_took > 0.01f) w.spine_saturated++;
+        for (int side = 0; side < 2; side++) {
+            w.knee_flex_sum[side] += out.knee_flex_deg[side];
+            w.knee_flex_max[side] = std::fmax(w.knee_flex_max[side], out.knee_flex_deg[side]);
+        }
+    }
+    for (int side = 0; side < 2; side++) {
+        if (!out.ik[side]) continue;
+        const Vec3 d = out.arm_dir[side];
+        const int kind = d.z > 0.8f ? 0 : std::fabs(d.x) > 0.8f ? 1 : -1;
+        if (kind < 0) continue;
+        auto &a = w.arm_pose[kind][side];
+        a.frames++;
+        if (out.arm_straight[side] > a.straight) {
+            a.straight = out.arm_straight[side];
+            a.flex = out.elbow_flex_deg[side];
+            a.shoulder = out.shoulder_from_eye[side];
+            a.collar = out.collar_disp[side];
+            a.spine = 0.0f;
+            for (float b : out.spine_bend_deg) a.spine = std::fmax(a.spine, b);
+        }
+    }
+    w.reach_drop_sum += out.reach_drop;
+    w.reach_drop_max = std::fmax(w.reach_drop_max, out.reach_drop);
+    if (out.reach_drop_capped) w.reach_drop_capped++;
+    if (out.posture_capped) w.posture_capped++;
     w.speed_sum += out.pelvis_speed;
     w.speed_max = std::fmax(w.speed_max, out.pelvis_speed);
     if (out.two_hand) {
@@ -873,11 +1016,46 @@ void report_window()
                   win.speed_sum / n, win.speed_max, win.knee_hint_sum[0] / n, win.knee_hint_max[0],
                   win.knee_hint_sum[1] / n, win.knee_hint_max[1]);
         MC2VR_LOG("body: reach | planted off target L %llu R %llu frames | leg gap under the hip L avg %.1f max %.1f R avg "
-                  "%.1f max %.1f cm (> 0: the straight leg can't reach the ground) | pelvis drop wanted avg %.1f applied "
-                  "avg %.1f cm, capped by the straight spine %llu frames",
+                  "%.1f max %.1f cm (> 0: the straight leg can't reach the ground) | the feet's pull below the "
+                  "posture's hip (the old reach drop, not applied) avg %.1f max %.1f cm, past the straight spine %llu "
+                  "frames | posture's offset capped by the straight spine %llu frames",
                   u(win.planted_off[0]), u(win.planted_off[1]), win.gap_sum[0] / n * 100.0, win.gap_max[0] * 100.0f,
-                  win.gap_sum[1] / n * 100.0, win.gap_max[1] * 100.0f, win.drop_wanted_sum / n * 100.0,
-                  win.drop_applied_sum / n * 100.0, u(win.drop_capped));
+                  win.gap_sum[1] / n * 100.0, win.gap_max[1] * 100.0f, win.reach_drop_sum / n * 100.0,
+                  win.reach_drop_max * 100.0f, u(win.reach_drop_capped), u(win.posture_capped));
+        if (win.posture_n != 0) {
+            const double np = (double)win.posture_n;
+            MC2VR_LOG("body: posture | EgoPoser's pelvis height over its rest standing avg %.3f min %.3f max %.3f, "
+                      "standing reference avg %.3f, applied (1 = straight legs) avg %.3f, bent %llu of %llu frames | hip below straight legs: seeded spine "
+                      "(old) avg %.1f max %.1f, EgoPoser's posture avg %.1f max %.1f, posed avg %.1f max %.1f cm | spine "
+                      "shortened avg %.1f max %.1f min %.1f cm (- stretched), raise left to the knees avg %.1f max %.1f cm "
+                      "(%llu frames > 1 cm) | knee flexion L avg %.1f max %.1f R avg %.1f max %.1f deg",
+                      win.posture_raw_sum / np, win.posture_raw_min, win.posture_raw_max, win.stand_ref_sum / np,
+                      win.posture_sum / np, u(win.posture_bent), u(win.posture_n), win.below_sum[0] / np * 100.0,
+                      win.below_max[0] * 100.0f, win.below_sum[1] / np * 100.0, win.below_max[1] * 100.0f,
+                      win.below_sum[2] / np * 100.0, win.below_max[2] * 100.0f, win.spine_took_sum / np * 100.0,
+                      win.spine_took_max * 100.0f, win.spine_took_min * 100.0f, win.knees_took_sum / np * 100.0,
+                      win.knees_took_max * 100.0f, u(win.spine_saturated), win.knee_flex_sum[0] / np,
+                      win.knee_flex_max[0], win.knee_flex_sum[1] / np, win.knee_flex_max[1]);
+        }
+        {
+            // The reference pose's shoulders from its eyes (model axes: x left, y up, z forward).
+            const Vec3 eye = (g_rig.ref_model_t[g_rig.bone.eye[0]] + g_rig.ref_model_t[g_rig.bone.eye[1]]) * 0.5f;
+            const Vec3 rl = g_rig.ref_model_t[g_rig.bone.bicep[0]] - eye;
+            const Vec3 rr = g_rig.ref_model_t[g_rig.bone.bicep[1]] - eye;
+            static const char *kKind[2] = {"forward", "sideways"};
+            for (int kind = 0; kind < 2; kind++) {
+                const auto &L = win.arm_pose[kind][0], &R = win.arm_pose[kind][1];
+                if (L.frames == 0 && R.frames == 0) continue;
+                MC2VR_LOG("body: arms %s | frames L %llu R %llu | straightest (shoulder to target / arm length, 1 = "
+                          "straight) L %.2f R %.2f, elbow bend there L %.0f R %.0f deg, spine bend there L %.0f R %.0f "
+                          "deg | shoulder from the eyes (x left, y up, z fwd) L (%.3f, %.3f, %.3f) R (%.3f, %.3f, %.3f) "
+                          "m, reference L (%.3f, %.3f, %.3f) R (%.3f, %.3f, %.3f) m | shoulder moved from rest by the "
+                          "collar L %.1f R %.1f cm",
+                          kKind[kind], u(L.frames), u(R.frames), L.straight, R.straight, L.flex, R.flex, L.spine,
+                          R.spine, L.shoulder.x, L.shoulder.y, L.shoulder.z, R.shoulder.x, R.shoulder.y, R.shoulder.z,
+                          rl.x, rl.y, rl.z, rr.x, rr.y, rr.z, L.collar * 100.0f, R.collar * 100.0f);
+            }
+        }
         {
             const double nl = win.swivel_n[0] ? (double)win.swivel_n[0] : 1.0;
             const double nr = win.swivel_n[1] ? (double)win.swivel_n[1] : 1.0;
@@ -894,9 +1072,17 @@ void report_window()
                       u(win.knee_swivel_n[0]), u(win.knee_swivel_n[1]));
         }
         const double g = win.gait_frames ? (double)win.gait_frames : 1.0;
-        MC2VR_LOG("body: gait | cycle frames %llu, frequency avg %.2f Hz, duty avg %.2f, both feet in the air %llu frames | "
-                  "landings kept from crossing %llu",
-                  u(win.gait_frames), win.cycle_hz_sum / g, win.duty_sum / g, u(win.flight_frames), u(win.crossing_fixed));
+        MC2VR_LOG("body: gait | cycle frames %llu, frequency avg %.2f max %.2f Hz, duty avg %.2f, both feet in the air %llu "
+                  "frames | landings kept from crossing %llu | stance travel per step carried avg %.1f, demanded avg %.1f "
+                  "cm | slip avg %.2f max %.2f m/s, standing foot-frames slipping %llu of %llu | hip below straight "
+                  "legs avg %.1f max %.1f cm, the feet's pull below it (old drop, not applied) avg %.1f max %.1f cm "
+                  "(past the straight spine %llu frames) | spine bend avg %.1f max %.1f deg | unreachable L %llu R %llu",
+                  u(win.gait_frames), win.cycle_hz_sum / g, win.cycle_hz_max, win.duty_sum / g, u(win.flight_frames),
+                  u(win.crossing_fixed), win.carry_sum / g * 100.0, win.demand_sum / g * 100.0, win.slip_sum / g,
+                  win.slip_max, u(win.stance_slip), u(win.stance_n), win.gait_below_sum / g * 100.0,
+                  win.gait_frames ? win.gait_below_max * 100.0f : 0.0f, win.gait_pull_sum / g * 100.0,
+                  win.gait_pull_max * 100.0f, u(win.gait_pull_capped), win.gait_bend_sum / g, win.gait_bend_max,
+                  u(win.gait_unreachable[0]), u(win.gait_unreachable[1]));
     }
     body_align::report_window();
     if (win.two_hand == 0) return;

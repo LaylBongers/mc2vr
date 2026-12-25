@@ -20,4 +20,4 @@ The game has no strafe animations: with the stock animation A/D turns the charac
 - **Movement** ([reverse_engineering/human_physics.md](reverse_engineering/human_physics.md)): the player's stock crouch and the stance indices 2–6; how a room-scale displacement would enter `HumanPhysics_IntegrateProxy` (velocity field, substep split).
 - **Mode coverage:** vehicles: planned ([vehicle_first_person.md](vehicle_first_person.md)); binoculars and script shots keep their own camera classes.
 - **Seated play:** a `play_mode=standing|seated` conf key and the seated eye origin ([vr_play_practice.md](vr_play_practice.md)).
-- Near-camera fade or hide logic for the player model, if any.
+- **The player's head in view** ([head_hiding.md](head_hiding.md)). The game has no near-camera fade or hide of its own ([reverse_engineering/object_visibility.md](reverse_engineering/object_visibility.md#near-camera-fade)).

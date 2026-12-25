@@ -13,7 +13,7 @@ How the source is organized, and the reasoning behind the split. It describes th
 - **`src/poser/`** (64-bit, build/win64): the poser server, EgoPoser on the CPU ([poser_server.md](poser_server.md)). `mc2vr_poser_core` (files, feature builder, forward pass, FK; no Windows process code) plus `main.cpp` (the process, the shared memory, the log).
 - **`src/common/`**: headers compiled by both architectures — today the carrier ↔ server shared-memory protocol (`poser_shm.hpp`). Fixed-width POD, layout `static_assert`ed, no dependencies.
 - **`tools/`**: offline tools (`securom_trace.py`, `analyze_dumps.py`, `egoposer_export.py`; the asset pipeline: `blender_export_gltf.py` and the `mc2vr_assets/` package, which holds the engine's model and wad formats, [mod_assets.md](mod_assets.md)) and the tests in `tools/test/` ([reimpl.md](reimpl.md#tests)).
-- **`assets/`**: the mod's source assets (`*.blend`, `manifest.toml`, `scripts/*.lua`: our versions of the game's Lua modules), built into `build/data/mc2vr.wad` ([mod_assets.md](mod_assets.md), [mod_scripts.md](mod_scripts.md)).
+- **`assets/`**: the mod's source assets (one TOML file per asset in `models/`, `scripts/`, beside its sources: `*.blend`, `*.lua` = our versions of the game's Lua modules; `package.toml`), built into `build/data/mc2vr.wad` ([mod_assets.md](mod_assets.md), [mod_scripts.md](mod_scripts.md)).
 - **`data/`** (git-ignored): third-party inputs only (the licensed EgoPoser / SMPL-H files, exported symbols). Everything generated goes under `build/` (`build/data/`: the wad, `egoposer/`; `build/assets/`).
 
 ## `src/carrier/`

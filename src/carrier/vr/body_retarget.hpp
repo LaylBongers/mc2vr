@@ -28,10 +28,16 @@
 //      FK with the game's bone lengths (reference local translations).
 //   2. Spine fit, pelvis to head. The head bone's position is pinned: the eye
 //      target minus the eyes' offset from the head bone under the HMD
-//      rotation. The Root goes along EgoPoser's head -> pelvis direction, at
-//      the distance where the character's own Spine1 -> Head chain, in its
-//      seeded posture, spans exactly from Spine1 to the head target. The
-//      chain (joints Spine1, Spine2, Chest, Neck) is then solved so the head
+//      rotation. The Root goes along EgoPoser's head -> pelvis direction, to
+//      the height EgoPoser's leg posture gives the character's legs (its
+//      pelvis height over its standing one, applied to the character's
+//      straight-legged hip height): from where the character's own Spine1 ->
+//      Head chain, in its seeded posture, spans to the head target, the hip
+//      moves along that line; a raise (the chain shortened) only as far as
+//      the spine takes it (soft cap kSpineAbsorb; the rest bends the knees),
+//      a drop no farther than the chain straight. The feet don't move it:
+//      the stride is planned from the legs' reach at that height (step 3).
+//      The chain (joints Spine1, Spine2, Chest, Neck) is then solved so the head
 //      lands exactly: the smallest change of the joints' local rotations
 //      (sum of squares over those four and the head joint, whose local
 //      rotation changes as the neck moves under the HMD-fixed head) that
@@ -64,8 +70,8 @@
 //   5. Locals: q = G[parent]⁻¹ · G[b], t = reference translation (bone lengths
 //      kept); the Root's translation is locked, so its displacement goes into
 //      Bone_Hips' and Bone_Spine1's. Only the Root's subtree is produced;
-//      bones outside it (0..2, the attachment helpers 99..115) stay as the
-//      animation left them.
+//      bones outside it (the origin bones above the Root, the LOD mesh
+//      carriers under bone 0) stay as the animation left them.
 // Without a tracked head there is nothing to pin: the seeded posture with the
 // Root on its reference spot (the offline posture checks; vr/full_body never
 // solves without the HMD).
@@ -83,37 +89,7 @@ using math::Vec3;
 inline constexpr int kJoints = 22;
 inline constexpr int kMaxBones = 160;
 
-// The player skeleton's bones the retarget uses (live dump 2026-12-20,
-// skeleton.md); init() checks the hierarchy against them.
-namespace bone {
-inline constexpr int kRoot = 3, kHips = 4, kSpine1 = 17, kSpine2 = 18, kChest = 20, kNeck = 25, kHead = 26;
-inline constexpr int kEyeL = 36, kEyeR = 37;  // bone_eyeball_left/right (39/40 are the eyebrows)
-inline constexpr int kThigh[2] = {9, 13}, kShin[2] = {10, 14}, kFoot[2] = {11, 15}, kToe[2] = {12, 16};
-inline constexpr int kShoulder[2] = {55, 77}, kBicep[2] = {57, 79}, kForearm[2] = {58, 80}, kHand[2] = {60, 82};
-inline constexpr int kMiddle1[2] = {65, 87};
-// The palm helpers (children of the hands): the hand hardpoints a held gun's
-// grip sits on, gun frame == palm frame (weapon_attachment.md).
-inline constexpr int kPalm[2] = {61, 83};
-inline constexpr int kCount = 116;
-}  // namespace bone
-
-// SMPL-H joint -> game bone (skeleton.md "SMPL-H 22-joint map"). [0] = left.
-inline constexpr int kJointToBone[kJoints] = {
-    bone::kRoot,                                    // 0 pelvis
-    9, 13,                                          // 1/2 hips
-    bone::kSpine1,                                  // 3 spine1
-    10, 14,                                         // 4/5 knees
-    bone::kSpine2,                                  // 6 spine2
-    11, 15,                                         // 7/8 ankles
-    bone::kChest,                                   // 9 spine3
-    12, 16,                                         // 10/11 feet
-    bone::kNeck,                                    // 12 neck
-    55, 77,                                         // 13/14 collars
-    bone::kHead,                                    // 15 head
-    57, 79,                                         // 16/17 shoulders
-    58, 80,                                         // 18/19 elbows
-    60, 82,                                         // 20/21 wrists
-};
+// SMPL-H joints (skeleton.md "SMPL-H 22-joint map"). [0] = left.
 inline constexpr int kJointPelvis = 0, kJointHead = 15;
 inline constexpr int kJointKnee[2] = {4, 5}, kJointAnkle[2] = {7, 8};
 inline constexpr int kJointWrist[2] = {20, 21}, kJointElbow[2] = {18, 19};
@@ -122,16 +98,48 @@ inline constexpr int kJointHip[2] = {1, 2};
 
 // The chain the spine fit solves: its joints, then the head bone it ends at.
 inline constexpr int kSpineJoints = 4;
-inline constexpr int kSpineChain[kSpineJoints + 1] = {bone::kSpine1, bone::kSpine2, bone::kChest, bone::kNeck,
-                                                      bone::kHead};
+
+// The bones the solve uses, as indices into this skeleton (resolve_bones()).
+// The player models' skeletons differ (89–116 bones,
+// reverse_engineering/player_models.md), so nothing is a fixed index. [0] = left.
+struct Bones {
+    int root = -1, hips = -1, spine1 = -1, spine2 = -1, chest = -1, neck = -1, head = -1;
+    int eye[2] = {-1, -1};  // bone_eyeball_left/right
+    int thigh[2] = {-1, -1}, shin[2] = {-1, -1}, foot[2] = {-1, -1}, toe[2] = {-1, -1};
+    int shoulder[2] = {-1, -1}, bicep[2] = {-1, -1}, forearm[2] = {-1, -1}, hand[2] = {-1, -1};
+    int middle1[2] = {-1, -1};
+    // The palm helpers (children of the hands): the hand hardpoints a held
+    // gun's grip sits on, gun frame == palm frame (weapon_attachment.md).
+    int palm[2] = {-1, -1};
+    // SMPL-H joint -> bone: pelvis Root, hips/knees/ankles/feet the leg chain,
+    // spine1-3 Spine1/Spine2/Chest, neck, collars the shoulders (clavicles),
+    // head, shoulders/elbows/wrists Bicep/ForeArm/Hand.
+    int joint[kJoints] = {};
+    int spine[kSpineJoints + 1] = {};  // Spine1, Spine2, Chest, Neck, Head
+    // Which bones came from the hierarchy fallback, not their hash (bit per
+    // fallback: kFallback*). 0 on every stock player skeleton.
+    uint32_t fallback = 0;
+};
+inline constexpr uint32_t kFallbackFoot = 1u << 0, kFallbackToe = 1u << 2, kFallbackPalm = 1u << 4;  // << side
 
 // The game skeleton as init() needs it (reference pose, parent-relative).
+// name_hash: per bone, the hash of its name (the hkaBone name is the 8-hex-
+// digit hash string; game::hka_bone_name_hash), 0 = unknown.
 struct Skeleton {
     int bones = 0;
     const int16_t *parent = nullptr;
+    const uint32_t *name_hash = nullptr;
     const Vec3 *ref_t = nullptr;
     const Quat *ref_q = nullptr;
 };
+
+// Resolves the solve's bones by name hash (skeleton.md "Bone resolution"):
+// the named bones by the hash of their name; foot, toe and palm (names not
+// recovered) by their raw hash, else the hierarchy (the shin's only child, the
+// foot's only child, the hand's only leaf child). Then checks the chains'
+// parents. False (reason: what is missing or wrong; static storage) when a
+// bone is missing, ambiguous or misplaced.
+bool resolve_bones(const Skeleton &skel, Bones &out, const char **reason);
 
 // SMPL-H rest joints (T-pose, canonical frame, metres) and parents, and the
 // grip -> wrist mapping derived from the template's hand (the server's,
@@ -140,6 +148,7 @@ struct SmplRest {
     int32_t parent[kJoints];
     Vec3 joint[kJoints];
     float eye_height = 0;    // the template's eyes above its soles, metres
+    float head_height = 0;   // the template's head joint (15) above its soles, metres
     Quat grip_rot[2];        // R_wrist = R_grip · grip_rot (left, right)
     Vec3 grip_offset[2];     // the wrist joint from the grip origin, wrist frame, metres
 };
@@ -148,6 +157,7 @@ struct SmplRest {
 struct Rig {
     bool ok = false;
     int bones = 0;
+    Bones bone;
     int16_t parent[kMaxBones];
     Vec3 ref_t[kMaxBones];
     Quat ref_q[kMaxBones];
@@ -168,9 +178,13 @@ struct Rig {
     // over the template's).
     Vec3 smpl_collar_to_shoulder[2];
     float smpl_to_char = 1.0f;
+    // The template's rest pelvis joint above its soles (template metres):
+    // EgoPoser's standing pelvis height (EgoFeatures::posture).
+    float smpl_pelvis_h = 0.0f;
 };
 
-// False (rig.ok false, reason set) when the skeleton isn't the one mapped.
+// False (rig.ok false, reason set) when the skeleton lacks a bone the solve
+// needs (resolve_bones) or its rest doesn't fit.
 bool init(const Skeleton &skel, const SmplRest &rest, Rig &rig, const char **reason);
 
 // The wrist joint's pose from a grip pose (the same mapping the server feeds
@@ -215,7 +229,7 @@ struct TwoHand {
 // gun when dir already runs along gun·grab. Falls back to gun when grab or
 // dir is degenerate or the up has no component across dir.
 Quat two_hand_aim(Quat gun, Vec3 grab, Vec3 dir);
-// The support hand's palm frame (its palm helper, bone 61 / 83) in the gun
+// The support hand's palm frame (its palm helper, Bones::palm) in the gun
 // frame: palm up under the barrel, the forearm reaching forward and across
 // (kSupportYawDeg off the barrel). side: the support hand (0 left, 1 right);
 // the right one is the left's mirror image (S·L·S, S = diag(-1, 1, 1)), as the
@@ -294,7 +308,7 @@ struct FootPlant {
     // Planted: the heel's lift (toe-off), radians: the foot pivots about its
     // toe so the leg keeps reaching it as the body moves past.
     float pitch = 0;
-    Vec3 step_from;         // stepping: where the step started, world
+    Vec3 step_from;         // stepping: where the step started (the rolled ankle on the ground), world
     float step_from_yaw = 0;
     float step_from_lift = 0;   // stepping: the ankle's height above the ground at the start (toe-off)
     float step_from_pitch = 0;  // stepping: the heel's lift at the start
@@ -311,7 +325,17 @@ struct Plant {
     bool started = false;   // the feet are placed
     Vec3 root_world;        // the Root last frame, world (the velocity)
     Vec3 velocity;          // the Root's horizontal world velocity, smoothed, m/s
-    float drop = 0;         // the pelvis drop applied last frame, m (eased: body_retarget::solve)
+    // The Root's offset along EgoPoser's head -> pelvis line from where the
+    // seeded spine spans to the head, applied last frame, m (+ down; eased:
+    // body_retarget::solve step 2c): EgoPoser's posture, the spine's share.
+    float hip_offset = 0;
+    // EgoPoser's posture as applied (solve() step 2c: 1 = straight legs,
+    // smoothed), and its standing reference: EgoFeatures::posture while
+    // standing, learned slowly (EgoPoser's standing pelvis reads 1.00-1.06 of
+    // its rest height live). The reference outlives reset(): it is the
+    // player's and EgoPoser's, not the character's.
+    float posture = 1;
+    float stand_ref = 1;
     // The gait cycle (foot_plant: moving faster than a walk's start): on, its
     // phase (0..1; the left foot at it, the right half a cycle on) and its
     // frequency (Hz, smoothed).
@@ -319,7 +343,12 @@ struct Plant {
     float phase = 0;
     float cycle_hz = 0;
     FootPlant foot[2];
-    void reset() { *this = Plant{}; }
+    void reset()
+    {
+        const float r = stand_ref;
+        *this = Plant{};
+        stand_ref = r;
+    }
 };
 
 struct Output {
@@ -332,7 +361,7 @@ struct Output {
     // proportions moved the pelvis by.
     float pelvis_offset = 0;
     // The spine fit's change of each local rotation from the seed, degrees:
-    // Spine1, Spine2, Chest, Neck, Head (kSpineChain).
+    // Spine1, Spine2, Chest, Neck, Head (Bones::spine).
     float spine_bend_deg[kSpineJoints + 1] = {};
     Vec3 foot_target[2];      // the ankle (Foot bone) targets, model space
     float foot_error[2] = {}; // |ankle − foot target| after the leg IK, m (0 without a tracked head)
@@ -360,17 +389,49 @@ struct Output {
     float knee_hint_deg[2] = {};
     // The legs' reach (0 without a tracked head): the ground spot under each
     // hip beyond the leg's reach (m, > 0: the straight leg can't reach the
-    // ground there); the pelvis drop the planted feet wanted, the drop
-    // applied (m), and whether the straight-spine cap limited it.
+    // ground there); how far the feet would pull the Root below the
+    // posture's hip (m; the reach drop before 2026-12-25, measured, not
+    // applied) and whether that would pass the straight spine; whether the
+    // straight-spine cap limited the posture's own offset.
     float leg_gap[2] = {};
+    float reach_drop = 0;
+    bool reach_drop_capped = false, posture_capped = false;
     // The gait cycle: on this frame, its frequency (Hz) and duty factor (the
     // share of a cycle each foot stands); a landing kept from crossing the
-    // other foot.
+    // other foot; the stance travel per step (m, the hip's travel over a
+    // standing foot) the legs carry at this hip height and the one the ground
+    // speed asks at this cadence; the stance feet's slip (m/s, along the
+    // motion: the speed the stride can't carry).
     bool gait = false;
     float cycle_hz = 0, duty = 0;
     bool crossing_fixed[2] = {};
-    float drop_wanted = 0, drop_applied = 0;
-    bool drop_capped = false;
+    float stance_carry = 0, stance_demand = 0, slip = 0;
+    // The hip height from EgoPoser's posture (0 without a tracked head or
+    // seated): its posture value raw (EgoFeatures::posture), its standing
+    // reference (Plant::stand_ref) and as applied (1 = straight legs); the Root below its
+    // straight-legged height (legs straight down to the ground at the rest
+    // stance), m, where the seeded spine would put it (the old placement),
+    // where EgoPoser's posture puts it, and as posed; how far the spine fit
+    // was asked to shorten the chain (m along the head -> pelvis line, + =
+    // compressed against the seeded spine, - = stretched), and how much of a
+    // wanted raise it couldn't take (left to the knees, m); each knee's flexion
+    // away from the leg's straightest (deg, 0 = straight).
+    float posture_raw = 0, stand_ref = 0, posture = 0;
+    float hip_below_naive = 0, hip_below_posture = 0, hip_below_posed = 0;
+    float spine_took = 0, knees_took = 0;
+    float knee_flex_deg[2] = {};
+    bool posture_on = false;
+    // The arms' reach (0 when no IK): the shoulder joint (bicep) to the hand
+    // target over the arm's length (bicep -> forearm -> hand; 1 = straight,
+    // more = out of reach), the shoulder's offset from the posed eyes and the
+    // shoulder -> target direction (unit) in the body's frame (the pelvis's
+    // yaw: x left, y up, z forward), the elbow's bend after the IK (deg, 0 =
+    // straight) and the collar's shoulder displacement as placed (m).
+    float arm_straight[2] = {};
+    Vec3 shoulder_from_eye[2];
+    Vec3 arm_dir[2];
+    float elbow_flex_deg[2] = {};
+    float collar_disp[2] = {};
     // The two-handed grip (0 when not applied): whether it was applied, the
     // main hand's palm rotation away from its single-hand one (deg, before
     // the blend: the aim correction), and how far the support hand's pin (the
@@ -397,6 +458,13 @@ struct EgoFeatures {
     float pelvis_yaw = 0;
     Vec3 pelvis_dir;
     float pelvis_dist = 0;
+    // The leg posture: its pelvis's height above the floor (STAGE y, player
+    // metres) over its own standing pelvis height (the template's rest
+    // pelvis above its soles, in player metres: unscaled as the server
+    // unscales), so 1 = standing tall, 0.5 = the pelvis at half height.
+    // Proportion-free: the solve applies it to the character's own
+    // straight-legged hip height (solve() step 2c).
+    float posture = 1;
     // The collars: each shoulder joint's displacement from its rest under the
     // chest (canonical chest axes, character metres).
     Vec3 collar_disp[2];

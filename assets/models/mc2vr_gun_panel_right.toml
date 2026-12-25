@@ -1,0 +1,10 @@
+kind = "rigid_model"
+source = "gun_panel.blend"
+
+[materials.mc2vr_gun_panel_right]
+blender_material = "gun_panel"
+shader = "PgDiffEmisFP"
+surface = "None"
+flags = ["alpha_blend", "premultiplied"]
+colours = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+textures = ["mc2vr_gun_right", "mc2vr_gun_right"]

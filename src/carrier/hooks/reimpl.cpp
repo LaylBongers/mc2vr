@@ -51,6 +51,7 @@
 #include "reimpl/render/build_camera_constants.hpp"
 #include "reimpl/render/clouds_emit.hpp"
 #include "reimpl/render/end_sub_view.hpp"
+#include "reimpl/render/material_flags.hpp"
 #include "reimpl/render/mesh_batch.hpp"
 #include "reimpl/render/render_cmd.hpp"
 #include "reimpl/render/sampler_states.hpp"
@@ -107,6 +108,7 @@ const std::array kReplacements = {
     replace<game::ObjectOcclusionQueries_PollAndMarkVisible, &reimpl::ObjectOcclusionQueries_PollAndMarkVisible>(
         0x00468cfau),
     replace<game::MeshBatch_EmitDepthPrepass, &reimpl::MeshBatch_EmitDepthPrepass>(0x00479330u),
+    replace<game::PgMaterial_UnpackFlags, &reimpl::PgMaterial_UnpackFlags>(0x0084f133u),
     replace<game::Weapon_UpdateFire, &reimpl::Weapon_UpdateFire>(0x0051b084u),
     replace<game::PadState_UpdateMasks, &reimpl::PadState_UpdateMasks>(0x004fb3aau),
     replace<game::Player_SetContextAction, &reimpl::Player_SetContextAction>(0x006a0dcbu),

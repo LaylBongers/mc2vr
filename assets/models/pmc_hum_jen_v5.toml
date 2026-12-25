@@ -1,0 +1,12 @@
+kind = "patch_model"
+
+[materials]
+BEEB2F09 = { add_flags = ["first_person_hidden"] }
+"DefaultLib.jennifer_head" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.teeth" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.eyelash" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.hair1" = { add_flags = ["first_person_hidden"] }
+29203C90 = { add_flags = ["first_person_hidden"] }
+"DefaultLib.jennifer_head_low" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.eyes" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.eyes_reflection" = { add_flags = ["first_person_hidden"] }

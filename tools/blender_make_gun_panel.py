@@ -1,12 +1,13 @@
-"""Generates assets/gun_panel.blend (docs/gun_panels.md, docs/mod_assets.md): the in-world gun
+"""Generates assets/models/gun_panel.blend (docs/gun_panels.md, docs/mod_assets.md): the in-world gun
 panel, a flat 8 x 4 cm quad (2:1, the layer texture's 512 x 256), pivot at its centre.
 
-  blender -b --factory-startup -noaudio --python tools/blender_make_gun_panel.py -- assets/gun_panel.blend
+  blender -b --factory-startup -noaudio --python tools/blender_make_gun_panel.py -- assets/models/gun_panel.blend
 
 Axes (Blender = engine model axes): the quad lies in the XY plane, its front faces +Z (the shooter,
 in the attach), +Y is the texture's top, +X its right as seen from the front. UVs (Blender's,
 origin bottom left): (0, 0) bottom left .. (1, 1) top right, so the engine's (u, 1 - v) puts the
-image's first row at the top. One material, `gun_panel` (mapped per model in the manifest).
+image's first row at the top. One material, `gun_panel` (mapped per model in the asset files,
+assets/models/mc2vr_gun_panel_*.toml).
 Run once; the .blend is the committed source (edit it in Blender afterwards, keeping the above).
 """
 import sys

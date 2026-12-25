@@ -86,6 +86,27 @@ inline uint32_t bone_name_hash(const char *s)
     return (h ^ 0x2au) * 0x01000193u;
 }
 
+// The name hash of a skeleton bone from its hkaBone name: the asset stores
+// the names as 8 hex digits of bone_name_hash ("705c4508" = Bone_Head,
+// docs/reverse_engineering/skeleton.md); anything else is taken as an
+// original name and hashed.
+inline uint32_t hka_bone_name_hash(const char *name)
+{
+    if (name == nullptr) return 0;
+    uint32_t h = 0;
+    int n = 0;
+    for (; n < 8; n++) {
+        const char c = name[n];
+        const int d = c >= '0' && c <= '9'   ? c - '0'
+                      : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                      : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                             : -1;
+        if (d < 0) break;
+        h = (h << 4) | (uint32_t)d;
+    }
+    return n == 8 && name[8] == '\0' ? h : bone_name_hash(name);
+}
+
 // Slot of key (ECX) in keys (ESI) of the given capacity (stack); < 0 = absent.
 inline constexpr Function<int32_t(uint32_t key, const uint32_t *keys, uint32_t capacity)> HashTable_FindSlot{
     "HashTable_FindSlot", 0x008244e0u, {ECX, ESI, STK}};

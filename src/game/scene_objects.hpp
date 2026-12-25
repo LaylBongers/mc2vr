@@ -134,19 +134,61 @@ struct MeshBatch {
 };
 static_assert(offsetof(MeshBatch, submeshes) == 0x8);
 
-// The mesh batch emitters' argument: the instance's materials and morph weights.
+// An object's scene instance (Object_GetSceneInstance; RenderObject_Construct,
+// 0x3c0 bytes, vtable kMeshInstanceVftable), the mesh batch emitters'
+// argument: its model, its material table and morph weights
+// (docs/reverse_engineering/object_visibility.md "Material table").
 struct MeshInstance {
-    uint8_t r000[0x27c];
+    const void *vftable;         // +0x000
+    uint8_t r004[0x1e0 - 0x004];
+    const uint8_t *model;        // +0x1e0: the Model it was built for (a new model = a new instance)
+    uint8_t r1e4[0x27c - 0x1e4];
+    // Entry i: the model's own PgMaterial i (shared by every instance of the
+    // model) or the instance's owned copy (flagsA0 kMaterialOwnedCopy).
     PgMaterial **materials;      // +0x27c
-    uint8_t r280[0x2bc - 0x280];
+    int32_t materialCount;       // +0x280: = the model's
+    uint8_t r284[0x288 - 0x284];
+    uint8_t built;               // +0x288: 1 once the per-model build filled the table
+    uint8_t r289[0x2bc - 0x289];
     const float *morphWeights;   // +0x2bc
 };
-static_assert(offsetof(MeshInstance, materials) == 0x27c && offsetof(MeshInstance, morphWeights) == 0x2bc);
+static_assert(offsetof(MeshInstance, model) == 0x1e0 && offsetof(MeshInstance, materials) == 0x27c &&
+              offsetof(MeshInstance, materialCount) == 0x280 && offsetof(MeshInstance, built) == 0x288 &&
+              offsetof(MeshInstance, morphWeights) == 0x2bc);
+// Stored by RenderObject_Construct (0x004720a4).
+constexpr uintptr_t kMeshInstanceVftable = 0x00bab0f0u;
+
+// The instance's own copy of material `index` (copy-on-write: the first call
+// copies the shared material with PgMaterial_CopyFrom, stores the copy in the
+// table and marks it kMaterialOwnedCopy; later calls return it). The copies are
+// released with the instance. Game thread (the stock user: material
+// animation). Thunk jmp [0x024dbe94] -> 0x0296f000 (SecuROM-relocated native
+// code: called, never hooked); [esp+4] = instance (`ret 4`), EDI = index;
+// preserves EBX/EBP/ESI/EDI.
+inline constexpr Function<PgMaterial *(MeshInstance *inst, int32_t index)> RenderObject_GetOwnedMaterial{
+    "RenderObject_GetOwnedMaterial", 0x0068f590u, {STK, EDI}};
 
 // PgMaterial::flagsA0 bits the mesh emitters read.
 constexpr uint16_t kMaterialSkipDepthPrepass = 0x60f;  // any set: no depth pre-pass draw
 constexpr uint16_t kMaterialAlphaTest = 0x0040;         // view type 2 instead of 1
 constexpr uint16_t kMaterialViewType10 = 0x4000;        // view type 10
+
+// PgMaterial::flagsA0 runtime bits by role (docs/reverse_engineering/asset_pipeline.md
+// "Material flags"; serialized bits as PgMaterial_UnpackFlags maps them).
+constexpr uint16_t kMaterialHidden = 0x0400;     // serialized 0x200: no scene or depth pre-pass draw, still casts
+constexpr uint16_t kMaterialOwnedCopy = 0x1000;  // runtime only: an instance's copy (RenderObject_GetOwnedMaterial)
+// Mod (the engine's one free runtime bit): serialized 0x1000, carried by the
+// reimplemented PgMaterial_UnpackFlags. Hidden in its owner's first-person
+// view (vr/head_hide.hpp).
+constexpr uint16_t kMaterialFirstPersonHidden = 0x8000;
+constexpr uint16_t kSerializedFirstPersonHidden = 0x1000;
+
+// Serialized material flags (PgMaterial_Read's u16, sign-extended in ECX) ->
+// the runtime word flagsA0 (returned in EAX, the caller stores AX). Plain ret;
+// one caller (PgMaterial_Read 0x00858e02). Reimplemented
+// (reimpl/render/material_flags.hpp); this declares its entry.
+inline constexpr Function<uint32_t(uint32_t serialized)> PgMaterial_UnpackFlags{"PgMaterial_UnpackFlags",
+                                                                                0x0084f0e0u, {ECX}};
 
 // thiscall(batch, instance), `ret 4`. Reimplemented (reimpl/render/mesh_batch.hpp);
 // this declares its entry.

@@ -52,4 +52,7 @@ void PgPrimitive_SubmitToGPU();
 // R = 0 (far under reversed-Z, docs/depth_precision.md), not 1; G stays 1.
 void RenderShell_SetViewType(uint32_t view_type);
 
+// Logs the stream-dedupe fix's reruns of this window (render_dump's report).
+void submit_report_window();
+
 } // namespace mc2vr::reimpl

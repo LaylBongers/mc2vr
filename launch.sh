@@ -32,8 +32,8 @@ setup_proton() {
 }
 
 # A CMake build tree: configured with a toolchain and built.
-cmake_build() { # <build dir> <toolchain file>
-    cmake -B "$1" -S "$MC2VR_ROOT" -DCMAKE_TOOLCHAIN_FILE="$2" >&2
+cmake_build() { # <build dir> <toolchain file> [cmake args]
+    cmake -B "$1" -S "$MC2VR_ROOT" -DCMAKE_TOOLCHAIN_FILE="$2" "${@:3}" >&2
     cmake --build "$1" --parallel "$(nproc)" >&2
 }
 
@@ -42,7 +42,8 @@ cmake_build() { # <build dir> <toolchain file>
 build_binaries() {
     if [ ! -f "$LAUNCHER_BIN" ] || [ ! -f "$CARRIER_BIN" ]; then
         echo "mc2vr is not built yet (or out of date). Building now:"
-        cmake_build "$MC2VR_ROOT/build/win32" "$MC2VR_ROOT/cmake/i686-w64-mingw32.cmake"
+        cmake_build "$MC2VR_ROOT/build/win32" "$MC2VR_ROOT/cmake/i686-w64-mingw32.cmake" \
+            -DMC2VR_GAME_DATA="$GAME_DIR/data"
     fi
     if [ ! -f "$POSER_BIN" ]; then
         echo "The poser server is not built yet. Building now:"
@@ -71,7 +72,8 @@ build_mod_wad() {
     if [ ! -f "$MC2VR_WAD" ]; then
         echo "Building mc2vr.wad (CMake target mc2vr_wad):"
         cmake -B "$MC2VR_ROOT/build/win32" -S "$MC2VR_ROOT" \
-            -DCMAKE_TOOLCHAIN_FILE="$MC2VR_ROOT/cmake/i686-w64-mingw32.cmake" >&2
+            -DCMAKE_TOOLCHAIN_FILE="$MC2VR_ROOT/cmake/i686-w64-mingw32.cmake" \
+            -DMC2VR_GAME_DATA="$GAME_DIR/data" >&2
         cmake --build "$MC2VR_ROOT/build/win32" --target mc2vr_wad >&2
     fi
 }

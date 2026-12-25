@@ -1,21 +1,31 @@
 """Build the mod's own wad, `mc2vr.wad`, from assets/ (docs/mod_assets.md).
 
-Usage (python3 -I tools/mc2vr_assets <command>):
-  build [-o build/data/mc2vr.wad]       read assets/manifest.toml and the exported build/assets/*.glb
+Usage (python3 -I tools/mc2vr_assets [--assets <dir>] <command>); --assets: the asset files'
+directory (package.toml, {models,scripts}/<name>.toml), default the repo's assets/:
+  build [-o build/data/mc2vr.wad] [--game-data <GAME_DIR>/data]
+                                        read the asset files and the exported build/assets/*.glb
                                         (step A: tools/blender_export_gltf.py), write each model to
-                                        build/assets/<name>.model and pack the wad
-  sources                               the .blend sources the manifest names (for CMake's DEPENDS)
+                                        build/assets/<name>.model and pack the wad; the patch_models
+                                        only with --game-data (skipped without: the wad stays
+                                        game-data-free)
+  sources                               the .blend sources the asset files name (for CMake's DEPENDS)
   script-sources                        the script assets as "<module>|<source>" lines (for CMake)
   check-scripts --game-data <dir> --luac <mc2vr_luac.exe>
                                         each script with its VR regions stripped, compiled, against
                                         the stock module in vz.wad (needs Wine); exit 1 on a mismatch
-  list                                  the models the manifest builds, with their name hashes
+  list                                  the models the asset files build, with their name hashes
   verify <wad>                          read a wad back (ours or stock): header, INDX, ASET, blocks,
                                         every UCFX CSUM, our models' geometry
   roundtrip <wad> <block-regex>         re-serialize every Model of the matching blocks through the
                                         data model; byte compare (validates the format code)
-  materials <wad> <model>               a stock model's materials as manifest entries (by name or
-                                        hex hash, e.g. vz.wad 9C318A56)
+  materials <wad> <model>               a stock model's materials as [materials.<name>] tables of a
+                                        rigid_model's file (by name or hex hash, e.g. vz.wad 9C318A56)
+  suggest-head <wad> <model>...         a character model's draw ranges classified head / seam / body
+                                        by vertex weights, the materials shared by head and body, and
+                                        models/<model>.toml (patch_model) hiding the head-only ones
+                                        (heads.py)
+  skeletons <wad> <model>...            the models' HIER as "model <name> <count>" then one
+                                        "<hash> <parent>" line per node
 
 Formats: docs/reverse_engineering/asset_pipeline.md, wad_format.md, tdb_format.md (UCFX).
 """
@@ -28,7 +38,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from mc2vr_assets.formats import (ASSET_CLASS_MODEL, PTHS_TRAILER, SECTOR, TYPE_MODEL, TYPE_SALTS,  # noqa: E402
                                   Model, WadReader, block_files, material_flags_names, name_hash, roundtrip,
                                   ucfx_read, wad_write)
-from mc2vr_assets.manifest import Manifest, ManifestError  # noqa: E402
+from mc2vr_assets.heads import report as head_report  # noqa: E402
+from mc2vr_assets.assets import AssetError, Assets, patch_model  # noqa: E402
 from mc2vr_assets.rigid import build_model, check_geometry  # noqa: E402
 from mc2vr_assets.scripts import (ASSET_CLASS_SCRIPT, TYPE_SCRIPT, ScriptError, has_vr,  # noqa: E402
                                   read_script_file, script_file, strip_vr)
@@ -44,7 +55,7 @@ def write_atomic(path, data):
 
 
 def cmd_build(a):
-    man = Manifest(a.manifest)
+    man = Assets(a.assets)
     files, assets = [], []
     for name, mesh, material in man.models(a.glb_dir, a.game_data):
         h, m = build_model(name, mesh, material)
@@ -56,16 +67,31 @@ def cmd_build(a):
     for name, _ in man.scripts():
         chunk = Path(a.script_dir) / f"{name}.luac"
         if not chunk.is_file():
-            raise ManifestError(f"{chunk} missing: compile the script first (cmake --build build/win32 --target mc2vr_wad)")
+            raise AssetError(f"{chunk} missing: compile the script first (cmake --build build/win32 --target mc2vr_wad)")
         h = name_hash(name.encode())
         files.append((h, TYPE_SCRIPT, script_file(name, chunk.read_bytes())))
         assets.append((h, (0xFFFF, 0xFFFF, 0xFFFF, 0), ASSET_CLASS_SCRIPT))
-    if len({(h, t) for h, t, _ in files}) != len(files):
-        raise ManifestError("two assets of one type share a name hash")
-    wad = wad_write([(man.block, 0, files)], assets)
+    blocks = [(man.block, 0, files)]
+    # patch_models: each patched model in a block of its own (Assets.patch_model_block), Q3
+    # only, as the stock player models are (their ASET entries: Q3 only, class 19).
+    patches = man.patch_models()
+    if patches and not a.game_data:
+        print(f"mc2vr_assets: {len(patches)} patch_model(s) skipped (no --game-data; CMake: "
+              f"-DMC2VR_GAME_DATA=<GAME_DIR>/data, docs/mod_assets.md)")
+        patches = []
+    for p in patches:
+        _, data = patch_model(p, a.game_data)
+        write_atomic(Path(a.model_dir) / f"{p['id']}.model", data)
+        h = name_hash(p["id"].encode())
+        assets.append((h, (0xFFFF, 0xFFFF, 0xFFFF, len(blocks)), ASSET_CLASS_MODEL))
+        blocks.append((man.patch_model_block(p["id"]), 0, [(h, TYPE_MODEL, data)]))
+    keys = [(h, t) for _, _, fs in blocks for h, t, _ in fs]
+    if len(set(keys)) != len(keys):
+        raise AssetError("two assets of one type share a name hash")
+    wad = wad_write(blocks, assets)
     write_atomic(Path(a.out), wad)
-    print(f"wrote {a.out} ({len(wad)} B, {n_models} models, {len(files) - n_models} scripts; "
-          f"per-model files in {a.model_dir})")
+    print(f"wrote {a.out} ({len(wad)} B, {n_models} models, {len(files) - n_models} scripts, "
+          f"{len(patches)} patch_models; per-model files in {a.model_dir})")
 
 
 def cmd_check_scripts(a):
@@ -79,7 +105,7 @@ def cmd_check_scripts(a):
     wad = WadReader(Path(a.game_data) / "vz.wad")
     failed = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for name, src in Manifest(a.manifest).scripts():
+        for name, src in Assets(a.assets).scripts():
             text = src.read_text(encoding="latin-1")
             stripped = Path(tmp) / f"{name}.lua"
             stripped.write_text(strip_vr(text, src), encoding="latin-1")
@@ -112,10 +138,10 @@ def cmd_check_scripts(a):
     sys.exit(1 if failed else 0)
 
 
-def cmd_verify(path, quiet=False, manifest=None):
+def cmd_verify(path, quiet=False, assets_dir=None):
     names = {}
-    if manifest and Path(manifest).is_file():
-        names = {name_hash(n.encode()): n for n in Manifest(manifest).model_names()}
+    if assets_dir and (Path(assets_dir) / "package.toml").is_file():
+        names = {name_hash(n.encode()): n for n in Assets(assets_dir).model_names()}
     w = WadReader(path)
     print(f"{path}: chunks {w.chunks}")
     print(f"  salts {'= stock' if w.salts == TYPE_SALTS else 'DIFFER from stock'}, "
@@ -153,22 +179,34 @@ def cmd_materials(wad, model):
         flags = ", ".join(f'"{f}"' if isinstance(f, str) else f"{f:#x}"
                           for f in material_flags_names(x.flags))
         flags = f"[{flags}]"
-        print(f'[materials.my_material]   # the key is the engine name: rename; stock material {x.name:08X} of model {model}\n'
+        print(f'[materials.my_material]   # in models/<my_model>.toml; the key is the engine name: rename; stock material {x.name:08X} of model {model}\n'
+              f'blender_material = "my_blender_material"\n'
               f'shader = "{x.shader:08X}"\nsurface = "{x.surface:08X}"\nflags = {flags}\n'
               f'textures = [{tex}]\ncolours = {x.colours}\nscalars = {[hex(s) for s in x.scalars]}\n'
               f'v40 = {x.v40}\nuv = {x.uv}\n# or: copy_stock = "{x.name:08X}", from_model = "{model}"\n'.replace("'", ""))
 
 
+def cmd_skeletons(wad, models):
+    w = WadReader(wad)
+    for model in models:
+        m = w.load_model(model)
+        print(f"model {model} {len(m.nodes)}")
+        for n in m.nodes:
+            print(f"{n.hash:08x} {n.parent}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--manifest", default=str(REPO / "assets/manifest.toml"))
+    ap.add_argument("--assets", default=str(REPO / "assets"), metavar="DIR",
+                    help="the asset files' directory (package.toml, {models,scripts}/*.toml)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")
     b.add_argument("-o", "--out", default=str(REPO / "build/data/mc2vr.wad"))
     b.add_argument("--glb-dir", default=str(REPO / "build/assets"))
     b.add_argument("--model-dir", default=str(REPO / "build/assets"))
     b.add_argument("--script-dir", default=str(REPO / "build/assets"))
-    b.add_argument("--game-data", help="<GAME_DIR>/data: only for materials copied from stock models")
+    b.add_argument("--game-data", help="<GAME_DIR>/data: for the patch_models (skipped without) and "
+                                       "materials copied from stock models")
     sub.add_parser("sources")
     sub.add_parser("script-sources")
     cs = sub.add_parser("check-scripts")
@@ -184,30 +222,44 @@ def main():
     mt = sub.add_parser("materials")
     mt.add_argument("wad")
     mt.add_argument("model")
+    sh = sub.add_parser("suggest-head")
+    sh.add_argument("wad")
+    sh.add_argument("models", nargs="+")
+    sk = sub.add_parser("skeletons")
+    sk.add_argument("wad")
+    sk.add_argument("models", nargs="+")
     a = ap.parse_args()
     try:
         if a.cmd == "build":
             cmd_build(a)
         elif a.cmd == "sources":
-            for s in Manifest(a.manifest).sources():
+            for s in Assets(a.assets).sources():
                 print(s.resolve())
         elif a.cmd == "script-sources":
-            for name, src in Manifest(a.manifest).scripts():
+            for name, src in Assets(a.assets).scripts():
                 print(f"{name}|{src.resolve()}")
         elif a.cmd == "check-scripts":
             cmd_check_scripts(a)
         elif a.cmd == "list":
-            for n in Manifest(a.manifest).model_names():
+            man = Assets(a.assets)
+            for n in man.model_names():
                 print(f"{name_hash(n.encode()):08X} {n}")
+            for p in man.patch_models():
+                print(f"{name_hash(p['id'].encode()):08X} {p['id']} (patch_model)")
         elif a.cmd == "verify":
-            cmd_verify(a.wad, a.quiet, a.manifest)
+            cmd_verify(a.wad, a.quiet, a.assets)
         elif a.cmd == "roundtrip":
             n, same = roundtrip(a.wad, a.regex)
             print(f"{n} models, {same} byte-identical")
             sys.exit(0 if n == same else 1)
         elif a.cmd == "materials":
             cmd_materials(a.wad, a.model)
-    except (ManifestError, ScriptError, KeyError, OSError) as e:
+        elif a.cmd == "suggest-head":
+            w = WadReader(a.wad)
+            print("\n\n".join(head_report(w.load_model(m), m) for m in a.models))
+        elif a.cmd == "skeletons":
+            cmd_skeletons(a.wad, a.models)
+    except (AssetError, ScriptError, KeyError, OSError) as e:
         sys.exit(f"mc2vr_assets: error: {e}")
 
 

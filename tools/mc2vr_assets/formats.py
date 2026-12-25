@@ -181,7 +181,8 @@ class Segm(Struct):
 
 # The serialized PgMaterial flag word (u16), as names: (name, field mask, value). PgMaterial_Read
 # unpacks it with PgMaterial_UnpackFlags (0x0084f0e0) into the runtime word PgMaterial +0xa0 (bits
-# moved, "rt" below); bits 12-15 are dropped there, never read. A field of several bits is an enum:
+# moved, "rt" below); bits 12-15 are dropped there (never set in stock data: 16,161 materials of
+# vz.wad, shell.wad, Loading.wad), so the mod carries its own flags there. A field of several bits is an enum:
 # value 0 has no name (opaque, source ONE). Evidence and the stock census:
 # docs/reverse_engineering/asset_pipeline.md "Material flags".
 MATERIAL_FLAGS = [
@@ -224,13 +225,17 @@ MATERIAL_FLAGS = [
     # merged list only, which no PC emitter draws for it: dead in the PC build).
     # docs/reverse_engineering/water_stencil.md.
     ("stencil_mask", 0x0800, 0x0800),
+    # Mod flag: the stock unpack drops bit 12; the mod's PgMaterial_UnpackFlags carries it to the free
+    # runtime bit 0x8000. Drawn in third person only, hidden in the owner's first-person view; the
+    # shadow stays. Set by a patch_model on a player model's head materials (docs/head_hiding.md).
+    ("first_person_hidden", 0x1000, 0x1000),
 ]
 MATERIAL_FLAG_NAMES = {n: (mask, val) for n, mask, val in MATERIAL_FLAGS}
 
 
 def material_flags_names(word):
-    """The flag word as the manifest's list: a name per named field value, then the remaining
-    bits (bits 12-15, unnamed enum values) as one integer. Canonical: material_flags_word inverts it."""
+    """The flag word as an asset file's `flags` list: a name per named field value, then the
+    remaining bits (bits 13-15, unnamed enum values) as one integer. Canonical: material_flags_word inverts it."""
     out, rest = [], word
     for n, mask, val in MATERIAL_FLAGS:
         if word & mask == val:
@@ -240,9 +245,9 @@ def material_flags_names(word):
 
 
 def material_flags_word(flags):
-    """The manifest's `flags` (a list of names and integers) as the flag word. The list must be
+    """An asset file's `flags` (a list of names and integers) as the flag word. The list must be
     canonical, as `materials` prints it: one name per field, an integer only for bits no name
-    covers (e.g. 0x1000; not 0x80, that is "cast_shadow")."""
+    covers (e.g. 0x2000; not 0x80, that is "cast_shadow")."""
     if not isinstance(flags, list):
         raise ValueError(f"flags {flags!r}: a list of names (and integers for unnamed bits)")
     word = 0
@@ -649,7 +654,7 @@ class WadReader:
         return None
 
     def load_model(self, name):
-        """A stock Model by name or hash (e.g. to copy a material, or, later, to patch it)."""
+        """A stock Model by name or hash (to copy a material, or to edit it: patch_model)."""
         f = self.find_file(name)
         if f is None:
             raise KeyError(f"no Model {name} in {self.f.name}")

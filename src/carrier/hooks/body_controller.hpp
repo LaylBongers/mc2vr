@@ -30,6 +30,7 @@ struct PoseView {
     int bones = 0;
     const int16_t *parent = nullptr;          // skeleton parentIndices
     const game::QsTransform *ref = nullptr;   // skeleton reference pose (local)
+    const uint8_t *const *bone = nullptr;     // skeleton hkaBone*[] (names: game::hka_bone)
     game::QsTransform *local = nullptr;       // pose locals
     const game::QsTransform *model = nullptr; // pose model space (valid where not model-dirty)
     uint32_t *flags = nullptr;                // pose flags

@@ -6,6 +6,7 @@ Found statically on 2026-11-08; per-address facts are on the Ghidra plates. It i
 
 ```
 node 0  RenderTask_BeginFrame      0x0046a270  scene = taskctx+0x104 -> g_RenderShell+0x2b94; shell->vtbl[1]()
+node 1  0x0046a350                 scene update: slot 8 per pose record (FUN_00466a60), per-instance slot-9 tasks; runs between 0 and 3 (edges: FUN_0046a980), object_visibility.md#skinning-palette
 node 3  RenderTask_BuildScene      0x0046a2c0  -> RenderShell_BuildSceneRecords 0x0085ac50 (QPC-timed -> g_SceneBuildMs 0x01175624)
           per sub-view v (count shell+0x2b90, stride 0xe80 at shell+0x10, iterated high -> low):
             ViewContext_BuildCameraConstants   gate 0x008591a0 -> 0x00506a26 -> 0x008591ac

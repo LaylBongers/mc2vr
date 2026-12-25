@@ -1,0 +1,10 @@
+kind = "rigid_model"
+source = "steering_wheel.blend"
+variants = { range = [14, 26], reference = 20 }
+
+[materials.mc2vr_steering_wheel]
+blender_material = "steering_wheel"
+shader = "PgDiffFP"
+surface = "None"
+flags = ["cast_shadow"]
+textures = ["global_veh_civilian_interior"]

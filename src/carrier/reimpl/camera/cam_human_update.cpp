@@ -9,12 +9,14 @@
 #include <cstring>
 
 #include "debug/skeleton_dump.hpp"
+#include "debug/pose_tear.hpp"
 #include "game/camera.hpp"
 #include "game/global.hpp"
 #include "game/view_context.hpp"
 #include "vr/controls.hpp"
 #include "vr/first_person.hpp"
 #include "vr/full_body.hpp"
+#include "vr/head_hide.hpp"
 #include "vr/render_size.hpp"
 
 namespace mc2vr::reimpl {
@@ -313,6 +315,7 @@ void CamHuman_Update(CamHuman *self, float dt)
         return;
     }
     skeleton_dump::observe_target(self->cam.target_handle);  // debug tap (off by default)
+    pose_tear::observe_target(self->cam.target_handle);      // debug tap (off by default)
 
     in.actor = nullptr;
     if (PhysicsActor **rec = ComponentStore_Find(reinterpret_cast<void *>(g_CompType_PhysicsActor),
@@ -378,6 +381,7 @@ void CamHuman_Update(CamHuman *self, float dt)
         self->cam.settings.lens.near_z = first_person::kNearPlane;  // the own body must not be clipped
         first_person::on_view_camera(self);  // CamSlot_ComposeSettings: this near wins over the slot's layer
         first_person_view(self, dt, in, mtx);
+        head_hide::on_first_person_view(self->cam.target_handle);  // VR: the own head not drawn
     } else {
         orbit_view(self, dt, in, mtx);
         full_body::on_view(in.pose, mtx, false);  // VR: the facing base for the orbit preview

@@ -80,10 +80,13 @@ constexpr float kGaitExit = 0.3f;
 // it goes linearly from one to the other.
 constexpr float kDutyWalk = 0.62f, kDutyRun = 0.40f;
 constexpr float kDutyWalkV = 1.0f, kDutyRunV = 3.0f;
-// The cycle frequency (Hz; two steps per cycle): human cadence for the speed
-// (about 1 Hz at 1.2 m/s, 1.6 Hz running), raised where the stance would
-// travel farther than the legs reach (kStanceUse of the reach on the floor,
-// the heel lifted behind), at most kCycleMaxHz; smoothed over kCycleTau.
+// The stride is the body's: the hip's travel over a standing foot is at
+// most kStanceUse of what the legs reach on the floor at the planned hip (the
+// front of the flat reach, the heel lifted behind). The cycle frequency (Hz;
+// two steps per cycle): human cadence for the speed (about 1 Hz at 1.2 m/s,
+// 1.6 Hz running), raised until that stance travel carries the speed, at most
+// kCycleMaxHz; smoothed over kCycleTau. Ground speed past what the stride
+// carries at that cadence is the stance feet's slip (stride warping).
 constexpr float kCycleBaseHz = 0.55f, kCyclePerMps = 0.35f;
 constexpr float kCycleMinHz = 0.85f, kCycleHumanMaxHz = 1.6f, kCycleMaxHz = 2.6f;
 constexpr float kStanceUse = 0.9f;
@@ -131,7 +134,7 @@ Vec3 rocker_pivot(const Rig &rig, int side, Vec3 at, float yaw, float pitch)
 {
     if (pitch == 0.0f) return at;
     const Quat y = math::quat_yaw(yaw);
-    const Vec3 toe = rig.ref_model_t[bone::kToe[side]] - rig.ref_model_t[bone::kFoot[side]];
+    const Vec3 toe = rig.ref_model_t[rig.bone.toe[side]] - rig.ref_model_t[rig.bone.foot[side]];
     const Vec3 axis = rotate(y, Vec3{1, 0, 0});
     const Vec3 pivot =
         pitch > 0.0f ? at + rotate(y, toe)
@@ -216,11 +219,15 @@ void lift(const Rig &rig, const Inputs &in, FootPlant &f, int side, float ground
     const float len = horizontal(d);
     const Vec3 fwd = rotate(math::quat_yaw(model_yaw_of(in, f)), Vec3{0, 0, 1});
     f.strike = len > 1e-3f ? -dot(d, fwd) / len : 0.0f;  // forward: -1 (toes up)
+    // The step starts where the rolled ankle is: a heel lifted about the toe
+    // moves the ankle forward as well as up (starting from the flat lock,
+    // the target jumped back by up to ~5 cm at every lift-off, out of reach).
+    const Vec3 rolled = rocker_pivot(rig, side, at, model_yaw_of(in, f), f.pitch);
     f.mode = FootMode::kStep;
-    f.step_from = f.lock;
+    f.step_from = to_world(in, on_ground(rolled, ground_ankle));
     f.step_from_yaw = f.lock_yaw;
     f.step_from_pitch = f.pitch;
-    f.step_from_lift = rocker_pivot(rig, side, at, model_yaw_of(in, f), f.pitch).y - at.y;
+    f.step_from_lift = rolled.y - at.y;
     f.pitch = 0.0f;
     f.step_u = 0.0f;
     f.step_s = step_s;
@@ -266,8 +273,19 @@ bool passed(float a, float b, float edge)
 
 void gait_enter(const Inputs &in, Plant &plant, const Vec3 hip[2], Vec3 dir, float duty, const float ground_ankle[2])
 {
-    // The foot farther behind along the motion lifts first: its phase starts
-    // just short of its lift-off.
+    // A foot in a stepper step (moving off again before a step ended) is in
+    // its swing: the phase puts it at its progress through the swing window
+    // and the cycle takes the step over (its progress, its landing). Both
+    // feet down, the one farther behind along the motion lifts first: its
+    // phase starts just short of its lift-off.
+    for (int s = 0; s < 2; s++) {
+        FootPlant &f = plant.foot[s];
+        if (f.mode != FootMode::kStep) continue;
+        f.phase_driven = true;
+        plant.phase = wrap01(duty + (1.0f - duty) * clampf(f.step_u, 0.0f, 1.0f) - 0.5f * (float)s);
+        plant.gait = true;
+        return;
+    }
     float behind[2];
     for (int s = 0; s < 2; s++) behind[s] = -dot(flat_at(in, plant.foot[s], ground_ankle[s]) - hip[s], dir);
     const int first = behind[1] > behind[0] ? 1 : 0;
@@ -298,18 +316,29 @@ void gait_update(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, con
     const Vec3 dir = speed > 1e-4f ? v * (1.0f / speed) : Vec3{};
     const float duty = duty_for(speed);
     float front = 0.0f;
-    const float travel = stance_travel(rig, hip[0], reach[0], ground_ankle[0], dir, st.yaw[0], 0, &front);
+    const float carry = kStanceUse * stance_travel(rig, hip[0], reach[0], ground_ankle[0], dir, st.yaw[0], 0, &front);
     const Quat facing = math::quat_yaw(st.yaw[0]);
     const float sideways = std::fabs(dot(dir, rotate(facing, Vec3{1, 0, 0})));
     const float backward = std::fmax(0.0f, -dot(dir, rotate(facing, Vec3{0, 0, 1})));
     float hz = clampf(kCycleBaseHz + kCyclePerMps * speed, kCycleMinHz, kCycleHumanMaxHz) *
                (1.0f + kCycleSideways * sideways * sideways + kCycleBackward * backward * backward);
-    if (travel > 1e-3f) hz = std::fmax(hz, speed * duty / (kStanceUse * travel));
+    if (carry > 1e-3f) hz = std::fmax(hz, speed * duty / carry);
     hz = std::fmin(hz, kCycleMaxHz);
     plant.cycle_hz =
         plant.cycle_hz > 0.0f ? plant.cycle_hz + (hz - plant.cycle_hz) * (1.0f - std::exp(-dt / kCycleTau)) : hz;
     const float period = 1.0f / plant.cycle_hz;
     const float swing_s = (1.0f - duty) * period;
+    // Stride warping: at this cadence the ground speed asks the hip to travel
+    // `demand` over each standing foot; the legs carry `stride`; the rest
+    // moves the ground under the feet along the motion (the slip, m/s): the
+    // standing feet, and the places the swings leave from and land on, so
+    // the whole cycle sees the carried speed. It follows from the stride's
+    // infeasibility alone: 0 wherever the legs carry the speed (room-scale
+    // walking, slow stick motion), growing with the speed past that, so it
+    // has no switch.
+    const float demand = speed * duty * period;
+    const float stride = std::fmin(demand, carry);
+    const float slip = std::fmax(0.0f, speed - stride / (duty * period));
     const float arc = clampf(kArcBase + kArcPerMps * speed, kArcBase, kArcTop);
     const float width = kGaitWidthWalk + (kGaitWidthRun - kGaitWidthWalk) *
                                              clampf((speed - kDutyWalkV) / (kDutyRunV - kDutyWalkV), 0.0f, 1.0f);
@@ -320,13 +349,13 @@ void gait_update(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, con
         FootPlant &f = plant.foot[s];
         const float a = wrap01(old + 0.5f * (float)s), b = wrap01(plant.phase + 0.5f * (float)s);
         // The landing: the rest place when the swing ends (the body moves on
-        // for the swing's remaining time), led by half the stance's travel,
-        // at most the front of the reach on the floor; on its own side of the
-        // other foot.
+        // over the warped ground for the swing's remaining time), led by half
+        // the stride, at most the front of the reach on the floor; on its own
+        // side of the other foot.
         const float remaining = (b >= duty ? 1.0f - b : 0.0f) * period;
-        const float lead = std::fmin(0.5f * speed * duty * period, front);
+        const float lead = std::fmin(0.5f * stride, front);
         const Vec3 mid = (st.rest[0] + st.rest[1]) * 0.5f;
-        Vec3 land = mid + (st.rest[s] - mid) * width + v * remaining + dir * lead;
+        Vec3 land = mid + (st.rest[s] - mid) * width + dir * ((speed - slip) * remaining + lead);
         land.y = ground_ankle[s];
         if (keep_own_side(land, s, other_place(in, plant.foot[1 - s], ground_ankle[1 - s]), st.yaw[s])) {
             out->crossing_fixed[s] = true;
@@ -342,15 +371,19 @@ void gait_update(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, con
             began[s] = StepWhy::kGait;
         }
         if (f.mode == FootMode::kStep && f.phase_driven) {
+            if (slip > 0.0f) f.step_from = to_world(in, to_model(in, f.step_from) + dir * (slip * dt));
             // Never backward (slowing down grows the duty factor, which can
             // move the swing's start ahead of its phase).
             f.step_u = std::fmax(f.step_u, clampf((b - duty) / (1.0f - duty), 0.0f, 1.0f));
             st.spot[s] = land;
         } else if (f.mode == FootMode::kPlanted) {
-            // Stance: the foot rolls as the body passes (onto its toes behind
-            // the hip, onto its heel ahead of it). A foot still out of reach
-            // at the most (the cycle can't keep up with a spike in speed)
-            // slides toward the hip, rather than the other foot leaving early.
+            // Stance: the foot slips along the motion by the speed the stride
+            // doesn't carry, and rolls as the body passes (onto its toes
+            // behind the hip, onto its heel ahead of it). A foot still out of
+            // reach at the most (a transient: the cadence's smoothing behind a
+            // change of speed or direction) slides toward the hip, rather than
+            // the other foot leaving early.
+            if (slip > 0.0f) f.lock = to_world(in, flat_at(in, f, ground_ankle[s]) + dir * (slip * dt));
             if (!roll(rig, in, f, s, ground_ankle[s], hip[s], reach[s])) {
                 const Vec3 at = flat_at(in, f, ground_ankle[s]);
                 const Vec3 under = {hip[s].x, ground_ankle[s], hip[s].z};
@@ -369,6 +402,9 @@ void gait_update(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, con
     out->gait = true;
     out->cycle_hz = plant.cycle_hz;
     out->duty = duty;
+    out->stance_carry = carry;
+    out->stance_demand = demand;
+    out->slip = slip;
 }
 
 } // namespace
@@ -420,9 +456,9 @@ void begin(const Rig &rig, const Inputs &in, Plant &plant, Vec3 root, float pelv
         // with their ankles about under their hips; the reference pose is a
         // bind pose, its legs spread), at the reference foot's place fore and
         // aft; turned with the pelvis.
-        const Vec3 root_ref = rig.ref_model_t[bone::kRoot];
-        const Vec3 rest = {rig.ref_model_t[bone::kThigh[s]].x - root_ref.x, 0.0f,
-                           rig.ref_model_t[bone::kFoot[s]].z - root_ref.z};
+        const Vec3 root_ref = rig.ref_model_t[rig.bone.root];
+        const Vec3 rest = {rig.ref_model_t[rig.bone.thigh[s]].x - root_ref.x, 0.0f,
+                           rig.ref_model_t[rig.bone.foot[s]].z - root_ref.z};
         st.rest[s] = on_ground(root + rotate(yaw, rest), ground_ankle[s]);
         st.yaw[s] = pelvis_yaw;
         if (fresh) {
@@ -468,11 +504,13 @@ void decide(const Rig &rig, const Inputs &in, Plant &plant, Stance &st, const fl
     out->gait = false;
     out->cycle_hz = 0.0f;
     out->duty = 0.0f;
+    out->stance_carry = out->stance_demand = out->slip = 0.0f;
 
     // The mode: the cycle while moving faster than a walk's start (entered
-    // with both feet down), the stepper otherwise.
-    if (!plant.gait && speed > kGaitEnter && plant.foot[0].mode == FootMode::kPlanted &&
-        plant.foot[1].mode == FootMode::kPlanted) {
+    // with a foot down; a step in flight becomes the cycle's swing), the
+    // stepper otherwise.
+    if (!plant.gait && speed > kGaitEnter &&
+        (plant.foot[0].mode == FootMode::kPlanted || plant.foot[1].mode == FootMode::kPlanted)) {
         gait_enter(in, plant, hip, dir, duty_for(speed), ground_ankle);
     } else if (plant.gait && speed < kGaitExit) {
         const float period = plant.cycle_hz > 0.0f ? 1.0f / plant.cycle_hz : kStepS;

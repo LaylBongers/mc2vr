@@ -10,6 +10,7 @@
 #include "vr/first_person.hpp"
 #include "vr/controls.hpp"
 #include "vr/full_body.hpp"
+#include "vr/head_hide.hpp"
 #include "hooks/frame_tick.hpp"
 #include "hooks/install.hpp"
 #include "hooks/shader_reimpl.hpp"
@@ -32,6 +33,7 @@
 #include "debug/gameplay_census.hpp"
 #include "debug/weapon_nodes.hpp"
 #include "debug/skeleton_dump.hpp"
+#include "debug/pose_tear.hpp"
 #include "debug/watch.hpp"
 #include "vr/view_rewrite.hpp"
 #include "vr/camera_table.hpp"
@@ -245,6 +247,13 @@ static void load_conf()
             if (!full_body::set_preview(value)) {
                 MC2VR_LOG("conf: body_preview=%s not recognized (use off|orbit)", value);
             }
+        } else if (strcmp(key, "head_hide") == 0) {
+            // The player's head hidden in first person (vr/head_hide.hpp,
+            // docs/head_hiding.md): on (default) or off (no runtime hide, no
+            // owned material copies; for A/B).
+            if (!head_hide::set_enabled(value)) {
+                MC2VR_LOG("conf: head_hide=%s not recognized (use on|off)", value);
+            }
         } else if (strcmp(key, "snap_turn_deg") == 0) {
             if (!controls::set_snap_turn(value)) {
                 MC2VR_LOG("conf: snap_turn_deg=%s not recognized (degrees, 10..90)", value);
@@ -292,6 +301,12 @@ static void load_conf()
             // The player's skeleton, logged once in gameplay (debug/skeleton_dump.hpp).
             if (!skeleton_dump::set_enabled(value)) {
                 MC2VR_LOG("conf: debug_skeleton_dump=%s not recognized (use on|off)", value);
+            }
+        } else if (strcmp(key, "debug_pose_tear") == 0) {
+            // Torn reads of the published pose in the node-matrix rebuild
+            // (debug/pose_tear.hpp).
+            if (!pose_tear::set_enabled(value)) {
+                MC2VR_LOG("conf: debug_pose_tear=%s not recognized (use on|off)", value);
             }
         } else if (strcmp(key, "debug_camera_census_skip_phase_ms") == 0) {
             if (!camera_census::set_skip_phase(value)) {

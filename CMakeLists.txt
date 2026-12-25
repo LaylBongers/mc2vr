@@ -46,23 +46,32 @@ add_subdirectory(src/game)
 add_subdirectory(src/carrier)
 add_subdirectory(tools/test)
 
-# The mod's own wad (docs/mod_assets.md): assets/*.blend --(A: Blender's glTF exporter)-->
-# build/assets/<name>.glb --(B: tools/mc2vr_assets, with assets/manifest.toml)--> build/assets/
-# <model>.model + build/data/mc2vr.wad. No game data needed. Outputs under <repo>/build/ (shared
-# by both configures; launch.sh deploys the wad to <GAME_DIR>/mc2vr/data/).
+# The mod's own wad (docs/mod_assets.md): assets/models/*.blend --(A: Blender's glTF exporter)-->
+# build/assets/<name>.glb --(B: tools/mc2vr_assets, with the asset files assets/package.toml and
+# assets/{models,scripts}/<name>.toml)--> build/assets/<model>.model + build/data/mc2vr.wad.
+# Outputs under <repo>/build/ (shared by both configures; launch.sh deploys the wad to
+# <GAME_DIR>/mc2vr/data/). No game data needed, except for the
+# patch_models (the player models' head flags): opt in with -DMC2VR_GAME_DATA=<GAME_DIR>/data
+# (launch.sh passes it); without it they are left out of the wad.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_program(BLENDER_EXECUTABLE blender)
 if(NOT BLENDER_EXECUTABLE)
     message(FATAL_ERROR
-        "Blender not found: it is a build dependency (it exports assets/*.blend for mc2vr.wad, "
+        "Blender not found: it is a build dependency (it exports assets/models/*.blend for mc2vr.wad, "
         "docs/mod_assets.md). Install it (e.g. `pacman -S blender`) or pass -DBLENDER_EXECUTABLE=<path>.")
 endif()
 set(MC2VR_ASSETS_DIR ${CMAKE_SOURCE_DIR}/assets)
 set(MC2VR_ASSETS_OUT ${CMAKE_SOURCE_DIR}/build/assets)
 set(MC2VR_ASSETS_TOOL ${CMAKE_SOURCE_DIR}/tools/mc2vr_assets)
 set(MC2VR_WAD ${CMAKE_SOURCE_DIR}/build/data/mc2vr.wad)
-# The manifest names the sources: re-read at configure time when it changes.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MC2VR_ASSETS_DIR}/manifest.toml)
+# The asset files, one per asset: the glob re-configures when one is added or removed (assets/*.toml
+# also catches a leftover manifest.toml, which the tool rejects); they name the sources, so each is
+# re-read at configure time when it changes.
+file(GLOB MC2VR_ASSET_FILES CONFIGURE_DEPENDS
+    ${MC2VR_ASSETS_DIR}/*.toml ${MC2VR_ASSETS_DIR}/models/*.toml ${MC2VR_ASSETS_DIR}/scripts/*.toml)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MC2VR_ASSET_FILES})
+# The list itself, rewritten only when it changes: the wad DEPENDS on it, so a removed asset repacks.
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mc2vr_asset_files.txt CONTENT "${MC2VR_ASSET_FILES}")
 execute_process(
     COMMAND ${Python3_EXECUTABLE} -I ${MC2VR_ASSETS_TOOL} sources
     OUTPUT_VARIABLE MC2VR_ASSET_SOURCES ERROR_VARIABLE _err RESULT_VARIABLE _rc
@@ -85,7 +94,7 @@ foreach(_src IN LISTS MC2VR_ASSET_SOURCES)
         VERBATIM)
     list(APPEND MC2VR_GLBS ${_glb})
 endforeach()
-# Scripts (docs/mod_scripts.md): assets/scripts/<module>.lua --(tools/luac under Wine)-->
+# Scripts (docs/mod_scripts.md): assets/scripts/<Module>.lua --(tools/luac under Wine)-->
 # build/assets/<module>.luac, the chunk named <module> as the game's are.
 execute_process(
     COMMAND ${Python3_EXECUTABLE} -I ${MC2VR_ASSETS_TOOL} script-sources
@@ -115,13 +124,28 @@ foreach(_line IN LISTS MC2VR_SCRIPT_SOURCES)
     list(APPEND MC2VR_LUACS ${_luac})
 endforeach()
 file(GLOB MC2VR_ASSETS_TOOL_SOURCES CONFIGURE_DEPENDS ${MC2VR_ASSETS_TOOL}/*.py)
+set(MC2VR_GAME_DATA "" CACHE PATH
+    "<GAME_DIR>/data: the stock wads mc2vr.wad's patch_models read (empty: patch_models left out)")
+set(MC2VR_GAME_DATA_ARGS)
+set(MC2VR_GAME_DATA_WADS)
+if(MC2VR_GAME_DATA)
+    if(NOT EXISTS ${MC2VR_GAME_DATA}/vz.wad)
+        message(FATAL_ERROR "MC2VR_GAME_DATA=${MC2VR_GAME_DATA}: no vz.wad there (<GAME_DIR>/data)")
+    endif()
+    set(MC2VR_GAME_DATA_ARGS --game-data ${MC2VR_GAME_DATA})
+    file(GLOB MC2VR_GAME_DATA_WADS ${MC2VR_GAME_DATA}/*.wad)
+else()
+    message(STATUS "mc2vr.wad: patch_models left out (no game data; -DMC2VR_GAME_DATA=<GAME_DIR>/data)")
+endif()
 add_custom_command(
     OUTPUT ${MC2VR_WAD}
     COMMAND ${Python3_EXECUTABLE} -I ${MC2VR_ASSETS_TOOL} build -o ${MC2VR_WAD}
             --glb-dir ${MC2VR_ASSETS_OUT} --model-dir ${MC2VR_ASSETS_OUT} --script-dir ${MC2VR_ASSETS_OUT}
-    DEPENDS ${MC2VR_ASSETS_DIR}/manifest.toml ${MC2VR_GLBS} ${MC2VR_LUACS} ${MC2VR_ASSETS_TOOL_SOURCES}
+            ${MC2VR_GAME_DATA_ARGS}
+    DEPENDS ${MC2VR_ASSET_FILES} ${CMAKE_CURRENT_BINARY_DIR}/mc2vr_asset_files.txt ${MC2VR_GLBS} ${MC2VR_LUACS} ${MC2VR_ASSETS_TOOL_SOURCES}
             ${CMAKE_SOURCE_DIR}/tools/lua_dis.py
             ${CMAKE_SOURCE_DIR}/tools/tdb_dump.py
+            ${MC2VR_GAME_DATA_WADS}
     COMMENT "Building mc2vr.wad"
     VERBATIM)
 add_custom_target(mc2vr_wad ALL DEPENDS ${MC2VR_WAD})

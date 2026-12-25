@@ -179,7 +179,7 @@ void dump(Controller *self, const uint8_t *name_map, const uint8_t *pose)
 
         const uint8_t *b = have_names && readable(bone_ptrs[i], 8) ? bone_ptrs[i] : nullptr;
         const char *name = b != nullptr ? safe_name(*(const char *const *)(b + hka_bone::kName), nb) : "?";
-        const uint32_t h = strcmp(name, "?") == 0 ? 0 : bone_name_hash(name);
+        const uint32_t h = strcmp(name, "?") == 0 ? 0 : hka_bone_name_hash(name);  // the name is the hash in hex
         int32_t mapped = -2;
         if (map_ok && h != 0) {
             const int32_t slot = HashTable_FindSlot(h, keys, cap);

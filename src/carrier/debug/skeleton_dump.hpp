@@ -9,7 +9,7 @@
 // OnPose gets the pose and the skeleton name map and logs:
 //   - the controller list of the character (vtable, priority = node key);
 //   - the skeleton: name, counts, name-map capacity/entries;
-//   - per bone: index, parent, name, bone_name_hash(name) and whether the
+//   - per bone: index, parent, name, the name hash (hka_bone_name_hash: the hex name parsed) and whether the
 //     name map resolves it back to the index, lockTranslation, the reference
 //     pose (local T/Q/S), the reference model-space translation (composed
 //     here), the current local T/Q (the animated pose as earlier controllers

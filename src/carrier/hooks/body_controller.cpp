@@ -54,11 +54,13 @@ bool decode(uint8_t *pose, PoseView &v)
     }
     v.parent = *reinterpret_cast<int16_t *const *>(skel + hka_skeleton::kParents);
     v.ref = *reinterpret_cast<QsTransform *const *>(skel + hka_skeleton::kReferencePose);
+    v.bone = *reinterpret_cast<const uint8_t *const *const *>(skel + hka_skeleton::kBones);
     v.local = array_at<QsTransform>(pose, hka_pose::kLocal, v.bones);
     v.model = array_at<QsTransform>(pose, hka_pose::kModel, v.bones);
     v.flags = array_at<uint32_t>(pose, hka_pose::kFlags, v.bones);
     v.model_in_sync = pose + hka_pose::kModelInSync;
-    return v.parent != nullptr && v.ref != nullptr && v.local != nullptr && v.model != nullptr && v.flags != nullptr;
+    return v.parent != nullptr && v.ref != nullptr && v.bone != nullptr && v.local != nullptr && v.model != nullptr &&
+           v.flags != nullptr;
 }
 
 // ---- slot bodies (thiscall, callee-popped like the engine's) ----

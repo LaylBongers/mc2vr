@@ -1,0 +1,11 @@
+kind = "patch_model"
+
+[materials]
+"DefaultLib.hair" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.head_mattias" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.teeth" = { add_flags = ["first_person_hidden"] }
+2B0DC273 = { add_flags = ["first_person_hidden"] }
+B97F113E = { add_flags = ["first_person_hidden"] }
+"DefaultLib.hair_low" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.eyes" = { add_flags = ["first_person_hidden"] }
+B6BACC6D = { add_flags = ["first_person_hidden"] }

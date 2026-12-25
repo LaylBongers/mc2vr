@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "debug/pose_tear.hpp"
+#include "vr/head_hide.hpp"
 #include "vr/seat_view.hpp"
 #include "vr/steering_wheel.hpp"
 #include "vr/steering_wheel_object.hpp"
@@ -57,6 +59,7 @@
 #include "reimpl/render/bloom_emit_passes.hpp"
 #include "hooks/linear_scene.hpp"
 #include "reimpl/render/sky_emit.hpp"
+#include "reimpl/render/submit_to_gpu.hpp"
 #include "reimpl/render/view_objects.hpp"
 #include "reimpl/render/fit_shadow_cascades.hpp"
 #include "hooks/shader_reimpl.hpp"
@@ -266,6 +269,7 @@ void report_window()
     reimpl::shadow_fit_report_window();
     reimpl::sky_report_window();
     reimpl::view_objects_report_window();
+    reimpl::submit_report_window();
     reimpl::bloom_report_window();
     adaptation::report_window();
     atlas_once::report_window();
@@ -274,6 +278,8 @@ void report_window()
     cull_probe::report_window();
     first_person::report_window();
     full_body::report_window();
+    head_hide::report_window();
+    pose_tear::report_window();
     room_scale::report_window();
     crouch::report_window();
     controls::report_window();
@@ -379,6 +385,8 @@ void install_early()
     cull_probe::install();
     // Optional gameplay census (mc2vr.conf debug_gameplay_census=on).
     gameplay_census::install();
+    // Optional torn-pose detector (mc2vr.conf debug_pose_tear=on).
+    pose_tear::install();
 }
 
 void install_late()

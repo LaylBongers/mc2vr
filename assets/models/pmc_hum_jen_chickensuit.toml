@@ -1,0 +1,14 @@
+kind = "patch_model"
+# left out, drawn by head and body ranges (split the draws first): DefaultLib.chicken_feather
+
+[materials]
+"DefaultLib.chicken_head" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.chicken_beak" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.jennifer_head" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.teeth" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.eyelash" = { add_flags = ["first_person_hidden"] }
+29203C90 = { add_flags = ["first_person_hidden"] }
+"DefaultLib.jennifer_head_low" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.chicken_head_low" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.eyes" = { add_flags = ["first_person_hidden"] }
+B6BACC6D = { add_flags = ["first_person_hidden"] }

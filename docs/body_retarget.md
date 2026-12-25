@@ -1,6 +1,6 @@
 # Body retargeting and the arms
 
-How EgoPoser's body becomes the character's pose: `vr/body_retarget.cpp` (plain math), driven by `vr/full_body.cpp`, written by our bone controller (`hooks/body_controller.cpp`, priority 20, [skeleton.md](reverse_engineering/skeleton.md#the-player-skeleton-live-dump-2026-12-20)). The map is skeleton.md's 22-joint table. What comes from EgoPoser: [body_ego_features.md](body_ego_features.md); placement and the spine: [body_placement.md](body_placement.md); the legs: [body_feet.md](body_feet.md).
+How EgoPoser's body becomes the character's pose: `vr/body_retarget.cpp` (plain math), driven by `vr/full_body.cpp`, written by our bone controller (`hooks/body_controller.cpp`, priority 20, [skeleton.md](reverse_engineering/skeleton.md#the-player-skeleton-live-dump-2026-12-20)). The map is skeleton.md's 22-joint table; its bones are found by hash per skeleton ([skeleton.md](reverse_engineering/skeleton.md#bone-resolution)), so every player outfit is posed. What comes from EgoPoser: [body_ego_features.md](body_ego_features.md); placement and the spine: [body_placement.md](body_placement.md); the legs: [body_feet.md](body_feet.md).
 
 ## Frames and rest matching
 
@@ -24,4 +24,7 @@ How EgoPoser's body becomes the character's pose: `vr/body_retarget.cpp` (plain 
 
 ## Log
 
-Every 10 s: `body: swivels (+ outward) | elbows avg EgoPoser's own L … R …, posed L … R … deg, inward (< -15 deg) frames EgoPoser's … posed … of …, pole from EgoPoser's swivel … | knees: EgoPoser's own avg L … R … deg over its bent-leg frames …`.
+Every 10 s:
+
+- `body: swivels (+ outward) | elbows avg EgoPoser's own L … R …, posed L … R … deg, inward (< -15 deg) frames EgoPoser's … posed … of …, pole from EgoPoser's swivel … | knees: EgoPoser's own avg L … R … deg over its bent-leg frames …`.
+- `body: arms forward|sideways | frames L … R … | straightest (shoulder to target / arm length, 1 = straight) L … R …, elbow bend there …, spine bend there … deg | shoulder from the eyes (x left, y up, z fwd) L (…) R (…) m, reference L (…) R (…) m | shoulder moved from rest by the collar L … R … cm`: IK frames split by the reach's direction in the body frame (shoulder → target z > 0.8 forward, |x| > 0.8 sideways), each side's straightest frame. A straight real arm should read ≈ 1 with the elbow bend near 0; below 1 with the arm stretched out, the shoulder sits too close to the target (its offset against the reference's, the collar's displacement); the hand error covers above 1.

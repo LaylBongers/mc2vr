@@ -7,6 +7,7 @@
 #include "hooks/cull_frustum.hpp"
 #include "hooks/device.hpp"
 #include "hooks/frame_tick.hpp"
+#include "hooks/head_hide.hpp"
 #include "hooks/hud.hpp"
 #include "hooks/scripts.hpp"
 #include "hooks/occlusion_queries.hpp"
@@ -36,6 +37,7 @@ void install_attach()
     install_scripts();        // script system: the Vr script module
     install_interaction();    // VR interactions: the stage in the player update
     install_weapons();        // VR weapons: attachment queue, cinematic-mode entry
+    install_head_hide();      // first-person head hide, after the camera update
     // Device-hook chain root (vsync patch + device VmtHook at creation):
     // RenderSystem_Init calls Direct3DCreate9 during boot, so this must be in
     // place before the game resumes.

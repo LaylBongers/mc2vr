@@ -16,11 +16,13 @@
 //     the pelvis (led by the velocity), turned more than kStepTurnDeg from the
 //     pelvis, or out of reach; one foot at a time, except for reach;
 //   - the gait cycle (moving faster than kGaitEnter): one phase for both
-//     feet, half a cycle apart, at a frequency from the speed (human cadence,
-//     raised where the legs' reach on the floor demands it); each foot stands
-//     for the duty factor's share of the cycle (walking about 0.6, running
-//     under 0.5) and swings for the rest, landing ahead of the hip by half
-//     the stance's travel.
+//     feet, half a cycle apart; the stride from the legs' reach at the
+//     planned hip (the pelvis's height is the solve's, never the feet's),
+//     the frequency from the speed (human cadence, raised until the stride
+//     carries it, capped); each foot stands for the duty factor's share of
+//     the cycle (walking about 0.6, running under 0.5) and swings for the
+//     rest, landing ahead of the hip by half the stride; speed past what the
+//     stride carries slips the standing feet along the motion.
 // A landing never crosses the other foot. The velocity is the pelvis's in
 // the world, so walking in the room, the stick and turns go the same way.
 #pragma once
@@ -42,7 +44,7 @@ float yaw_angle(Quat q);
 // An angle wrapped to (−π, π].
 float wrap(float a);
 
-// Per frame, after the Root is placed (before the drop): the pelvis's world
+// Per frame, after the Root is seeded (before the hip height): the pelvis's world
 // velocity, and the stance at the Root (root: model space; pelvis_yaw: the
 // Root's model yaw away from its reference pose). A fresh or reset state, or
 // a jump of the Root in the world (a teleport), plants both feet at their
@@ -52,8 +54,8 @@ void begin(const Rig &rig, const Inputs &in, Plant &plant, Vec3 root, float pelv
 
 // The nearest a foot's ankle can come to the hip this frame: a planted foot's
 // ankle rolled to the most toward the hip (onto its toes behind it, onto its
-// heel ahead of it), a stepping foot's target (desired()). What the pelvis drop measures: a planted foot within
-// tiptoe reach lifts its heel rather than pulling the pelvis down.
+// heel ahead of it), a stepping foot's target (desired()). The solve's
+// diagnostic of how far the feet would pull the pelvis down (Output::reach_drop).
 Vec3 nearest_ankle(const Rig &rig, const Inputs &in, const FootPlant &f, const Stance &st, int side,
                    float ground_ankle, Vec3 hip);
 
@@ -61,7 +63,7 @@ Vec3 nearest_ankle(const Rig &rig, const Inputs &in, const FootPlant &f, const S
 // included).
 Vec3 desired(const Inputs &in, const FootPlant &f, const Stance &st, int side, float ground_ankle);
 
-// After the drop (hip: the hip joints, reach and leg_length: the legs'): the
+// After the hip height (hip: the hip joints, reach and leg_length: the legs'): the
 // mode; then the cycle's phase, lift-offs, touchdowns and landings, or the
 // stepper's spots pulled into reach and which planted feet step; each planted
 // foot's toe-off (the heel lift that keeps it in reach). Returns why each
