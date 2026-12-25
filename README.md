@@ -25,11 +25,17 @@ key and its default).
 **On-Foot**
 
 - Full motion control weapons handling: Pick up weapons from the ground using grab gestures. Aim
-  using motion control input. Fire using control trigger.
+  using motion control input. Fire using the trigger on the hand that's holding the grip.
 - Dual-wielding: Hold one gun in each hand. Shoot them at the same time.
 - Aim-down-sight adjustments for VR: Weapons that have a front grip default to normal precision,
   then aiming precision if you hold them with both hands. Anything without a front grip defaults to
   aiming precision.
+
+**GUI**
+
+- VR tweaks: No crosshair on main HUD.
+- Ammo counters on weapons: Ammo counters are removed from the main HUD and instead rendered
+  attached to weapons in-world.
 
 **Graphics**
 
