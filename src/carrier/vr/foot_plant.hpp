@@ -70,13 +70,6 @@ float legs_turn(const Inputs &in, Plant &plant, float facing, float *travel);
 void begin(const Rig &rig, const Inputs &in, Plant &plant, Vec3 root, float pelvis_yaw, float legs_yaw,
            const float ground_ankle[2], Stance &st);
 
-// The nearest a foot's ankle can come to the hip this frame: a planted foot's
-// ankle rolled to the most toward the hip (onto its toes behind it, onto its
-// heel ahead of it), a stepping foot's target (desired()). The solve's
-// diagnostic of how far the feet would pull the pelvis down (Output::reach_drop).
-Vec3 nearest_ankle(const Rig &rig, const Inputs &in, const FootPlant &f, const Stance &st, int side,
-                   float ground_ankle, Vec3 hip);
-
 // The target a foot's mode wants this frame (model space, the step's arc not
 // included).
 Vec3 desired(const Inputs &in, const FootPlant &f, const Stance &st, int side, float ground_ankle);

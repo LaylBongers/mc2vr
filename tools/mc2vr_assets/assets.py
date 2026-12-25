@@ -72,10 +72,6 @@ class Assets:
 
     def __init__(self, root):
         self.dir = Path(root)
-        if (self.dir / "manifest.toml").exists():
-            raise AssetError(f"{self.dir / 'manifest.toml'}: no longer read: one file per asset now, "
-                             f"<category>/<name>.toml, package settings in package.toml "
-                             f"(docs/mod_assets.md); move its entries and delete it")
         package = self.dir / "package.toml"
         if not package.is_file():
             raise AssetError(f"{package} missing: {self.dir} is not an assets directory")

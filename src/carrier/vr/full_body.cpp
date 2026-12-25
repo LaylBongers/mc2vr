@@ -161,24 +161,20 @@ struct Window {
     double knee_swivel_sum[2] = {};
     uint64_t knee_swivel_n[2] = {};
     // Reach: planted feet off their target (> 1 cm after the leg IK), the leg
-    // gap under the hip, the feet's pull below the posture's hip (the old
-    // reach drop, measured only) and its frames past the straight spine, the
-    // posture's offset capped by the straight spine.
+    // gap under the hip, the posture's offset capped by the straight spine.
     uint64_t planted_off[2] = {};
     double gap_sum[2] = {};
     float gap_max[2] = {-1e9f, -1e9f};
-    double reach_drop_sum = 0;
-    float reach_drop_max = 0;
-    uint64_t reach_drop_capped = 0, posture_capped = 0;
+    uint64_t posture_capped = 0;
     // The hip height from EgoPoser's posture (standing frames): its posture
-    // raw and applied, the Root below its straight-legged height (the seeded
-    // spine's old placement, the posture's, as posed), the spine's share
+    // raw and applied, the Root below its straight-legged height (the
+    // posture's, as posed), the spine's share
     // (+ compressed) and the knees' (a raise the spine left), the knee flexion.
     uint64_t posture_n = 0, posture_bent = 0, spine_saturated = 0;
     double posture_raw_sum = 0, posture_sum = 0, stand_ref_sum = 0;
     float posture_raw_min = 1e9f, posture_raw_max = -1e9f;
-    double below_sum[3] = {};
-    float below_max[3] = {-1e9f, -1e9f, -1e9f};
+    double below_sum[2] = {};
+    float below_max[2] = {-1e9f, -1e9f};
     double spine_took_sum = 0, knees_took_sum = 0;
     float spine_took_max = -1e9f, spine_took_min = 1e9f, knees_took_max = 0;
     double knee_flex_sum[2] = {};
@@ -963,8 +959,8 @@ void on_pose(uint32_t handle, bc::PoseView &v)
         w.posture_sum += out.posture;
         w.stand_ref_sum += out.stand_ref;
         if (out.posture < 0.999f) w.posture_bent++;
-        const float below[3] = {out.hip_below_naive, out.hip_below_posture, out.hip_below_posed};
-        for (int i = 0; i < 3; i++) {
+        const float below[2] = {out.hip_below_posture, out.hip_below_posed};
+        for (int i = 0; i < 2; i++) {
             w.below_sum[i] += below[i];
             w.below_max[i] = std::fmax(w.below_max[i], below[i]);
         }
@@ -995,9 +991,6 @@ void on_pose(uint32_t handle, bc::PoseView &v)
             for (float b : out.spine_bend_deg) a.spine = std::fmax(a.spine, b);
         }
     }
-    w.reach_drop_sum += out.reach_drop;
-    w.reach_drop_max = std::fmax(w.reach_drop_max, out.reach_drop);
-    if (out.reach_drop_capped) w.reach_drop_capped++;
     if (out.posture_capped) w.posture_capped++;
     w.speed_sum += out.pelvis_speed;
     w.speed_max = std::fmax(w.speed_max, out.pelvis_speed);
@@ -1102,23 +1095,21 @@ void report_window()
                   win.speed_sum / n, win.speed_max, win.knee_hint_sum[0] / n, win.knee_hint_max[0],
                   win.knee_hint_sum[1] / n, win.knee_hint_max[1]);
         MC2VR_LOG("body: reach | planted off target L %llu R %llu frames | leg gap under the hip L avg %.1f max %.1f R avg "
-                  "%.1f max %.1f cm (> 0: the straight leg can't reach the ground) | the feet's pull below the "
-                  "posture's hip (the old reach drop, not applied) avg %.1f max %.1f cm, past the straight spine %llu "
-                  "frames | posture's offset capped by the straight spine %llu frames",
+                  "%.1f max %.1f cm (> 0: the straight leg can't reach the ground) | posture's offset capped by the "
+                  "straight spine %llu frames",
                   u(win.planted_off[0]), u(win.planted_off[1]), win.gap_sum[0] / n * 100.0, win.gap_max[0] * 100.0f,
-                  win.gap_sum[1] / n * 100.0, win.gap_max[1] * 100.0f, win.reach_drop_sum / n * 100.0,
-                  win.reach_drop_max * 100.0f, u(win.reach_drop_capped), u(win.posture_capped));
+                  win.gap_sum[1] / n * 100.0, win.gap_max[1] * 100.0f, u(win.posture_capped));
         if (win.posture_n != 0) {
             const double np = (double)win.posture_n;
             MC2VR_LOG("body: posture | EgoPoser's pelvis height over its rest standing avg %.3f min %.3f max %.3f, "
-                      "standing reference avg %.3f, applied (1 = straight legs) avg %.3f, bent %llu of %llu frames | hip below straight legs: seeded spine "
-                      "(old) avg %.1f max %.1f, EgoPoser's posture avg %.1f max %.1f, posed avg %.1f max %.1f cm | spine "
+                      "standing reference avg %.3f, applied (1 = straight legs) avg %.3f, bent %llu of %llu frames | hip below straight legs: "
+                      "EgoPoser's posture avg %.1f max %.1f, posed avg %.1f max %.1f cm | spine "
                       "shortened avg %.1f max %.1f min %.1f cm (- stretched), raise left to the knees avg %.1f max %.1f cm "
                       "(%llu frames > 1 cm) | knee flexion L avg %.1f max %.1f R avg %.1f max %.1f deg",
                       win.posture_raw_sum / np, win.posture_raw_min, win.posture_raw_max, win.stand_ref_sum / np,
                       win.posture_sum / np, u(win.posture_bent), u(win.posture_n), win.below_sum[0] / np * 100.0,
                       win.below_max[0] * 100.0f, win.below_sum[1] / np * 100.0, win.below_max[1] * 100.0f,
-                      win.below_sum[2] / np * 100.0, win.below_max[2] * 100.0f, win.spine_took_sum / np * 100.0,
+                      win.spine_took_sum / np * 100.0,
                       win.spine_took_max * 100.0f, win.spine_took_min * 100.0f, win.knees_took_sum / np * 100.0,
                       win.knees_took_max * 100.0f, u(win.spine_saturated), win.knee_flex_sum[0] / np,
                       win.knee_flex_max[0], win.knee_flex_sum[1] / np, win.knee_flex_max[1]);

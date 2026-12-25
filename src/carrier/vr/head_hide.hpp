@@ -26,10 +26,6 @@
 
 namespace mc2vr::head_hide {
 
-// conf `head_hide`: "on" (default) or "off" (on_cameras_updated does
-// nothing: no owned copies, no hidden flags). False if unrecognized.
-bool set_enabled(const char *value);
-
 // CamHuman_Update's first-person view ran this frame for the camera's target
 // (the on-foot player character).
 void on_first_person_view(uint32_t character);

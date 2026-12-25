@@ -411,13 +411,10 @@ struct Output {
     float knee_hint_deg[2] = {};
     // The legs' reach (0 without a tracked head): the ground spot under each
     // hip beyond the leg's reach (m, > 0: the straight leg can't reach the
-    // ground there); how far the feet would pull the Root below the
-    // posture's hip (m; the reach drop before 2026-12-25, measured, not
-    // applied) and whether that would pass the straight spine; whether the
-    // straight-spine cap limited the posture's own offset.
+    // ground there); whether the straight-spine cap limited the posture's
+    // offset.
     float leg_gap[2] = {};
-    float reach_drop = 0;
-    bool reach_drop_capped = false, posture_capped = false;
+    bool posture_capped = false;
     // The gait cycle: on this frame, its frequency (Hz) and duty factor (the
     // share of a cycle each foot stands); a landing kept from crossing the
     // other foot; the stance travel per step (m, the hip's travel over a
@@ -462,14 +459,13 @@ struct Output {
     // seated): its posture value raw (EgoFeatures::posture), its standing
     // reference (Plant::stand_ref) and as applied (1 = straight legs); the Root below its
     // straight-legged height (legs straight down to the ground at the rest
-    // stance), m, where the seeded spine would put it (the old placement),
-    // where EgoPoser's posture puts it, and as posed; how far the spine fit
+    // stance), m, where EgoPoser's posture puts it and as posed; how far the spine fit
     // was asked to shorten the chain (m along the head -> pelvis line, + =
     // compressed against the seeded spine, - = stretched), and how much of a
     // wanted raise it couldn't take (left to the knees, m); each knee's flexion
     // away from the leg's straightest (deg, 0 = straight).
     float posture_raw = 0, stand_ref = 0, posture = 0;
-    float hip_below_naive = 0, hip_below_posture = 0, hip_below_posed = 0;
+    float hip_below_posture = 0, hip_below_posed = 0;
     float spine_took = 0, knees_took = 0;
     float knee_flex_deg[2] = {};
     bool posture_on = false;

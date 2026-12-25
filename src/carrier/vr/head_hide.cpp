@@ -3,7 +3,6 @@
 #include "vr/head_hide.hpp"
 
 #include <cstdint>
-#include <cstring>
 #include <utility>
 #include <vector>
 
@@ -35,7 +34,6 @@ struct Applied {
     std::vector<HiddenCopy> hidden;  // the bits to clear on leaving
 };
 
-bool g_enabled = true;  // conf head_hide
 Applied g_applied;
 uint32_t g_fp_character = 0;               // this frame's on_first_person_view, consumed per frame
 std::vector<uint32_t> g_unflagged_models;  // model hashes already logged as having no flagged materials
@@ -144,21 +142,11 @@ void log_window()
 
 } // namespace
 
-bool set_enabled(const char *value)
-{
-    if (strcmp(value, "on") == 0) g_enabled = true;
-    else if (strcmp(value, "off") == 0) g_enabled = false;
-    else return false;
-    MC2VR_LOG("headhide: head_hide=%s%s", value, g_enabled ? "" : " (no runtime hide: the head shows in first person)");
-    return true;
-}
-
 void on_first_person_view(uint32_t character) { g_fp_character = character; }
 
 void on_cameras_updated()
 {
     const uint32_t character = std::exchange(g_fp_character, 0u);
-    if (!g_enabled) return;  // conf head_hide=off: nothing applied, ever
     Window &w = g_window.w;
     w.frames++;
 

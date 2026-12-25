@@ -9,7 +9,7 @@ Names verified: `hash_of(name)` = the file hash.
 - Mattias: `pmc_hum_mattias` `0BBA3066`, `_v2` `1DC4F961`, `_v3` `A3C1FABC`, `_v4` `25C98327`, `_chickensuit` `DFDF5B5D`.
 - Chris: `pmc_hum_chris` `39F47E08`, `_v2` `98C5EE9B`, `_v3` `76C37A7E`, `_v4` `80D4D35D`, `_chickensuit` `77E59F1F`.
 - Jennifer: `pmc_hum_jen` `15D89832`, `_v2` `D0C6D545`, `_v3` `E6C4B950`, `_v4` `E8B7F083`, `_v5` `C6B57C66`, `_chickensuit` `D9588A21`.
-- Which one the player uses at runtime: not logged yet (`Object_GetModelHash` on the player).
+- At runtime (live 2026-12-25, the `headhide: applied` line): the player was `pmc_hum_mattias` `0BBA3066`.
 
 ## Skeletons differ per outfit
 

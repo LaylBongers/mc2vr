@@ -825,8 +825,7 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
     out.cycle_hz = out.duty = 0.0f;
     out.knee_swivel_ego_deg[0] = out.knee_swivel_ego_deg[1] = 0.0f;
     out.crossing_fixed[0] = out.crossing_fixed[1] = false;
-    out.reach_drop = 0.0f;
-    out.reach_drop_capped = out.posture_capped = false;
+    out.posture_capped = false;
     out.stance_carry = out.stance_demand = out.slip = 0.0f;
     out.stride = out.stride_human = 0.0f;
     for (int s = 0; s < 2; s++) {
@@ -841,7 +840,7 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
     out.lateral_limit = out.swing_knee_human_deg = out.swing_heel_human = 0.0f;
     out.posture_on = false;
     out.posture_raw = out.stand_ref = out.posture = 0.0f;
-    out.hip_below_naive = out.hip_below_posture = out.hip_below_posed = 0.0f;
+    out.hip_below_posture = out.hip_below_posed = 0.0f;
     out.spine_took = out.knees_took = 0.0f;
     out.knee_flex_deg[0] = out.knee_flex_deg[1] = 0.0f;
     for (float &d : out.spine_bend_deg) d = 0.0f;
@@ -954,7 +953,6 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
         out.stand_ref = plant.stand_ref;
         out.posture = plant.posture;
         out.posture_on = true;
-        out.hip_below_naive = straight_y - root_t.y;
         out.hip_below_posture = straight_y - posture_y;
         float d_post = 0.0f, d_split = 0.0f;
         float most = 0.0f;
@@ -966,27 +964,6 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
             const Vec3 a = pos[bn.spine1] - head_target;
             const float ua = dot(u, a);
             most = std::fmax(0.0f, -ua + std::sqrt(std::fmax(0.0f, ua * ua - dot(a, a) + chain * chain)));
-            // Diagnostic only: how far the feet would pull the Root farther
-            // down the line (the reach drop before 2026-12-25), past the
-            // posture's offset: |v - m·d| = reach for the farther foot, a
-            // planted foot rolled to the most toward the hip, a stepping
-            // foot's target moving with the Root horizontally. ~0 while the
-            // stride is planned within the legs' reach.
-            float d_reach = -1e30f;
-            for (int s = 0; s < 2; s++) {
-                const Vec3 w = foot_plant::nearest_ankle(rig, in, plant.foot[s], st, s, ground_ankle[s],
-                                                         pos[bn.thigh[s]]);
-                const Vec3 v = w - pos[bn.thigh[s]];
-                const Vec3 m = plant.foot[s].mode == FootMode::kStep ? Vec3{0, u.y, 0} : u;
-                const float reach = leg[s].reach();
-                const float c = dot(v, v) - reach * reach;
-                const float qa = dot(m, m), qb = -2.0f * dot(m, v);
-                const float disc = qb * qb - 4.0f * qa * c;
-                if (qa < 1e-9f || disc < 0.0f) continue;
-                d_reach = std::fmax(d_reach, (-qb - std::sqrt(disc)) / (2.0f * qa));
-            }
-            out.reach_drop = std::fmax(0.0f, d_reach - d_split);
-            out.reach_drop_capped = d_reach > most;
         }
         {
             const float target = std::fmin(d_split, most);

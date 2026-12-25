@@ -64,9 +64,8 @@ set(MC2VR_ASSETS_DIR ${CMAKE_SOURCE_DIR}/assets)
 set(MC2VR_ASSETS_OUT ${CMAKE_SOURCE_DIR}/build/assets)
 set(MC2VR_ASSETS_TOOL ${CMAKE_SOURCE_DIR}/tools/mc2vr_assets)
 set(MC2VR_WAD ${CMAKE_SOURCE_DIR}/build/data/mc2vr.wad)
-# The asset files, one per asset: the glob re-configures when one is added or removed (assets/*.toml
-# also catches a leftover manifest.toml, which the tool rejects); they name the sources, so each is
-# re-read at configure time when it changes.
+# The asset files, one per asset: the glob re-configures when one is added or removed; they name the
+# sources, so each is re-read at configure time when it changes.
 file(GLOB MC2VR_ASSET_FILES CONFIGURE_DEPENDS
     ${MC2VR_ASSETS_DIR}/*.toml ${MC2VR_ASSETS_DIR}/models/*.toml ${MC2VR_ASSETS_DIR}/scripts/*.toml)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MC2VR_ASSET_FILES})

@@ -34,8 +34,7 @@ HMD and controller poses ([xr_session.md](xr_session.md#tracking)) → EgoPoser 
 - **Ground:** the feet stand on the engine's ground under the character (bone 0's height), taken as a flat floor; terrain (slopes, steps, the height under each foot) and walls aren't read.
 - **Seated play:** the head lifted to the calibrated standing height before inference (the model then sees a standing player; a real crouch still comes through as a drop), behind a planned `play_mode=standing|seated` conf key; a `player_eye_height` calibration from the HMD.
 - **Not covered by the stepper:** a held wide or staggered stance, kneeling on one knee, lifting a leg.
-- **Hiding the head** ([first_person.md](first_person.md#open)).
 - **Hitboxes:** whether the hit bodies follow the pose (`BodyBones_Sample` / `BoneCtrlPhysicsActor`).
 - **Filter refit:** the server's filter changes the live standstill jitter little; a refit on a recorded live standing window (`tools/egoposer_filter_fit.py`, [body_timing.md](body_timing.md)).
-- **Live checks:** the alignment on the real mesh (spine twist, feet), the weapon's attachment, the two-handed grip ([body_two_hand.md](body_two_hand.md)).
+- **Live checks:** the weapon's attachment, the two-handed grip ([body_two_hand.md](body_two_hand.md)).
 - **Havok IK:** the Havok Behavior IK classes are only metadata (no code); `hkaTwoJointsIkSolver` code exists, its arguments unread ([skeleton.md](reverse_engineering/skeleton.md#ik-and-physics-cheap-checks)).

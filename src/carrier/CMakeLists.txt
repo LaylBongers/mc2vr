@@ -150,7 +150,6 @@ add_library(mc2vr_carrier SHARED
     debug/occlusion_off.cpp
     debug/render_dump.cpp
     debug/skeleton_dump.cpp
-    debug/pose_tear.cpp
     debug/vm_dump.cpp
     debug/watch.cpp
 )

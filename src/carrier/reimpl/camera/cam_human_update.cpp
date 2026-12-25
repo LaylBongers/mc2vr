@@ -9,7 +9,6 @@
 #include <cstring>
 
 #include "debug/skeleton_dump.hpp"
-#include "debug/pose_tear.hpp"
 #include "game/camera.hpp"
 #include "game/global.hpp"
 #include "game/view_context.hpp"
@@ -315,7 +314,6 @@ void CamHuman_Update(CamHuman *self, float dt)
         return;
     }
     skeleton_dump::observe_target(self->cam.target_handle);  // debug tap (off by default)
-    pose_tear::observe_target(self->cam.target_handle);      // debug tap (off by default)
 
     in.actor = nullptr;
     if (PhysicsActor **rec = ComponentStore_Find(reinterpret_cast<void *>(g_CompType_PhysicsActor),

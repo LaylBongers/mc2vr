@@ -18,7 +18,7 @@ The mod's own wad: new models in the engine's own formats, laid out as the origi
 - `rigid.py`: triangle list → strips, the rigid Model ([Layout](#layout)), `check_geometry`.
 - `assets.py`: the asset files (`Assets`: discovery, `package.toml`), materials, asset kinds (dispatch table `ASSET_KINDS`), `patch_model`.
 - `heads.py`: a character model's draw ranges classified head / seam / body from the skin weights ([Model patches](#model-patches)).
-- Commands: `build`, `sources`, `script-sources`, `check-scripts` ([mod_scripts.md](mod_scripts.md)), `list` (names + hashes), `verify <wad>` (ours or stock), `roundtrip <wad> <block regex>`, `materials <wad> <model>` (a stock model's materials as `[materials.<name>]` tables for a rigid_model's file), `skeletons <wad> <model>...` (the models' HIER hashes and parents, the body bone test's input), `suggest-head <wad> <model>...` (the head-only and shared materials, and the content of `models/<model>.toml`, a `patch_model`). `--assets <dir>` (before the command) reads another asset directory; default the repo's `assets/`.
+- Commands: `build`, `sources`, `script-sources`, `check-scripts` ([mod_scripts.md](mod_scripts.md)), `list` (names + hashes), `verify <wad>` (ours or stock), `roundtrip <wad> <block regex>`, `materials <wad> <model>` (a stock model's materials as `[materials.<name>]` tables for a rigid_model's file), `suggest-head <wad> <model>...` (the head-only and shared materials, and the content of `models/<model>.toml`, a `patch_model`). `--assets <dir>` (before the command) reads another asset directory; default the repo's `assets/`.
 
 ## Asset files
 
@@ -32,7 +32,7 @@ assets/
 
 - **One TOML file per asset; the file name (stem) is the asset's engine name** (hashed by the tool): a model's name (a variant family's base name), a script's module name, the stock model a `patch_model` edits (the patched model overrides it, as a script of a stock module's name does). `kind` is inside the file and must be one its directory holds; the name is not repeated inside (a `name` / `id` field is refused). A name used by two files (in different categories) is an error.
 - **Paths are relative to the asset file's directory** (`source = "steering_wheel.blend"` in `models/`): an asset and its sources move as a unit. Several assets may share a source (the gun panels' `gun_panel.blend`; `sources` lists each once). Sources of models need distinct file stems (each exports to `build/assets/<stem>.glb`).
-- Discovery: `assets/{models,scripts}/*.toml`, in that category order, each by file name: that is the wad's order (the package block's files: rigid models, then scripts; then one block per patched model). Other files are ignored; a leftover `assets/manifest.toml` (the former single file) is refused with a message.
+- Discovery: `assets/{models,scripts}/*.toml`, in that category order, each by file name: that is the wad's order (the package block's files: rigid models, then scripts; then one block per patched model). Other files are ignored.
 - The files carry no boilerplate comments; this section is the schema (a future editor's reference). Values are names, not hashes, except where a stock name is unknown: 8 hex digits are accepted for `copy_stock`, `from_model` and a patch_model's materials.
 - **Editing:** add an asset = add a file in its category (CMake re-configures on its own); rename = rename the file (the engine name changes: the runtime finds our models by name hash, so keep the names it uses); remove = delete the file (and its sources if unshared). Then `cmake --build build/win32`.
 
@@ -92,6 +92,7 @@ wad = "vz.wad"                       # optional, the default
 - What stays stock: the textures (their own ASET entries, the stock block), the class-34 file of the same hash next to `pmc_hum_mattias` / `pmc_hum_chris` (type `1CF649BB`, unnamed; its own ASET key, hash ^ salt[34]).
 - The stock bytes never enter git: `build/assets/<model>.model` and the wad only.
 - Validation (2026-12-25): the 16 edited models differ from stock in exactly the listed flag words (140) and the CSUM; `verify` passes; same inputs → byte-identical wad; without game data the wad is byte-identical to the one before stock models. `0x1000` is unset in all 16,161 stock materials (vz.wad, shell.wad, Loading.wad).
+- Live (2026-12-25): the engine loads the patched `pmc_hum_mattias` over the stock one, although its stock cell block `c30690` is loaded too ([head_hiding.md](head_hiding.md)).
 
 ## Axes and units
 
@@ -136,7 +137,6 @@ The W8's stock material `CFC6F101` (stock model `9C318A56`, MTRL entry 3), writt
 ## OPEN
 
 - **Model patches, geometry edits:** drop the car's static steering wheel (its SEGM/mesh entries); split a shared head/body material so the head ranges reference a material of their own ([head_hiding.md](head_hiding.md#assets)). Material edits are built ([Model patches](#model-patches)).
-- Live: that the engine loads our patched model over the stock one (our package is searched first: live-proven for scripts only), also when the stock block is loaded for the class-34 file of the same hash (`c30690` / `c33209` also register a Model of that hash: which registration wins is unread).
 - Several engine materials per model (one PRMT range each; the merged list's rule unread), several nodes, LODs.
 - Live: whether a Q3-only model with empty Q0–Q2 slots streams, whether the CSUM value is checked anywhere.
 - Flags `0x290` (props/cells) vs `0x90` (vehicles) for an attached model: no reader of the bits traced.

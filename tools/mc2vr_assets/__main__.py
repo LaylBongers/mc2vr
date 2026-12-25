@@ -24,8 +24,6 @@ directory (package.toml, {models,scripts}/<name>.toml), default the repo's asset
                                         by vertex weights, the materials shared by head and body, and
                                         models/<model>.toml (patch_model) hiding the head-only ones
                                         (heads.py)
-  skeletons <wad> <model>...            the models' HIER as "model <name> <count>" then one
-                                        "<hash> <parent>" line per node
 
 Formats: docs/reverse_engineering/asset_pipeline.md, wad_format.md, tdb_format.md (UCFX).
 """
@@ -186,15 +184,6 @@ def cmd_materials(wad, model):
               f'v40 = {x.v40}\nuv = {x.uv}\n# or: copy_stock = "{x.name:08X}", from_model = "{model}"\n'.replace("'", ""))
 
 
-def cmd_skeletons(wad, models):
-    w = WadReader(wad)
-    for model in models:
-        m = w.load_model(model)
-        print(f"model {model} {len(m.nodes)}")
-        for n in m.nodes:
-            print(f"{n.hash:08x} {n.parent}")
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--assets", default=str(REPO / "assets"), metavar="DIR",
@@ -225,9 +214,6 @@ def main():
     sh = sub.add_parser("suggest-head")
     sh.add_argument("wad")
     sh.add_argument("models", nargs="+")
-    sk = sub.add_parser("skeletons")
-    sk.add_argument("wad")
-    sk.add_argument("models", nargs="+")
     a = ap.parse_args()
     try:
         if a.cmd == "build":
@@ -257,8 +243,6 @@ def main():
         elif a.cmd == "suggest-head":
             w = WadReader(a.wad)
             print("\n\n".join(head_report(w.load_model(m), m) for m in a.models))
-        elif a.cmd == "skeletons":
-            cmd_skeletons(a.wad, a.models)
     except (AssetError, ScriptError, KeyError, OSError) as e:
         sys.exit(f"mc2vr_assets: error: {e}")
 

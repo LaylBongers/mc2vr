@@ -975,15 +975,6 @@ void begin(const Rig &rig, const Inputs &in, Plant &plant, Vec3 root, float pelv
     plant.started = true;
 }
 
-Vec3 nearest_ankle(const Rig &rig, const Inputs &in, const FootPlant &f, const Stance &st, int side,
-                   float ground_ankle, Vec3 hip)
-{
-    const Vec3 at = desired(in, f, st, side, ground_ankle);
-    if (f.mode != FootMode::kPlanted) return at;
-    const float yaw = model_yaw_of(in, f);
-    return rocker_pivot(rig, side, at, yaw, most_roll(at, yaw, hip));
-}
-
 Vec3 desired(const Inputs &in, const FootPlant &f, const Stance &st, int side, float ground_ankle)
 {
     if (f.mode == FootMode::kPlanted) return flat_at(in, f, ground_ankle);

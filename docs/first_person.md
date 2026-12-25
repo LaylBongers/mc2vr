@@ -2,7 +2,7 @@
 
 The VR first-person mode: the player's real head is the camera, and the character's body is posed from the HMD and controllers ([full_body.md](full_body.md)). It is the HMD mode; without an HMD the camera falls back to a fixed eye point.
 
-Notes: [first_person_camera.md](first_person_camera.md) (the camera: CamHuman's first-person view, snap turn, the eyes at the posed body), [room_scale.md](room_scale.md) (placement of the character in the room: built, not verified live), [vr_play_practice.md](vr_play_practice.md) (VR comfort and play practice from published sources). Input: [input_injection.md](input_injection.md). Game side: [reverse_engineering/camera_classes.md](reverse_engineering/camera_classes.md), [reverse_engineering/character_pose.md](reverse_engineering/character_pose.md), [reverse_engineering/human_physics.md](reverse_engineering/human_physics.md), [reverse_engineering/player_input.md](reverse_engineering/player_input.md).
+Notes: [first_person_camera.md](first_person_camera.md) (the camera: CamHuman's first-person view, snap turn, the eyes at the posed body), [room_scale.md](room_scale.md) (placement of the character in the room: built, not verified live), [vr_play_practice.md](vr_play_practice.md) (VR comfort and play practice from published sources), [head_hiding.md](head_hiding.md) (the player's head hidden in the own view). Input: [input_injection.md](input_injection.md). Game side: [reverse_engineering/camera_classes.md](reverse_engineering/camera_classes.md), [reverse_engineering/character_pose.md](reverse_engineering/character_pose.md), [reverse_engineering/human_physics.md](reverse_engineering/human_physics.md), [reverse_engineering/player_input.md](reverse_engineering/player_input.md).
 
 ## Frame order
 
@@ -20,4 +20,3 @@ The game has no strafe animations: with the stock animation A/D turns the charac
 - **Movement** ([reverse_engineering/human_physics.md](reverse_engineering/human_physics.md)): the player's stock crouch and the stance indices 2–6; how a room-scale displacement would enter `HumanPhysics_IntegrateProxy` (velocity field, substep split).
 - **Mode coverage:** vehicles: planned ([vehicle_first_person.md](vehicle_first_person.md)); binoculars and script shots keep their own camera classes.
 - **Seated play:** a `play_mode=standing|seated` conf key and the seated eye origin ([vr_play_practice.md](vr_play_practice.md)).
-- **The player's head in view** ([head_hiding.md](head_hiding.md)). The game has no near-camera fade or hide of its own ([reverse_engineering/object_visibility.md](reverse_engineering/object_visibility.md#near-camera-fade)).

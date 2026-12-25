@@ -1,4 +1,4 @@
-# Hiding the player's head (OPEN)
+# Hiding the player's head
 
 In first person ([first_person_camera.md](first_person_camera.md)) the eyes sit inside the character's head. Back-face culling and the 5 cm near plane hide most of it, but bits of the head mesh still show. Goal: the head is not drawn in the player's own view, still casts its shadow, and comes back whenever the player is seen from outside (third person, vehicles, cutscenes). This is the common full-body VR setup: a headless body for the owner's view, with the shadow kept (in engine terms, "owner no see" + "cast hidden shadow"). Game side: [reverse_engineering/object_visibility.md](reverse_engineering/object_visibility.md), [reverse_engineering/player_models.md](reverse_engineering/player_models.md).
 
@@ -10,7 +10,7 @@ In first person ([first_person_camera.md](first_person_camera.md)) the eyes sit 
 
 ## Runtime
 
-Built 2026-12-25, not verified live. Code: `reimpl/render/material_flags.cpp` (the engine change), `vr/head_hide.cpp` (the per-instance hide), `hooks/head_hide.cpp` (its frame hook); sites in [hooks.md](hooks.md).
+Built and verified live 2026-12-25 ([Verdict](#verdict)). Code: `reimpl/render/material_flags.cpp` (the engine change), `vr/head_hide.cpp` (the per-instance hide), `hooks/head_hide.cpp` (its frame hook); sites in [hooks.md](hooks.md).
 
 - **Engine change:** `PgMaterial_UnpackFlags` is reimplemented (entry hook) with one line added: serialized `0x1000` → runtime `0x8000` (`game::kMaterialFirstPersonHidden`).
 - **When:** the frame's `CamHuman_Update` ran its first-person view (it reports its target, `head_hide::on_first_person_view`). The camera table runs only the slot's current camera, so this is the on-foot camera actually rendered, in first person: not the `body_preview=orbit` view, a vehicle, a script (cutscene, QTE), ragdoll, binoculars or PDA camera. The test follows where the eyes are, not the HMD (the no-HMD fixed eye point is inside the head too).
@@ -18,7 +18,7 @@ Built 2026-12-25, not verified live. Code: `reimpl/render/material_flags.cpp` (t
 - **Apply:** the character's scene instance (`Object_GetSceneInstance`; the vptr must be the RenderObject's `0x00bab0f0`, fatal otherwise; skipped until `+0x288` built). For each table entry whose material has `0x8000`: `RenderObject_GetOwnedMaterial` (a `game::Function` through the thunk, `{STK, EDI}`: the call shim covers the callee pop and EDI, no extra asm) and `|= 0x400` on the copy, recorded unless the asset already had `hidden`. Unflagged materials get no copy.
 - **Clear:** leaving first person (or another character) clears only the recorded `0x400` bits; the copies stay until the instance dies.
 - **Instance or model change:** each frame the applied instance is checked: the character still alive, `Object_GetSceneInstance` still that pointer, `+0x1e0` the same model, the recorded copies still in the table. If not, it is forgotten without touching it (it may be freed), and applied again to the new one.
-- **Switch:** conf `head_hide=on|off` (default on; `conf/mc2vr.conf`). `off` skips the runtime entirely: no owned copies, no hidden flags, the head shows (the patched models and the `PgMaterial_UnpackFlags` change stay; unmodded they behave as stock). Logged as `headhide: head_hide=off …`. For A/B tests of the hide.
+- Always on in first person (no conf switch).
 - **Log:** `headhide: applied | character … instance … model <hash> | N materials, F first_person_hidden, H hidden`, `headhide: cleared (<why>) | …`, `headhide: forgotten (…)`; once per model with no flagged material, `headhide: WARNING model <hash> has no first_person_hidden materials …`. The 10 s window: `headhide: window frames=… first person …, hidden … | applies … clears … forgotten … | max hidden … | now applied/off`.
 
 ## Assets
@@ -42,7 +42,7 @@ Built 2026-12-25: `assets/models/pmc_hum_*.toml`, `kind = "patch_model"`, one pe
 | jen_v3, jen_v4, jen_v5 | 9 each | — |
 | jen_chickensuit | 10 | `2BE6E4C6` |
 
-- Every LOD0 face, mouth and eyes is flagged; the gaps are LOD1–3 heads, neck pieces and the chicken heads. Fix: split the draws in the patch_model (the head ranges onto a copy of the material), OPEN.
+- Every LOD0 face, mouth and eyes is flagged; the gaps are LOD1–3 heads, neck pieces and the chicken heads. Fix: split the draws in the patch_model (the head ranges onto a copy of the material), [OPEN](#open).
 - The 51 head-weighted vertices of a body mesh are mattias_v2's coat collar (`C0EFBC10`, body: stays visible); chris_v4's face skin `47884297` is head-only once the clavicles count as seam.
 
 ## Rejected
@@ -51,11 +51,14 @@ Built 2026-12-25: `assets/models/pmc_hum_*.toml`, `kind = "patch_model"`, one pe
 - **Collapsing the head in the skinning palette** on the scene and prepass passes (redirect the op-2 palette pointer): works for any mesh, but 100–435 vertices per head range blend neck and head weights and would stretch into a stump. Also two emitter hooks and a palette kept alive until submit.
 - **Node visibility, LOD masks, `Object.SetVisible`:** they remove the shadow too. **Instance alpha 0:** keeps the shadow, but for the whole body.
 
+## Verdict (live 2026-12-25)
+
+- The patched model loads over the stock one; the player model in the run was `pmc_hum_mattias` (`0BBA3066`): 7 of 7 flagged materials hidden in first person, the shadow keeps the head, third person shows it.
+- **Arm distortion seen with it** (arm and other bones over-extended, a cutout of the undistorted mesh): a stock bug the hidden head exposed, the command-stream dedupe in SubmitToGPU (a skinned body range drawn with the hip gear's rigid constants once the head's stream no longer ran between its two ranges; [submit_to_gpu.md](reverse_engineering/submit_to_gpu.md#stream-dedupe)). Fixed in our SubmitToGPU (an upload-only stream reruns after a technique or pass change; `submit: stream reruns=`); verified live: gone with the hide on.
+- The body solve, found with it, finds its bones by hash on any player skeleton ([skeleton.md](reverse_engineering/skeleton.md#bone-resolution)).
+
 ## OPEN
 
-- Live: the runtime ([Runtime](#runtime)): the `applied` line on entering gameplay, `cleared` in a vehicle or cutscene and `applied` again after; `RenderObject_GetOwnedMaterial` called from the mod (contract verified statically: `[esp+4]` instance, EDI index, `ret 4`, preserves EBX/EBP/ESI/EDI/ECX).
+- The shared head/body materials left unflagged per outfit ([Assets](#assets)): split the draws in the patch_model.
+- The LOD1–3 head materials among them (e.g. mattias's `B97F113E`, the LOD1 head): which LOD the camera renders at eye distance.
 - Binoculars and PDA keep the head (their cameras aren't first person): whether either view shows it.
-- The player's model hash in a live run; the LOD the camera actually renders at eye distance (the collar material is the LOD1 head).
-- Live: nothing of the head's inside shows once hidden; the shadow still has the head.
-- **Arm distortion seen with it** (live 2026-12-25, HQ interior: arm and other bones over-extended, the undistorted mesh also showing as a cutout, snapping in and out). Live A/B: absent at HEAD and with `head_hide=off`, so the runtime hide triggers it. **Cause found statically (2026-12-25): a stock bug, the command-stream dedupe in SubmitToGPU** ([reverse_engineering/submit_to_gpu.md](reverse_engineering/submit_to_gpu.md#stream-dedupe)). In `pmc_hum_mattias`, body slot 3 is one skinned sub-batch with two draw ranges (materials 3 and 4) sharing one palette stream. Scene records sort by object depth key, then material index; material 3 gets its index in the depth prepass (the merged range), material 4 later in the scene. Between them in index order come the materials the prepass registered after material 3: stock, the head's merged `head_mattias` (slot 4, a skinned record with its own stream), then the rigid gear on the hip helpers (slots 18/19, material 12, stream-less). Stock order: body range 1, head (its stream runs), gear (rigid constants into c0–c95), body range 2 (stream ≠ last, so the palette uploads again): correct. Hidden head: body range 1, gear, body range 2, whose stream equals the last one run, so it is skipped and the range draws with the gear's constants as bone rows. That happens in the scene pass only; the depth prepass draws the body as one merged record with the right palette, hence the cutout. It snaps with the gear's frustum cull (looking down). **Fix:** our SubmitToGPU runs an upload-only stream again after a technique or pass change. Built, not live-verified: the distortion gone with `head_hide=on` in the same spot; `submit: stream reruns=` > 0 per window. If it persists, the next suspects: the shadow emitters' real-material branch for hidden materials (now taken by `head_mattias`/`teeth`/`head_mattias_low`), then the pose tear (`debug_pose_tear`, now counting only bones changed during the rebuild). OPEN until live.
-- **Not this track, found with it:** the body solve accepted only the 116-bone `pmc_hum_mattias` skeleton. Closed: it now finds its bones by hash on any player skeleton ([skeleton.md](reverse_engineering/skeleton.md#bone-resolution)).
