@@ -3,8 +3,7 @@
 Adding full-featured VR support to the game "Mercenaries 2: World in Flames", through reverse
 engineering.
 
-> This project is almost entirely implemented by AI agents, and in its current state extremely
-> fragile. I don't recommend even attempting to use it just yet. Write-up, coming soon!
+> Article on my website, coming soon!
 
 ## Features
 
@@ -52,37 +51,44 @@ key and its default).
 
 ## Setup
 
-For VR support, the launch script in this project is set up to launch the game under Proton, with
-SteamVR as the OpenXR runtime.
+### Preparing the Game
+
+This project is built off Mercenaries 2: World in Flames 1.1, with a third party patch to the
+executable that unpacks SecuROM.
+
+I cannot tell you where to find this. I cannot tell you what it's called. I will not help you find
+this in private messages either. You need to find a legitimate copy of the game, and then apply
+this third party patch yourself.
+
+You can verify you have the right patch by checking Mercenaries2.exe against the following SHA-256
+hash:
+```
+7a348847e103d71e8c17e7a51a0f3b4d4422e0c9cb46ec6acc9fe5e4e6be36b5
+```
+
+### Pre-compiled Binaries
+
+Not yet available.
+
+### Running from Code
+
+For VR support, the launch script in this project is set up to launch the game under Steam Proton.
 
 1. Copy "launch.conf.example" to "launch.conf", and fill in the missing details: the location of
    your game install, and the location of Steam.
-2. Register SteamVR's 32-bit OpenXR runtime, once. The game is 32-bit, and SteamVR on Linux only
-   registers its 64-bit runtime:
-
-   ```sh
-   ln -s ~/.local/share/Steam/steamapps/common/SteamVR/steamxr_linux32.json \
-         ~/.config/openxr/1/active_runtime.i686.json
-   ```
-
-   Adjust the SteamVR path if your Steam library is elsewhere. If this is missing, the launcher
-   log (`mc2vr_launcher.log`) prints the exact command for your system.
-3. Install Microsoft's HLSL compiler into the project's own Wine prefix, once. The mod's shaders
+2. Install Microsoft's HLSL compiler into the project's own Wine prefix, once. The mod's shaders
    are compiled at build time with `d3dcompiler_43` (June 2010 DirectX redistributable):
 
    ```sh
    WINEPREFIX="$PWD/.wine" winetricks -q d3dcompiler_43
    ```
-4. Install [Blender](https://www.blender.org/) (e.g. `pacman -S blender`), a build dependency: the
-   build exports the mod's models from `assets/*.blend` and packs them into `build/data/mc2vr.wad`.
-   CMake finds `blender` on the `PATH` (or pass `-DBLENDER_EXECUTABLE=<path>`).
-5. Run `./launch.sh`. It builds what's missing, deploys to `<game dir>/mc2vr/` and starts the
-   game. Logs land next to the deployed files. After editing `assets/`, rebuild with
-   `cmake --build build/win32`.
+3. Install [Blender](https://www.blender.org/).
+4. Follow the EgoPoser instructions below.
+5. Run `./launch.sh`.
 
-To play without VR, run `./launch_novr.sh`: the same Proton setup, without the mod.
+To play without the mod enabled, run `./launch_novr.sh`.
 
-### Full-body pose models (first person)
+### EgoPoser
 
 First person poses the player's body from the headset and controllers with
 [EgoPoser](https://github.com/eth-siplab/EgoPoser). It needs two third-party files that this
@@ -112,6 +118,31 @@ data/
    `build/data/egoposer/`. They are derived from the licensed files, so they are never committed
    either. `./launch.sh` runs the export itself when the outputs are missing, and deploys them
    next to the 64-bit poser server it builds.
+
+## FAQ
+
+#### How?
+
+This project was made using AI tooling for both reverse engineering and coding. That's why it's in
+such a rough shape. I'm hoping to do a full re-write that pulls out major systems, such as a the
+modding framework itself, the modern rendering path, and the asset editor, into higher quality
+separate projects.
+
+#### Will this work on Windows?
+
+Almost certainly. But even on Windows, DXVK is mandatory. It's required for synchronization with the
+VR compositor, and the reverse-Z floating point depth buffer.
+
+#### Where can I throw money at you to force you to do more of this?
+
+The best way to encourage me to work more on my modding projects is to make it financially viable
+for me to focus on it, by donating to my patreon!
+
+[![Patreon](https://img.shields.io/badge/Patreon-F96854?style=for-the-badge&logo=patreon&logoColor=white)](https://www.patreon.com/celphase)
+
+#### Why?
+
+I don't understand the question.
 
 ## Ghidra
 
