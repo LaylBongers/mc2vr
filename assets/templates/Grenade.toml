@@ -1,5 +1,6 @@
-kind = "patch_template"
+kind = "template"
+inherits = "Grenade"
 
-[[EquipmentDock]]
+[EquipmentDock.belt]
 priority = 1.0
 RemoteHardpoint = "HP_BeltGrenade"

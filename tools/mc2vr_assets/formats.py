@@ -227,7 +227,7 @@ MATERIAL_FLAGS = [
     ("stencil_mask", 0x0800, 0x0800),
     # Mod flag: the stock unpack drops bit 12; the mod's PgMaterial_UnpackFlags carries it to the free
     # runtime bit 0x8000. Drawn in third person only, hidden in the owner's first-person view; the
-    # shadow stays. Set by a patch_model on a player model's head materials (docs/head_hiding.md).
+    # shadow stays. Set by a model override (kind = "model") on a player model's head materials (docs/head_hiding.md).
     ("first_person_hidden", 0x1000, 0x1000),
 ]
 MATERIAL_FLAG_NAMES = {n: (mask, val) for n, mask, val in MATERIAL_FLAGS}
@@ -654,7 +654,7 @@ class WadReader:
         return None
 
     def load_model(self, name):
-        """A stock Model by name or hash (to copy a material, or to edit it: patch_model)."""
+        """A stock Model by name or hash (to copy a material, or to override it: models.py)."""
         f = self.find_file(name)
         if f is None:
             raise KeyError(f"no Model {name} in {self.f.name}")

@@ -1077,6 +1077,7 @@ void solve(const Rig &rig, const Inputs &in, Plant &plant, Output &out)
         out.eye_error = length(eye_now() - in.eye_target);
     }
     out.eye = eye_now();
+    out.root = pos[bn.root];
 
     // 3b. Collars: the shoulder joint placed by EgoPoser's shoulder
     // displacement, not its collar angle. The same rotation moves the far end

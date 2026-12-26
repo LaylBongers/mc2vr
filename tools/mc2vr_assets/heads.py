@@ -1,4 +1,4 @@
-"""Which materials of a character model draw only its head: the materials a patch_model gives
+"""Which materials of a character model draw only its head: the materials a model override gives
 `first_person_hidden` (docs/head_hiding.md, docs/reverse_engineering/player_models.md).
 
 Read-only, from the model's data: every draw range (PRMT entry) of every mesh slot, classified by
@@ -19,7 +19,7 @@ as shared (splitting it is a geometry edit, not a flag).
 import struct
 from collections import defaultdict, namedtuple
 
-from .formats import hash_of
+from .formats import MATERIAL_FLAG_NAMES, hash_of, material_flags_names
 
 BONE_HEAD = hash_of("Bone_Head")    # 705C4508
 SEAM_BONES = {hash_of(n) for n in ("Bone_Neck", "Bone_Chest", "Bone_LShoulder", "Bone_RShoulder")}
@@ -150,10 +150,15 @@ def report(model, name):
         lines.append(f"# SHARED {h:08X}: drawn by head and body ranges: a flag can't hide only the head "
                      f"(split the draws first); left out")
     lines.append(f"# assets/models/{name}.toml:")
-    lines.append('kind = "patch_model"')
+    lines.append('kind = "model"')
+    lines.append(f'inherits = "{name}"')
     if shared:
         lines.append("# left out, drawn by head and body ranges (split the draws first): "
                      + ", ".join(f"{h:08X}" for h in shared))
     lines.append("\n[materials]")
-    lines += [f'{h:08X} = {{ add_flags = ["first_person_hidden"] }}' for h in head_only]
+    hidden = MATERIAL_FLAG_NAMES["first_person_hidden"][1]
+    for h in head_only:
+        x = next(x for x in model.materials if x.name == h)
+        flags = ", ".join(f'"{f}"' if isinstance(f, str) else f"{f:#x}" for f in material_flags_names(x.flags | hidden))
+        lines.append(f'"{h:08X}".flags = [{flags}]')
     return "\n".join(lines)

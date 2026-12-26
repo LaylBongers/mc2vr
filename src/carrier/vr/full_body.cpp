@@ -97,6 +97,8 @@ constexpr double kPlantResetS = 0.5;
 // out over kTwoHandBlendS so the gun and the hands don't snap. A grip on
 // another gun or by the other hand waits until the last one blended out.
 constexpr float kTwoHandBlendS = 0.12f;
+// The lean line's head-pitch bins (degrees below the horizon; Window::lean).
+constexpr float kLeanBins[2] = {20.0f, 45.0f};
 struct TwoHandBlend {
     float weight = 0.0f;
     int main = 1;
@@ -179,6 +181,15 @@ struct Window {
     float spine_took_max = -1e9f, spine_took_min = 1e9f, knees_took_max = 0;
     double knee_flex_sum[2] = {};
     float knee_flex_max[2] = {};
+    // The pelvis behind the head by the head's pitch (standing frames; bins
+    // kLeanBins, degrees down): horizontal distances along the head's
+    // heading, player metres; EgoPoser's pelvis behind its head joint and
+    // behind the HMD, the posed Root behind the posed eyes (/ k), the HMD's
+    // height. Offline references: body_placement.md "Pelvis behind the head".
+    struct Lean {
+        uint64_t n = 0;
+        double ego_joint = 0, ego_eye = 0, posed_eye = 0, hmd_y = 0;
+    } lean[3];
     // Arms: split by the reach's direction (shoulder -> target in the body
     // frame: forward when its z > 0.8, sideways when |x| > 0.8): per
     // direction and side, the straightest frame, its elbow bend, shoulder
@@ -952,6 +963,22 @@ void on_pose(uint32_t handle, bc::PoseView &v)
         if (out.crossing_fixed[side]) w.crossing_fixed++;
     }
     if (out.posture_on) {
+        // The head's heading (its forward plus its up, horizontal: stable
+        // looking down), its pitch below the horizon.
+        const Vec3 f = rotate(in.head.rot, Vec3{0, 0, -1}), up = rotate(in.head.rot, Vec3{0, 1, 0});
+        Vec3 hd{f.x + up.x, 0.0f, f.z + up.z};
+        const float hl = math::length(hd);
+        if (hl > 1e-3f && scale > 0.0f) {
+            hd = hd * (1.0f / hl);
+            const float down = std::asin(std::fmax(-1.0f, std::fmin(1.0f, -f.y))) * (180.0f / 3.14159265f);
+            Window::Lean &l = w.lean[down < kLeanBins[0] ? 0 : down < kLeanBins[1] ? 1 : 2];
+            const Vec3 pel = in.joint_pos[br::kJointPelvis];
+            l.n++;
+            l.ego_joint += math::dot(in.joint_pos[br::kJointHead] - pel, hd);
+            l.ego_eye += math::dot(in.head.pos - pel, hd);
+            l.posed_eye += math::dot(out.eye - out.root, rotate(P, hd)) / scale;
+            l.hmd_y += in.head.pos.y;
+        }
         w.posture_n++;
         w.posture_raw_sum += out.posture_raw;
         w.posture_raw_min = std::fmin(w.posture_raw_min, out.posture_raw);
@@ -1113,6 +1140,21 @@ void report_window()
                       win.spine_took_max * 100.0f, win.spine_took_min * 100.0f, win.knees_took_sum / np * 100.0,
                       win.knees_took_max * 100.0f, u(win.spine_saturated), win.knee_flex_sum[0] / np,
                       win.knee_flex_max[0], win.knee_flex_sum[1] / np, win.knee_flex_max[1]);
+        }
+        {
+            char buf[3][160];
+            for (int i = 0; i < 3; i++) {
+                const Window::Lean &l = win.lean[i];
+                const double nl = l.n != 0 ? (double)l.n : 1.0;
+                std::snprintf(buf[i], sizeof(buf[i]),
+                              "%llu frames, EgoPoser's behind its head joint %.1f, behind the HMD %.1f, posed "
+                              "behind the eyes %.1f cm, hmd y %.2f m",
+                              u(l.n), l.ego_joint / nl * 100.0, l.ego_eye / nl * 100.0, l.posed_eye / nl * 100.0,
+                              l.hmd_y / nl);
+            }
+            MC2VR_LOG("body: lean (pelvis behind the head along its heading, player cm) | head pitch down < %.0f deg: "
+                      "%s | %.0f-%.0f: %s | >= %.0f: %s",
+                      kLeanBins[0], buf[0], kLeanBins[0], kLeanBins[1], buf[1], kLeanBins[1], buf[2]);
         }
         {
             // The reference pose's shoulders from its eyes (model axes: x left, y up, z forward).

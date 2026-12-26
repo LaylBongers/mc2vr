@@ -5,15 +5,20 @@ directory (package.toml, {models,scripts}/<name>.toml), default the repo's asset
   build [-o build/data/mc2vr.wad] [--game-data <GAME_DIR>/data]
                                         read the asset files and the exported build/assets/*.glb
                                         (step A: tools/blender_export_gltf.py), write each model to
-                                        build/assets/<name>.model and pack the wad; the patch_models
-                                        only with --game-data (skipped without: the wad stays
-                                        game-data-free)
+                                        build/assets/<name>.model and pack the wad; the overridden
+                                        stock models and templates only with --game-data (skipped
+                                        without: the wad stays game-data-free)
   sources                               the .blend sources the asset files name (for CMake's DEPENDS)
   script-sources                        the script assets as "<module>|<source>" lines (for CMake)
   check-scripts --game-data <dir> --luac <mc2vr_luac.exe>
                                         each script with its VR regions stripped, compiled, against
                                         the stock module in vz.wad (needs Wine); exit 1 on a mismatch
   list                                  the models the asset files build, with their name hashes
+  resolve <asset> --game-data <dir> [--exe <exe>]
+                                        an inheriting asset (model / template, by name or
+                                        <category>/<name>) resolved, each key with the layer that
+                                        set it (stock, a fragment, the file); field and node names
+                                        from the exe's strings (default <dir>/../Mercenaries2.exe)
   verify <wad>                          read a wad back (ours or stock): header, INDX, ASET, blocks,
                                         every UCFX CSUM, our models' geometry
   roundtrip <wad> <block-regex>         re-serialize every Model of the matching blocks through the
@@ -22,8 +27,8 @@ directory (package.toml, {models,scripts}/<name>.toml), default the repo's asset
                                         rigid_model's file (by name or hex hash, e.g. vz.wad 9C318A56)
   suggest-head <wad> <model>...         a character model's draw ranges classified head / seam / body
                                         by vertex weights, the materials shared by head and body, and
-                                        models/<model>.toml (patch_model) hiding the head-only ones
-                                        (heads.py)
+                                        models/<model>.toml (kind = "model") hiding the head-only
+                                        ones (heads.py)
 
 Formats: docs/reverse_engineering/asset_pipeline.md, wad_format.md, tdb_format.md (UCFX).
 """
@@ -37,9 +42,12 @@ from mc2vr_assets.formats import (ASSET_CLASS_MODEL, PTHS_TRAILER, SECTOR, TYPE_
                                   Model, WadReader, block_files, material_flags_names, name_hash, roundtrip,
                                   ucfx_read, wad_write)
 from mc2vr_assets.heads import report as head_report  # noqa: E402
-from mc2vr_assets.assets import AssetError, Assets, patch_model  # noqa: E402
+from mc2vr_assets.assets import AssetError, Assets  # noqa: E402
+from mc2vr_assets.inherit import InheritError, dump  # noqa: E402
+from mc2vr_assets.models import ModelError, ModelSchema, build as build_override  # noqa: E402
 from mc2vr_assets.rigid import build_model, check_geometry  # noqa: E402
-from mc2vr_assets.templates import ASSET_CLASS_TDB, TYPE_TDB, WORLD, TemplateError, patch_world  # noqa: E402
+from mc2vr_assets.templates import (ASSET_CLASS_TDB, TYPE_TDB, WORLD, TemplateError, TemplateSchema,  # noqa: E402
+                                    World, build_world, stock_world)
 from mc2vr_assets.scripts import (ASSET_CLASS_SCRIPT, TYPE_SCRIPT, ScriptError, has_vr,  # noqa: E402
                                   read_script_file, script_file, strip_vr)
 
@@ -55,6 +63,7 @@ def write_atomic(path, data):
 
 def cmd_build(a):
     man = Assets(a.assets)
+    man.check_fragments(a.game_data)
     files, assets = [], []
     for name, mesh, material in man.models(a.glb_dir, a.game_data):
         h, m = build_model(name, mesh, material)
@@ -71,44 +80,93 @@ def cmd_build(a):
         files.append((h, TYPE_SCRIPT, script_file(name, chunk.read_bytes())))
         assets.append((h, (0xFFFF, 0xFFFF, 0xFFFF, 0), ASSET_CLASS_SCRIPT))
     blocks = [(man.block, 0, files)]
-    # Patched stock models (patch_model edits and patch_rig records, merged per model): each in
-    # a block of its own (Assets.patch_model_block), Q3 only, as the stock player models are
-    # (their ASET entries: Q3 only, class 19).
-    patches = man.stock_model_patches()
-    templates = man.template_patches()
-    if (patches or templates) and not a.game_data:
-        print(f"mc2vr_assets: {len(patches)} patched stock model(s) and {len(templates)} patch_template(es) "
+    # Overridden stock models: each in a block of its own (Assets.override_block), Q3 only, as
+    # the stock player models are (their ASET entries: Q3 only, class 19).
+    overrides = man.overrides()
+    templates = man.templates()
+    if (overrides or templates) and not a.game_data:
+        print(f"mc2vr_assets: {len(overrides)} overridden stock model(s) and {len(templates)} template(s) "
               f"skipped (no --game-data; CMake: -DMC2VR_GAME_DATA=<GAME_DIR>/data, docs/mod_assets.md)")
-        patches, templates = [], []
-    for name, p, rig_edits in patches:
-        if p is None:   # edited by patch_rig assets only
-            p = {"kind": "patch_model", "id": name, "_file": rig_edits[0][0]["_file"], "_dir": rig_edits[0][0]["_dir"]}
-        _, data = patch_model(p, a.game_data, rig_edits)
+        overrides, templates = [], []
+    schema = ModelSchema(a.game_data)
+    for o in overrides:
+        name = o["_name"]
+        _, data = build_override(o, schema, man)
         write_atomic(Path(a.model_dir) / f"{name}.model", data)
         h = name_hash(name.encode())
         assets.append((h, (0xFFFF, 0xFFFF, 0xFFFF, len(blocks)), ASSET_CLASS_MODEL))
-        blocks.append((man.patch_model_block(name), 0, [(h, TYPE_MODEL, data)]))
-    # The template database: the stock `world` with the template_patches' rows, overriding the
+        blocks.append((man.override_block(name), 0, [(h, TYPE_MODEL, data)]))
+    # The template database: the stock `world` with the template assets written, overriding the
     # stock one whole (its own block, Q3 only, class 17 as stock; docs/reverse_engineering/tdb_format.md).
     if templates:
-        stock_world = WadReader(Path(a.game_data) / "vz.wad").find_file("world", TYPE_TDB)
-        if stock_world is None:
-            raise AssetError("no `world` TDB in vz.wad")
-        try:
-            world = patch_world(stock_world, templates)
-        except TemplateError as err:
-            raise AssetError(str(err)) from None
+        world, _ = build_world(stock_world(a.game_data), templates, man)
         write_atomic(Path(a.model_dir) / "world.tdb", world)
         assets.append((WORLD, (0xFFFF, 0xFFFF, 0xFFFF, len(blocks)), ASSET_CLASS_TDB))
-        blocks.append((man.patch_model_block("world"), 0, [(WORLD, TYPE_TDB, world)]))
+        blocks.append((man.override_block("world"), 0, [(WORLD, TYPE_TDB, world)]))
     keys = [(h, t) for _, _, fs in blocks for h, t, _ in fs]
     if len(set(keys)) != len(keys):
         raise AssetError("two assets of one type share a name hash")
     wad = wad_write(blocks, assets)
     write_atomic(Path(a.out), wad)
     print(f"wrote {a.out} ({len(wad)} B, {n_models} models, {len(files) - n_models} scripts, "
-          f"{len(patches)} patched stock models, {'a patched world' if templates else 'no world'}; "
+          f"{len(overrides)} overridden stock models, {'a patched world' if templates else 'no world'}; "
           f"per-model files in {a.model_dir})")
+
+
+def exe_names(game_data, exe):
+    """Name hash -> string for every printable run in the exe (fields and nodes have no names in
+    the data; the exe's strings name most of them, as tools/tdb_dump.py does)."""
+    path = Path(exe) if exe else Path(game_data).parent / "Mercenaries2.exe"
+    if not path.is_file():
+        return {}
+    names = {}
+    for m in re.finditer(rb"[\x20-\x7e]{2,80}", path.read_bytes()):
+        names.setdefault(name_hash(m.group()), m.group().decode())
+    return names
+
+
+def cmd_resolve(a):
+    """An inheriting asset resolved, each key's layer in a comment."""
+    man = Assets(a.assets)
+    man.check_fragments(a.game_data)
+    want = a.asset[:-5] if a.asset.endswith(".toml") else a.asset
+    if want in man.fragments:
+        return print_fragment(man, man.fragments[want], a)
+    found = [x for x in man.assets if want in (x["_name"], x["_file"][:-5])]
+    if len(found) != 1:
+        raise AssetError(f"resolve {a.asset!r}: {len(found)} assets match (a name or <category>/<name>)")
+    x = found[0]
+    if x["kind"] not in ("model", "template"):
+        raise AssetError(f"{x['_file']}: a {x['kind']} doesn't inherit")
+    if not a.game_data:
+        raise AssetError("resolve: pass --game-data <GAME_DIR>/data (the stock parents)")
+    names = exe_names(a.game_data, a.exe)
+    from mc2vr_assets.inherit import resolve
+    if x["kind"] == "model":
+        schema = ModelSchema(a.game_data, names)
+    else:
+        schema = TemplateSchema(World(stock_world(a.game_data)), names)
+    t = resolve(x, schema, man)
+    print(f"# {x['_file']} resolved: kind = {x['kind']!r}, inherits = {x.get('inherits')!r}"
+          + (f", include = {x['include']}" if x.get("include") else "")
+          + (f", remove = {x['remove']}" if x.get("remove") else ""))
+    print(dump(t, describe=getattr(schema, "describe", None)))
+
+
+def print_fragment(man, f, a):
+    """A fragment's own keys (each its file's) and the assets that include it."""
+    from mc2vr_assets.assets import FRAGMENT_KINDS
+    from mc2vr_assets.inherit import Source, content, layer
+    users = man.included_by(f["_name"])
+    print(f"# {f['_file']}: kind = {f['kind']!r} (merges into {FRAGMENT_KINDS[f['kind']]}s); included by: "
+          + (", ".join(u["_file"] for u in users) or "nothing"))
+    if FRAGMENT_KINDS[f["kind"]] == "model":
+        schema = ModelSchema(None)
+    elif a.game_data:
+        schema = TemplateSchema(World(stock_world(a.game_data)))
+    else:
+        raise AssetError("resolve: pass --game-data <GAME_DIR>/data (a template_fragment's schema)")
+    print(dump(layer(content(f, schema), Source(f["_file"]), schema)))
 
 
 def cmd_check_scripts(a):
@@ -191,6 +249,9 @@ def cmd_verify(path, quiet=False, assets_dir=None):
 
 def cmd_materials(wad, model):
     m = WadReader(wad).load_model(model)
+    print(f"# A rigid_model's materials (rename the key, set blender_material). To edit one of {model}'s\n"
+          f"# materials in place: models/{model}.toml, kind = \"model\", [materials.<stock key>] with only\n"
+          f"# the fields that change (resolve shows the rest).\n")
     for x in m.materials:
         tex = ", ".join(f'"{t:08X}"' for t in x.textures)
         flags = ", ".join(f'"{f}"' if isinstance(f, str) else f"{f:#x}"
@@ -213,14 +274,18 @@ def main():
     b.add_argument("--glb-dir", default=str(REPO / "build/assets"))
     b.add_argument("--model-dir", default=str(REPO / "build/assets"))
     b.add_argument("--script-dir", default=str(REPO / "build/assets"))
-    b.add_argument("--game-data", help="<GAME_DIR>/data: for the patch_models (skipped without) and "
-                                       "materials copied from stock models")
+    b.add_argument("--game-data", help="<GAME_DIR>/data: for the stock model and template overrides "
+                                       "(skipped without) and materials copied from stock models")
     sub.add_parser("sources")
     sub.add_parser("script-sources")
     cs = sub.add_parser("check-scripts")
     cs.add_argument("--game-data", required=True, help="<GAME_DIR>/data")
     cs.add_argument("--luac", default=str(REPO / "build/win32/bin/mc2vr_luac.exe"))
     sub.add_parser("list")
+    rs = sub.add_parser("resolve")
+    rs.add_argument("asset")
+    rs.add_argument("--game-data", help="<GAME_DIR>/data (the stock parents)")
+    rs.add_argument("--exe", help="the game's exe, for field and node names (default <game-data>/../Mercenaries2.exe)")
     v = sub.add_parser("verify")
     v.add_argument("wad")
     v.add_argument("-q", "--quiet", action="store_true")
@@ -249,11 +314,14 @@ def main():
             man = Assets(a.assets)
             for n in man.model_names():
                 print(f"{name_hash(n.encode()):08X} {n}")
-            for name, p, rig_edits in man.stock_model_patches():
-                what = ", ".join((["patch_model"] if p else []) + [r["_file"] for r, _ in rig_edits])
-                print(f"{name_hash(name.encode()):08X} {name} ({what})")
-            for t in man.template_patches():
-                print(f"{WORLD:08X} world ({t['_file']})")
+            for o in man.overrides():
+                inc = f", include {', '.join(o['include'])}" if o.get("include") else ""
+                print(f"{name_hash(o['_name'].encode()):08X} {o['_name']} (model, inherits {o.get('inherits')}{inc})")
+            for t in man.templates():
+                how = "override" if t.get("inherits") == t["_name"] else f"derived from {t.get('inherits')}, id {t.get('id')}"
+                print(f"{WORLD:08X} world: template {t['_name']} ({how}; {t['_file']})")
+        elif a.cmd == "resolve":
+            cmd_resolve(a)
         elif a.cmd == "verify":
             cmd_verify(a.wad, a.quiet, a.assets)
         elif a.cmd == "roundtrip":
@@ -265,7 +333,7 @@ def main():
         elif a.cmd == "suggest-head":
             w = WadReader(a.wad)
             print("\n\n".join(head_report(w.load_model(m), m) for m in a.models))
-    except (AssetError, ScriptError, KeyError, OSError) as e:
+    except (AssetError, ScriptError, InheritError, ModelError, TemplateError, KeyError, OSError) as e:
         sys.exit(f"mc2vr_assets: error: {e}")
 
 

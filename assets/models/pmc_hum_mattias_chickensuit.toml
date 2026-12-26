@@ -1,14 +1,16 @@
-kind = "patch_model"
+kind = "model"
+inherits = "pmc_hum_mattias_chickensuit"
+include = ["rigs/player_gear"]
 # left out, drawn by head and body ranges (split the draws first): DefaultLib.chicken_feather
 
 [materials]
-"DefaultLib.chicken_head" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.chicken_beak" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.head_mattias" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.teeth" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.head_mattias_low" = { add_flags = ["first_person_hidden"] }
-B97F113E = { add_flags = ["first_person_hidden"] }
-"DefaultLib.chicken_head_low" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.chicken_feathers_low" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.eyes" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.eyes_reflection" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.chicken_head".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.chicken_beak".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.head_mattias".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.teeth".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.head_mattias_low".flags = ["cast_shadow", "first_person_hidden"]
+"B97F113E".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.chicken_head_low".flags = ["first_person_hidden"]
+"DefaultLib.chicken_feathers_low".flags = ["alpha_test", "cast_shadow", "first_person_hidden"]
+"DefaultLib.eyes".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.eyes_reflection".flags = ["alpha_blend", "two_sided", "cast_shadow", "first_person_hidden"]

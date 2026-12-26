@@ -1,16 +1,18 @@
-kind = "patch_model"
+kind = "model"
+inherits = "pmc_hum_chris_chickensuit"
+include = ["rigs/player_gear"]
 # left out, drawn by head and body ranges (split the draws first): BEF5DB3E, E0F84F5B, 57B72146
 
 [materials]
-"DefaultLib.material16" = { add_flags = ["first_person_hidden"] }
-571E94E5 = { add_flags = ["first_person_hidden"] }
-"DefaultLib.material24" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.material15" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.material23" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.head" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.material14" = { add_flags = ["first_person_hidden"] }
-D9BEA9B1 = { add_flags = ["first_person_hidden"] }
-"DefaultLib.head2" = { add_flags = ["first_person_hidden"] }
-87490378 = { add_flags = ["first_person_hidden"] }
-CA923C87 = { add_flags = ["first_person_hidden"] }
-"DefaultLib.cigar" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.material16".flags = ["first_person_hidden"]
+"571E94E5".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.material24".flags = ["first_person_hidden"]
+"DefaultLib.material15".flags = ["first_person_hidden"]
+"DefaultLib.material23".flags = ["first_person_hidden"]
+"DefaultLib.head".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.material14".flags = ["cast_shadow", "first_person_hidden"]
+"D9BEA9B1".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.head2".flags = ["cast_shadow", "first_person_hidden"]
+"87490378".flags = ["cast_shadow", "first_person_hidden"]
+"CA923C87".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.cigar".flags = ["cast_shadow", "first_person_hidden"]

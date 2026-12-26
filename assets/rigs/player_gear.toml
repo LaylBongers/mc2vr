@@ -1,22 +1,4 @@
-kind = "patch_rig"
-models = [
-    "pmc_hum_chris",
-    "pmc_hum_chris_chickensuit",
-    "pmc_hum_chris_v2",
-    "pmc_hum_chris_v3",
-    "pmc_hum_chris_v4",
-    "pmc_hum_jen",
-    "pmc_hum_jen_chickensuit",
-    "pmc_hum_jen_v2",
-    "pmc_hum_jen_v3",
-    "pmc_hum_jen_v4",
-    "pmc_hum_jen_v5",
-    "pmc_hum_mattias",
-    "pmc_hum_mattias_chickensuit",
-    "pmc_hum_mattias_v2",
-    "pmc_hum_mattias_v3",
-    "pmc_hum_mattias_v4",
-]
+kind = "model_fragment"
 
 [nodes.HP_BeltGrenade]
 parent = "Bone_Hips"

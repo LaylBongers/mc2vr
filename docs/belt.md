@@ -4,9 +4,9 @@ The VR player's secondaries (grenades now; C4 and others later) hang visibly on 
 
 ## Assets
 
-- `assets/rigs/player_gear.toml` (`patch_rig`, [mod_assets.md](mod_assets.md#patch_rig)): record `HP_BeltGrenade` (`5AFB3473`) under `Bone_Hips` on all 16 player models, offset (0.13, −0.02, 0.12) m in model axes (front left of the belt; model rest (0.13, 1.045, 0.095)). A first guess: tune it in the file.
-- `assets/templates/Grenade.toml` (`patch_template`, [mod_assets.md](mod_assets.md#patch_template)): one `EquipmentDock` row on `Grenade` (`80002331`), RemoteHardpoint `HP_BeltGrenade`, LocalHardpoint 0 (the item's origin on the record), priority 1, no stow/equip actions (the attach is instant).
-- Both need game data (`-DMC2VR_GAME_DATA`): the patched player models and the patched `world` are built client-side.
+- `assets/rigs/player_gear.toml` (`kind = "model_fragment"`, [mod_assets.md](mod_assets.md#inheritance)), included by all 16 player model files (`include = ["rigs/player_gear"]`): record `HP_BeltGrenade` (`5AFB3473`) under `Bone_Hips`, offset (0.13, −0.02, 0.12) m in model axes (front left of the belt; model rest (0.13, 1.045, 0.095)). A first guess: tune it in the file.
+- `assets/templates/Grenade.toml` (`kind = "template"`, an override of the stock `Grenade`, [mod_assets.md](mod_assets.md#template)): one new `EquipmentDock` row, `[EquipmentDock.belt]`, on `Grenade` (`80002331`), RemoteHardpoint `HP_BeltGrenade`, LocalHardpoint 0 (the item's origin on the record), priority 1, no stow/equip actions (the attach is instant).
+- Both need game data (`-DMC2VR_GAME_DATA`): the overridden player models and the patched `world` are built client-side. `mc2vr_assets resolve Grenade --game-data <GAME_DIR>/data` shows the resolved template.
 
 ## Engine side
 

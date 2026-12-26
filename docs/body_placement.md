@@ -32,6 +32,7 @@ Every 10 s:
 
 - `body: reach | planted off target L … R … frames | leg gap under the hip L avg … max … R … cm | posture's offset capped by the straight spine … frames`. The leg gap is the hip's height above the ground ankle height minus the leg's reach (> 0: the straight leg can't reach the ground under the hip); off target counts planted feet more than 1 cm from their target after the leg IK.
 - `body: posture | EgoPoser's pelvis height over its rest standing avg … min … max …, standing reference avg …, applied (1 = straight legs) avg …, bent … of … frames | hip below straight legs: EgoPoser's posture avg … max …, posed avg … max … cm | spine shortened avg … max … min … cm (- stretched), raise left to the knees avg … max … cm (… frames > 1 cm) | knee flexion L avg … max … R … deg`. The hip heights are the Root below its straight-legged height: where EgoPoser's posture puts it, as posed. The spine's share is along the head → pelvis line against the seeded chain; the knee flexion is away from the leg's straightest.
+- `body: lean (pelvis behind the head along its heading, player cm) | head pitch down < 20 deg: … | 20-45: … | >= 45: …`: standing frames binned by the HMD's pitch; per bin EgoPoser's pelvis behind its head joint and behind the HMD, the posed Root behind the posed eyes (÷ k), the HMD height. Read against [Pelvis behind the head](#pelvis-behind-the-head-looking-down).
 
 ## Alignment check
 
@@ -57,6 +58,14 @@ Every 10 s: `body: align | frames solved … evaluated … (base turning, skippe
   - `tracking: STAGE in LOCAL located|changed: position … yaw … tilt …` at the first location and on every change (a recentre). SteamVR puts LOCAL where the HMD was at app start (run 3, 2026-12-24: on the desk).
   - `room: anchor reset (became live|teleport|recentre) | old -> new …` and `room: released …` ([room_scale.md](room_scale.md#report)).
 
+## Pelvis behind the head (looking down)
+
+Live 2026-12-26: looking down at the belt, the hips sit well behind the real ones (bad for reaching belt items, [belt.md](belt.md)). Offline pass the same day (synthetic SMPL-H postures through the vendored network, `tools/egoposer_net.py` with `egoposer.pth`; exact head-joint and wrist inputs, a 0.4 s nod then a 0.67 s hold):
+
+- **No interpretation bug found.** The input frames, the head-joint offset (`o_head` turned with the HMD), the scaling and the head-joint anchoring match the repo ([egoposer.md](egoposer.md)). The carrier hangs the Root on EgoPoser's head joint → pelvis line from the character's head bone; that anchor (5 cm below, 7.4 cm behind the eyes, against J15's 9.2 / 6.6 cm) puts the Root 0.7 cm back of EgoPoser's standing level and 2–2.5 cm *ahead* of it looking down 40–75°. Live, `pelvis off EgoPoser's` is 2–3 cm on average.
+- **EgoPoser's own bias.** Standing level it places the pelvis within 0.5 cm. Looking down 40–75° with the flexion at the neck base and upper spine (an eye drop of 11–25 cm, as live), its pelvis is behind the true one by 5–6 cm with the arms hanging, 9 cm with the arms forward, 0–3 cm with the hands at the belt; with the flexion at the neck base only, 0–2.5 cm. The true pelvis is 6–14 cm behind the head joint in these postures; EgoPoser's 8–22 cm.
+- **Live** (poser `last body` samples): the pelvis 15–25 cm behind the head joint whenever the head joint is 6–8 cm below its standing height (1.39–1.42 against 1.47 m), ~3 cm upright. That is EgoPoser's range on exact inputs, the top of it past any true posture tested: its bias explains 5–9 cm, the rest is either the real posture (a forward lean) or extra bias from real input (the grips, the player's proportions). The `body: lean` line separates them by pitch.
+
 ## Verdicts (live 2026-12-25)
 
 - **The hip height** (EgoPoser's posture, step 3): straight legs standing and looking down, crouches bend the knees.
@@ -65,5 +74,9 @@ Every 10 s: `body: align | frames solved … evaluated … (base turning, skippe
 
 ## OPEN
 
+- **Pelvis behind the head looking down** ([above](#pelvis-behind-the-head-looking-down)): EgoPoser's bias, not a decoding bug. Options, after a `body: lean` run:
+  - A pitch-conditioned correction of EgoPoser's horizontal head → pelvis offset, fitted offline from the numbers above (cheap; a fitted patch on the model, wrong for a real lean).
+  - The horizontal pelvis from a fixed neck model (the HMD → neck base, the pelvis under it, as VR body IK such as VRIK does), EgoPoser kept for the height, the posture and leans past a dead band (deterministic; drops what EgoPoser knows about leaning).
+  - The hip hinge (below), so a lean that EgoPoser does report bends at the hips instead of moving the pelvis.
 - **The spine cap** (3 cm) is from an offline vertical chain. A hip hinge (tilting the pelvis forward about the hip joints) could take a drop past the spine's range before the knees; the pelvis's rotation is EgoPoser's today.
 - **Calibration:** `player_eye_height` too high reads as a constant head drop (the spine and then the knees take it); window samples (`hmd y`) read 1.40–1.58 m against the conf's 1.55 m, mostly below (looking down, or the calibration).

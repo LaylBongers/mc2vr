@@ -50,9 +50,10 @@ add_subdirectory(tools/test)
 # build/assets/<name>.glb --(B: tools/mc2vr_assets, with the asset files assets/package.toml and
 # assets/{models,rigs,templates,scripts}/<name>.toml)--> build/assets/<model>.model + build/data/mc2vr.wad.
 # Outputs under <repo>/build/ (shared by both configures; launch.sh deploys the wad to
-# <GAME_DIR>/mc2vr/data/). No game data needed, except for the
-# patched stock models (head flags, rig records) and the patched world (template rows): opt in with -DMC2VR_GAME_DATA=<GAME_DIR>/data
-# (launch.sh passes it); without it they are left out of the wad.
+# <GAME_DIR>/mc2vr/data/). No game data needed, except for the overridden stock models (kind
+# "model": head flags, rig records) and the patched world (kind "template"): opt in with
+# -DMC2VR_GAME_DATA=<GAME_DIR>/data (launch.sh passes it); without it they are left out of the wad.
+# rigs/ holds fragments (kind "model_fragment") the models include: globbed too (the wad depends on them).
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_program(BLENDER_EXECUTABLE blender)
 if(NOT BLENDER_EXECUTABLE)
@@ -125,7 +126,7 @@ foreach(_line IN LISTS MC2VR_SCRIPT_SOURCES)
 endforeach()
 file(GLOB MC2VR_ASSETS_TOOL_SOURCES CONFIGURE_DEPENDS ${MC2VR_ASSETS_TOOL}/*.py)
 set(MC2VR_GAME_DATA "" CACHE PATH
-    "<GAME_DIR>/data: the stock wads mc2vr.wad's patch_models read (empty: patch_models left out)")
+    "<GAME_DIR>/data: the stock wads mc2vr.wad's model and template overrides read (empty: left out)")
 set(MC2VR_GAME_DATA_ARGS)
 set(MC2VR_GAME_DATA_WADS)
 if(MC2VR_GAME_DATA)

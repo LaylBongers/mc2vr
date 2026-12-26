@@ -6,7 +6,7 @@ In first person ([first_person_camera.md](first_person_camera.md)) the eyes sit 
 
 - **Mechanism: the material `hidden` flag, per instance.** It is the engine's only stock switch below object level that removes the scene and depth-prepass draws but keeps the shadow; stock data uses it for shadow proxies. The player instance gets its own copies of the head materials from the stock copy-on-write getter `RenderObject_GetOwnedMaterial` (as the stock material animation does; owned copies carry runtime flag `0x1000` and die with the instance), and `0x400` is toggled on them for first person / third person: a u16 write, no special safe point ([object_visibility.md](reverse_engineering/object_visibility.md#material-table)). Re-apply when the player's instance or its model changes (a costume change builds a new instance). Since the flag is set per instance at runtime, the shipped assets stay valid for third person.
 - **What is hidden:** the head's own materials: face skin, mouth, hair, face detail, eyes, head gear. The head is a separate mesh in every player model, so the body stays whole; the head mesh includes the neck skin, so the cut is at the neck's base (y 1.41–1.65 m, vertices weighted to neck / chest / clavicles), below the collar.
-- **Which materials: authored in the assets** (below): a patch_model gives each head material the mod's material flag `first_person_hidden` (serialized `0x1000`, unused by stock data and dropped by the stock unpack; the mod's `PgMaterial_UnpackFlags` carries it to runtime `0x8000`, [asset_pipeline.md](reverse_engineering/asset_pipeline.md#material-flags)). The runtime toggles `hidden` on the owned copies of the materials carrying it. Unmodded, the patched models behave as stock.
+- **Which materials: authored in the assets** (below): a model override gives each head material the mod's material flag `first_person_hidden` (serialized `0x1000`, unused by stock data and dropped by the stock unpack; the mod's `PgMaterial_UnpackFlags` carries it to runtime `0x8000`, [asset_pipeline.md](reverse_engineering/asset_pipeline.md#material-flags)). The runtime toggles `hidden` on the owned copies of the materials carrying it. Unmodded, the overridden models behave as stock.
 
 ## Runtime
 
@@ -23,7 +23,7 @@ Built and verified live 2026-12-25 ([Verdict](#verdict)). Code: `reimpl/render/m
 
 ## Assets
 
-Built 2026-12-25: `assets/models/pmc_hum_*.toml`, `kind = "patch_model"`, one per player model ([mod_assets.md](mod_assets.md#model-patches); opt-in, needs the game data at build). Lists proposed by `mc2vr_assets suggest-head`; a material that head and body ranges both draw is left out (a flag would cut the body) and named in a comment of the model's file.
+Built 2026-12-25: `assets/models/pmc_hum_*.toml`, `kind = "model"` (each head material's `flags` = stock + `first_person_hidden`), one per player model ([mod_assets.md](mod_assets.md#model-overrides); opt-in, needs the game data at build). Lists proposed by `mc2vr_assets suggest-head`; a material that head and body ranges both draw is left out (a flag would cut the body) and named in a comment of the model's file.
 
 | model | flagged | left out (shared head/body) |
 |---|---|---|
@@ -42,7 +42,7 @@ Built 2026-12-25: `assets/models/pmc_hum_*.toml`, `kind = "patch_model"`, one pe
 | jen_v3, jen_v4, jen_v5 | 9 each | — |
 | jen_chickensuit | 10 | `2BE6E4C6` |
 
-- Every LOD0 face, mouth and eyes is flagged; the gaps are LOD1–3 heads, neck pieces and the chicken heads. Fix: split the draws in the patch_model (the head ranges onto a copy of the material), [OPEN](#open).
+- Every LOD0 face, mouth and eyes is flagged; the gaps are LOD1–3 heads, neck pieces and the chicken heads. Fix: split the draws in the model override (the head ranges onto a copy of the material), [OPEN](#open).
 - The 51 head-weighted vertices of a body mesh are mattias_v2's coat collar (`C0EFBC10`, body: stays visible); chris_v4's face skin `47884297` is head-only once the clavicles count as seam.
 
 ## Rejected
@@ -59,6 +59,6 @@ Built 2026-12-25: `assets/models/pmc_hum_*.toml`, `kind = "patch_model"`, one pe
 
 ## OPEN
 
-- The shared head/body materials left unflagged per outfit ([Assets](#assets)): split the draws in the patch_model.
+- The shared head/body materials left unflagged per outfit ([Assets](#assets)): split the draws in the model override.
 - The LOD1–3 head materials among them (e.g. mattias's `B97F113E`, the LOD1 head): which LOD the camera renders at eye distance.
 - Binoculars and PDA keep the head (their cameras aren't first person): whether either view shows it.

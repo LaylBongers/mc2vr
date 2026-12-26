@@ -1,9 +1,11 @@
-kind = "patch_model"
+kind = "model"
+inherits = "pmc_hum_chris"
+include = ["rigs/player_gear"]
 # left out, drawn by head and body ranges (split the draws first): DefaultLib.head_pocket
 
 [materials]
-"DefaultLib.head_low" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.eyes" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.eyes_reflection" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.head" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.teeth" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.head_low".flags = ["first_person_hidden"]
+"DefaultLib.eyes".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.eyes_reflection".flags = ["alpha_blend", "cast_shadow", "first_person_hidden"]
+"DefaultLib.head".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.teeth".flags = ["cast_shadow", "first_person_hidden"]

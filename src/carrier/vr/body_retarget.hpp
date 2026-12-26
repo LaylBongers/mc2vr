@@ -377,6 +377,7 @@ struct Output {
     Quat local_q[kMaxBones];  // valid for rig.in_root bones
     Vec3 local_t[kMaxBones];
     Vec3 eye;                 // the posed eye midpoint, model space
+    Vec3 root;                // the posed Root (the pelvis), model space
     float eye_error = 0;      // |posed eye − eye target|, m (~0; 0 without a tracked head)
     // |Root − EgoPoser's pelvis|, m: its pelvis relative to its head joint
     // (scaled, through P) hung from the posed head bone. What the character's

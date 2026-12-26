@@ -7,37 +7,33 @@
                                says what it is, and each kind lives in its category's directory:
     models/   kind = "rigid_model"   new rigid model(s) from a .blend (exported to
                                build/assets/<stem>.glb)
-              kind = "patch_model"   edits to the stock model of that name, read from the game's wad;
-                               the edited model is repacked under that name in a block of its own;
-                               needs `build --game-data`, skipped without it
-    rigs/     kind = "patch_rig"     hardpoint records appended to the named stock models (rigs.py);
-                               the file name names the patch only (no engine object of that name)
-    templates/ kind = "patch_template" rows added to the stock template whose Name is the file
-                               name, in a patched `world` (templates.py); needs --game-data
+              kind = "model"         the stock model of that name overridden (models.py), resolved
+                               by inheritance (inherit.py); repacked under that name in a block of
+                               its own; needs `build --game-data`, skipped without it
+    rigs/     kind = "model_fragment"  keys models include (`include = ["rigs/<name>"]`): not an
+                               asset itself (no engine name); kind = "template_fragment" likewise
+                               for templates. Fragments may live in any category directory: the
+                               kind alone decides what they merge into (their schema)
+    templates/ kind = "template"     a stock template overridden (or one derived from it), whose
+                               Name is the file name, in a patched `world` (templates.py); needs
+                               --game-data
     scripts/  kind = "script"        a Lua script (compiled by tools/luac to build/assets/<name,
                                lowercase>.luac); the name is the module name in any case (hashed
                                folded), so a stock module's name overrides it (docs/mod_scripts.md)
-  [materials.<material>]       (in the asset's file) the model's materials, as the engine's Model
-                               carries its own MTRL:
-                               rigid_model: each defined in full (a serialized PgMaterial: explicit
-                               fields or copied from a stock model) and `blender_material`, the
-                               Blender material it is drawn for; the key is its engine name
-                               patch_model: edits of the stock model's material of that name or hash
-                               (`add_flags`)
+  [materials.<material>]       (rigid_model) the model's materials, each defined in full (a
+                               serialized PgMaterial: explicit fields or copied from a stock model)
+                               and `blender_material`, the Blender material it is drawn for; the key
+                               is its engine name
 Source paths (`source`) are relative to the asset file's directory. Assets are read in category
 order (models, rigs, templates, scripts), each category by file name; the package's block holds the
-rigid models and scripts in that order, then each patched stock model gets a block of its own (the
-patch_models' in file order, then models only patch_rig assets edit, by name), then the patched
-`world`.
+rigid models and scripts in that order, then each overridden stock model gets a block of its own
+(in file order), then the patched `world`.
 """
 import tomllib
 from pathlib import Path
 
 from . import gltf
-from . import heads
-from . import rigs
-from .formats import (ASSET_CLASS_MODEL, MATERIAL_FLAG_NAMES, Material, Model, WadReader, hash_of,
-                      material_flags_word)
+from .formats import Material, WadReader, hash_of, material_flags_word
 from .rigid import RigidMesh
 
 # Defaults of an explicit material: the stock values every field but name, flags, textures, shader
@@ -63,9 +59,14 @@ class AssetError(ValueError):
 
 
 # category directory -> the kinds its files may have; the order is the build's (rigid models, then
-# scripts, in the package's block; then the patched models, a block each)
-CATEGORIES = {"models": ("rigid_model", "patch_model"), "rigs": ("patch_rig",),
-              "templates": ("patch_template",), "scripts": ("script",)}
+# scripts, in the package's block; then the overridden models, a block each)
+# (fragments, FRAGMENT_KINDS, are accepted in every category directory)
+CATEGORIES = {"models": ("rigid_model", "model"), "rigs": (), "templates": ("template",), "scripts": ("script",)}
+# fragment kind -> the inheriting kind it merges into (its schema): typed, so a fragment file is
+# understood on its own (an editor opens the right editor even for an empty one)
+FRAGMENT_KINDS = {"model_fragment": "model", "template_fragment": "template"}
+# fields only inheriting kinds have; `id` only a derived template
+INHERIT_FIELDS = ("inherits", "include", "remove")
 PACKAGE_FIELDS = {"block"}
 DEFAULT_BLOCK = "blocks\\MC2VR\\mc2vr_P000_Q3.block"
 
@@ -88,27 +89,41 @@ class Assets:
         if extra:
             raise AssetError(f"{package}: unknown field(s) {sorted(extra)} (known: {sorted(PACKAGE_FIELDS)})")
         self.block = self.package.get("block", DEFAULT_BLOCK)
-        self.assets = []   # category order, each by file name
+        self.assets = []      # category order, each by file name
+        self.fragments = {}   # "rigs/player_gear" -> fragment
         seen = {}
         for cat, kinds in CATEGORIES.items():
+            kinds = (*kinds, *FRAGMENT_KINDS)
             for f in sorted((self.dir / cat).glob("*.toml"), key=lambda p: p.name):
                 rel = f.relative_to(self.dir).as_posix()
                 name = f.stem
+                a = load(f)
+                kind = a.get("kind")
+                if kind not in kinds:
+                    raise AssetError(f"{rel}: kind {kind!r}: {cat}/ holds "
+                                     f"{' / '.join(repr(k) for k in kinds)} (kinds: {', '.join(ASSET_KINDS)})")
+                if "name" in a or ("id" in a and kind != "template"):
+                    raise AssetError(f"{rel}: no `{'name' if 'name' in a else 'id'}` field: the file name is the engine name")
+                if kind in FRAGMENT_KINDS:
+                    bad = [k for k in (*INHERIT_FIELDS, "id", "wad") if k in a]
+                    if bad:
+                        raise AssetError(f"{rel}: a fragment has no {', '.join(f'`{k}`' for k in bad)} "
+                                         f"(its includer's)")
+                    self.fragments[f"{cat}/{name}"] = dict(a, _name=f"{cat}/{name}", _file=rel, _dir=f.parent)
+                    continue
+                if kind not in ("model", "template"):
+                    bad = [k for k in INHERIT_FIELDS if k in a]
+                    if bad:
+                        raise AssetError(f"{rel}: {kind} doesn't inherit (no {', '.join(f'`{k}`' for k in bad)})")
                 if name in seen:
                     raise AssetError(f"{rel}: the name {name} is taken by {seen[name]} (one engine name, one asset)")
                 seen[name] = rel
-                a = load(f)
-                for k in ("name", "id"):
-                    if k in a:
-                        raise AssetError(f"{rel}: no `{k}` field: the file name is the engine name")
-                if a.get("kind") not in kinds:
-                    raise AssetError(f"{rel}: kind {a.get('kind')!r}: {cat}/ holds "
-                                     f"{' / '.join(repr(k) for k in kinds)} (kinds: {', '.join(ASSET_KINDS)})")
-                self.assets.append(dict(a, id=name, _file=rel, _dir=f.parent))
+                self.assets.append(dict(a, _name=name, _file=rel, _dir=f.parent))
 
     def files(self):
         """Every file the asset set is read from (package.toml and the asset files)."""
-        return [self.dir / "package.toml"] + [self.dir / a["_file"] for a in self.assets]
+        return [self.dir / "package.toml"] + [self.dir / a["_file"] for a in self.assets] + \
+            [self.dir / f["_file"] for f in self.fragments.values()]
 
     def sources(self):
         """The source files the build depends on (the .blend files; each once, though several
@@ -119,7 +134,7 @@ class Assets:
         """[(module name, source path)] of the script assets. The file name is the module name as
         the scripts write it (`import "MrxGuiHudReticle"`); the engine hashes it case-folded, and
         the name stored in the file (INFO, the chunk name) is lowercase, as in every stock script."""
-        return [(a["id"].lower(), a["_dir"] / a["source"]) for a in self.assets if a["kind"] == "script"]
+        return [(a["_name"].lower(), a["_dir"] / a["source"]) for a in self.assets if a["kind"] == "script"]
 
     def models(self, glb_dir, game_data=None):
         """[(engine model name, RigidMesh, serialized material)] for every asset."""
@@ -132,42 +147,63 @@ class Assets:
     def model_names(self):
         return [n for a in self.assets if a["kind"] in MODEL_KINDS for n, _ in variants(a)]
 
-    def patch_models(self):
-        """The patch_model assets (by file name)."""
-        return [a for a in self.assets if a["kind"] == "patch_model"]
+    def overrides(self):
+        """The model assets (stock models overridden), by file name."""
+        return [a for a in self.assets if a["kind"] == "model"]
 
-    def rig_patches(self):
-        """The patch_rig assets (by file name)."""
-        return [a for a in self.assets if a["kind"] == "patch_rig"]
+    def templates(self):
+        """The template assets, by file name."""
+        return [a for a in self.assets if a["kind"] == "template"]
 
-    def template_patches(self):
-        """The patch_template assets (by file name)."""
-        return [a for a in self.assets if a["kind"] == "patch_template"]
+    def find(self, name, kind):
+        """Our asset of that engine name and kind, or None."""
+        return next((a for a in self.assets if a["_name"] == name and a["kind"] == kind), None)
 
-    def stock_model_patches(self):
-        """[(stock model name, patch_model asset | None, [(rig asset, [(record, spec)])])]: every
-        stock model the assets edit, the patch_models' in file order, then the models only rig
-        patches edit, by name. A model is patched once, with all its edits."""
-        rig_edits = {}
-        for r in self.rig_patches():
+    def fragment(self, path, kind, at):
+        """The fragment `include = ["<dir>/<name>"]` names, for an asset of `kind`."""
+        path = path[:-5] if path.endswith(".toml") else path
+        f = self.fragments.get(path)
+        if f is None:
+            raise AssetError(f"{at}: include {path!r}: no fragment {path}.toml")
+        if FRAGMENT_KINDS[f["kind"]] != kind:
+            raise AssetError(f"{at}: include {path!r}: a {f['kind']}, not a {kind}_fragment")
+        return f
+
+    def included_by(self, path):
+        """The assets whose `include` names the fragment `path` ("rigs/player_gear"), by file name."""
+        norm = lambda p: p[:-5] if p.endswith(".toml") else p   # noqa: E731
+        return [a for a in self.assets if any(norm(p) == path for p in a.get("include", []) if isinstance(p, str))]
+
+    def check_fragments(self, game_data=None):
+        """Every fragment validated on its own against its target kind's schema (key structure,
+        field names and value types; a template_fragment's components and fields against the stock
+        world's schema only with game data, else its table structure)."""
+        from .inherit import InheritError, Source, content, layer
+        from .models import ModelSchema
+        tschema = None
+        for f in self.fragments.values():
+            target = FRAGMENT_KINDS[f["kind"]]
+            if target == "model":
+                schema = ModelSchema(None)
+            elif game_data:
+                if tschema is None:
+                    from .templates import TemplateSchema, World, stock_world
+                    tschema = TemplateSchema(World(stock_world(game_data)))
+                schema = tschema
+            else:
+                for k, v in content(f, ()).items():
+                    if not isinstance(v, dict):
+                        raise AssetError(f"{f['_file']}: {k}: a component table ([{k}])")
+                continue
             try:
-                records = rigs.parse(r)
-            except rigs.RigError as err:
-                raise AssetError(f"{where(r)}: {err}") from None
-            for m in r["models"]:
-                rig_edits.setdefault(m, []).append((r, records))
-        out, seen = [], set()
-        for p in self.patch_models():
-            out.append((p["id"], p, rig_edits.get(p["id"], [])))
-            seen.add(p["id"])
-        for m in sorted(set(rig_edits) - seen):
-            out.append((m, None, rig_edits[m]))
-        return out
+                layer(content(f, schema), Source(f["_file"]), schema)
+            except InheritError as err:
+                raise AssetError(f"{f['_file']}: {err}") from None
 
-    def patch_model_block(self, name):
-        """A patched model's own block, next to the package's: one model per block, as the stock
-        player models (vz.wad blocks\\VZ\\pmc_hum_*_P000_Q3.block), so one costume's override
-        doesn't make the others resident."""
+    def override_block(self, name):
+        """An overridden stock model's (or the world's) own block, next to the package's: one model
+        per block, as the stock player models (vz.wad blocks\\VZ\\pmc_hum_*_P000_Q3.block), so one
+        costume's override doesn't make the others resident."""
         return self.block.rsplit("\\", 1)[0] + f"\\{name}_P000_Q3.block"
 
 
@@ -185,10 +221,10 @@ def variants(a):
     (the source authored at n = r); without `variants`, one model <name> at `scale` (default 1)."""
     v = a.get("variants")
     if not v:
-        return [(a["id"], float(a.get("scale", 1.0)))]
+        return [(a["_name"], float(a.get("scale", 1.0)))]
     lo, hi = v["range"]
     suffix = v.get("suffix", "_r{n}")
-    return [(a["id"] + suffix.format(n=n), n / v["reference"]) for n in range(lo, hi + 1)]
+    return [(a["_name"] + suffix.format(n=n), n / v["reference"]) for n in range(lo, hi + 1)]
 
 
 def material(key, e, game_data=None):
@@ -263,75 +299,5 @@ def rigid_model(man, a, glb_dir, game_data):
     return [(name, mesh.scaled(s), material_bytes) for name, s in variants(a)]
 
 
-PATCH_MODEL_FIELDS = {"kind", "id", "_file", "_dir", "wad", "materials"}
-PATCH_MATERIAL_FIELDS = {"add_flags"}
-FIRST_PERSON_HIDDEN = MATERIAL_FLAG_NAMES["first_person_hidden"][1]
-
-
-def patch_model(a, game_data, rig_edits=()):
-    """(stock bytes, edited bytes) of a patch_model asset: the stock Model named by the file name, read
-    from <game_data>/<wad> (default vz.wad) through ASET as the engine finds it, with the edits
-    applied; everything else re-serializes byte-identical.
-
-    [materials] <material> = {add_flags = [...]}: flags (formats.MATERIAL_FLAGS
-    names) added to the stock material of that name or hash. `first_person_hidden` is authored per
-    model (`suggest-head <wad> <model>` proposes the list) and only on materials drawn by head
-    ranges alone (heads.py), else hiding it would cut the body."""
-    key = a["id"]
-    extra = set(a) - PATCH_MODEL_FIELDS
-    if extra:
-        raise AssetError(f"{where(a)}: unknown field(s) {sorted(extra)} (patch_model: wad, materials)")
-    edits = a.get("materials", {})
-    if not edits and not rig_edits:
-        raise AssetError(f"{where(a)}: no [materials] edits")
-    wads = {a.get("wad", "vz.wad")} | {r.get("wad", "vz.wad") for r, _ in rig_edits}
-    if len(wads) != 1:
-        raise AssetError(f"{where(a)}: its patches read it from different wads {sorted(wads)}")
-    w = WadReader(Path(game_data) / wads.pop())
-    h = hash_of(key)
-    entries = [q for nh, *q, cls in w.assets if nh == h and cls == ASSET_CLASS_MODEL]
-    if len(entries) != 1 or entries[0][:3] != [0xFFFF] * 3:
-        # Our override is Q3-only, as every stock player model is; a model with lower-quality
-        # blocks would need the override to mirror them (not built).
-        raise AssetError(f"{where(a)}: stock ASET {entries or 'missing'}: only a Q3-only "
-                         f"stock model can be edited for now")
-    stock = w.find_file(key)
-    m = Model(stock)
-    if m.serialize() != stock:
-        raise AssetError(f"{where(a)}: the stock model doesn't round-trip")
-    head_mats = None
-    for name, e in edits.items():
-        at = f"{where(a, 'materials')} {name}"
-        if not isinstance(e, dict) or set(e) - PATCH_MATERIAL_FIELDS or not e:
-            raise AssetError(f"{at}: a table of {sorted(PATCH_MATERIAL_FIELDS)}")
-        found = [x for x in m.materials if x.name == hash_of(name)]
-        if not found:
-            raise AssetError(f"{at}: no such material in the stock model")
-        try:
-            add = material_flags_word(e["add_flags"])
-        except ValueError as err:
-            raise AssetError(f"{at}: {err}") from None
-        if add & FIRST_PERSON_HIDDEN:
-            if head_mats is None:
-                _, shared, ranges = heads.suggest(m)
-                head_mats = {m.materials[r.material].name for r in ranges if r.cls == "head"} - set(shared)
-            if hash_of(name) not in head_mats:
-                raise AssetError(f"{at}: first_person_hidden on a material body ranges draw "
-                                 f"too (suggest-head): it would cut the body")
-        mask = 0
-        for f in e["add_flags"]:
-            mask |= MATERIAL_FLAG_NAMES[f][0] if isinstance(f, str) else f
-        for x in found:
-            if x.flags & mask:   # a field already set (an enum value would be OR'd into garbage)
-                raise AssetError(f"{at}: the stock material already sets {x.flags & mask:#x}")
-            x.flags |= add
-    for r, records in rig_edits:
-        try:
-            rigs.append_records(m, records)
-        except rigs.RigError as err:
-            raise AssetError(f"{where(r)}: model {key}: {err}") from None
-    return stock, m.serialize()
-
-
 MODEL_KINDS = {"rigid_model": rigid_model}
-ASSET_KINDS = [*MODEL_KINDS, "patch_model", "patch_rig", "patch_template", "script"]
+ASSET_KINDS = [*MODEL_KINDS, "model", "template", *FRAGMENT_KINDS, "script"]

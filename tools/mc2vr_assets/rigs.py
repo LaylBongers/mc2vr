@@ -1,20 +1,16 @@
-"""patch_rig assets: hardpoint records appended to stock models' node lists (HIER), the same records
-on every model the patch names (docs/mod_assets.md "patch_rig"; the rules:
-docs/reverse_engineering/model_hier.md "Rules for the toolset").
+"""Records appended to a stock model's node list (HIER): a model asset's new `[nodes.<name>]` keys
+(models.py; docs/mod_assets.md "model"; the rules: docs/reverse_engineering/model_hier.md "Rules
+for the toolset").
 
 A record is placed in the model's axes (+X the character's left, +Y up, +Z forward for the player
 models), relative to its parent node's rest pose: `offset` from the parent's rest origin and
 `rotation` (XYZ Euler degrees, model axes). The stored local is parent-relative, so the record
-follows the parent bone when it moves; across models with different rest poses it keeps the same
-offset from its parent. Pure Python (row-vector 4x4 matrices: world = local x parent's world,
-translation in row 3, as HIER stores them)."""
+follows the parent bone when it moves; across models with different rest poses (one fragment
+included by several models) it keeps the same offset from its parent. Pure Python (row-vector 4x4
+matrices: world = local x parent's world, translation in row 3, as HIER stores them)."""
 import math
 
 from .formats import HierNode, hash_of
-
-PATCH_RIG_FIELDS = {"kind", "id", "_file", "_dir", "models", "wad", "nodes"}
-NODE_FIELDS = {"parent", "offset", "rotation"}
-
 
 class RigError(ValueError):
     pass
@@ -59,32 +55,6 @@ def rest_world(nodes):
     for n in nodes:
         local = list(n.local)
         out.append(local if n.parent < 0 else _mul(local, out[n.parent]))
-    return out
-
-
-def parse(a):
-    """A patch_rig asset's [(record name, spec)], validated; `where` for messages is the file."""
-    extra = set(a) - PATCH_RIG_FIELDS
-    if extra:
-        raise RigError(f"unknown field(s) {sorted(extra)} (patch_rig: models, wad, nodes)")
-    models = a.get("models")
-    if not models or not isinstance(models, list) or not all(isinstance(m, str) for m in models):
-        raise RigError("`models`: a list of stock model names")
-    if len(set(models)) != len(models):
-        raise RigError("`models` names a model twice")
-    nodes = a.get("nodes")
-    if not nodes or not isinstance(nodes, dict):
-        raise RigError("no [nodes.<name>] records")
-    out = []
-    for name, e in nodes.items():
-        at = f"[nodes.{name}]"
-        if not isinstance(e, dict) or set(e) - NODE_FIELDS or "parent" not in e:
-            raise RigError(f"{at}: a table of parent (required), offset, rotation")
-        for k in ("offset", "rotation"):
-            v = e.get(k, [0.0, 0.0, 0.0])
-            if not (isinstance(v, list) and len(v) == 3 and all(isinstance(x, (int, float)) for x in v)):
-                raise RigError(f"{at}: `{k}` must be 3 numbers")
-        out.append((name, e))
     return out
 
 

@@ -1,13 +1,15 @@
-kind = "patch_model"
+kind = "model"
+inherits = "pmc_hum_jen"
+include = ["rigs/player_gear"]
 # left out, drawn by head and body ranges (split the draws first): DefaultLib.choker
 
 [materials]
-"DefaultLib.hair" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.jennifer_head" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.teeth" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.eyelash" = { add_flags = ["first_person_hidden"] }
-29203C90 = { add_flags = ["first_person_hidden"] }
-"DefaultLib.jennifer_head_low" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.hair_low" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.eyes" = { add_flags = ["first_person_hidden"] }
-"DefaultLib.eyes_reflection" = { add_flags = ["first_person_hidden"] }
+"DefaultLib.hair".flags = ["alpha_test", "two_sided", "cast_shadow", "first_person_hidden"]
+"DefaultLib.jennifer_head".flags = ["two_sided", "cast_shadow", "first_person_hidden"]
+"DefaultLib.teeth".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.eyelash".flags = ["two_sided", "cast_shadow", "first_person_hidden"]
+"29203C90".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.jennifer_head_low".flags = ["first_person_hidden"]
+"DefaultLib.hair_low".flags = ["alpha_test", "cast_shadow", "first_person_hidden"]
+"DefaultLib.eyes".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.eyes_reflection".flags = ["alpha_blend", "cast_shadow", "first_person_hidden"]

@@ -1,13 +1,13 @@
 # Mod assets: `mc2vr.wad`
 
-The mod's own wad: new models in the engine's own formats, laid out as the original pipeline exports them, built from source assets in `assets/` (no game data needed), plus opt-in patches of stock models ([Model patches](#model-patches)), our versions of stock scripts ([mod_scripts.md](mod_scripts.md)). Pipeline since 2026-12-24. Formats: [reverse_engineering/asset_pipeline.md](reverse_engineering/asset_pipeline.md), [reverse_engineering/wad_format.md](reverse_engineering/wad_format.md). First user: the visible steering wheel ([vehicle_first_person.md](vehicle_first_person.md#wheel)).
+The mod's own wad: new models in the engine's own formats, laid out as the original pipeline exports them, built from source assets in `assets/` (no game data needed), plus opt-in overrides of stock models and templates ([Inheritance](#inheritance)), our versions of stock scripts ([mod_scripts.md](mod_scripts.md)). Pipeline since 2026-12-24. Formats: [reverse_engineering/asset_pipeline.md](reverse_engineering/asset_pipeline.md), [reverse_engineering/wad_format.md](reverse_engineering/wad_format.md). First user: the visible steering wheel ([vehicle_first_person.md](vehicle_first_person.md#wheel)).
 
 ## Pipeline
 
 - **Sources** (`assets/`, committed): one TOML file per asset, `assets/<category>/<name>.toml` (what a .blend can't hold), next to its sources (`*.blend` authored in Blender, `*.lua`), and `assets/package.toml` ([Asset files](#asset-files)).
 - **Step A, export:** `blender -b --factory-startup <x.blend> --python tools/blender_export_gltf.py -- build/assets/<x>.glb`: Blender's built-in glTF exporter, standard +Y-up glTF; options this Blender doesn't know are skipped.
-- **Step B, convert + pack:** `python3 -I tools/mc2vr_assets build [--game-data <GAME_DIR>/data]`: asset files + `.glb` → `build/assets/<model>.model` (one UCFX Model each) + `build/data/mc2vr.wad`. Pure Python (`tomllib`, own GLB reader), deterministic. Patched stock models (patch_model, patch_rig) and the patched `world` (patch_template) only with `--game-data`, else left out with a message.
-- **CMake** (top-level `CMakeLists.txt`, win32 configure; target `mc2vr_wad`, in `ALL`): one custom command per .blend (DEPENDS the .blend and the export script), one for the wad (DEPENDS the asset files, the .glbs, `tools/mc2vr_assets/*.py`, `tools/tdb_dump.py`). The asset files are globbed (`assets/*.toml`, `assets/{models,rigs,templates,scripts}/*.toml`, `CONFIGURE_DEPENDS`: adding or removing one re-configures) and each is a configure dependency (they name the sources: `mc2vr_assets sources` / `script-sources`); the configure writes the list to `<build>/mc2vr_asset_files.txt` only when it changes, and the wad DEPENDS on it, so a removed asset repacks. Blender is required at configure (`find_program`; `-DBLENDER_EXECUTABLE=` to point at one). **Game data is opt-in:** cache variable `MC2VR_GAME_DATA` (`-DMC2VR_GAME_DATA=<GAME_DIR>/data`; default empty = patched stock models and `world` left out, configure says so); set, it passes `--game-data` and the wad DEPENDS on its `*.wad`. `launch.sh` passes it from `launch.conf` when it configures win32 (CMake doesn't read `launch.conf`: that's the launcher's config); an existing build dir needs it once: `cmake -B build/win32 -DMC2VR_GAME_DATA=<GAME_DIR>/data`.
+- **Step B, convert + pack:** `python3 -I tools/mc2vr_assets build [--game-data <GAME_DIR>/data]`: asset files + `.glb` → `build/assets/<model>.model` (one UCFX Model each) + `build/data/mc2vr.wad`. Pure Python (`tomllib`, own GLB reader), deterministic. Overridden stock models (`model`) and the patched `world` (`template`) only with `--game-data`, else left out with a message.
+- **CMake** (top-level `CMakeLists.txt`, win32 configure; target `mc2vr_wad`, in `ALL`): one custom command per .blend (DEPENDS the .blend and the export script), one for the wad (DEPENDS the asset files, the .glbs, `tools/mc2vr_assets/*.py`, `tools/tdb_dump.py`). The asset files are globbed (`assets/*.toml`, `assets/{models,rigs,templates,scripts}/*.toml`, `CONFIGURE_DEPENDS`: adding or removing one re-configures) and each is a configure dependency (they name the sources: `mc2vr_assets sources` / `script-sources`); the configure writes the list to `<build>/mc2vr_asset_files.txt` only when it changes, and the wad DEPENDS on it, so a removed asset repacks. Blender is required at configure (`find_program`; `-DBLENDER_EXECUTABLE=` to point at one). **Game data is opt-in:** cache variable `MC2VR_GAME_DATA` (`-DMC2VR_GAME_DATA=<GAME_DIR>/data`; default empty = overridden stock models and `world` left out, configure says so); set, it passes `--game-data` and the wad DEPENDS on its `*.wad`. `launch.sh` passes it from `launch.conf` when it configures win32 (CMake doesn't read `launch.conf`: that's the launcher's config); an existing build dir needs it once: `cmake -B build/win32 -DMC2VR_GAME_DATA=<GAME_DIR>/data`.
 - Generated files only under `build/` (`build/assets/`, `build/data/`), never in `assets/` or `data/`.
 - **Deploy:** `launch.sh` builds the target only if the wad is missing, and copies it (`cp -u`) to **`<GAME_DIR>/mc2vr/data/mc2vr.wad`**, never into the game's `data\`. Mounting it is the carrier's job ([asset_pipeline.md](reverse_engineering/asset_pipeline.md#the-mod-package)). After editing assets, build (`cmake --build build/win32`) before launching.
 
@@ -16,11 +16,12 @@ The mod's own wad: new models in the engine's own formats, laid out as the origi
 - `formats.py`: UCFX chunk trees, the typed Model data model, blocks and the wad (writer, `WadReader`), the stock round trip. `WadReader.find_file` / `load_model` find a file by name or hex hash through ASET, as the engine does (Q3 block first).
 - `gltf.py`: GLB reader (default scene, node transforms applied, POSITION / NORMAL / TEXCOORD_0 / indices / material names).
 - `rigid.py`: triangle list → strips, the rigid Model ([Layout](#layout)), `check_geometry`.
-- `assets.py`: the asset files (`Assets`: discovery, `package.toml`), materials, asset kinds (dispatch table `ASSET_KINDS`), `patch_model` (with the rig records of the model, `stock_model_patches`).
-- `rigs.py`: patch_rig records appended to a Model's HIER ([patch_rig](#patch_rig)).
-- `templates.py`: the template database `world` (COMP rows, `flgs`, the Name lookup) and patch_template ([patch_template](#patch_template)).
-- `heads.py`: a character model's draw ranges classified head / seam / body from the skin weights ([Model patches](#model-patches)).
-- Commands: `build`, `sources`, `script-sources`, `check-scripts` ([mod_scripts.md](mod_scripts.md)), `list` (names + hashes), `verify <wad>` (ours or stock), `roundtrip <wad> <block regex>`, `materials <wad> <model>` (a stock model's materials as `[materials.<name>]` tables for a rigid_model's file), `suggest-head <wad> <model>...` (the head-only and shared materials, and the content of `models/<model>.toml`, a `patch_model`). `--assets <dir>` (before the command) reads another asset directory; default the repo's `assets/`.
+- `assets.py`: the asset files (`Assets`: discovery, fragments, `package.toml`), rigid_model materials, asset kinds (`ASSET_KINDS`).
+- `inherit.py`: the inheritance resolver ([Inheritance](#inheritance)), kind-independent: layers, deep merge, `remove`, provenance (`Source` per key), the TOML dump.
+- `models.py`: the `model` kind ([model](#model)): its schema and the override build. `rigs.py`: records appended to a HIER.
+- `templates.py`: the template database `world` (COMP row groups, `flgs`, `UNIQ`, the Name lookup) and the `template` kind ([template](#template)).
+- `heads.py`: a character model's draw ranges classified head / seam / body from the skin weights ([Model overrides](#model-overrides)).
+- Commands: `build`, `sources`, `script-sources`, `check-scripts` ([mod_scripts.md](mod_scripts.md)), `list` (names + hashes; overrides with their parent and includes), `resolve <asset> --game-data <dir>` ([Provenance](#provenance)), `verify <wad>` (ours or stock), `roundtrip <wad> <block regex>`, `materials <wad> <model>` (a stock model's materials as `[materials.<name>]` tables), `suggest-head <wad> <model>...` (the head-only and shared materials, and `models/<model>.toml`'s content). `--assets <dir>` (before the command) reads another asset directory; default the repo's `assets/`.
 
 ## Asset files
 
@@ -28,21 +29,22 @@ The mod's own wad: new models in the engine's own formats, laid out as the origi
 assets/
   package.toml                  package-wide settings
   models/<name>.toml            kind = "rigid_model", + its .blend source(s)
-                                kind = "patch_model"
-  rigs/<name>.toml              kind = "patch_rig" (the name names the patch only)
-  templates/<Name>.toml         kind = "patch_template" (<Name>: the stock template's Name)
+                                kind = "model" (a stock model overridden)
+  rigs/<name>.toml              kind = "model_fragment" (keys models include; not an asset)
+  templates/<Name>.toml         kind = "template" (<Name>: the template's Name)
   scripts/<name>.toml           kind = "script", + its .lua source
+  <any of these>/<name>.toml    kind = "model_fragment" / "template_fragment"
 ```
 
-- **One TOML file per asset; the file name (stem) is the asset's engine name** (a patch_rig's is only the patch's name; a patch_template's is the edited template's `Name`) (hashed by the tool): a model's name (a variant family's base name), a script's module name, the stock model a `patch_model` edits (the patched model overrides it, as a script of a stock module's name does). `kind` is inside the file and must be one its directory holds; the name is not repeated inside (a `name` / `id` field is refused). A name used by two files (in different categories) is an error.
+- **One TOML file per asset; the file name (stem) is the asset's engine name** (hashed by the tool): a model's name (a variant family's base name), a script's module name, a template's `Name`. Ours overrides a stock asset of the same name. `kind` is inside the file and must be one its directory holds; the name is not repeated inside (a `name` field is refused; `id` only for a derived template). A name used by two assets (in different categories) is an error. Fragments have no engine name.
 - **Paths are relative to the asset file's directory** (`source = "steering_wheel.blend"` in `models/`): an asset and its sources move as a unit. Several assets may share a source (the gun panels' `gun_panel.blend`; `sources` lists each once). Sources of models need distinct file stems (each exports to `build/assets/<stem>.glb`).
-- Discovery: `assets/{models,rigs,templates,scripts}/*.toml`, in that category order, each by file name: that is the wad's order (the package block's files: rigid models, then scripts; then one block per patched stock model, the patch_models' in file order then the rig-only ones by name; then the patched `world`'s block). Other files are ignored.
-- The files carry no boilerplate comments; this section is the schema (a future editor's reference). Values are names, not hashes, except where a stock name is unknown: 8 hex digits are accepted for `copy_stock`, `from_model` and a patch_model's materials.
+- Discovery: `assets/{models,rigs,templates,scripts}/*.toml`, in that category order, each by file name: that is the wad's order (the package block's files: rigid models, then scripts; then one block per overridden stock model, in file order; then the patched `world`'s block). Other files are ignored.
+- The files carry no boilerplate comments; this note is the schema (a future editor's reference). Values are names, not hashes, except where a stock name is unknown: 8 hex digits are accepted wherever a name is (keys and values).
 - **Editing:** add an asset = add a file in its category (CMake re-configures on its own); rename = rename the file (the engine name changes: the runtime finds our models by name hash, so keep the names it uses); remove = delete the file (and its sources if unshared). Then `cmake --build build/win32`.
 
 ### package.toml
 
-- `block` (default `'blocks\MC2VR\mc2vr_P000_Q3.block'`): the path of the wad's one block for new models and scripts; patched models get `<dir>\<model>_P000_Q3.block` beside it ([Layout](#layout-mirrors-the-stock-wads)). No other fields.
+- `block` (default `'blocks\MC2VR\mc2vr_P000_Q3.block'`): the path of the wad's one block for new models and scripts; overridden models get `<dir>\<model>_P000_Q3.block` beside it ([Layout](#layout-mirrors-the-stock-wads)). No other fields.
 
 ### rigid_model
 
@@ -74,59 +76,86 @@ source = "MrxGuiHudReticle.lua"      # beside this file
 
 - The file name is the module name as the scripts import it (case-insensitive: hashed folded), so ours overrides the stock module of that name. Sources, regions and checks: [mod_scripts.md](mod_scripts.md).
 
-### patch_model
+
+## Inheritance
+
+The kinds `model` and `template` (since 2026-12-26). `inherit.py`.
+
+- **One rule: everything is a keyed table, deep-merged.** A table merges key by key (a key a layer sets replaces the value below it; unset keys are inherited), at every level (asset → component → row → field, asset → material → field). Anything else is a leaf and replaces the value below it whole: numbers, strings, and lists that are one value (a vec3, a pose, a material's `flags`, `textures`). Which keys are tables is fixed by the kind's schema, not by the author.
+- **`inherits = "<name>"`** (required): the file's own name = override that stock asset in place; another name = derive a new asset from it (templates only: [template](#template)). The parent is our asset of that name and kind if there is one (so a derived template inherits our override of its parent), else the stock one.
+- **`include = ["<dir>/<name>", ...]`**: fragments, layers of keys shared by several assets. **Typed by the kind they merge into:** `kind = "model_fragment"` (any model keys: `materials`, `nodes`) or `"template_fragment"` (components, rows, fields); the kind alone fixes the schema, so a fragment file is understood on its own (an editor opens the right editor, also for an empty one). No content-based sub-typing; no `inherits` / `include` / `remove` / `id` / `wad`. Any category directory may hold one (organisation only; the player gear lives in `rigs/`); including one of the wrong kind is an error.
+- **Fragments are validated on their own** at every `build` / `resolve` (`Assets.check_fragments`), included or not: key structure, field names and value types against the target kind's schema; a template_fragment's components and fields against the stock `world` only with `--game-data` (else its table structure). Rules that need a parent (a new node's `parent`, numeric row keys) are checked when an asset resolves.
+- **Reverse lookup:** `Assets.included_by(<fragment>)` lists the assets including it (for the editor: preview a fragment on one of them); `resolve <dir>/<name>` prints the fragment's own keys and "included by: …".
+- **`remove = ["<key path>", ...]`**: inherited keys deleted, TOML dotted-key syntax (`"EquipmentDock.3"`, `"Carryable"`, `'materials."DefaultLib.hair"'`). The path must exist at that point (else an error).
+- **Resolution order:** the parent resolved → each include in order → `remove` → the asset's own keys. So a later include overrides an earlier one, the file overrides its includes, and `remove` + re-adding a key replaces it whole.
+- **Order is data:** a table keeps its keys in resolved order (inherited first, new keys in the order the layers add them): rows are written in it. A port needs an ordered map.
+- **Writing:** an encoder writes only what a layer above stock set, over the stock bytes; everything else comes through byte-identical.
+
+### Provenance
+
+- Every resolved key remembers the layer that set it (`Source`: `stock <asset>` or the file, e.g. `rigs/player_gear.toml`); a table remembers the layer that created it. Inherited vs overridden is `source` vs the asset's own file (the editor's view).
+- `resolve <asset> --game-data <GAME_DIR>/data [--exe <exe>]` (asset: name or `<category>/<name>`) prints the resolved asset as TOML, each key's layer in a trailing comment. Field and node names come from the exe's strings (default `<data>/../Mercenaries2.exe`, as `tools/tdb_dump.py`), else 8 hex digits; 32-bit stock values print as 8 hex digits.
+
+### model
 
 ```toml
-kind = "patch_model"                 # models/pmc_hum_mattias.toml: the stock model of that name
-wad = "vz.wad"                       # optional, the default
+kind = "model"                       # models/pmc_hum_mattias.toml: the stock model of that name
+inherits = "pmc_hum_mattias"         # its own name: an in-place override
+include = ["rigs/player_gear"]
+wad = "vz.wad"                       # optional, the default: where the stock model is read from
 
-[materials]                          # edits of its stock materials, by name or hash
-50853F01 = { add_flags = ["first_person_hidden"] }
-```
+[materials]                          # the stock model's materials, by name or 8 hex digits
+"DefaultLib.hair".flags = ["alpha_test", "two_sided", "cast_shadow", "first_person_hidden"]
 
-- [Model patches](#model-patches). Only `kind`, `wad`, `materials`; each edit only `add_flags` (flag names as above).
-
-### patch_rig
-
-```toml
-kind = "patch_rig"                   # rigs/player_gear.toml
-models = ["pmc_hum_chris", ...]      # the stock models it edits (each a Q3-only model, as patch_model)
-wad = "vz.wad"                       # optional, the default
-
-[nodes.HP_BeltGrenade]               # the key is the record's engine name (hashed)
-parent = "Bone_Hips"                 # a node of every listed model, by name or 8 hex digits
+[nodes.HP_BeltGrenade]               # a new key: a record appended (its engine name, hashed)
+parent = "Bone_Hips"                 # a node of the model (stock or new), by name or 8 hex digits
 offset = [0.13, -0.02, 0.12]         # m, model axes, from the parent's rest origin
 rotation = [0, 0, 0]                 # XYZ Euler degrees, model axes (optional)
 ```
 
-- Each record is appended to every listed model's HIER ([reverse_engineering/model_hier.md](reverse_engineering/model_hier.md#rules-for-the-toolset), "Append a record"): flag 0, local = its model-space rest × the parent's inverse rest (so it follows the parent bone), inverse bind = the inverse of its rest, bbox ±0.01, last in the parent's child chain, INFO node count + 1. A hash the model already has is refused. Model axes for the player models: +X the character's left, +Y up, +Z forward.
-- Merged with the model's patch_model (if any) into one patched model; a model only patch_rig assets edit gets its own block the same way. Validation (2026-12-26): only the new node, one sibling link, INFO and the CSUM differ from stock (plus the patch_model's material flags); the record's rest = the parent's rest + offset.
+- **`[materials.<key>]`**: a stock material's fields, as a rigid_model's (`shader`, `surface`, `flags`, `textures`, `colours`, `scalars`, `v40`, `uv`); a field set replaces the stock one (`flags` is the full list, canonical as `materials` prints it). Every material of that hash is edited. Adding a material: refused (not built).
+- **`[nodes.<key>]`**: the stock nodes are in the resolved tree (`parent`, `offset` from the parent's rest origin; informational); setting a field of one is refused (moving stock nodes: OPEN). A new key appends a record ([reverse_engineering/model_hier.md](reverse_engineering/model_hier.md#rules-for-the-toolset), "Append a record"), in resolved order: flag 0, local = its model-space rest × the parent's inverse rest (it follows the parent bone), inverse bind = the inverse of its rest, bbox ±0.01, last in the parent's child chain, INFO node count + 1. `parent` required. Model axes for the player models: +X the character's left, +Y up, +Z forward.
+- `remove`: refused for materials and nodes (index remapping not built).
+- **Head-hiding check:** `first_person_hidden` added to a material relative to the parent is refused unless only head ranges draw it (`heads.py`): it would cut the body ([Model overrides](#model-overrides)).
+- Deriving a new model (`inherits` another name): refused (OPEN).
 
-### patch_template
+### template
 
 ```toml
-kind = "patch_template"              # templates/Grenade.toml: the stock template whose Name is "Grenade"
+kind = "template"                    # templates/Grenade.toml: the stock template whose Name is "Grenade"
+inherits = "Grenade"
 
-[[EquipmentDock]]                    # a row added for the template (repeatable, any existing component)
-priority = 1.0                       # the component's field names (hashed); omitted fields 0
+[EquipmentDock.belt]                 # a multi-row component: a new row, keyed by a word
+priority = 1.0                       # the component's field names (hashed, case-folded) or 8 hex digits
 RemoteHardpoint = "HP_BeltGrenade"   # 32-bit fields: a number, a name (hashed) or 8 hex digits
+
+# [WeaponThrown]                     a single-row component: its fields
+# MaxAmmoReserve = 12
+# [Pickup.0]                         a field override of the stock first row
+# Radius = 2.0
+# remove = ["Label.1", "Stimulus"]   a row; a whole component (its flgs bit cleared)
 ```
 
-- The build reads the stock `world` from `<game data>/vz.wad`, adds a row group `{1, template, row}` per row (COMP `info` row count + 1) and sets the component's bit in the template's `flgs` bitmask, and packs the whole file as `blocks\MC2VR\world_P000_Q3.block`, ASET `{50075B3B, FFFF, FFFF, FFFF, block, 17}`, overriding the stock one ([reverse_engineering/tdb_format.md](reverse_engineering/tdb_format.md#loading-static-2026-12-26)). Also written to `build/assets/world.tdb`.
-- Only components that exist in the stock data (their readers are the game's), fixed-size rows, not link components (their rows carry a child template: OPEN). The Name must be unique among templates.
-- Validation (2026-12-26): the stock `world` round-trips byte-identical; the patched one differs only in the edited COMP (`info`, `data`) and `flgs`.
+- **Components** (top-level keys): any `COMP` of the stock `world`, or a fieldless type of `flgt` (`Carryable`: an empty table = the template has it). A template's resolved components are its `flgs` set.
+- **Single-row** components: one table of fields. A row is written iff it is inherited or some field is set (an empty table of a fielded component: the bit only, the reader's defaults).
+- **Multi-row** components (some stock template has more than one row of it, or a link component, `info` flag bit 0; computed from the stock data): tables of keyed rows. Inherited rows are keyed by position (`0`, `1`, … in stock data order for that template); new rows by a word (a numeric key that names no inherited row is refused).
+- A row = its inherited bytes (or zeros for a new row) with the fields a layer above stock sets written over them. Field values are checked against the schm type (bitfields: their width; vec3: 3 numbers; pose: 8).
+- Not editable: `Name` (the file name is the Name), `NetCategoryInfo` (2-byte rows its schm offsets don't describe). Fields can't be removed (a row holds every field: set it).
+- **Writing an override** (`build_world`): the stock `world` from `<game data>/vz.wad`; only components whose resolved rows differ from the template's current rows are rewritten: its id leaves their groups (a group left empty is dropped), one single-id group `{1, id, row}` per resolved row is appended, COMP `info` row count (= groups) updated; its `flgs` bits follow the resolved component set. Everything else is byte-identical. Packed as `blocks\MC2VR\world_P000_Q3.block`, ASET `{50075B3B, FFFF, FFFF, FFFF, block, 17}`, overriding the stock one ([reverse_engineering/tdb_format.md](reverse_engineering/tdb_format.md#loading-static-2026-12-26)); also `build/assets/world.tdb`.
+- **Derived templates** (a file name that isn't a stock Name, `inherits` another; untested live): `id` required, 8 hex digits in `8000F000`..`8FFFFFFF` (negative, above every stock `0x8000xxxx`, max `8000B3C4`). The build adds the id to `UNIQ` and an `flgs` entry, each at its sorted place (both are sorted in the stock data), a `Name` row (the parent's, renamed to the file name) and single-id groups for every resolved component. Overrides are written first, then derived ones. Saves and GUID lookups of a new inventory template: [tdb_format.md](reverse_engineering/tdb_format.md#open).
+- Validation (2026-12-26): the stock `world` round-trips byte-identical; [Validation (inheritance)](#validation-inheritance-2026-12-26).
 
-## Model patches
+## Model overrides
 
-`kind = "patch_model"` (since 2026-12-25): edits to the stock Model named by the key, read from `<game data>/<wad>` (`wad`, default `vz.wad`) through ASET as the engine finds it (`WadReader.find_file`), its materials edited, re-serialized under its stock name. Everything but the edited fields comes through byte-identical (the model must round-trip, checked).
+`kind = "model"` with `inherits` = its own name (since 2026-12-25): the stock Model of that name, read from `<game data>/<wad>` through ASET as the engine finds it (`WadReader.find_file`), resolved and re-serialized under its stock name. Everything but the fields a layer sets comes through byte-identical (the model must round-trip, checked).
 
-- **Edits:** `[materials]` `<material> = { add_flags = [...] }` in `models/<model>.toml` (flag names; a field already set in the stock word is refused). Only material edits so far.
-- **`first_person_hidden`** on the player models' head materials: authored per model (`models/<model>.toml`; materials by name where recovered ([reverse_engineering/asset_names.md](reverse_engineering/asset_names.md), e.g. `"DefaultLib.hair"`), else by hash; a comment lists the materials left out as shared), proposed by `suggest-head` (`heads.py`, which prints the file's content): every draw range classified by what it hangs on (rigid: a node under `Bone_Head` = head) or its vertices' bones (skin: any weight on the `Bone_Head` subtree = head vertex; only `Bone_Neck` / `Bone_Chest` / `Bone_{L,R}Shoulder` = seam, the neck's base at y 1.41–1.65 m; anything else = body); a range is head with a head vertex and no body vertex. The build refuses the flag on a material a non-head range also draws (it would cut the body). Coverage: [head_hiding.md](head_hiding.md#assets).
-- **Layout:** each patched model in a block of its own, `blocks\MC2VR\<model>_P000_Q3.block`, one ASET entry `{hash, FFFF, FFFF, FFFF, block, 19}`: as the stock player models (vz.wad: each Model in one Q3-only block, class 19; 14 in their own `pmc_hum_*_P000_Q3` block, mattias and chris in cell blocks `c30690` / `c33209` with their textures), so one costume's override doesn't make the others resident. A stock model with Q0–Q2 blocks is refused (the override would have to mirror them).
+- **`first_person_hidden`** on the player models' head materials: authored per model (`models/<model>.toml`; materials by name where recovered ([reverse_engineering/asset_names.md](reverse_engineering/asset_names.md), e.g. `"DefaultLib.hair"`), else by hash; a comment lists the materials left out as shared), proposed by `suggest-head` (`heads.py`, which prints the file's content: `flags` = the stock flags + `first_person_hidden`): every draw range classified by what it hangs on (rigid: a node under `Bone_Head` = head) or its vertices' bones (skin: any weight on the `Bone_Head` subtree = head vertex; only `Bone_Neck` / `Bone_Chest` / `Bone_{L,R}Shoulder` = seam, the neck's base at y 1.41–1.65 m; anything else = body); a range is head with a head vertex and no body vertex. Coverage: [head_hiding.md](head_hiding.md#assets).
+- **Player gear:** each of the 16 player model files includes `rigs/player_gear` (a model_fragment: the belt records, [belt.md](belt.md#assets)).
+- **Layout:** each overridden model in a block of its own, `blocks\MC2VR\<model>_P000_Q3.block`, one ASET entry `{hash, FFFF, FFFF, FFFF, block, 19}`: as the stock player models (vz.wad: each Model in one Q3-only block, class 19; 14 in their own `pmc_hum_*_P000_Q3` block, mattias and chris in cell blocks `c30690` / `c33209` with their textures), so one costume's override doesn't make the others resident. A stock model with Q0–Q2 blocks is refused (the override would have to mirror them).
 - What stays stock: the textures (their own ASET entries, the stock block), the class-34 file of the same hash next to `pmc_hum_mattias` / `pmc_hum_chris` (type `1CF649BB`, unnamed; its own ASET key, hash ^ salt[34]).
 - The stock bytes never enter git: `build/assets/<model>.model` and the wad only.
-- Validation (2026-12-25): the 16 edited models differ from stock in exactly the listed flag words (140) and the CSUM; `verify` passes; same inputs → byte-identical wad; without game data the wad is byte-identical to the one before stock models. `0x1000` is unset in all 16,161 stock materials (vz.wad, shell.wad, Loading.wad).
-- Live (2026-12-25): the engine loads the patched `pmc_hum_mattias` over the stock one, although its stock cell block `c30690` is loaded too ([head_hiding.md](head_hiding.md)).
+- Validation (2026-12-25): the 16 edited models differ from stock in exactly the listed flag words (140) and the CSUM; `verify` passes; same inputs → byte-identical wad; without game data the wad is byte-identical to the one before stock models. `0x1000` is unset in all 16,161 stock materials (vz.wad, shell.wad, Loading.wad). Records (2026-12-26): only the new node, one sibling link, INFO and the CSUM differ; the record's rest = the parent's rest + offset.
+- Live (2026-12-25): the engine loads the overridden `pmc_hum_mattias` over the stock one, although its stock cell block `c30690` is loaded too ([head_hiding.md](head_hiding.md)).
 
 ## Axes and units
 
@@ -136,7 +165,7 @@ RemoteHardpoint = "HP_BeltGrenade"   # 32-bit fields: a number, a name (hashed) 
 
 ## Layout (mirrors the stock wads)
 
-- One block, `blocks\MC2VR\mc2vr_P000_Q3.block`, holding every new model and script; one ASET entry per model `{hash, FFFF, FFFF, FFFF, 0, 19}` (Q3 only, as Loading.wad's assets). Patched models each add a block of their own ([Model patches](#model-patches)).
+- One block, `blocks\MC2VR\mc2vr_P000_Q3.block`, holding every new model and script; one ASET entry per model `{hash, FFFF, FFFF, FFFF, 0, 19}` (Q3 only, as Loading.wad's assets). Overridden models each add a block of their own ([Model overrides](#model-overrides)).
 - Header page, the stock per-type salt table, INDX / ASET / PTHS (+ the stock marker) at 0x8000, blocks from 0x208000, the INDX words and the `sges` stream exactly as the stock ones ([wad_format.md](reverse_engineering/wad_format.md)). CSUM's count = the most files in one block; its value: ours is a CRC of INDX+ASET+PTHS (meaning unknown).
 - Each Model as the stock one-node props without collision (vz.wad `c30001` `E55C541A`, resident2 `58B3F137`): INFO, HIER (one node named after the model, identity), MTRL, SEGM `{0, 0, 1}`, GEOM {INFO, INDX `[0]`, MESH {INFO, PRMG {INFO, STRM, AREA, IBUF, PRMT}}}. INFO as resident2's single-LOD-set props: flags `0x290`, one LOD set, 30.0 / 5.0, LOD masks `(0, 0, 1, 0)`. Each UCFX ends with its CSUM trailer.
 - PRMG as the W8's PgDiffFP sub-meshes: stride 20 (position FLOAT16_4 w 1, texcoord FLOAT16_2, normal FLOAT16_4 w 1; no tangent: no normal map), vertex-shader keys `35957B11` / `A9EA4CF7`; one triangle strip with degenerate joins, AREA = a half-float area per strip triangle (0 for degenerates), one PRMT range and its merged copy; sphere and boxes from the full-precision positions.
@@ -168,9 +197,16 @@ The W8's stock material `CFC6F101` (stock model `9C318A56`, MTRL entry 3), writt
 - Build: a fresh configure + `mc2vr_wad` exports and packs; a second build does nothing; touching the .blend re-exports and repacks; touching an asset file re-configures and repacks; adding or removing one re-configures and repacks; touching the tool repacks. Same inputs → byte-identical wad.
 - Split of the former single `manifest.toml` into asset files (2026-12-25): the wad holds the same blocks, files and ASET entries, byte for byte, as before (with and without game data); only their order changed, now by file name (`build` from a manifest reordered that way was byte-identical to it).
 
+## Validation (inheritance, 2026-12-26)
+
+- Migration from `patch_model` / `patch_rig` / `patch_template`: the wad and every per-model file are byte-identical to the ones before, with and without `--game-data`; `verify` passes.
+- Throwaway asset sets (`--assets`), checked with a per-template `world` diff: a single-row field (`[WeaponThrown] MaxAmmoReserve`), a stock row's field (`[Pickup.0] Radius`), a removed row (`Label.1`), a removed component (`Stimulus`: id out of its shared group, flgs bit cleared), include order (a later fragment wins, the file wins over both, `remove` deletes a fragment's row) change only that template's rows and bits; a derived template (inheriting our override) adds UNIQ / flgs at their sorted places, a Name row and one group per component, nothing else. Model: a fragment's record + a second one parented to it, a material's `textures` and `flags`: only those differ. Bad components, fields, values, row keys, remove paths, include paths, kinds and the head-hiding check fail with the file and key path.
+
 ## OPEN
 
-- **Model patches, geometry edits:** drop the car's static steering wheel (not a SEGM entry or range of its own: triangles inside the body's interior range, so an IBUF edit; and cars are Q3 + Q2 split models, which `patch_model` refuses today: [reverse_engineering/model_hier.md](reverse_engineering/model_hier.md#rules-for-the-toolset)); HIER edits (append records, add bones: same note); split a shared head/body material so the head ranges reference a material of their own ([head_hiding.md](head_hiding.md#assets)). Material edits are built ([Model patches](#model-patches)).
+- **Model overrides, geometry edits:** drop the car's static steering wheel (not a SEGM entry or range of its own: triangles inside the body's interior range, so an IBUF edit; and cars are Q3 + Q2 split models, which the `model` kind refuses today: [reverse_engineering/model_hier.md](reverse_engineering/model_hier.md#rules-for-the-toolset)); add bones (same note); split a shared head/body material so the head ranges reference a material of their own ([head_hiding.md](head_hiding.md#assets)). Material fields and appended records are built ([model](#model)).
+- **Inheritance, not built:** removing or adding model materials and removing nodes (index remapping: SEGM, SKIN palettes, PHY2); moving a stock node (a stock rest rotation has no exact Euler form in the stock layer; children and bones' inverse binds need a rule); deriving a new model from a stock one (`inherits` another name: the repack under a new name and its ASET/streaming are unchecked); new templates from scratch (no parent); fragments including fragments.
+- **Derived templates live:** built and statically checked only ([template](#template)): whether the engine accepts a new id (UNIQ's reader, [tdb_format.md](reverse_engineering/tdb_format.md#open)) and spawns it; editing link-component rows (child template ids, as 8 hex digits) is pure data but untested live.
 - Several engine materials per model (one PRMT range each; the merged list's rule unread), several nodes, LODs.
 - Live: whether a Q3-only model with empty Q0–Q2 slots streams, whether the CSUM value is checked anywhere.
 - Flags `0x290` (props/cells) vs `0x90` (vehicles) for an attached model: no reader of the bits traced.
