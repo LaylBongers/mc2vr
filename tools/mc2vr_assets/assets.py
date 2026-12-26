@@ -10,6 +10,10 @@
               kind = "patch_model"   edits to the stock model of that name, read from the game's wad;
                                the edited model is repacked under that name in a block of its own;
                                needs `build --game-data`, skipped without it
+    rigs/     kind = "patch_rig"     hardpoint records appended to the named stock models (rigs.py);
+                               the file name names the patch only (no engine object of that name)
+    templates/ kind = "patch_template" rows added to the stock template whose Name is the file
+                               name, in a patched `world` (templates.py); needs --game-data
     scripts/  kind = "script"        a Lua script (compiled by tools/luac to build/assets/<name,
                                lowercase>.luac); the name is the module name in any case (hashed
                                folded), so a stock module's name overrides it (docs/mod_scripts.md)
@@ -21,14 +25,17 @@
                                patch_model: edits of the stock model's material of that name or hash
                                (`add_flags`)
 Source paths (`source`) are relative to the asset file's directory. Assets are read in category
-order (models, scripts), each category by file name; the package's block holds the rigid models
-and scripts in that order, then each patch_model's model gets a block of its own.
+order (models, rigs, templates, scripts), each category by file name; the package's block holds the
+rigid models and scripts in that order, then each patched stock model gets a block of its own (the
+patch_models' in file order, then models only patch_rig assets edit, by name), then the patched
+`world`.
 """
 import tomllib
 from pathlib import Path
 
 from . import gltf
 from . import heads
+from . import rigs
 from .formats import (ASSET_CLASS_MODEL, MATERIAL_FLAG_NAMES, Material, Model, WadReader, hash_of,
                       material_flags_word)
 from .rigid import RigidMesh
@@ -57,7 +64,8 @@ class AssetError(ValueError):
 
 # category directory -> the kinds its files may have; the order is the build's (rigid models, then
 # scripts, in the package's block; then the patched models, a block each)
-CATEGORIES = {"models": ("rigid_model", "patch_model"), "scripts": ("script",)}
+CATEGORIES = {"models": ("rigid_model", "patch_model"), "rigs": ("patch_rig",),
+              "templates": ("patch_template",), "scripts": ("script",)}
 PACKAGE_FIELDS = {"block"}
 DEFAULT_BLOCK = "blocks\\MC2VR\\mc2vr_P000_Q3.block"
 
@@ -127,6 +135,34 @@ class Assets:
     def patch_models(self):
         """The patch_model assets (by file name)."""
         return [a for a in self.assets if a["kind"] == "patch_model"]
+
+    def rig_patches(self):
+        """The patch_rig assets (by file name)."""
+        return [a for a in self.assets if a["kind"] == "patch_rig"]
+
+    def template_patches(self):
+        """The patch_template assets (by file name)."""
+        return [a for a in self.assets if a["kind"] == "patch_template"]
+
+    def stock_model_patches(self):
+        """[(stock model name, patch_model asset | None, [(rig asset, [(record, spec)])])]: every
+        stock model the assets edit, the patch_models' in file order, then the models only rig
+        patches edit, by name. A model is patched once, with all its edits."""
+        rig_edits = {}
+        for r in self.rig_patches():
+            try:
+                records = rigs.parse(r)
+            except rigs.RigError as err:
+                raise AssetError(f"{where(r)}: {err}") from None
+            for m in r["models"]:
+                rig_edits.setdefault(m, []).append((r, records))
+        out, seen = [], set()
+        for p in self.patch_models():
+            out.append((p["id"], p, rig_edits.get(p["id"], [])))
+            seen.add(p["id"])
+        for m in sorted(set(rig_edits) - seen):
+            out.append((m, None, rig_edits[m]))
+        return out
 
     def patch_model_block(self, name):
         """A patched model's own block, next to the package's: one model per block, as the stock
@@ -232,7 +268,7 @@ PATCH_MATERIAL_FIELDS = {"add_flags"}
 FIRST_PERSON_HIDDEN = MATERIAL_FLAG_NAMES["first_person_hidden"][1]
 
 
-def patch_model(a, game_data):
+def patch_model(a, game_data, rig_edits=()):
     """(stock bytes, edited bytes) of a patch_model asset: the stock Model named by the file name, read
     from <game_data>/<wad> (default vz.wad) through ASET as the engine finds it, with the edits
     applied; everything else re-serializes byte-identical.
@@ -246,9 +282,12 @@ def patch_model(a, game_data):
     if extra:
         raise AssetError(f"{where(a)}: unknown field(s) {sorted(extra)} (patch_model: wad, materials)")
     edits = a.get("materials", {})
-    if not edits:
+    if not edits and not rig_edits:
         raise AssetError(f"{where(a)}: no [materials] edits")
-    w = WadReader(Path(game_data) / a.get("wad", "vz.wad"))
+    wads = {a.get("wad", "vz.wad")} | {r.get("wad", "vz.wad") for r, _ in rig_edits}
+    if len(wads) != 1:
+        raise AssetError(f"{where(a)}: its patches read it from different wads {sorted(wads)}")
+    w = WadReader(Path(game_data) / wads.pop())
     h = hash_of(key)
     entries = [q for nh, *q, cls in w.assets if nh == h and cls == ASSET_CLASS_MODEL]
     if len(entries) != 1 or entries[0][:3] != [0xFFFF] * 3:
@@ -286,8 +325,13 @@ def patch_model(a, game_data):
             if x.flags & mask:   # a field already set (an enum value would be OR'd into garbage)
                 raise AssetError(f"{at}: the stock material already sets {x.flags & mask:#x}")
             x.flags |= add
+    for r, records in rig_edits:
+        try:
+            rigs.append_records(m, records)
+        except rigs.RigError as err:
+            raise AssetError(f"{where(r)}: model {key}: {err}") from None
     return stock, m.serialize()
 
 
 MODEL_KINDS = {"rigid_model": rigid_model}
-ASSET_KINDS = [*MODEL_KINDS, "patch_model", "script"]
+ASSET_KINDS = [*MODEL_KINDS, "patch_model", "patch_rig", "patch_template", "script"]

@@ -38,6 +38,10 @@
 // palm helper FA761573, bone 61) with the same local pose (the left palm's
 // frame is the right one's mirror image, so the identity grip mirrors the
 // hold). inv +0 = the new gun (the active gun).
+// Belt items (docs/belt.md): a secondary without a hand hardpoint (grenade,
+// C4) keeps its EquipmentDock placement (Inventory_AttachToHolster) instead
+// of the stock parent-0 attach, which would hide it; without a dock the
+// placement hides it as before.
 // Temporary weapons (the designator) keep the stock in-hand behaviour: their
 // equip is Inventory_EquipTemporaryWeapon's, a temporary link.
 //

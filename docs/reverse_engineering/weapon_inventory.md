@@ -19,8 +19,8 @@ How a human owns weapons, and what the vanilla pickup does. Static, 2026-12-22; 
 - **`RuntimeInventory`** (`0x017be3d8`, per human):
   - `+0` primary in hand; `+4` secondary in hand (category 1 = explosives, not the second gun);
   - `+0xc` / `+0x10` previous (holstered) primary / secondary; `+0x14` previous temporary secondary;
-  - `+0x18` pending pickup; `+0x20` busy weapon; `+0x24` the equip/stow action playing; `+0x28` visibility mode (`Inventory_SetWeaponVisibility`: 0 all shown, 1 all hidden, 2 holstered primaries hidden); `+0x2c` flags (2 = holster then draw, 4 = switching, 8 = locked).
-- **`RuntimeWeapon`** (`0x017bdc08`, per weapon object): `+0x24` reserve and `+0x30` clip (u16); `+0x26 & 3` class (0 gun, 1 thrown, 2 placed). Fire-related fields: [weapon_fire.md](weapon_fire.md).
+  - `+0x18` pending pickup; `+0x1c` the thrown projectile held in hand (`Inventory_SpawnHeldProjectile`, [explosives.md](explosives.md)); `+0x20` busy weapon; `+0x24` the equip/stow action playing; `+0x28` visibility mode (`Inventory_SetWeaponVisibility`: 0 all shown, 1 all hidden, 2 holstered primaries hidden); `+0x2c` flags (2 = holster then draw, 4 = switching, 8 = locked).
+- **`RuntimeWeapon`** (`0x017bdc08`, per weapon object): `+0x24` reserve and `+0x30` clip (u16); `+0x26 & 3` class (0 gun, 1 thrown, 2 trigger: the C4 detonator); thrown: `+0x28` throw speed. Explosives and designators: [explosives.md](explosives.md), [support_items.md](support_items.md). Fire-related fields: [weapon_fire.md](weapon_fire.md).
 - **Templates:**
   - `Equipment` (`0x017bbdb8`): `+0` Type (0 primary, 1 secondary), `+4` EquipmentClass (the `Lti_LazyNameHash` of a plain category word, the bone-name hash: live 2026-12-22 the AK is `rifle` `D0459A41`, the RPG `rocket` `5434C7ED`; pistol / SMG words unconfirmed, [weapons.md](../weapons.md) OPEN), `+8` EquipmentName, hardpoints `+0xc..+0x18` ([weapon_attachment.md](weapon_attachment.md)), `+0x1c` bDualWield.
   - `WeaponProjectileBase` (`0x017bb778`): **`+8` AmmoTemplate, the "same type" key**; `+0x10` RateOfFire; `+0x14`/`+0x18` MaxAimAngle/AI; `+0x1c` max clip; `+0x1e` max reserve; `+0x20` FireFromReticle; `+0x27` reserve modifier.
@@ -48,6 +48,7 @@ Who gives, strips, draws and holsters a human's weapons. Per-address detail on t
 
 - **Give:**
   - `Inventory_GiveWeapon(weapon, bInHand)` (ESI = human): `Inventory_AddWeapon` + `Inventory_AttachToHardpoint` (first free holster); bInHand → `Inventory_SetPrimaryInstant`. Callers: the loadout `Inventory_GiveLoadout` only.
+  - **Template loadout:** TDB `EquipmentLink` rows (child template, DockHardpoint, bIsEquipped) become `RuntimeEquipmentLink`s when the character spawns (`Object_InstantiateTemplate`, [tdb_format.md](tdb_format.md#loading-static-2026-12-26)): NPCs get their gear this way (`Grenade (AI)` equipped). The player's guns are re-given from the save (below).
   - Loadout `Inventory_GiveLoadout` ← `Inventory_SetAllWeapons` ← `LuaInventory_SetAllWeapons` (DestroyAllWeapons first) and the net sync `FUN_006f9360`. Holsters each gun, gives one in hand, sets the secondary.
   - `Human_PickupWeapon` commit (add + `Inventory_EquipWeapon`) ← the Y press, `Human_HandleInventoryMessage`, `LuaInventory_EquipWeapon` (unowned weapon), net `FUN_006f9360`, and `0x0054b56b`/`0x0054b59b` (unidentified).
   - `Inventory_EquipTemporaryWeapon` (`0x00529e90`): spawn + add (flag 2) + equip in hand. ← the designator (`EquipDesignator`), human state change `FUN_0051c340`, net.
@@ -57,7 +58,7 @@ Who gives, strips, draws and holsters a human's weapons. Per-address detail on t
   - `Inventory_EquipWeapon` ← the pickup commit, `Inventory_EquipTemporaryWeapon` (×2), `EquipmentLink_OnLoaded` (links flagged in hand). That's all, static and in the mutated code.
   - `Inventory_DrawWeapon` (`0x00527950`, EAX = weapon | 0 = pick, cdecl(human, bAttach); gate `0x0050f6d7`) → `Inventory_PutInHand` (native `0x02976000`: flag 1, owner, hand attach when bAttach). ← `Inventory_DrawPending` (animated: plays the equip action, attaches later through `Inventory_ReattachHeldWeapons`), `Inventory_SetPrimaryInstant`, `LuaHuman_SetWeaponsEnabled`, `Inventory_RemoveTemporaryWeapon` (instant), net `FUN_006fc660`.
   - `Inventory_SetPrimaryInstant` (`0x00527b70`) writes inv `+0` = weapon after `Inventory_DrawWeapon` without checking it.
-  - The secondary (inv `+4`, explosives) has its own instant switch, `Inventory_SwitchSecondary` (`0x00527d50`).
+  - The secondary (inv `+4`, explosives) has its own instant switch, `Inventory_SwitchSecondary` (`0x00527d50`). It's a selection only: `Inventory_PutInHand` skips the hand attach for TYPE 1, so the object stays where the give path put it (hidden in stock: no docks); `Inventory_EquipWeapon` does hand-attach it (hidden) ([explosives.md](explosives.md#keeping-a-docked-secondary-on-the-belt)).
 - **Holster:** every placement goes through `Inventory_AttachToHardpoint` (holster flags) or `Inventory_AttachToHolster` ([weapon_attachment.md](weapon_attachment.md#hardpoints)). Both, and the four draw primitives above (`Inventory_EquipWeapon`, `Inventory_DrawWeapon`, `Inventory_SetPrimaryInstant`, `Inventory_DrawPending`), are reimplemented ([../reimpl.md](../reimpl.md)).
   - `Inventory_AttachToHardpoint` ← give and loadout (first free), `Inventory_Unequip` (first free; ← `Inventory_OnHolsterDone`, `Inventory_SwitchSecondary`), `FUN_00666190` (deferred attach, by `+4`).
   - `Inventory_AttachToHolster` ← `Inventory_EquipWeapon` (the old primary), `EquipmentLink_OnLoaded`.

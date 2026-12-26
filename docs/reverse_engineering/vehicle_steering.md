@@ -27,7 +27,7 @@ The boat's update posts the same throttle/brake/handbrake, the steer raw (no gat
 
 ## The wheel the player holds
 
-- **Cars: no steering-wheel node.** The wheel is static body-mesh geometry; nothing turns it, and no hand IK reaches it (the driver's five steer poses are animation). `SteerMaxVisualAngle` (0.5–0.9 rad) is the road wheels' (`_CarWheel` VisYawBone = the hubs) or a bike's handlebar visual yaw.
+- **Cars: no steering-wheel node.** The wheel is static body-mesh geometry (W8: triangles inside the LOD0 body's interior draw range, sharing its material with the dashboard: [model_hier.md](model_hier.md#rules-for-the-toolset)); nothing turns it, and no hand IK reaches it (the driver's five steer poses are animation). `SteerMaxVisualAngle` (0.5–0.9 rad) is the road wheels' (`_CarWheel` VisYawBone = the hubs) or a bike's handlebar visual yaw.
 - **Bikes: a handlebar node** (Sportbike `C60AD5A4`, the front VisYawBone: the game turns it with the steer) with two grip nodes on it (`E68BCD4D` on +X (left), `A99F98B3`), readable with `Object_GetHardpointWorldMatrix`. The same grip hashes are the Hand Fixup node's targets (`HandFixup_Setup`); whether riders use it is OPEN.
 - Boats: rudders (`VisRudderBone`); helms/tillers not inspected.
 

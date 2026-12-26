@@ -10,7 +10,7 @@ How assets get from the .wad files into the engine, and what a Model file holds:
 - **The mount sequence** (`GameState2_Frontend_Update` phase 1, by step): loading (resident; missing is fatal), loading patch (resident), main (`data\<main>.wad`; missing is fatal), main patch, extra (a full path, only if set), language, language patch. Patch wads may be missing. Phase 3 unmounts (`+0x38`, `ResourcePackage_Unmount`) every loaded, non-resident package, newest first.
 - **World change:** `Frontend_ReloadPackages` (from `GameShell_FrameTick`) runs phase 3, then phase 1, synchronously; the main name (`+0x27fc`, set by `Frontend_SetWadNames`) switches between `shell` and the world, so main and main patch are swapped, and the loading wads stay. `GameShell_Run`'s `vz.wad` is only an existence check: the world is mounted as the main wad (inferred; not live-confirmed), so `vz-patch.wad` would be its patch.
 - `ResourcePackages_GetAssetState` searches slots count−1..0 (vtable `+4` FindAsset: the ASET hash table at `+0x558`; −2 masks an asset): the last mounted is searched first, so a patch wad's asset overrides or adds to its main wad's. This walk assumes no holes below the count; the frontend keeps that by mounting and unmounting in stack order above the resident loading wads.
-- **ASET entry** (16 bytes): `{u32 name hash, u16 block for Q0, Q1, Q2, Q3 (FFFF = none), u32 type class}`; type class 19 Model, 27 Texture, 35 Script, 16 Animation, 28 path. Blocks `_P<n>_Q<q>` are quality tiers: Q3 holds the model and base textures, Q2..Q0 texture mips.
+- **ASET entry** (16 bytes): `{u32 name hash, u16 block for Q0, Q1, Q2, Q3 (FFFF = none), u32 type class}`; type class 19 Model, 27 Texture, 35 Script, 16 Animation, 28 path. Blocks `_P<n>_Q<q>` are quality tiers: Q3 holds the model and base textures, Q2..Q0 texture mips and, for 1,236 Models, the rest of their GEOM; a quality-q block supplies a file only if the newest package's entry names it in slot `max(q, first filled slot)` (`ResourcePackage_EntryBlockIs`; split models: [model_hier.md](model_hier.md#load)).
 - **Lookup key** = name hash XOR the type's hash (`FindAsset` `0x00875070`: `xor ecx,eax`, then `cmove ecx,eax` when the result is 0), so an override is per (name, type): a Model doesn't shadow the class-34 file of the same name hash.
 - File paths (`File_ResolvePath`): one containing `\`, `/` or `:` is used as is (relative to the current directory), else prefixed with the root `DAT_01175358`. `File_Exists` copies it into a 120-byte stack buffer unbounded: a path of 120+ characters overruns it.
 
@@ -28,7 +28,7 @@ How assets get from the .wad files into the engine, and what a Model file holds:
 
 ## Model
 
-`ModelResource_Load` (thiscall(?, data, size, quality), `ret 0x10`) dispatches the UCFX chunks:
+`ModelResource_Load` (thiscall(?, data, size, quality), `ret 0x10`) dispatches the UCFX chunks (top level: INFO, HIER, MTRL, SEGM, GEOM, and optional PHY2, STAM, BSHP, MIXR, TINY). What references HIER nodes (by index or hash), the load-time sorting, the Q3/Q2 GEOM split of vehicles, and the rules for node edits: [model_hier.md](model_hier.md). STAM: [node_state_machine.md](node_state_machine.md). Animation files: [animation_binding.md](animation_binding.md).
 
 - **INFO** (0x48): bbox, the HIER node count, the material count, the SEGM count, the mesh-slot count, 7 LOD sets, 20.0 / 5.0.
 - **HIER**: 0xb0-byte nodes `{hash, i16 flag, first child, parent, next sibling, local 4x4, inverse bind, bbox}`. Read through the chunk reader into `Mem_PoolAlloc`'d arrays (model `+0x60`, `+0x5c` count; `Model_ReadHierChunk`), which also builds the hkaSkeleton (bone names `%.8x` of the node hash, model `+0x98`): the inverse binds don't point into the block.
@@ -40,7 +40,7 @@ How assets get from the .wad files into the engine, and what a Model file holds:
   - STRM: `{n, stride, vertex count}`, a raw D3DVERTEXELEMENT9 declaration, the data used in place (the block stays resident). Stock rigid layout, stride 28: position FLOAT16_4, uv FLOAT16_2, normal FLOAT16_4, tangent FLOAT16_4.
   - IBUF: u16 indices, apparently strips with degenerates (from the data).
   - PRMT: 0x10-byte ranges `{material, start index, u16 primitive count, min index, max index, vertex count}`, then the merged list. The draw ranges feed the scene and depth-prepass emitters, the merged list only the shadow emitters (stock: equal, except the boat hull caps, merged-only: [water_stencil.md](water_stencil.md)).
-  - AREA (per-triangle data for CPU copies), PHY2, STAM, BSHP, MIXR, TINY: apparently optional.
+  - AREA (per-triangle data for CPU copies; every rigid MESH sub-mesh has one, TINY and SKIN none), BSHP/BSHI (blend shapes, skinned only).
 
 ### Skinned meshes
 
@@ -90,6 +90,7 @@ Static, 2026-12-24 (plates: `World_SpawnObject`, `LuaJunk_SpawnWithModel`, `LuaO
 - **Detach / remove:** `PhysicalLink_DetachChild` (thunk `0x00675ce0` → `0x006c6d60`, cdecl(child)) removes the child's link record (`LuaObject_Detach`). `Object_DestroyPickup` (EAX = handle) is the generic remove behind `Object.Remove` (network checks, then `Object_QueueDestroy`).
 - **Template for a plain prop:** `800075E3` "Action Hijack Prop (Pistol)" (and the grenade / rifle ones): only `ModelName` + `Name` in the world TDB, no physics component; made to be attached to a hand. Other two-component templates: `_asset_none` `800071A0`, `Verification Camera`.
 - Used by the visible steering wheel ([../vehicle_first_person.md](../vehicle_first_person.md#wheel)).
+- **A template of our own** (inferred, 2026-12-26): the same two rows (`ModelName`, `Name`) plus a `flgs` entry with the `ModelName` bit (and `UNIQ`), under a new id, in a patched `world` TDB ([tdb_format.md](tdb_format.md#loading-static-2026-12-26)). Ids must be negative (top bit set: `Handle_GetParent` treats positive handles as instances); stock uses `0x80000002–0x8000B3C4` and `0x90000065–0x900001F7`, so e.g. `0x8000F000+` is free. Attached at spawn by a parent's `PhysicalLink` row, or spawned by id (`World_SpawnObject`). Whether the `GuidMap` needs the id: OPEN.
 
 ## Adding a mesh
 

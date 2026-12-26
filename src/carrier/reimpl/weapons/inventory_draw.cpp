@@ -94,6 +94,20 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source, int ha
     // The hand attach: the weapon's EquipLocal on the human's EquipRemote
     // (VR: the hand the link names; the left palm for the left hand).
     const uint32_t parent = weapons::hand_hardpoint(human, eq, link);
+    // Belt items (docs/belt.md): a secondary with no hand hardpoint (the
+    // grenades and C4: EquipRemote 0) isn't attached anywhere by the stock
+    // equip, only hidden (the selection is what matters; the throw spawns its
+    // own projectile). With an EquipmentDock it stays on (or goes to) its
+    // dock instead: the holster placement, by link +4, else the first free
+    // one, else the stock hidden no-slot state. Selection is unchanged.
+    if (parent == 0 && u32(eq, equipment::kType) == 1 &&
+        (link[equipment_link::kFlags] & equipment_link::kTemporary) == 0) {
+        Inventory_AttachToHolster(weapon, human, link);
+        if (void *actor = Physics_GetActor(weapon)) PhysicsActor_RemoveFromWorld(actor);
+        const uint32_t msg[4] = {weapon, kEventWeaponEquipped, 0, human};
+        EventQueue16_Post(msg);
+        return true;
+    }
     Pose local{};
     pose_identity(local);
     if (parent != 0) {

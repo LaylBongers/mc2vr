@@ -99,6 +99,7 @@ add_library(mc2vr_carrier SHARED
     vr/grab_rings.cpp
     vr/weapons.cpp
     vr/weapons_provider.cpp
+    vr/belt.cpp
     vr/body_zones.cpp
     vr/controls.cpp
     vr/device_params.cpp

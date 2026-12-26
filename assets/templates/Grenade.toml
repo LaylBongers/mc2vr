@@ -1,0 +1,5 @@
+kind = "patch_template"
+
+[[EquipmentDock]]
+priority = 1.0
+RemoteHardpoint = "HP_BeltGrenade"

@@ -54,6 +54,6 @@ None. `FUN_00477570` fades by distance only: (dist − `+0x1b0` 50 m) / `+0x1b4`
 
 ## OPEN
 
-- Who writes the node-visibility staging array.
+- Who writes the node-visibility staging array. Candidate source: the STAM per-node visibility bitsets (`NodeVisibility_Propagate`, [node_state_machine.md](node_state_machine.md#visibility)); the copy wasn't traced.
 - `IsRiderInvisible` (vehicle seat params): presumably the hidden bit.
 - Live: that the owned copies survive until the instance dies (`RenderObject_GetOwnedMaterial` from the mod works live: [../head_hiding.md](../head_hiding.md)).

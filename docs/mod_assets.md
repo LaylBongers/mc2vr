@@ -6,8 +6,8 @@ The mod's own wad: new models in the engine's own formats, laid out as the origi
 
 - **Sources** (`assets/`, committed): one TOML file per asset, `assets/<category>/<name>.toml` (what a .blend can't hold), next to its sources (`*.blend` authored in Blender, `*.lua`), and `assets/package.toml` ([Asset files](#asset-files)).
 - **Step A, export:** `blender -b --factory-startup <x.blend> --python tools/blender_export_gltf.py -- build/assets/<x>.glb`: Blender's built-in glTF exporter, standard +Y-up glTF; options this Blender doesn't know are skipped.
-- **Step B, convert + pack:** `python3 -I tools/mc2vr_assets build [--game-data <GAME_DIR>/data]`: asset files + `.glb` → `build/assets/<model>.model` (one UCFX Model each) + `build/data/mc2vr.wad`. Pure Python (`tomllib`, own GLB reader), deterministic. patch_models only with `--game-data`, else left out with a message.
-- **CMake** (top-level `CMakeLists.txt`, win32 configure; target `mc2vr_wad`, in `ALL`): one custom command per .blend (DEPENDS the .blend and the export script), one for the wad (DEPENDS the asset files, the .glbs, `tools/mc2vr_assets/*.py`, `tools/tdb_dump.py`). The asset files are globbed (`assets/*.toml`, `assets/{models,scripts}/*.toml`, `CONFIGURE_DEPENDS`: adding or removing one re-configures) and each is a configure dependency (they name the sources: `mc2vr_assets sources` / `script-sources`); the configure writes the list to `<build>/mc2vr_asset_files.txt` only when it changes, and the wad DEPENDS on it, so a removed asset repacks. Blender is required at configure (`find_program`; `-DBLENDER_EXECUTABLE=` to point at one). **Game data is opt-in:** cache variable `MC2VR_GAME_DATA` (`-DMC2VR_GAME_DATA=<GAME_DIR>/data`; default empty = patch_models left out, configure says so); set, it passes `--game-data` and the wad DEPENDS on its `*.wad`. `launch.sh` passes it from `launch.conf` when it configures win32 (CMake doesn't read `launch.conf`: that's the launcher's config); an existing build dir needs it once: `cmake -B build/win32 -DMC2VR_GAME_DATA=<GAME_DIR>/data`.
+- **Step B, convert + pack:** `python3 -I tools/mc2vr_assets build [--game-data <GAME_DIR>/data]`: asset files + `.glb` → `build/assets/<model>.model` (one UCFX Model each) + `build/data/mc2vr.wad`. Pure Python (`tomllib`, own GLB reader), deterministic. Patched stock models (patch_model, patch_rig) and the patched `world` (patch_template) only with `--game-data`, else left out with a message.
+- **CMake** (top-level `CMakeLists.txt`, win32 configure; target `mc2vr_wad`, in `ALL`): one custom command per .blend (DEPENDS the .blend and the export script), one for the wad (DEPENDS the asset files, the .glbs, `tools/mc2vr_assets/*.py`, `tools/tdb_dump.py`). The asset files are globbed (`assets/*.toml`, `assets/{models,rigs,templates,scripts}/*.toml`, `CONFIGURE_DEPENDS`: adding or removing one re-configures) and each is a configure dependency (they name the sources: `mc2vr_assets sources` / `script-sources`); the configure writes the list to `<build>/mc2vr_asset_files.txt` only when it changes, and the wad DEPENDS on it, so a removed asset repacks. Blender is required at configure (`find_program`; `-DBLENDER_EXECUTABLE=` to point at one). **Game data is opt-in:** cache variable `MC2VR_GAME_DATA` (`-DMC2VR_GAME_DATA=<GAME_DIR>/data`; default empty = patched stock models and `world` left out, configure says so); set, it passes `--game-data` and the wad DEPENDS on its `*.wad`. `launch.sh` passes it from `launch.conf` when it configures win32 (CMake doesn't read `launch.conf`: that's the launcher's config); an existing build dir needs it once: `cmake -B build/win32 -DMC2VR_GAME_DATA=<GAME_DIR>/data`.
 - Generated files only under `build/` (`build/assets/`, `build/data/`), never in `assets/` or `data/`.
 - **Deploy:** `launch.sh` builds the target only if the wad is missing, and copies it (`cp -u`) to **`<GAME_DIR>/mc2vr/data/mc2vr.wad`**, never into the game's `data\`. Mounting it is the carrier's job ([asset_pipeline.md](reverse_engineering/asset_pipeline.md#the-mod-package)). After editing assets, build (`cmake --build build/win32`) before launching.
 
@@ -16,7 +16,9 @@ The mod's own wad: new models in the engine's own formats, laid out as the origi
 - `formats.py`: UCFX chunk trees, the typed Model data model, blocks and the wad (writer, `WadReader`), the stock round trip. `WadReader.find_file` / `load_model` find a file by name or hex hash through ASET, as the engine does (Q3 block first).
 - `gltf.py`: GLB reader (default scene, node transforms applied, POSITION / NORMAL / TEXCOORD_0 / indices / material names).
 - `rigid.py`: triangle list → strips, the rigid Model ([Layout](#layout)), `check_geometry`.
-- `assets.py`: the asset files (`Assets`: discovery, `package.toml`), materials, asset kinds (dispatch table `ASSET_KINDS`), `patch_model`.
+- `assets.py`: the asset files (`Assets`: discovery, `package.toml`), materials, asset kinds (dispatch table `ASSET_KINDS`), `patch_model` (with the rig records of the model, `stock_model_patches`).
+- `rigs.py`: patch_rig records appended to a Model's HIER ([patch_rig](#patch_rig)).
+- `templates.py`: the template database `world` (COMP rows, `flgs`, the Name lookup) and patch_template ([patch_template](#patch_template)).
 - `heads.py`: a character model's draw ranges classified head / seam / body from the skin weights ([Model patches](#model-patches)).
 - Commands: `build`, `sources`, `script-sources`, `check-scripts` ([mod_scripts.md](mod_scripts.md)), `list` (names + hashes), `verify <wad>` (ours or stock), `roundtrip <wad> <block regex>`, `materials <wad> <model>` (a stock model's materials as `[materials.<name>]` tables for a rigid_model's file), `suggest-head <wad> <model>...` (the head-only and shared materials, and the content of `models/<model>.toml`, a `patch_model`). `--assets <dir>` (before the command) reads another asset directory; default the repo's `assets/`.
 
@@ -27,12 +29,14 @@ assets/
   package.toml                  package-wide settings
   models/<name>.toml            kind = "rigid_model", + its .blend source(s)
                                 kind = "patch_model"
+  rigs/<name>.toml              kind = "patch_rig" (the name names the patch only)
+  templates/<Name>.toml         kind = "patch_template" (<Name>: the stock template's Name)
   scripts/<name>.toml           kind = "script", + its .lua source
 ```
 
-- **One TOML file per asset; the file name (stem) is the asset's engine name** (hashed by the tool): a model's name (a variant family's base name), a script's module name, the stock model a `patch_model` edits (the patched model overrides it, as a script of a stock module's name does). `kind` is inside the file and must be one its directory holds; the name is not repeated inside (a `name` / `id` field is refused). A name used by two files (in different categories) is an error.
+- **One TOML file per asset; the file name (stem) is the asset's engine name** (a patch_rig's is only the patch's name; a patch_template's is the edited template's `Name`) (hashed by the tool): a model's name (a variant family's base name), a script's module name, the stock model a `patch_model` edits (the patched model overrides it, as a script of a stock module's name does). `kind` is inside the file and must be one its directory holds; the name is not repeated inside (a `name` / `id` field is refused). A name used by two files (in different categories) is an error.
 - **Paths are relative to the asset file's directory** (`source = "steering_wheel.blend"` in `models/`): an asset and its sources move as a unit. Several assets may share a source (the gun panels' `gun_panel.blend`; `sources` lists each once). Sources of models need distinct file stems (each exports to `build/assets/<stem>.glb`).
-- Discovery: `assets/{models,scripts}/*.toml`, in that category order, each by file name: that is the wad's order (the package block's files: rigid models, then scripts; then one block per patched model). Other files are ignored.
+- Discovery: `assets/{models,rigs,templates,scripts}/*.toml`, in that category order, each by file name: that is the wad's order (the package block's files: rigid models, then scripts; then one block per patched stock model, the patch_models' in file order then the rig-only ones by name; then the patched `world`'s block). Other files are ignored.
 - The files carry no boilerplate comments; this section is the schema (a future editor's reference). Values are names, not hashes, except where a stock name is unknown: 8 hex digits are accepted for `copy_stock`, `from_model` and a patch_model's materials.
 - **Editing:** add an asset = add a file in its category (CMake re-configures on its own); rename = rename the file (the engine name changes: the runtime finds our models by name hash, so keep the names it uses); remove = delete the file (and its sources if unshared). Then `cmake --build build/win32`.
 
@@ -81,6 +85,36 @@ wad = "vz.wad"                       # optional, the default
 ```
 
 - [Model patches](#model-patches). Only `kind`, `wad`, `materials`; each edit only `add_flags` (flag names as above).
+
+### patch_rig
+
+```toml
+kind = "patch_rig"                   # rigs/player_gear.toml
+models = ["pmc_hum_chris", ...]      # the stock models it edits (each a Q3-only model, as patch_model)
+wad = "vz.wad"                       # optional, the default
+
+[nodes.HP_BeltGrenade]               # the key is the record's engine name (hashed)
+parent = "Bone_Hips"                 # a node of every listed model, by name or 8 hex digits
+offset = [0.13, -0.02, 0.12]         # m, model axes, from the parent's rest origin
+rotation = [0, 0, 0]                 # XYZ Euler degrees, model axes (optional)
+```
+
+- Each record is appended to every listed model's HIER ([reverse_engineering/model_hier.md](reverse_engineering/model_hier.md#rules-for-the-toolset), "Append a record"): flag 0, local = its model-space rest × the parent's inverse rest (so it follows the parent bone), inverse bind = the inverse of its rest, bbox ±0.01, last in the parent's child chain, INFO node count + 1. A hash the model already has is refused. Model axes for the player models: +X the character's left, +Y up, +Z forward.
+- Merged with the model's patch_model (if any) into one patched model; a model only patch_rig assets edit gets its own block the same way. Validation (2026-12-26): only the new node, one sibling link, INFO and the CSUM differ from stock (plus the patch_model's material flags); the record's rest = the parent's rest + offset.
+
+### patch_template
+
+```toml
+kind = "patch_template"              # templates/Grenade.toml: the stock template whose Name is "Grenade"
+
+[[EquipmentDock]]                    # a row added for the template (repeatable, any existing component)
+priority = 1.0                       # the component's field names (hashed); omitted fields 0
+RemoteHardpoint = "HP_BeltGrenade"   # 32-bit fields: a number, a name (hashed) or 8 hex digits
+```
+
+- The build reads the stock `world` from `<game data>/vz.wad`, adds a row group `{1, template, row}` per row (COMP `info` row count + 1) and sets the component's bit in the template's `flgs` bitmask, and packs the whole file as `blocks\MC2VR\world_P000_Q3.block`, ASET `{50075B3B, FFFF, FFFF, FFFF, block, 17}`, overriding the stock one ([reverse_engineering/tdb_format.md](reverse_engineering/tdb_format.md#loading-static-2026-12-26)). Also written to `build/assets/world.tdb`.
+- Only components that exist in the stock data (their readers are the game's), fixed-size rows, not link components (their rows carry a child template: OPEN). The Name must be unique among templates.
+- Validation (2026-12-26): the stock `world` round-trips byte-identical; the patched one differs only in the edited COMP (`info`, `data`) and `flgs`.
 
 ## Model patches
 
@@ -136,7 +170,7 @@ The W8's stock material `CFC6F101` (stock model `9C318A56`, MTRL entry 3), writt
 
 ## OPEN
 
-- **Model patches, geometry edits:** drop the car's static steering wheel (its SEGM/mesh entries); split a shared head/body material so the head ranges reference a material of their own ([head_hiding.md](head_hiding.md#assets)). Material edits are built ([Model patches](#model-patches)).
+- **Model patches, geometry edits:** drop the car's static steering wheel (not a SEGM entry or range of its own: triangles inside the body's interior range, so an IBUF edit; and cars are Q3 + Q2 split models, which `patch_model` refuses today: [reverse_engineering/model_hier.md](reverse_engineering/model_hier.md#rules-for-the-toolset)); HIER edits (append records, add bones: same note); split a shared head/body material so the head ranges reference a material of their own ([head_hiding.md](head_hiding.md#assets)). Material edits are built ([Model patches](#model-patches)).
 - Several engine materials per model (one PRMT range each; the merged list's rule unread), several nodes, LODs.
 - Live: whether a Q3-only model with empty Q0–Q2 slots streams, whether the CSUM value is checked anywhere.
 - Flags `0x290` (props/cells) vs `0x90` (vehicles) for an attached model: no reader of the bits traced.

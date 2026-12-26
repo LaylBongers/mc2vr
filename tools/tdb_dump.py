@@ -106,6 +106,9 @@ class Component:
                 if t == 10:  # vec3
                     row[fname] = struct.unpack_from("<3f", d, p)
                     p += 12
+                elif t == 11:  # pose {pos3, serial, quat4} (PhysicalLink.position)
+                    row[fname] = struct.unpack_from("<8f", d, p)
+                    p += 32
                 elif t == 8:
                     e = d.index(b"\0", p)
                     row[fname] = d[p:e].decode("latin-1")

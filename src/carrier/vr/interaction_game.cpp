@@ -3,6 +3,7 @@
 // the player's modes (situation, per-action enables), the provider list, and
 // the prompt out through the game's context-action prompt.
 
+#include "vr/belt.hpp"
 #include "vr/steering_wheel.hpp"
 #include "vr/steering_wheel_object.hpp"
 #include "vr/gun_panels.hpp"
@@ -39,6 +40,7 @@ Provider *const *providers(int *n)
 {
     static Provider *const list[] = {
         &weapons::interaction_provider(),
+        &belt::interaction_provider(),
         &steering_wheel::interaction_provider(),
     };
     *n = static_cast<int>(sizeof list / sizeof list[0]);

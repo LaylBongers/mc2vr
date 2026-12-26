@@ -48,10 +48,10 @@ add_subdirectory(tools/test)
 
 # The mod's own wad (docs/mod_assets.md): assets/models/*.blend --(A: Blender's glTF exporter)-->
 # build/assets/<name>.glb --(B: tools/mc2vr_assets, with the asset files assets/package.toml and
-# assets/{models,scripts}/<name>.toml)--> build/assets/<model>.model + build/data/mc2vr.wad.
+# assets/{models,rigs,templates,scripts}/<name>.toml)--> build/assets/<model>.model + build/data/mc2vr.wad.
 # Outputs under <repo>/build/ (shared by both configures; launch.sh deploys the wad to
 # <GAME_DIR>/mc2vr/data/). No game data needed, except for the
-# patch_models (the player models' head flags): opt in with -DMC2VR_GAME_DATA=<GAME_DIR>/data
+# patched stock models (head flags, rig records) and the patched world (template rows): opt in with -DMC2VR_GAME_DATA=<GAME_DIR>/data
 # (launch.sh passes it); without it they are left out of the wad.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_program(BLENDER_EXECUTABLE blender)
@@ -67,7 +67,8 @@ set(MC2VR_WAD ${CMAKE_SOURCE_DIR}/build/data/mc2vr.wad)
 # The asset files, one per asset: the glob re-configures when one is added or removed; they name the
 # sources, so each is re-read at configure time when it changes.
 file(GLOB MC2VR_ASSET_FILES CONFIGURE_DEPENDS
-    ${MC2VR_ASSETS_DIR}/*.toml ${MC2VR_ASSETS_DIR}/models/*.toml ${MC2VR_ASSETS_DIR}/scripts/*.toml)
+    ${MC2VR_ASSETS_DIR}/*.toml ${MC2VR_ASSETS_DIR}/models/*.toml ${MC2VR_ASSETS_DIR}/rigs/*.toml
+    ${MC2VR_ASSETS_DIR}/templates/*.toml ${MC2VR_ASSETS_DIR}/scripts/*.toml)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MC2VR_ASSET_FILES})
 # The list itself, rewritten only when it changes: the wad DEPENDS on it, so a removed asset repacks.
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mc2vr_asset_files.txt CONTENT "${MC2VR_ASSET_FILES}")
@@ -134,7 +135,7 @@ if(MC2VR_GAME_DATA)
     set(MC2VR_GAME_DATA_ARGS --game-data ${MC2VR_GAME_DATA})
     file(GLOB MC2VR_GAME_DATA_WADS ${MC2VR_GAME_DATA}/*.wad)
 else()
-    message(STATUS "mc2vr.wad: patch_models left out (no game data; -DMC2VR_GAME_DATA=<GAME_DIR>/data)")
+    message(STATUS "mc2vr.wad: patched stock models and world left out (no game data; -DMC2VR_GAME_DATA=<GAME_DIR>/data)")
 endif()
 add_custom_command(
     OUTPUT ${MC2VR_WAD}

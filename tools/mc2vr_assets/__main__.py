@@ -39,6 +39,7 @@ from mc2vr_assets.formats import (ASSET_CLASS_MODEL, PTHS_TRAILER, SECTOR, TYPE_
 from mc2vr_assets.heads import report as head_report  # noqa: E402
 from mc2vr_assets.assets import AssetError, Assets, patch_model  # noqa: E402
 from mc2vr_assets.rigid import build_model, check_geometry  # noqa: E402
+from mc2vr_assets.templates import ASSET_CLASS_TDB, TYPE_TDB, WORLD, TemplateError, patch_world  # noqa: E402
 from mc2vr_assets.scripts import (ASSET_CLASS_SCRIPT, TYPE_SCRIPT, ScriptError, has_vr,  # noqa: E402
                                   read_script_file, script_file, strip_vr)
 
@@ -70,26 +71,44 @@ def cmd_build(a):
         files.append((h, TYPE_SCRIPT, script_file(name, chunk.read_bytes())))
         assets.append((h, (0xFFFF, 0xFFFF, 0xFFFF, 0), ASSET_CLASS_SCRIPT))
     blocks = [(man.block, 0, files)]
-    # patch_models: each patched model in a block of its own (Assets.patch_model_block), Q3
-    # only, as the stock player models are (their ASET entries: Q3 only, class 19).
-    patches = man.patch_models()
-    if patches and not a.game_data:
-        print(f"mc2vr_assets: {len(patches)} patch_model(s) skipped (no --game-data; CMake: "
-              f"-DMC2VR_GAME_DATA=<GAME_DIR>/data, docs/mod_assets.md)")
-        patches = []
-    for p in patches:
-        _, data = patch_model(p, a.game_data)
-        write_atomic(Path(a.model_dir) / f"{p['id']}.model", data)
-        h = name_hash(p["id"].encode())
+    # Patched stock models (patch_model edits and patch_rig records, merged per model): each in
+    # a block of its own (Assets.patch_model_block), Q3 only, as the stock player models are
+    # (their ASET entries: Q3 only, class 19).
+    patches = man.stock_model_patches()
+    templates = man.template_patches()
+    if (patches or templates) and not a.game_data:
+        print(f"mc2vr_assets: {len(patches)} patched stock model(s) and {len(templates)} patch_template(es) "
+              f"skipped (no --game-data; CMake: -DMC2VR_GAME_DATA=<GAME_DIR>/data, docs/mod_assets.md)")
+        patches, templates = [], []
+    for name, p, rig_edits in patches:
+        if p is None:   # edited by patch_rig assets only
+            p = {"kind": "patch_model", "id": name, "_file": rig_edits[0][0]["_file"], "_dir": rig_edits[0][0]["_dir"]}
+        _, data = patch_model(p, a.game_data, rig_edits)
+        write_atomic(Path(a.model_dir) / f"{name}.model", data)
+        h = name_hash(name.encode())
         assets.append((h, (0xFFFF, 0xFFFF, 0xFFFF, len(blocks)), ASSET_CLASS_MODEL))
-        blocks.append((man.patch_model_block(p["id"]), 0, [(h, TYPE_MODEL, data)]))
+        blocks.append((man.patch_model_block(name), 0, [(h, TYPE_MODEL, data)]))
+    # The template database: the stock `world` with the template_patches' rows, overriding the
+    # stock one whole (its own block, Q3 only, class 17 as stock; docs/reverse_engineering/tdb_format.md).
+    if templates:
+        stock_world = WadReader(Path(a.game_data) / "vz.wad").find_file("world", TYPE_TDB)
+        if stock_world is None:
+            raise AssetError("no `world` TDB in vz.wad")
+        try:
+            world = patch_world(stock_world, templates)
+        except TemplateError as err:
+            raise AssetError(str(err)) from None
+        write_atomic(Path(a.model_dir) / "world.tdb", world)
+        assets.append((WORLD, (0xFFFF, 0xFFFF, 0xFFFF, len(blocks)), ASSET_CLASS_TDB))
+        blocks.append((man.patch_model_block("world"), 0, [(WORLD, TYPE_TDB, world)]))
     keys = [(h, t) for _, _, fs in blocks for h, t, _ in fs]
     if len(set(keys)) != len(keys):
         raise AssetError("two assets of one type share a name hash")
     wad = wad_write(blocks, assets)
     write_atomic(Path(a.out), wad)
     print(f"wrote {a.out} ({len(wad)} B, {n_models} models, {len(files) - n_models} scripts, "
-          f"{len(patches)} patch_models; per-model files in {a.model_dir})")
+          f"{len(patches)} patched stock models, {'a patched world' if templates else 'no world'}; "
+          f"per-model files in {a.model_dir})")
 
 
 def cmd_check_scripts(a):
@@ -230,8 +249,11 @@ def main():
             man = Assets(a.assets)
             for n in man.model_names():
                 print(f"{name_hash(n.encode()):08X} {n}")
-            for p in man.patch_models():
-                print(f"{name_hash(p['id'].encode()):08X} {p['id']} (patch_model)")
+            for name, p, rig_edits in man.stock_model_patches():
+                what = ", ".join((["patch_model"] if p else []) + [r["_file"] for r, _ in rig_edits])
+                print(f"{name_hash(name.encode()):08X} {name} ({what})")
+            for t in man.template_patches():
+                print(f"{WORLD:08X} world ({t['_file']})")
         elif a.cmd == "verify":
             cmd_verify(a.wad, a.quiet, a.assets)
         elif a.cmd == "roundtrip":
