@@ -8,7 +8,8 @@
 # (and the renderer) are skipped and everything else still builds. win64: a MinGW GTK4 from the
 # system / MSYS2 (docs/editor.md "Build").
 
-add_library(mc2vr_editor_model STATIC model/project.cpp model/browser.cpp model/camera.cpp)
+add_library(mc2vr_editor_model STATIC model/project.cpp model/browser.cpp model/camera.cpp model/pick.cpp
+            model/gizmo.cpp)
 target_include_directories(mc2vr_editor_model PUBLIC ${MC2VR_ASSETS_ROOT}/src)
 target_link_libraries(mc2vr_editor_model PUBLIC mc2vr_assets)
 target_compile_options(mc2vr_editor_model PRIVATE -Wall -Wextra)

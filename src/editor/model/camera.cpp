@@ -80,6 +80,42 @@ std::array<float, 3> OrbitCamera::eye() const
             target[2] + distance * std::cos(pitch) * std::cos(yaw)};
 }
 
+Vec3 OrbitCamera::forward() const
+{
+    return norm(sub(target, eye()));
+}
+
+Ray OrbitCamera::ray(float x, float y, float width, float height) const
+{
+    V3 f = forward();
+    V3 s = norm(cross(f, {0, 1, 0}));
+    V3 u = cross(s, f);
+    float t = std::tan(fov_y / 2), aspect = width / std::max(height, 1e-3f);
+    float nx = (2.f * x / std::max(width, 1e-3f) - 1.f) * t * aspect, ny = (1.f - 2.f * y / std::max(height, 1e-3f)) * t;
+    return {eye(), norm({f[0] + s[0] * nx + u[0] * ny, f[1] + s[1] * nx + u[1] * ny, f[2] + s[2] * nx + u[2] * ny})};
+}
+
+bool OrbitCamera::project(const Vec3 &p, float width, float height, std::array<float, 3> &out) const
+{
+    V3 e = eye(), f = forward();
+    V3 s = norm(cross(f, {0, 1, 0}));
+    V3 u = cross(s, f);
+    V3 d = sub(p, e);
+    float z = dot(d, f);
+    if (z <= 1e-5f)
+        return false;
+    float t = std::tan(fov_y / 2), aspect = width / std::max(height, 1e-3f);
+    float nx = dot(d, s) / (z * t * aspect), ny = dot(d, u) / (z * t);
+    out = {(nx + 1.f) * 0.5f * width, (1.f - ny) * 0.5f * height, z};
+    return true;
+}
+
+float OrbitCamera::world_per_unit(const Vec3 &p, float height) const
+{
+    float z = std::max(dot(sub(p, eye()), forward()), 1e-4f);
+    return 2.f * z * std::tan(fov_y / 2) / std::max(height, 1.f);
+}
+
 Mat4 OrbitCamera::view() const
 {
     V3 e = eye();

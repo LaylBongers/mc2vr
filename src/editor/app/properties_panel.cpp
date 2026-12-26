@@ -484,11 +484,47 @@ static void mc2vr_properties_panel_class_init(Mc2vrPropertiesPanelClass *klass)
     gtk_widget_class_set_css_name(GTK_WIDGET_CLASS(klass), "mc2vr-properties");
 }
 
-// only content: a selection or a preview doesn't change the resolved keys
+namespace {
+
+// The selected record's table (`nodes.<name>`) expanded and scrolled to, if it's shown.
+void reveal_selection(Mc2vrPropertiesPanel *self)
+{
+    PropertiesImpl &d = *self->d;
+    const std::string &sel = d.doc->selected_record();
+    if (sel.empty())
+        return;
+    KeyPath want = {"nodes", sel};
+    d.expanded[{"nodes"}] = true;
+    d.expanded[want] = true;
+    apply_expansion(self);
+    for (guint i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(d.tree)); i++) {
+        GtkTreeListRow *row = gtk_tree_list_model_get_row(d.tree, i);
+        if (!row)
+            continue;
+        auto *it = MC2VR_PROPERTY_ITEM(gtk_tree_list_row_get_item(row));
+        bool hit = mc2vr_property_item_get_path(it) == want;
+        g_object_unref(it);
+        g_object_unref(row);
+        if (hit) {
+#if GTK_CHECK_VERSION(4, 12, 0)
+            gtk_list_view_scroll_to(GTK_LIST_VIEW(d.view), i, GTK_LIST_SCROLL_NONE, nullptr);
+#endif
+            return;
+        }
+    }
+}
+
+}  // namespace
+
+// content: the resolved keys; selection: the selected record's table revealed (a preview doesn't
+// change the resolved keys)
 static void properties_refresh(Mc2vrComponent *component, Mc2vrChange change)
 {
+    auto *self = MC2VR_PROPERTIES_PANEL(component);
     if (change & MC2VR_CHANGE_CONTENT)
-        sync_panel(MC2VR_PROPERTIES_PANEL(component));
+        sync_panel(self);
+    if (change & MC2VR_CHANGE_SELECTION)
+        reveal_selection(self);
 }
 
 static void properties_component_init(Mc2vrComponentInterface *iface)

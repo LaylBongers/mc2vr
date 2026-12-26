@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "editor/model/camera.hpp"
 #include "editor/model/project.hpp"
@@ -23,8 +24,11 @@ public:
     // preview or a selection keeps it), the skeleton and markers always (they're small).
     void set_view(const View &view);
     // Draws into a width x height framebuffer (device pixels); `selected` = the node index of the
-    // selected record (larger axes), -1 = none. A new selection rebuilds only the markers.
-    void draw(int width, int height, const OrbitCamera &camera, int selected = -1);
+    // selection (larger axes; a node that isn't a record gets them too), -1 = none. A new
+    // selection rebuilds only the markers. `overlay`: triangles drawn last, over everything,
+    // blended (per vertex xyz in model space, rgba: the gizmo, Gizmo::geometry).
+    void draw(int width, int height, const OrbitCamera &camera, int selected = -1,
+              const std::vector<float> &overlay = {});
 
 private:
     struct Gl;

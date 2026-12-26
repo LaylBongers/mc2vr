@@ -7,6 +7,13 @@
 namespace mc2vr::editor {
 
 using Mat4 = std::array<float, 16>;   // column-major
+using Vec3 = std::array<float, 3>;
+
+// A ray in model space: origin + t * dir (dir unit).
+struct Ray {
+    Vec3 origin{0, 0, 0};
+    Vec3 dir{0, 0, -1};
+};
 
 Mat4 mat4_mul(const Mat4 &a, const Mat4 &b);
 // p' = m * (p, w)
@@ -27,6 +34,16 @@ struct OrbitCamera {
     void zoom(float steps);    // > 0: closer
 
     std::array<float, 3> eye() const;
+    Vec3 forward() const;      // unit, eye -> target
+
+    // Screen <-> model space, for a width x height viewport in any unit (the widget's logical
+    // pixels), y down. The ray through the screen point (from the eye).
+    Ray ray(float x, float y, float width, float height) const;
+    // The screen point of p (x, y) and its depth along the view; false if p isn't in front.
+    bool project(const Vec3 &p, float width, float height, std::array<float, 3> &out) const;
+    // Model-space length of one screen unit at p's depth (a constant-screen-size overlay).
+    float world_per_unit(const Vec3 &p, float height) const;
+
     Mat4 view() const;
     Mat4 projection(float aspect) const;
     Mat4 view_projection(float aspect) const { return mat4_mul(projection(aspect), view()); }

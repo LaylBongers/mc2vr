@@ -471,7 +471,7 @@ void Project::layer_changed(const std::string &file, Change::Type type, std::sha
                     if (built)
                         d->view_ = built;
                     // the selected record may be gone (undo, revert)
-                    if (!d->record(d->selected_)) {
+                    if (!d->selected_node_ && !d->record(d->selected_)) {
                         std::vector<Record> rs = d->records();
                         d->selected_ = rs.empty() ? std::string() : rs.front().name;
                     }
@@ -873,6 +873,7 @@ void Document::select_record(const std::string &name)
     if (selected_ == name)
         return;
     selected_ = name;
+    selected_node_ = !name.empty() && !record(name);
     project_->notify({Change::Type::Selection, file(), {file()}});
 }
 
@@ -906,6 +907,7 @@ bool Document::preview_record(const std::string &name, const std::array<double, 
         }
     }
     view_ = v;
+    previewed_ = Record{name, rec->parent, offset, rotation};
     project_->notify({Change::Type::Preview, file(), {file()}});
     return true;
 }
@@ -922,6 +924,18 @@ int View::node_of(const std::string &record) const
     for (std::size_t i = 0; i < record_names.size(); i++)
         if (record_names[i] == record)
             return records[i];
+    return -1;
+}
+
+int View::node_named(const std::string &name) const
+{
+    if (name.empty())
+        return -1;
+    if (int i = node_of(name); i >= 0)
+        return i;
+    for (int i = int(node_names.size()) - 1; i >= 0; i--)
+        if (node_names[std::size_t(i)] == name)
+            return i;
     return -1;
 }
 
@@ -1008,6 +1022,7 @@ std::shared_ptr<View> Document::view_of(const Model &model, const std::vector<Mo
 void Document::invalidate()
 {
     view_.reset();
+    previewed_.reset();
 }
 
 void Document::save()

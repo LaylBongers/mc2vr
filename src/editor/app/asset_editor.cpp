@@ -202,7 +202,7 @@ static void mc2vr_asset_editor_init(Mc2vrAssetEditor *self)
     GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_hexpand(spacer, TRUE);
     gtk_box_append(GTK_BOX(bar), spacer);
-    d->frame_button = tool_button("Frame", "editor.frame", "Frame the model");
+    d->frame_button = tool_button("Frame", "editor.frame", "Frame the selection; again: the model (F in the viewport)");
     gtk_box_append(GTK_BOX(bar), d->frame_button);
     d->box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_append(GTK_BOX(d->box), bar);

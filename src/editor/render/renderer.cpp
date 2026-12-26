@@ -50,6 +50,20 @@ out vec4 color;
 void main() { color = vec4(v_col, 1.0); }
 )";
 
+const char *OVERLAY_VS = R"(#version 330 core
+layout(location = 0) in vec3 pos;
+layout(location = 1) in vec4 col;
+uniform mat4 vp;
+out vec4 v_col;
+void main() { v_col = col; gl_Position = vp * vec4(pos, 1.0); }
+)";
+
+const char *OVERLAY_FS = R"(#version 330 core
+in vec4 v_col;
+out vec4 color;
+void main() { color = v_col; }
+)";
+
 GLuint compile(GLenum type, const char *src)
 {
     GLuint s = glCreateShader(type);
@@ -94,7 +108,8 @@ struct LineBuf {
 }  // namespace
 
 struct Renderer::Gl {
-    GLuint mesh_prog = 0, line_prog = 0;
+    GLuint mesh_prog = 0, line_prog = 0, overlay_prog = 0;
+    GLuint overlay_vao = 0, overlay_vbo = 0;
     GLuint mesh_vao = 0, mesh_vbo[3] = {0, 0, 0};
     GLuint bone_vao = 0, bone_vbo = 0, mark_vao = 0, mark_vbo = 0, grid_vao = 0, grid_vbo = 0;
     GLsizei mesh_indices = 0, bone_verts = 0, mark_verts = 0, grid_verts = 0;
@@ -115,6 +130,15 @@ void Renderer::init()
     Gl &g = *gl_;
     g.mesh_prog = program(MESH_VS, MESH_FS);
     g.line_prog = program(LINE_VS, LINE_FS);
+    g.overlay_prog = program(OVERLAY_VS, OVERLAY_FS);
+    glGenVertexArrays(1, &g.overlay_vao);
+    glGenBuffers(1, &g.overlay_vbo);
+    glBindVertexArray(g.overlay_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, g.overlay_vbo);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 28, nullptr);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 28, reinterpret_cast<void *>(12));
+    glEnableVertexAttribArray(1);
     glGenVertexArrays(1, &g.mesh_vao);
     glGenBuffers(3, g.mesh_vbo);
     glBindVertexArray(g.mesh_vao);
@@ -156,12 +180,13 @@ void Renderer::shutdown()
     if (!g.ready)
         return;
     glDeleteBuffers(3, g.mesh_vbo);
-    GLuint bufs[] = {g.bone_vbo, g.mark_vbo, g.grid_vbo};
-    glDeleteBuffers(3, bufs);
-    GLuint vaos[] = {g.mesh_vao, g.bone_vao, g.mark_vao, g.grid_vao};
-    glDeleteVertexArrays(4, vaos);
+    GLuint bufs[] = {g.bone_vbo, g.mark_vbo, g.grid_vbo, g.overlay_vbo};
+    glDeleteBuffers(4, bufs);
+    GLuint vaos[] = {g.mesh_vao, g.bone_vao, g.mark_vao, g.grid_vao, g.overlay_vao};
+    glDeleteVertexArrays(5, vaos);
     glDeleteProgram(g.mesh_prog);
     glDeleteProgram(g.line_prog);
+    glDeleteProgram(g.overlay_prog);
     *gl_ = Gl{};
 }
 
@@ -218,10 +243,13 @@ void Renderer::set_view(const View &view)
 
 namespace {
 
-// XYZ axes (red, green, blue) at every record, larger at the selected one
-void build_markers(const std::vector<assets::PreviewNode> &nodes, const std::vector<int> &records, int selected,
+// XYZ axes (red, green, blue) at every record, larger at the selected one (also a selected node
+// that isn't a record)
+void build_markers(const std::vector<assets::PreviewNode> &nodes, std::vector<int> records, int selected,
                    LineBuf &marks)
 {
+    if (selected >= 0 && std::find(records.begin(), records.end(), selected) == records.end())
+        records.push_back(selected);
     for (int i : records) {
         if (i < 0 || std::size_t(i) >= nodes.size())
             continue;
@@ -249,7 +277,7 @@ void build_markers(const std::vector<assets::PreviewNode> &nodes, const std::vec
 
 }  // namespace
 
-void Renderer::draw(int width, int height, const OrbitCamera &camera, int selected)
+void Renderer::draw(int width, int height, const OrbitCamera &camera, int selected, const std::vector<float> &overlay)
 {
     Gl &g = *gl_;
     if (g.ready && (g.markers_dirty || selected != g.marked)) {
@@ -292,6 +320,17 @@ void Renderer::draw(int width, int height, const OrbitCamera &camera, int select
     glDrawArrays(GL_LINES, 0, g.bone_verts);
     glBindVertexArray(g.mark_vao);
     glDrawArrays(GL_LINES, 0, g.mark_verts);
+    if (!overlay.empty()) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glUseProgram(g.overlay_prog);
+        glUniformMatrix4fv(glGetUniformLocation(g.overlay_prog, "vp"), 1, GL_FALSE, vp.data());
+        glBindVertexArray(g.overlay_vao);
+        glBindBuffer(GL_ARRAY_BUFFER, g.overlay_vbo);
+        glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(overlay.size() * 4), overlay.data(), GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, GLsizei(overlay.size() / 7));
+        glDisable(GL_BLEND);
+    }
     glBindVertexArray(0);
     glUseProgram(0);
 }

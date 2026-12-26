@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -220,13 +221,25 @@ static void mc2vr_record_list_class_init(Mc2vrRecordListClass *klass)
 }
 
 // Content: the names and the fields (not while a change is previewed: the spin buttons hold it).
-// Selection: the selected row and its fields. A preview is the list's own: ignored.
+// Selection: the selected row and its fields. Preview: the values of another's preview (the
+// gizmo's drag); the list's own is ignored.
 static void record_list_refresh(Mc2vrComponent *component, Mc2vrChange change)
 {
     auto *self = MC2VR_RECORD_LIST(component);
     RecordsImpl &d = *self->d;
-    if (!(change & (MC2VR_CHANGE_CONTENT | MC2VR_CHANGE_SELECTION)))
+    if (!(change & (MC2VR_CHANGE_CONTENT | MC2VR_CHANGE_SELECTION))) {
+        // another's preview (the viewport's gizmo drag): its values shown live
+        const std::optional<Record> &p = d.doc->previewed();
+        if ((change & MC2VR_CHANGE_PREVIEW) && d.pending.empty() && p && p->name == d.doc->selected_record()) {
+            d.updating = true;
+            for (std::size_t k = 0; k < 3; k++) {
+                gtk_spin_button_set_value(GTK_SPIN_BUTTON(d.spins[k]), p->offset[k]);
+                gtk_spin_button_set_value(GTK_SPIN_BUTTON(d.spins[3 + k]), p->rotation[k]);
+            }
+            d.updating = false;
+        }
         return;
+    }
     std::vector<std::string> names;
     for (const Record &r : d.doc->records())
         names.push_back(r.name);
@@ -250,6 +263,8 @@ static void record_list_refresh(Mc2vrComponent *component, Mc2vrChange change)
     if (it != names.end())
         gtk_list_box_select_row(GTK_LIST_BOX(d.list),
                                 gtk_list_box_get_row_at_index(GTK_LIST_BOX(d.list), int(it - names.begin())));
+    else
+        gtk_list_box_unselect_all(GTK_LIST_BOX(d.list));   // a node picked in the viewport, not a record
     d.updating = false;
     if (d.pending.empty() || d.pending != d.doc->selected_record())
         load_record_fields(self);

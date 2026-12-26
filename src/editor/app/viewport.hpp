@@ -1,6 +1,12 @@
-// Mc2vrViewport (docs/editor.md "Widgets"): a component (Mc2vrComponent) drawing a Document's view
-// in 3D: a GtkGLArea with the Renderer and an orbit camera, a status line. Refresh takes the
-// document's view (built lazily: only while mapped); a selection only redraws.
+// Mc2vrViewport (docs/editor.md "Widgets", "Viewport"): a component (Mc2vrComponent) drawing a
+// Document's view in 3D: a GtkGLArea with the Renderer and an orbit camera, a gizmo toolbar, a
+// status line. Refresh takes the document's view (built lazily: only while mapped); a selection or
+// a preview only redraws. A click selects the node under it (model/pick); the selected editable
+// record gets the transform gizmo (model/gizmo): its drag previews (Document::preview_record) and
+// commits once on release (Document::set_record).
+//   props  "gizmo-mode" (string: "translate" / "rotate"), "gizmo-space" (string: "model" / "local")
+//   actions viewport.gizmo-mode (W / E), viewport.gizmo-space, viewport.toggle-space (X),
+//          viewport.frame (F)
 //   signal "frame-rendered" (int width, int height): after each frame is drawn, the GL context
 //          current and the frame still bound (a screenshot reads it then)
 #pragma once
@@ -15,7 +21,8 @@ G_BEGIN_DECLS
 G_DECLARE_FINAL_TYPE(Mc2vrViewport, mc2vr_viewport, MC2VR, VIEWPORT, GtkWidget)
 
 GtkWidget *mc2vr_viewport_new(mc2vr::editor::Document *doc);
-void mc2vr_viewport_frame(Mc2vrViewport *self);   // frame the model
+// Frames the selection; again (or with none) the model.
+void mc2vr_viewport_frame(Mc2vrViewport *self);
 const char *mc2vr_viewport_get_status(Mc2vrViewport *self);
 
 G_END_DECLS

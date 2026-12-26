@@ -89,6 +89,8 @@ struct View {
     std::vector<int> records;             // node indices of the layer's records
     std::vector<std::string> record_names;   // their names (parallel to records)
     int node_of(const std::string &record) const;   // the record's node index, -1 if not drawn
+    // The node a selection names: a record's, else the last node of that name (node_names); -1.
+    int node_named(const std::string &name) const;
 };
 
 // A stock asset of the game data, shown read-only: a Model of vz.wad (by name, or 8 hex digits
@@ -148,7 +150,10 @@ public:
     // Writes a record's offset / rotation into the layer: only the components that changed (an
     // unchanged component keeps its authored value and type).
     void set_record(const std::string &name, const std::array<double, 3> &offset, const std::array<double, 3> &rotation);
-    // The selected record ("" = none): announced as a Selection change (no rebuild).
+    // The selection ("" = none): one of the layer's records, or any node of the view by name
+    // (View::node_named; picked in the viewport to inspect it, not editable). Announced as a
+    // Selection change (no rebuild). A selected record that an edit removes falls back to the first
+    // record; a selected node stays selected.
     void select_record(const std::string &name);
     const std::string &selected_record() const { return selected_; }
 
@@ -157,6 +162,8 @@ public:
     // Preview change of this document. The drag's end commits with set_record (a full rebuild).
     // False (nothing moved) if no built view draws the record.
     bool preview_record(const std::string &name, const std::array<double, 3> &offset, const std::array<double, 3> &rotation);
+    // The values of the last preview_record the view shows (nullopt once the view is rebuilt).
+    const std::optional<Record> &previewed() const { return previewed_; }
 
     // The model to draw, rebuilt (lazily) after a change of any layer it resolves from.
     std::shared_ptr<const View> view();
@@ -201,6 +208,8 @@ private:
     std::string host_;
     std::vector<std::string> hosts_;       // included_by() when last checked
     std::string selected_;
+    bool selected_node_ = false;           // the selection is a node, not one of the layer's records
+    std::optional<Record> previewed_;
     mutable std::string error_;
     std::shared_ptr<const View> view_;
 };
