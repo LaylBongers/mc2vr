@@ -192,12 +192,17 @@ void Renderer::set_view(const View &view)
         g.mesh = view.mesh;
     }
 
-    // bones: parent -> child; records' links in their own colour
+    // bones: parent -> child; records' links in their own colour. Not from a parent at the model
+    // origin (a root / grouping node: a vehicle's parts all hang on one, the lines would only
+    // radiate from the origin)
     const std::vector<assets::PreviewNode> &nodes = view.nodes;
     LineBuf bones;
     for (std::size_t i = 0; i < nodes.size(); i++) {
         int par = nodes[i].parent;
         if (par < 0 || std::size_t(par) >= nodes.size())
+            continue;
+        const assets::PreviewNode &pn = nodes[std::size_t(par)];
+        if (std::abs(pn.rest[12]) + std::abs(pn.rest[13]) + std::abs(pn.rest[14]) < 1e-4)
             continue;
         bool rec = std::find(view.records.begin(), view.records.end(), int(i)) != view.records.end();
         bones.add(origin_of(nodes[std::size_t(par)]), origin_of(nodes[i]),

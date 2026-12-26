@@ -160,11 +160,7 @@ Assets::Assets(const fs::path &root) : dir_(root)
     const Value *b = pkg.get("block");
     block_ = b ? (b->is_string() ? b->s : throw AssetError(package.string() + ": block: a string")) : DEFAULT_BLOCK;
 
-    std::map<std::string, std::string> seen;
     for (const Category &cat : CATEGORIES) {
-        std::vector<std::string> kinds = cat.kinds;
-        kinds.push_back("model_fragment");
-        kinds.push_back("template_fragment");
         std::vector<fs::path> files;
         std::error_code ec;
         fs::path cdir = dir_ / cat.dir;
@@ -176,57 +172,103 @@ Assets::Assets(const fs::path &root) : dir_(root)
             }
         std::sort(files.begin(), files.end(),
                   [](const fs::path &x, const fs::path &y) { return x.filename().string() < y.filename().string(); });
-        for (const fs::path &f : files) {
-            std::string stem = f.stem().string();
-            std::string rel = std::string(cat.dir) + "/" + f.filename().string();
-            Asset a;
-            a.data = load_toml(f);
-            a.file = rel;
-            a.dir = f.parent_path();
-            const Value *kv = a.data.get("kind");
-            std::string kind = kv && kv->is_string() ? kv->s : "";
-            if (!kv || !kv->is_string() || std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) {
-                std::string holds;
-                for (std::size_t i = 0; i < kinds.size(); i++)
-                    holds += (i ? " / " : "") + toml_string(kinds[i]);
-                std::string all;
-                for (std::size_t i = 0; i < ASSET_KINDS.size(); i++)
-                    all += (i ? ", " : "") + ASSET_KINDS[i];
-                throw AssetError(rel + ": kind " + (kv ? value_text(*kv) : "(none)") + ": " + cat.dir + "/ holds " + holds +
-                                 " (kinds: " + all + ")");
-            }
-            if (a.data.has("name") || (a.data.has("id") && kind != "template"))
-                throw AssetError(rel + ": no `" + (a.data.has("name") ? "name" : "id") +
-                                 "` field: the file name is the engine name");
-            if (!fragment_target(kind).empty()) {
-                std::vector<std::string> bad;
-                for (const char *k : {"inherits", "include", "remove", "id", "wad"})
-                    if (a.data.has(k))
-                        bad.push_back(k);
-                if (!bad.empty())
-                    throw AssetError(rel + ": a fragment has no " + join_quoted(bad, ", ", "`") + " (its includer's)");
-                a.name = std::string(cat.dir) + "/" + stem;
-                if (const Asset *old = find_fragment(a.name))
-                    const_cast<Asset &>(*old) = std::move(a);
-                else
-                    fragments_.push_back(std::move(a));
-                continue;
-            }
-            if (kind != "model" && kind != "template") {
-                std::vector<std::string> bad;
-                for (const char *k : INHERIT_FIELDS)
-                    if (a.data.has(k))
-                        bad.push_back(k);
-                if (!bad.empty())
-                    throw AssetError(rel + ": " + kind + " doesn't inherit (no " + join_quoted(bad, ", ", "`") + ")");
-            }
-            if (seen.count(stem))
-                throw AssetError(rel + ": the name " + stem + " is taken by " + seen[stem] + " (one engine name, one asset)");
-            seen[stem] = rel;
-            a.name = stem;
-            assets_.push_back(std::move(a));
-        }
+        for (const fs::path &f : files)
+            insert(cat, std::string(cat.dir) + "/" + f.filename().string(), load_toml(f));
     }
+}
+
+std::vector<std::string> category_kinds(const Category &cat)
+{
+    std::vector<std::string> kinds = cat.kinds;
+    kinds.push_back("model_fragment");
+    kinds.push_back("template_fragment");
+    return kinds;
+}
+
+const Asset &Assets::insert(const Category &cat, const std::string &rel, Value data)
+{
+    std::string stem = fs::path(rel).stem().string();
+    std::vector<std::string> kinds = category_kinds(cat);
+    Asset a;
+    a.data = std::move(data);
+    a.file = rel;
+    a.dir = (dir_ / rel).parent_path();
+    const Value *kv = a.data.get("kind");
+    std::string kind = kv && kv->is_string() ? kv->s : "";
+    if (!kv || !kv->is_string() || std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) {
+        std::string holds;
+        for (std::size_t i = 0; i < kinds.size(); i++)
+            holds += (i ? " / " : "") + toml_string(kinds[i]);
+        std::string all;
+        for (std::size_t i = 0; i < ASSET_KINDS.size(); i++)
+            all += (i ? ", " : "") + ASSET_KINDS[i];
+        throw AssetError(rel + ": kind " + (kv ? value_text(*kv) : "(none)") + ": " + cat.dir + "/ holds " + holds +
+                         " (kinds: " + all + ")");
+    }
+    if (a.data.has("name") || (a.data.has("id") && kind != "template"))
+        throw AssetError(rel + ": no `" + (a.data.has("name") ? "name" : "id") +
+                         "` field: the file name is the engine name");
+    if (!fragment_target(kind).empty()) {
+        std::vector<std::string> bad;
+        for (const char *k : {"inherits", "include", "remove", "id", "wad"})
+            if (a.data.has(k))
+                bad.push_back(k);
+        if (!bad.empty())
+            throw AssetError(rel + ": a fragment has no " + join_quoted(bad, ", ", "`") + " (its includer's)");
+        a.name = std::string(cat.dir) + "/" + stem;
+        if (const Asset *old = find_fragment(a.name))
+            return const_cast<Asset &>(*old) = std::move(a);
+        fragments_.push_back(std::move(a));
+        return fragments_.back();
+    }
+    if (kind != "model" && kind != "template") {
+        std::vector<std::string> bad;
+        for (const char *k : INHERIT_FIELDS)
+            if (a.data.has(k))
+                bad.push_back(k);
+        if (!bad.empty())
+            throw AssetError(rel + ": " + kind + " doesn't inherit (no " + join_quoted(bad, ", ", "`") + ")");
+    }
+    for (const Asset &o : assets_)
+        if (o.name == stem)
+            throw AssetError(rel + ": the name " + stem + " is taken by " + o.file + " (one engine name, one asset)");
+    a.name = stem;
+    assets_.push_back(std::move(a));
+    return assets_.back();
+}
+
+const Asset &Assets::add(const std::string &file, Value data)
+{
+    std::size_t slash = file.find('/');
+    std::string dir = slash == std::string::npos ? std::string() : file.substr(0, slash);
+    const Category *cat = nullptr;
+    for (const Category &c : CATEGORIES)
+        if (dir == c.dir)
+            cat = &c;
+    std::string stem = slash == std::string::npos ? file : file.substr(slash + 1);
+    bool toml = stem.size() > 5 && stem.compare(stem.size() - 5, 5, ".toml") == 0;
+    stem = toml ? stem.substr(0, stem.size() - 5) : stem;
+    if (!cat || !toml || stem.empty() || stem.find('/') != std::string::npos)
+        throw AssetError(file + ": an asset file is <category>/<name>.toml, the category one of models, rigs, "
+                                "templates, scripts");
+    std::error_code ec;
+    if (by_file(file) || fs::exists(dir_ / file, ec))
+        throw AssetError(file + " exists already");
+    if (!fragment_target(data.get("kind") && data.get("kind")->is_string() ? data.get("kind")->s : "").empty() &&
+        find_fragment(dir + "/" + stem))
+        throw AssetError(file + ": the fragment " + dir + "/" + stem + " exists already");
+    return insert(*cat, file, std::move(data));
+}
+
+bool Assets::remove(const std::string &file)
+{
+    for (auto *list : {&assets_, &fragments_})
+        for (auto it = list->begin(); it != list->end(); ++it)
+            if (it->file == file) {
+                list->erase(it);
+                return true;
+            }
+    return false;
 }
 
 const Asset *Assets::find_fragment(const std::string &path) const

@@ -5,6 +5,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <set>
 
 #include "assets/rigid.hpp"
 #include "assets/rigs.hpp"
@@ -160,7 +161,7 @@ bool add_prmg(const Chunk &p, const Mat *place, Preview &out)
 
 }  // namespace
 
-Preview preview(const Model &m, std::uint8_t lod_mask)
+Preview preview(const Model &m, std::uint8_t lod_mask, const std::vector<Model> &split)
 {
     Preview out;
     std::vector<rigs::Mat> world = rigs::rest_world(m.nodes);
@@ -172,29 +173,28 @@ Preview preview(const Model &m, std::uint8_t lod_mask)
             n.rest[k] = world[i][k];
         out.nodes.push_back(n);
     }
-    // slot -> (drawn in the wanted LOD sets, the node it rides)
-    std::map<int, std::pair<bool, int>> slots;
-    for (const Segm &s : m.segm) {
-        auto &e = slots.try_emplace(s.slot, false, int(s.node)).first->second;
-        if (s.lod_mask & lod_mask) {
-            if (!e.first)
-                e.second = s.node;
-            e.first = true;
-        }
+    // slot -> its mesh, from the base file and the split files' GEOMs (each GEOM's INDX names
+    // its slots)
+    std::map<int, const Model::GeomItem *> mesh_of;
+    for (const Model *g : [&] {
+             std::vector<const Model *> all = {&m};
+             for (const Model &x : split)
+                 all.push_back(&x);
+             return all;
+         }()) {
+        std::vector<const Model::GeomItem *> meshes;
+        for (const auto &it : g->geom_items)
+            if (it.tag != "INFO" && it.tag != "INDX")
+                meshes.push_back(&it);
+        for (std::size_t k = 0; k < std::min(g->slots.size(), meshes.size()); k++)
+            mesh_of.emplace(g->slots[k], meshes[k]);
     }
-    std::vector<const Model::GeomItem *> meshes;
-    for (const auto &g : m.geom_items)
-        if (g.tag != "INFO" && g.tag != "INDX")
-            meshes.push_back(&g);
-    for (std::size_t k = 0; k < std::min(m.slots.size(), meshes.size()); k++) {
-        auto it = slots.find(m.slots[k]);
-        if (it != slots.end() && !it->second.first)
-            continue;
-        const Model::GeomItem &g = *meshes[k];
+    auto draw = [&](const Model::GeomItem &g, int node) {
         Chunk c = g.mesh ? g.mesh->chunk() : g.raw ? *g.raw : Chunk{};
-        const Mat *place = nullptr;
-        if (g.tag == "MESH" && it != slots.end() && it->second.second < int(out.nodes.size()))
-            place = &out.nodes[std::size_t(it->second.second)].rest;
+        // a rigid MESH rides its node (vertices in the node's space); SKIN etc. are in model space
+        const Mat *place = g.tag == "MESH" && node >= 0 && node < int(out.nodes.size())
+                               ? &out.nodes[std::size_t(node)].rest
+                               : nullptr;
         bool any = false, bad = false;
         for (const Chunk &p : c.kids)
             if (p.tag == "PRMG") {
@@ -214,7 +214,23 @@ Preview preview(const Model &m, std::uint8_t lod_mask)
             }
         if (!any || bad)
             out.skipped_slots++;
+    };
+    // every SEGM entry of the wanted LOD sets draws its slot at its node (a slot can be drawn at
+    // several nodes: a vehicle's wheels; a model-space mesh once)
+    std::set<int> segm_slots, drawn_unplaced;
+    for (const Segm &sg : m.segm) {
+        segm_slots.insert(sg.slot);
+        auto it = mesh_of.find(sg.slot);
+        if (!(sg.lod_mask & lod_mask) || it == mesh_of.end())
+            continue;
+        if (it->second->tag != "MESH" && !drawn_unplaced.insert(sg.slot).second)
+            continue;
+        draw(*it->second, sg.node);
     }
+    // slots no SEGM entry names: once, in model space
+    for (const auto &[slot, g] : mesh_of)
+        if (!segm_slots.count(slot))
+            draw(*g, -1);
     double inf = std::numeric_limits<double>::infinity();
     out.bbox = {inf, inf, inf, -inf, -inf, -inf};
     auto grow = [&](double x, double y, double z) {

@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <vector>
 
 #include "assets/assets.hpp"
 #include "assets/inherit.hpp"
@@ -50,6 +51,16 @@ private:
     mutable std::map<std::pair<std::string, std::string>, Stock> cache_;
     mutable std::map<std::string, std::shared_ptr<WadReader>> wads_;
 };
+
+// A stock Model of a wad: its name hash and, where the data names it, its name ("" = unknown).
+struct StockModel {
+    std::uint32_t hash = 0;
+    std::string name;
+};
+// Every Model of the wad (ASET class 19), in ASET order. Named from the world instance files
+// (ASET class 9, type E6B81A54), whose placed instances carry `_<model name> 0x<id>` strings:
+// about a third of vz.wad's Models (docs/reverse_engineering/asset_names.md).
+std::vector<StockModel> stock_models(const WadReader &wad);
 
 // (stock bytes, edited bytes) of a model asset (an in-place override of the stock model of its name).
 std::pair<Bytes, Bytes> build_override(const Asset &a, const ModelSchema &schema, const Assets &assets);

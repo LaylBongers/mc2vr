@@ -4,6 +4,7 @@
 //   properties (read-only) "root" (uint), "is-folder" (boolean), "path" (string: the folder's path;
 //              an asset's folder), "id" (string: what opens an asset, "" for a folder), "name",
 //              "asset-kind" (string: "model", ...; "" for a folder), "read-only" (boolean),
+//              "override-file" (string: a stock asset's override in the asset dir, "" = none),
 //              "icon-name" (string)
 #pragma once
 
@@ -26,6 +27,7 @@ const char *mc2vr_browser_item_get_id(Mc2vrBrowserItem *self);
 const char *mc2vr_browser_item_get_name(Mc2vrBrowserItem *self);
 const char *mc2vr_browser_item_get_asset_kind(Mc2vrBrowserItem *self);
 gboolean mc2vr_browser_item_get_read_only(Mc2vrBrowserItem *self);
+const char *mc2vr_browser_item_get_override_file(Mc2vrBrowserItem *self);
 const char *mc2vr_browser_item_get_icon_name(Mc2vrBrowserItem *self);
 
 G_END_DECLS

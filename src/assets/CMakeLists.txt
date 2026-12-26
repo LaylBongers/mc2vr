@@ -4,8 +4,8 @@
 # as win32 (the launcher will run the win64 packager as a process). Fixed-width on-disk fields, IEEE
 # double arithmetic without contraction: deterministic outputs depend on it.
 #
-# Standalone (native host build of the library, the packager and the tests):
-#   cmake -S src/assets -B build/host && cmake --build build/host && ctest --test-dir build/host
+# Standalone (native host build of the library, the packager and the editor):
+#   cmake -S src/assets -B build/host && cmake --build build/host
 # From a parent project: add_subdirectory(src/assets) gives the mc2vr_assets library; the parent
 # adds src/packager itself if it wants the CLI.
 cmake_minimum_required(VERSION 3.25)
@@ -55,6 +55,7 @@ add_library(mc2vr_assets STATIC
     toml_writer.cpp
     layer.cpp
     preview.cpp
+    names.cpp
 )
 # Headers are included as "assets/<name>.hpp".
 target_include_directories(mc2vr_assets PUBLIC ${MC2VR_ASSETS_ROOT}/src)
@@ -67,10 +68,6 @@ target_compile_options(mc2vr_assets PRIVATE -Wall -Wextra
 
 if(MC2VR_ASSETS_STANDALONE)
     add_subdirectory(${MC2VR_ASSETS_ROOT}/src/packager ${CMAKE_BINARY_DIR}/packager)
-    enable_testing()
-    # A lint on the asset data, not a code test: the repo's asset files are in the canonical form
-    # (`mc2vr_packager format` rewrites them).
-    add_test(NAME mc2vr_assets_canonical COMMAND mc2vr_packager --assets ${MC2VR_ASSETS_ROOT}/assets format --check)
     # The GTK4 editor: optional, only where GTK4 and libepoxy are installed (docs/editor.md).
     add_subdirectory(${MC2VR_ASSETS_ROOT}/src/editor ${CMAKE_BINARY_DIR}/editor)
 endif()

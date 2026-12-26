@@ -5,6 +5,7 @@
 // (toml_writer.hpp).
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,9 +28,13 @@ bool erase_value_at(Value &root, const KeyPath &path);
 // `root` written to `path` in canonical form, through a temporary file renamed over it.
 void save_toml(const fs::path &path, const Value &root);
 
+// Dirty state is a comparison with a baseline, the data last loaded or saved (`identical`, after
+// sorting): editing a value back to what the file holds clears it. A layer of a new asset
+// (Assets::add) has no baseline until its first save: dirty, and nothing to revert to.
 class Layer {
 public:
-    // The asset or fragment read from `file` ("rigs/player_gear.toml"); AssetError if none.
+    // The asset or fragment of `file` ("rigs/player_gear.toml"), read from disk or added in memory
+    // (Assets::add: a new file, written by the first save); AssetError if none.
     Layer(Assets &assets, std::string file);
 
     const std::string &file() const { return file_; }
@@ -37,25 +42,29 @@ public:
     fs::path path() const { return assets_->dir() / file_; }
     const Value &data() const { return data_; }
     bool dirty() const { return dirty_; }
+    // False for a new asset's layer until it is saved.
+    bool on_disk() const { return baseline_.has_value(); }
 
     const Value *get(const KeyPath &path) const { return value_at(data_, path); }
     // Edits apply to the in-memory Assets at once (resolving sees them); the file is untouched until save().
     void set(const KeyPath &path, Value v);
     bool erase(const KeyPath &path);
-    // Replaces the whole layer (an undo step, a refused edit rolled back); the kind must stay.
-    void replace(Value data, bool dirty = true);
+    // Replaces the whole layer (an undo / redo step, a refused edit rolled back); the kind must stay.
+    void replace(Value data);
 
     std::string text() const;   // the canonical TOML of the layer
-    // Writes the file; the written text parses back identical to the layer (checked, Error if not).
+    // Writes the file (creating its directory); the written text parses back identical to the
+    // layer (checked, Error if not). The written data becomes the baseline.
     void save();
-    // Back to the file's content on disk.
+    // Back to the file's content on disk (the new baseline); AssetError for a layer never saved.
     void revert();
 
 private:
-    void push();
+    void commit(Value next);   // into the Assets, then data_ and dirty_
     Assets *assets_;
     std::string file_;
     Value data_;
+    std::optional<Value> baseline_;   // sorted
     bool dirty_ = false;
 };
 

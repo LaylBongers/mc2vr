@@ -84,6 +84,9 @@ public:
     {
         return find_file(hash_of(name), type);
     }
+    // Every quality's file of that name and type, Q3 first, then Q2..Q0 (a split Model: the Q3
+    // base file, then the GEOM-only files holding the rest of its meshes).
+    std::vector<Bytes> find_files(std::uint32_t name, std::uint32_t type = TYPE_MODEL) const;
 
 private:
     Bytes read_at(std::uint64_t off, std::size_t n) const;

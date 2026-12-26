@@ -16,14 +16,15 @@ Modules:
 | `value` | `Value`: an asset file's TOML, keys sorted |
 | `ucfx` | `Chunk`, `ucfx_read` / `ucfx_write` |
 | `model` | the typed `Model` (INFO, HIER, MTRL, SEGM, GEOM / MESH / PRMG typed, unknown chunks raw in place), material flags |
-| `wad` | blocks, `sges`, `wad_write`, `WadReader` (64-bit offsets: vz.wad is 2.5 GB), `roundtrip` |
+| `wad` | blocks, `sges`, `wad_write`, `WadReader` (64-bit offsets: vz.wad is 2.5 GB; `find_files`: every quality's file of a name), `roundtrip` |
+| `names` | `NameTable`: the name dictionary ([Names](#names)) |
 | `json`, `gltf` | a minimal JSON reader, the GLB reader |
 | `rigid` | strips, the rigid Model, `check_geometry` |
 | `rigs` | HIER record appends |
 | `heads` | head / seam / body classification |
 | `inherit` | `Key`, `Source`, resolved `Table` / `Entry`, `Schema`, `layer` / `merge` / `remove` / `resolve` / `dump` |
 | `assets` | `Assets` (discovery, fragments, `included_by`, `check_fragments`), rigid_model materials and variants, TOML loading |
-| `models` | `ModelSchema`, `build_override` |
+| `models` | `ModelSchema`, `build_override`, `stock_models` |
 | `templates` | `World`, `Comp`, `TemplateSchema`, `build_world` |
 | `scripts` | LuaQ chunk parse (local and upvalue names kept, line info dropped), INFO / DEPS, script files, `strip_vr` |
 | `package` | `build_package` (the `build` command as a call), `verify_wad`, `exe_names` |
@@ -33,7 +34,10 @@ Modules:
 - **Formats** are plain structs over the bytes; every on-disk field is a fixed-width type, little-endian; floats are carried as `double` and packed to float32 on write (a value computed in double is rounded once).
 - **Authored data:** `Value` (`None/Bool/Int/Float/String/Array/Table`), tables a vector of pairs, keys sorted. toml++ stays private to `assets.cpp`.
 - **Resolved data:** `Table` = ordered `Entry`s (`Key` = string or name hash, display `name`, leaf `Value` + `SourceRef`, or a sub-`Table` with its creating source and opaque stock `base` bytes). A key set again keeps its position (a dict's assignment); remove + re-add moves it to the end. `Table::rows`: an array of rows (a multi-row component; keys `"0"`, `"1"`, … in array order), replaced whole by `merge`.
-- **Editing** (the editor, [editor.md](editor.md)): `Layer` edits one asset file by key path and saves it in the canonical form (`toml_writer`; `mc2vr_packager format [--check]` for a whole dir); unsaved layers reach resolving through `Assets::set_data`. `preview` turns a built Model into triangles and a rest skeleton for display.
+- **Editing** (the editor, [editor.md](editor.md)): `Layer` edits one asset file by key path (`set`, `erase`, `replace`: the undo hook) and saves it in the canonical form (`toml_writer`; `mc2vr_packager format [--check]` for a whole dir); unsaved layers reach resolving through `Assets::set_data`. `Layer::dirty` = the data isn't `identical` (sorted) to the baseline, the file's data as loaded / saved / reverted, so an edit back to the original isn't dirty ([editor.md](editor.md#dirty-state)). `preview` turns a built Model into triangles and a rest skeleton for display.
+- **New files:** `Assets::add(file, data)` adds an asset file not on disk (`<category>/<name>.toml`), checked as discovery checks a file (one shared check, `Assets::insert`: category, kind, fields, a free engine name / fragment path; refused if the file exists); a `Layer` over it has no baseline (`on_disk` false, dirty, `revert` refuses) until `save` writes it, creating the directory. `Assets::remove(file)` forgets one (a new layer dropped unsaved). `category_kinds(cat)` = the kinds a category directory holds. The editor's `Project::create` builds on them ([editor.md](editor.md#new-files)).
+- <a id="names"></a>**Names:** `NameTable` = engine names by name hash, merged from sources in order (the first name of a hash wins): `read(file)` (a `.csv` with a `name` column, else one name per line, `#` comments, a leading `!` = confirmed, read alike), `add(name)` / `add(hash, name)` / `add_all(map)`; `label(hash)` = `name (HASH)` or `HASH`, `label(text)` the same for an 8-hex value. The editor builds one ([editor.md](editor.md#names)); the table files: [asset_names.md](reverse_engineering/asset_names.md#name-table).
+- **Stock listing:** `stock_models(WadReader)` = a wad's Models (ASET class 19) as `{hash, name}`, the name from the world instance files (ASET class 9, type `E6B81A54`: `_<model> 0x<id>` strings; 1,085 of vz.wad's 3,007; each block read once, nothing decoded) or empty. Templates are listed from `World::names`. The editor's stock root uses both ([editor.md](editor.md#stock-root)).
 - **Kinds** plug in a `Schema` (`canon`, `stock`, `removable`, `rows`, `describe`); `ModelSchema` / `TemplateSchema` are the two inheriting kinds. Provenance is `Source{label, stock}` per leaf and table: the editor's inherited / overridden view.
 - **Package build:** `build_package(Assets, BuildOptions{glb_dir, script_dir, game_data})` → `BuildOutput{wad, files, counts, messages}`; nothing is written by the library. Errors are exceptions (`Error` and subclasses: `AssetError`, `InheritError`, `ModelError`, `TemplateError`, `ScriptError`, `FormatError`, `ValueError`), the message carrying file and key path. Messages and dumps show values as inline TOML (`value_text`; `(none)` for a missing one), keys as TOML keys, unnamed hashes as 8 hex digits.
 
@@ -49,7 +53,7 @@ build/host/bin/mc2vr_packager --assets assets build --game-data <GAME_DIR>/data 
 cmake -S src/assets -B build/host-win64 -DCMAKE_TOOLCHAIN_FILE=cmake/x86_64-w64-mingw32.cmake   # Windows
 ```
 
-- Its own CMake project when configured standalone (`src/assets/CMakeLists.txt`, which adds `src/packager`, the optional editor and the `mc2vr_assets_canonical` ctest: `format --check` over `assets/`, a lint on the asset files); from a parent project, `add_subdirectory(src/assets)` gives the `mc2vr_assets` target (the parent adds `src/packager` itself). The top-level win32 configure uses that interface natively (`cmake/host_packager`) for the wad ([build.md](build.md#asset-packager)).
+- Its own CMake project when configured standalone (`src/assets/CMakeLists.txt`, which adds `src/packager` and the optional editor); from a parent project, `add_subdirectory(src/assets)` gives the `mc2vr_assets` target (the parent adds `src/packager` itself). The top-level win32 configure uses that interface natively (`cmake/host_packager`) for the wad ([build.md](build.md#asset-packager)).
 - **Targets (the user's call, 2026-12-26): native Linux and win64 only**, for the editor and the packager alike; win32 is not a deploy architecture (only the carrier is, because the game is). A 32-bit configure is refused (`FATAL_ERROR`). Nothing links the library as win32: the win32 launcher will run the win64 packager as a process ([Client-side packaging](#client-side-packaging)). Still no word-size assumptions (fixed-width on-disk fields, `uint64_t` file offsets).
 - C++20 (`cxx_std_20`, PUBLIC). `-ffp-contract=off`: deterministic outputs need plain IEEE double arithmetic ([Floats](#floats-and-determinism); no FMA contraction; x86-64 computes doubles in SSE2, no x87 excess precision, which is what an i386 build would have needed `-msse2 -mfpmath=sse` for).
 - **zlib 1.4 vendored** (not the system's): the wad's deflate bytes must not depend on the platform. Another zlib version may deflate differently (the wad would still load, but its bytes would change).

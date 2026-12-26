@@ -4,8 +4,12 @@
 #include <cctype>
 #include <filesystem>
 #include <functional>
+#include <map>
+#include <set>
 
 #include "assets/assets.hpp"
+#include "assets/models.hpp"
+#include "assets/templates.hpp"
 #include "editor/model/project.hpp"
 
 namespace mc2vr::editor {
@@ -50,6 +54,11 @@ std::vector<std::string> AssetDirSource::folders() const
     return out;
 }
 
+fs::path AssetDirSource::disk_path(const std::string &relative) const
+{
+    return relative.empty() ? project_->paths().assets : project_->paths().assets / fs::path(relative);
+}
+
 std::vector<BrowserEntry> AssetDirSource::entries() const
 {
     std::vector<BrowserEntry> out;
@@ -70,6 +79,93 @@ std::vector<BrowserEntry> AssetDirSource::entries() const
     return out;
 }
 
+namespace {
+
+// models/<first token>[/<type token>], lower case: "caracas_bld_historical04" -> models/caracas/bld
+std::string model_folder(const std::string &name)
+{
+    static const std::set<std::string> TYPES = {"bld", "env", "veh", "hum", "att", "debris"};
+    std::vector<std::string> tok;
+    std::string l = lower(name);
+    for (std::size_t s = 0;;) {
+        std::size_t e = l.find('_', s);
+        tok.push_back(l.substr(s, e == std::string::npos ? std::string::npos : e - s));
+        if (e == std::string::npos)
+            break;
+        s = e + 1;
+    }
+    std::string f = "models/" + (tok[0].empty() ? std::string("_") : tok[0]);
+    if (tok.size() > 2 && TYPES.count(tok[1]))
+        f += "/" + tok[1];
+    return f;
+}
+
+// A template's category by the components it has (the first rule that matches).
+std::string template_folder(const assets::World &w, std::uint32_t tid)
+{
+    static const std::vector<std::pair<const char *, std::vector<const char *>>> RULES = {
+        {"characters", {"ControllerPlayer", "HumanAnimationSet", "HumanAnimationSystem", "_HumanPhysics", "HumanInventory"}},
+        {"vehicles", {"ControllerCar", "ControllerTank", "ControllerHelicopter", "ControllerBoat", "ControllerLW",
+                      "_CarPhysicsV2", "_TankPhysics", "_HelicopterPhysics", "_BoatPhysics", "_JetPhysics"}},
+        {"weapons", {"ControllerWeapon", "WeaponTrigger", "WeaponBarrel", "WeaponProjectileBase", "WeaponThrown", "Explosive"}},
+        {"turrets", {"ControllerTurret", "Turret"}},
+        {"seats", {"SeatParameters", "EntranceParameters"}},
+        {"pickups", {"Pickup"}},
+        {"buildings", {"_BuildingPhysics", "BuildingCollapseAnim", "DangerousBuilding"}},
+        {"effects", {"RedEffectComponent", "EffectModel", "ParticleEmitter", "SoundEffect", "LightObject"}},
+        {"ai", {"Ai", "AiBehavior", "AiHintNode", "Squad", "PopulationList", "PopulationSimpleSpawner", "PopulationFlow"}},
+        {"props", {"ModelName"}},
+    };
+    for (const auto &[folder, comps] : RULES)
+        for (const char *c : comps)
+            if (w.bits.count(c) && w.has_flag(tid, c))
+                return std::string("templates/") + folder;
+    return "templates/other";
+}
+
+}  // namespace
+
+std::vector<BrowserEntry> StockSource::scan() const
+{
+    std::vector<BrowserEntry> out;
+    const std::optional<fs::path> &data = project_->paths().game_data;
+    if (!data)
+        return out;
+    for (std::uint32_t h : project_->stock_models()) {
+        const std::string *name = project_->names().find(h);
+        BrowserEntry e;
+        e.kind = "model";
+        e.name = name ? *name : assets::hex8(h);
+        e.folder = name ? model_folder(*name) : "models/unnamed";
+        e.id = StockRef{"model", e.name}.id();
+        out.push_back(std::move(e));
+    }
+    try {
+        if (const assets::World *w = project_->world())
+            for (const auto &[name, ids] : w->names) {
+                BrowserEntry e;
+                e.kind = "template";
+                e.name = name;
+                e.folder = template_folder(*w, ids.front());
+                e.id = StockRef{"template", name}.id();
+                out.push_back(std::move(e));
+            }
+    } catch (const std::exception &) {
+        // no template database
+    }
+    return out;
+}
+
+std::vector<BrowserEntry> StockSource::entries() const
+{
+    if (!entries_)
+        entries_ = scan();
+    std::vector<BrowserEntry> out = *entries_;
+    for (BrowserEntry &e : out)
+        e.override_file = project_->override_of({e.kind, e.name});
+    return out;
+}
+
 std::size_t Browser::add_root(std::unique_ptr<BrowserSource> source)
 {
     roots_.push_back({std::move(source), {}, {}});
@@ -77,10 +173,28 @@ std::size_t Browser::add_root(std::unique_ptr<BrowserSource> source)
     return roots_.size() - 1;
 }
 
-void Browser::refresh()
+bool Browser::refresh()
 {
-    for (Root &r : roots_)
+    // what a listing shows: the entries and the folders
+    auto shape = [](const Root &r) {
+        std::vector<std::string> out;
+        for (const BrowserEntry &e : r.entries)
+            out.push_back(e.id + '\n' + e.kind + '\n' + e.override_file);
+        std::function<void(const FolderNode &)> walk = [&](const FolderNode &n) {
+            out.push_back(n.path + '/');
+            for (const FolderNode &c : n.children)
+                walk(c);
+        };
+        walk(r.tree);
+        return out;
+    };
+    bool changed = false;
+    for (Root &r : roots_) {
+        std::vector<std::string> before = shape(r);
         scan(r);
+        changed = changed || shape(r) != before;
+    }
+    return changed;
 }
 
 void Browser::scan(Root &r)
@@ -149,14 +263,35 @@ bool Browser::matches(const std::string &name, const std::string &filter)
     return filter.empty() || lower(name).find(lower(filter)) != std::string::npos;
 }
 
-std::vector<BrowserEntry> Browser::list(std::size_t root, const std::string &folder, const std::string &filter) const
+std::vector<BrowserEntry> Browser::list(std::size_t root, const std::string &folder, const std::string &filter,
+                                        Scope scope) const
 {
     std::vector<BrowserEntry> out;
     if (root >= roots_.size())
         return out;
     for (const BrowserEntry &e : roots_[root].entries)
-        if (e.folder == folder && matches(e.name, filter))
+        if ((scope == Scope::Root || e.folder == folder) && matches(e.name, filter))
             out.push_back(e);
+    return out;
+}
+
+std::vector<const FolderNode *> Browser::folders(std::size_t root, const std::string &folder, const std::string &filter,
+                                                Scope scope) const
+{
+    std::vector<const FolderNode *> out;
+    const FolderNode *start = scope == Scope::Root ? (root < roots_.size() ? &roots_[root].tree : nullptr)
+                                                   : this->folder(root, folder);
+    if (!start)
+        return out;
+    std::function<void(const FolderNode &)> walk = [&](const FolderNode &n) {
+        for (const FolderNode &c : n.children) {
+            if (matches(c.name, filter))
+                out.push_back(&c);
+            if (scope == Scope::Root)
+                walk(c);
+        }
+    };
+    walk(*start);
     return out;
 }
 

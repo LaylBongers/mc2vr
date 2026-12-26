@@ -1,11 +1,13 @@
 // The asset browser's data (docs/editor.md): roots, each a folder tree and the assets in it. A
-// root is a BrowserSource: today the asset directory (AssetDirSource); later a read-only "Stock"
-// root (the game's own models and templates, OPEN) is a second source added next to it. GTK-free;
-// the Mc2vrAssetBrowser widget shows it.
+// root is a BrowserSource: the asset directory (AssetDirSource) and, with game data, the read-only
+// "stock" root (StockSource: the game's own models and templates). GTK-free; the
+// Mc2vrAssetBrowser widget shows it.
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +22,7 @@ struct BrowserEntry {
     std::string kind;     // "model", "model_fragment", "template", ...
     std::string folder;   // '/'-separated folder path within the root ("rigs"; "" = the root)
     bool fragment = false;
+    std::string override_file;   // a stock entry: our asset file overriding it ("" = none)
 };
 
 // A folder of a root's tree. The root node has path "" and the source's label as name.
@@ -38,6 +41,8 @@ public:
     virtual bool read_only() const = 0;            // entries open read-only (a stock root)
     virtual std::vector<std::string> folders() const = 0;   // every folder path below the root
     virtual std::vector<BrowserEntry> entries() const = 0;
+    // Where an entry id or a folder path of the root is on disk (empty: nowhere, e.g. inside a wad).
+    virtual std::filesystem::path disk_path(const std::string &) const { return {}; }
 };
 
 // The project's asset directory: its directories (hidden ones skipped) and its asset files
@@ -49,9 +54,28 @@ public:
     bool read_only() const override { return false; }
     std::vector<std::string> folders() const override;
     std::vector<BrowserEntry> entries() const override;
+    std::filesystem::path disk_path(const std::string &relative) const override;
 
 private:
     const Project *project_;
+};
+
+// The game's own assets (Project::open opens their ids, StockRef::id, read-only): vz.wad's
+// Models in models/<prefix>[/<type>] by name (`caracas_bld_x` -> models/caracas/bld), the unnamed
+// ones (8 hex digits) in models/unnamed; the `world` templates by Name in templates/<category>,
+// the category from the template's components. The listing is read once (overrides each time).
+class StockSource : public BrowserSource {
+public:
+    explicit StockSource(const Project &project) : project_(&project) {}
+    std::string label() const override { return "stock"; }
+    bool read_only() const override { return true; }
+    std::vector<std::string> folders() const override { return {}; }
+    std::vector<BrowserEntry> entries() const override;
+
+private:
+    std::vector<BrowserEntry> scan() const;
+    const Project *project_;
+    mutable std::optional<std::vector<BrowserEntry>> entries_;
 };
 
 class Browser {
@@ -63,12 +87,20 @@ public:
     const FolderNode &tree(std::size_t root) const { return roots_.at(root).tree; }
     // The folder node at `path` of a root, or null.
     const FolderNode *folder(std::size_t root, const std::string &path) const;
-    // Rescans every root (files added / removed on disk).
-    void refresh();
+    // Rescans every root (files added / removed on disk, a new asset); false if no listing changed.
+    bool refresh();
 
-    // The entries directly in a folder ("" = the root's own) matching `filter`, by name: a file
-    // browser's listing (subfolders are the folder node's children).
-    std::vector<BrowserEntry> list(std::size_t root, const std::string &folder, const std::string &filter = {}) const;
+    // Where a listing looks: the folder's own entries (a file browser's listing; subfolders are
+    // the folder node's children), or every entry of the root (a global search).
+    enum class Scope { Folder, Root };
+    // The entries of `folder` ("" = the root's own; ignored for Scope::Root) of a root whose name
+    // matches `filter`.
+    std::vector<BrowserEntry> list(std::size_t root, const std::string &folder, const std::string &filter = {},
+                                   Scope scope = Scope::Folder) const;
+    // The folders of `folder` (its subfolders; Scope::Root: every folder below the root) whose
+    // name matches `filter`, depth-first in name order.
+    std::vector<const FolderNode *> folders(std::size_t root, const std::string &folder, const std::string &filter = {},
+                                            Scope scope = Scope::Folder) const;
     // The entry `id` of a root, or null.
     const BrowserEntry *find(std::size_t root, const std::string &id) const;
     // The listing's filter: `filter` is a case-insensitive substring of `name` ("" matches all).

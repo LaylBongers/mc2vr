@@ -1,9 +1,10 @@
 #include "editor/app/asset_editor.hpp"
 
 #include <string>
+#include <vector>
 
-#include "editor/app/components.hpp"
 #include "editor/app/gobject_util.hpp"
+#include "editor/app/viewport.hpp"
 
 using namespace mc2vr::editor;
 namespace g = mc2vr::editor::gobj;
@@ -13,16 +14,19 @@ namespace {
 struct EditorImpl {
     Document *doc = nullptr;
     GtkWidget *viewport = nullptr;
+    std::vector<GtkWidget *> components;   // in the content (owned by it)
     GtkWidget *box = nullptr, *content = nullptr, *frame_button = nullptr;   // toolbar + content
-    std::string file, kind, title;
-    bool dirty = false;
+    GtkWidget *stock_box = nullptr;   // the toolbar's read-only note + Create / Open override (a stock document)
+    GtkWidget *override_button = nullptr;
+    std::string file, kind, name, title;   // name: Document::title
+    bool dirty = false, editable = true;
     guint idle = 0;
-    bool owe_refresh = false, owe_view = false;   // changes not shown yet (unmapped, or the idle pending)
+    guint owed = 0;   // Mc2vrChange flags not shown yet (unmapped, or the idle pending)
 };
 
 enum { PROP_0, PROP_DOCUMENT, PROP_FILE, PROP_KIND, PROP_TITLE, PROP_DIRTY, N_PROPS };
 GParamSpec *props[N_PROPS];
-guint message_signal;
+guint message_signal, open_asset_signal;
 
 }  // namespace
 
@@ -41,8 +45,7 @@ namespace {
 
 std::string title_of(const EditorImpl &d)
 {
-    std::string name = d.file.substr(d.file.rfind('/') + 1);
-    return (d.dirty ? "*" : "") + name;
+    return (d.dirty ? "*" : "") + d.name + (d.editable ? "" : " (stock)");
 }
 
 // "title" / "dirty" follow the document.
@@ -56,6 +59,13 @@ void update_state(Mc2vrAssetEditor *self)
     }
     gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.save", dirty);
     gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.revert", dirty);
+    gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.undo", d.doc && d.doc->can_undo());
+    gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.redo", d.doc && d.doc->can_redo());
+    if (!d.editable && d.doc) {
+        const char *label = d.doc->override_file().empty() ? "Create override" : "Open override";
+        if (g_strcmp0(gtk_button_get_label(GTK_BUTTON(d.override_button)), label) != 0)
+            gtk_button_set_label(GTK_BUTTON(d.override_button), label);
+    }
     std::string t = title_of(d);
     if (t != d.title) {
         d.title = t;
@@ -73,12 +83,12 @@ void schedule(Mc2vrAssetEditor *self)
         auto *self = MC2VR_ASSET_EDITOR(p);
         EditorImpl &d = impl(self);
         d.idle = 0;
-        auto *klass = MC2VR_ASSET_EDITOR_GET_CLASS(self);
-        if (d.owe_refresh && klass->refresh)
-            klass->refresh(self);   // covers the view too
-        else if (d.owe_view && klass->view_changed)
-            klass->view_changed(self);
-        d.owe_refresh = d.owe_view = false;
+        auto change = Mc2vrChange(d.owed);
+        d.owed = 0;
+        if (!d.doc)
+            return G_SOURCE_REMOVE;
+        if (auto refresh = MC2VR_ASSET_EDITOR_GET_CLASS(self)->refresh)
+            refresh(self, change);
         update_state(self);
         return G_SOURCE_REMOVE;
     }, self);
@@ -126,6 +136,39 @@ void action_revert(GtkWidget *widget, const char *, GVariant *)
     g_object_unref(dlg);
 }
 
+void action_undo(GtkWidget *widget, const char *, GVariant *)
+{
+    auto *self = MC2VR_ASSET_EDITOR(widget);
+    mc2vr_asset_editor_commit(self);
+    if (Document *doc = impl(self).doc)
+        doc->undo();
+}
+
+void action_redo(GtkWidget *widget, const char *, GVariant *)
+{
+    auto *self = MC2VR_ASSET_EDITOR(widget);
+    mc2vr_asset_editor_commit(self);
+    if (Document *doc = impl(self).doc)
+        doc->redo();
+}
+
+// a stock document: our override of it (created if there is none), opened by the window
+void action_override(GtkWidget *widget, const char *, GVariant *)
+{
+    auto *self = MC2VR_ASSET_EDITOR(widget);
+    Document *doc = impl(self).doc;
+    if (!doc)
+        return;
+    std::string file;
+    try {
+        file = doc->create_override();
+    } catch (const std::exception &e) {
+        mc2vr_asset_editor_message(self, (std::string("no override: ") + e.what()).c_str());
+        return;
+    }
+    g_signal_emit(self, open_asset_signal, 0, file.c_str());
+}
+
 void action_frame(GtkWidget *widget, const char *, GVariant *)
 {
     mc2vr_asset_editor_frame(MC2VR_ASSET_EDITOR(widget));
@@ -142,6 +185,20 @@ static void mc2vr_asset_editor_init(Mc2vrAssetEditor *self)
     gtk_widget_add_css_class(bar, "toolbar");
     gtk_box_append(GTK_BOX(bar), tool_button("Save", "editor.save", "Write this file in canonical form (Ctrl+S)"));
     gtk_box_append(GTK_BOX(bar), tool_button("Revert", "editor.revert", "Back to this file on disk"));
+    gtk_box_append(GTK_BOX(bar), gtk_separator_new(GTK_ORIENTATION_VERTICAL));
+    gtk_box_append(GTK_BOX(bar), tool_button("Undo", "editor.undo", "Undo the last edit of this file (Ctrl+Z)"));
+    gtk_box_append(GTK_BOX(bar), tool_button("Redo", "editor.redo", "Redo (Ctrl+Shift+Z, Ctrl+Y)"));
+    d->stock_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_box_append(GTK_BOX(d->stock_box), gtk_separator_new(GTK_ORIENTATION_VERTICAL));
+    gtk_box_append(GTK_BOX(d->stock_box), gtk_image_new_from_icon_name("changes-prevent-symbolic"));
+    gtk_box_append(GTK_BOX(d->stock_box), g::label("Stock asset (read-only)", "dim"));
+    GtkWidget *over = d->override_button = gtk_button_new_with_label("Create override");
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(over), "editor.override");
+    gtk_widget_set_tooltip_text(over, "Edit it: our in-place override of it in the asset directory (opened if it exists)");
+    gtk_widget_add_css_class(over, "suggested-action");
+    gtk_box_append(GTK_BOX(d->stock_box), over);
+    gtk_widget_set_visible(d->stock_box, FALSE);
+    gtk_box_append(GTK_BOX(bar), d->stock_box);
     GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_hexpand(spacer, TRUE);
     gtk_box_append(GTK_BOX(bar), spacer);
@@ -162,7 +219,11 @@ static void mc2vr_asset_editor_constructed(GObject *obj)
         g_error("Mc2vrAssetEditor needs a document");
     d.file = d.doc->file();
     d.kind = d.doc->kind();
+    d.editable = d.doc->editable();
+    d.name = d.doc->title();
     d.title = title_of(d);
+    gtk_widget_set_visible(d.stock_box, !d.editable);
+    gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.override", !d.editable);
     if (auto build = MC2VR_ASSET_EDITOR_GET_CLASS(self)->build)
         build(self);
     gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.frame", d.viewport != nullptr);
@@ -177,7 +238,8 @@ static void mc2vr_asset_editor_dispose(GObject *obj)
         g_source_remove(d.idle);
         d.idle = 0;
     }
-    d.viewport = d.box = d.content = d.frame_button = nullptr;
+    d.viewport = d.box = d.content = d.frame_button = d.stock_box = d.override_button = nullptr;
+    d.components.clear();
     g::clear_children(GTK_WIDGET(obj));
     G_OBJECT_CLASS(mc2vr_asset_editor_parent_class)->dispose(obj);
 }
@@ -225,17 +287,17 @@ static void default_revert(Mc2vrAssetEditor *self)
     impl(self).doc->revert();
 }
 
-static void default_view_changed(Mc2vrAssetEditor *self)
+static void default_refresh(Mc2vrAssetEditor *self, Mc2vrChange change)
 {
-    if (GtkWidget *vp = impl(self).viewport)
-        mc2vr_viewport_refresh(MC2VR_VIEWPORT(vp));
+    for (GtkWidget *c : impl(self).components)
+        mc2vr_component_refresh(MC2VR_COMPONENT(c), change);
 }
 
 static void mc2vr_asset_editor_map(GtkWidget *widget)
 {
     GTK_WIDGET_CLASS(mc2vr_asset_editor_parent_class)->map(widget);
     auto *self = MC2VR_ASSET_EDITOR(widget);
-    if (impl(self).owe_refresh || impl(self).owe_view)
+    if (impl(self).owed)
         schedule(self);   // a tab shown: catch up
 }
 
@@ -254,23 +316,28 @@ static void mc2vr_asset_editor_class_init(Mc2vrAssetEditorClass *klass)
     oc->set_property = mc2vr_asset_editor_set_property;
     oc->get_property = mc2vr_asset_editor_get_property;
     GTK_WIDGET_CLASS(klass)->map = mc2vr_asset_editor_map;
-    klass->view_changed = default_view_changed;
+    klass->refresh = default_refresh;
     klass->save = default_save;
     klass->revert = default_revert;
     klass->frame = default_frame;
     GtkWidgetClass *wc = GTK_WIDGET_CLASS(klass);
     gtk_widget_class_install_action(wc, "editor.save", nullptr, action_save);
     gtk_widget_class_install_action(wc, "editor.revert", nullptr, action_revert);
+    gtk_widget_class_install_action(wc, "editor.undo", nullptr, action_undo);
+    gtk_widget_class_install_action(wc, "editor.redo", nullptr, action_redo);
     gtk_widget_class_install_action(wc, "editor.frame", nullptr, action_frame);
+    gtk_widget_class_install_action(wc, "editor.override", nullptr, action_override);
     auto ro = GParamFlags(G_PARAM_READABLE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
     props[PROP_DOCUMENT] = g_param_spec_pointer("document", nullptr, "The open asset file (mc2vr::editor::Document)",
                                                 GParamFlags(G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS));
     props[PROP_FILE] = g_param_spec_string("file", nullptr, "The asset file (relative to the asset dir)", nullptr, ro);
     props[PROP_KIND] = g_param_spec_string("kind", nullptr, "The asset kind", nullptr, ro);
-    props[PROP_TITLE] = g_param_spec_string("title", nullptr, "The tab label", nullptr, ro);
+    props[PROP_TITLE] = g_param_spec_string("title", nullptr, "The tab label (\"*\" when dirty, \" (stock)\" read-only)", nullptr, ro);
     props[PROP_DIRTY] = g_param_spec_boolean("dirty", nullptr, "Unsaved edits in the file's layer", FALSE, ro);
     g_object_class_install_properties(oc, N_PROPS, props);
     message_signal = g::add_message_signal(MC2VR_TYPE_ASSET_EDITOR);
+    open_asset_signal = g_signal_new("open-asset", MC2VR_TYPE_ASSET_EDITOR, G_SIGNAL_RUN_LAST, 0, nullptr, nullptr,
+                                     nullptr, G_TYPE_NONE, 1, G_TYPE_STRING);
     gtk_widget_class_set_layout_manager_type(GTK_WIDGET_CLASS(klass), GTK_TYPE_BIN_LAYOUT);
     gtk_widget_class_set_css_name(GTK_WIDGET_CLASS(klass), "mc2vr-asset-editor");
 }
@@ -306,20 +373,12 @@ GtkWidget *mc2vr_asset_editor_get_viewport(Mc2vrAssetEditor *self)
     return impl(self).viewport;
 }
 
-void mc2vr_asset_editor_document_changed(Mc2vrAssetEditor *self)
+void mc2vr_asset_editor_changed(Mc2vrAssetEditor *self, Mc2vrChange change)
 {
     if (!impl(self).doc)
         return;
-    update_state(self);   // the tab's "*" at once
-    impl(self).owe_refresh = true;
-    schedule(self);
-}
-
-void mc2vr_asset_editor_view_changed(Mc2vrAssetEditor *self)
-{
-    if (!impl(self).doc)
-        return;
-    impl(self).owe_view = true;
+    update_state(self);   // the tab's "*", the actions at once
+    impl(self).owed |= change;
     schedule(self);
 }
 
@@ -329,6 +388,7 @@ gboolean mc2vr_asset_editor_save(Mc2vrAssetEditor *self, GError **error)
         g_set_error_literal(error, G_FILE_ERROR, G_FILE_ERROR_FAILED, "the editor is closed");
         return FALSE;
     }
+    mc2vr_asset_editor_commit(self);
     gboolean ok = MC2VR_ASSET_EDITOR_GET_CLASS(self)->save(self, error);
     update_state(self);
     return ok;
@@ -348,20 +408,30 @@ void mc2vr_asset_editor_frame(Mc2vrAssetEditor *self)
         MC2VR_ASSET_EDITOR_GET_CLASS(self)->frame(self);
 }
 
+void mc2vr_asset_editor_commit(Mc2vrAssetEditor *self)
+{
+    // a copy: a commit's notification may not change the list, but stay safe
+    std::vector<GtkWidget *> comps = impl(self).components;
+    for (GtkWidget *c : comps)
+        mc2vr_component_commit(MC2VR_COMPONENT(c));
+}
+
 void mc2vr_asset_editor_close(Mc2vrAssetEditor *self)
 {
     EditorImpl &d = impl(self);
+    // the components (their timers / GL go with them) hold the document: drop them first (a
+    // component may still commit on its way out: the refresh that schedules is cancelled after)
+    d.viewport = d.box = d.content = d.frame_button = nullptr;
+    d.components.clear();
+    g::clear_children(GTK_WIDGET(self));
     if (d.idle) {
         g_source_remove(d.idle);
         d.idle = 0;
     }
-    d.owe_refresh = d.owe_view = false;
-    for (const char *a : {"editor.save", "editor.revert", "editor.frame"})
-        gtk_widget_action_set_enabled(GTK_WIDGET(self), a, FALSE);
-    // the components (their timers / GL go with them) hold the document: drop them first
-    d.viewport = d.box = d.content = d.frame_button = nullptr;
-    g::clear_children(GTK_WIDGET(self));
+    d.owed = 0;
     d.doc = nullptr;
+    for (const char *a : {"editor.save", "editor.revert", "editor.undo", "editor.redo", "editor.frame"})
+        gtk_widget_action_set_enabled(GTK_WIDGET(self), a, FALSE);
 }
 
 void mc2vr_asset_editor_set_content(Mc2vrAssetEditor *self, GtkWidget *content)
@@ -376,7 +446,12 @@ void mc2vr_asset_editor_set_content(Mc2vrAssetEditor *self, GtkWidget *content)
 
 void mc2vr_asset_editor_add_component(Mc2vrAssetEditor *self, GtkWidget *component)
 {
+    g_return_if_fail(MC2VR_IS_COMPONENT(component));
+    impl(self).components.push_back(component);
     g::relay_messages(component, GTK_WIDGET(self));
+    g_signal_connect_object(component, "open-asset", G_CALLBACK(+[](GtkWidget *, const char *id, gpointer ed) {
+        g_signal_emit(ed, open_asset_signal, 0, id);
+    }), self, G_CONNECT_DEFAULT);
 }
 
 void mc2vr_asset_editor_set_viewport(Mc2vrAssetEditor *self, GtkWidget *viewport)

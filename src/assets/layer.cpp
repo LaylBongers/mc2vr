@@ -98,6 +98,10 @@ Layer::Layer(Assets &assets, std::string file) : assets_(&assets), file_(std::mo
     if (!a)
         throw AssetError(file_ + ": not an asset file of " + assets.dir().string());
     data_ = a->data;
+    std::error_code ec;
+    if (fs::exists(path(), ec))
+        baseline_ = sorted(load_toml(path()));
+    dirty_ = !baseline_ || !identical(sorted(data_), *baseline_);
 }
 
 const Asset &Layer::asset() const
@@ -105,18 +109,18 @@ const Asset &Layer::asset() const
     return *assets_->by_file(file_);
 }
 
-void Layer::push()
+void Layer::commit(Value next)
 {
-    assets_->set_data(file_, data_);
+    assets_->set_data(file_, next);   // refuses a kind change before anything is committed
+    data_ = std::move(next);
+    dirty_ = !baseline_ || !identical(sorted(data_), *baseline_);
 }
 
 void Layer::set(const KeyPath &path, Value v)
 {
     Value next = data_;
     set_value_at(next, path, std::move(v));
-    assets_->set_data(file_, next);   // refuses a kind change before anything is committed
-    data_ = std::move(next);
-    dirty_ = true;
+    commit(std::move(next));
 }
 
 bool Layer::erase(const KeyPath &path)
@@ -124,17 +128,13 @@ bool Layer::erase(const KeyPath &path)
     Value next = data_;
     if (!erase_value_at(next, path))
         return false;
-    assets_->set_data(file_, next);
-    data_ = std::move(next);
-    dirty_ = true;
+    commit(std::move(next));
     return true;
 }
 
-void Layer::replace(Value data, bool dirty)
+void Layer::replace(Value data)
 {
-    assets_->set_data(file_, data);
-    data_ = std::move(data);
-    dirty_ = dirty;
+    commit(std::move(data));
 }
 
 std::string Layer::text() const
@@ -148,17 +148,19 @@ void Layer::save()
     Value back = parse_toml(text, file_);
     if (!identical(back, sorted(data_)))
         throw Error(file_ + ": the canonical text doesn't read back as the layer (writer bug); not saved");
+    std::error_code ec;
+    fs::create_directories(path().parent_path(), ec);
     save_toml(path(), data_);
-    data_ = back;
-    push();
-    dirty_ = false;
+    baseline_ = back;
+    commit(std::move(back));
 }
 
 void Layer::revert()
 {
-    data_ = load_toml(path());
-    push();
-    dirty_ = false;
+    if (!baseline_)
+        throw AssetError(file_ + ": a new file, not saved yet: nothing to revert to");
+    baseline_ = sorted(load_toml(path()));
+    commit(*baseline_);
 }
 
 }  // namespace mc2vr::assets

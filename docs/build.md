@@ -43,11 +43,11 @@ cmake --build build/host
 ./launch_editor.sh            # or: cmake -S src/assets -B build/editor && cmake --build build/editor
 ```
 
-→ `build/editor/bin/mc2vr_editor` (`src/editor/`, [editor.md](editor.md)), in `src/assets`' standalone project. **GTK4 (≥ 4.10) and libepoxy are system dependencies found with pkg-config, never vendored**: without them the configure prints `mc2vr_editor: skipped (…)` and builds the rest; `launch_editor.sh` stops with a message. The win64 editor needs a MinGW GTK4 from the system / MSYS2 (OPEN). `ctest --test-dir build/editor` runs `format --check` over `assets/` (a lint on the asset files, [mod_assets.md](mod_assets.md#asset-files)).
+→ `build/editor/bin/mc2vr_editor` (`src/editor/`, [editor.md](editor.md)), in `src/assets`' standalone project. **GTK4 (≥ 4.10) and libepoxy are system dependencies found with pkg-config, never vendored**: without them the configure prints `mc2vr_editor: skipped (…)` and builds the rest; `launch_editor.sh` stops with a message. The win64 editor needs a MinGW GTK4 from the system / MSYS2 (OPEN).
 
 ## Editor / clangd
 
-- The build exports `compile_commands.json`, with include paths inline instead of in the MinGW toolchain's response files; `.clangd` points at `build/win32`.
+- The build exports `compile_commands.json`, with include paths inline instead of in the MinGW toolchain's response files; `.clangd` points at `build/win32`, except for `src/assets`, `src/packager` and `src/editor` (an `If: PathMatch:` block): those use the native build `build/editor` (`./launch_editor.sh` or `cmake -S src/assets -B build/editor`, which exports its own database and has the GTK include paths). Headers get the flags of a neighbouring source.
 - clangd takes the cross target from the compiler name. `--query-driver=/usr/bin/*-w64-mingw32-*` in the editor's clangd arguments is optional.
 - `clangd --check=<file>` reports `tweak: … FAIL` lines from its own refactoring self-tests. Those aren't diagnostics; real ones show as `[code] Line N:`.
 

@@ -398,6 +398,27 @@ std::optional<Bytes> WadReader::find_file(std::uint32_t h, std::uint32_t type) c
     return std::nullopt;
 }
 
+std::vector<Bytes> WadReader::find_files(std::uint32_t h, std::uint32_t type) const
+{
+    std::vector<Bytes> out;
+    for (const WadAsset &a : assets_) {
+        if (a.name != h)
+            continue;
+        for (int k = 3; k >= 0; k--) {
+            if (a.q[std::size_t(k)] == 0xFFFF)
+                continue;
+            for (BlockFile &f : block_files(block(a.q[std::size_t(k)])))
+                if (f.name == h && f.type == type) {
+                    out.push_back(std::move(f.data));
+                    break;
+                }
+        }
+        if (!out.empty())
+            break;
+    }
+    return out;
+}
+
 RoundtripResult roundtrip(const std::string &wad_path, const std::string &pattern)
 {
     WadReader w(wad_path);

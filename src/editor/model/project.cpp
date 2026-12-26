@@ -1,7 +1,9 @@
 #include "editor/model/project.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 
@@ -28,9 +30,77 @@ const char *origin_name(Origin o)
     return "?";
 }
 
+std::optional<StockRef> StockRef::parse(const std::string &id)
+{
+    if (id.rfind("stock:", 0) != 0)
+        return std::nullopt;
+    std::size_t slash = id.find('/', 6);
+    if (slash == std::string::npos || slash + 1 >= id.size())
+        return std::nullopt;
+    return StockRef{id.substr(6, slash - 6), id.substr(slash + 1)};
+}
+
+std::string join_path(const KeyPath &p)
+{
+    std::string out;
+    for (const std::string &s : p)
+        out += (out.empty() ? "" : ".") + s;
+    return out;
+}
+
+std::vector<PropertyRow> filter_properties(const std::vector<PropertyRow> &rows, const std::string &filter)
+{
+    if (filter.empty())
+        return rows;
+    auto lower = [](std::string s) {
+        for (char &c : s)
+            c = char(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    };
+    std::string f = lower(filter);
+    // depth-first rows: a match keeps the open ancestors (the rows on the stack of tables above it)
+    std::vector<bool> keep(rows.size(), false);
+    std::vector<std::size_t> above;   // indices of the tables enclosing the current row
+    for (std::size_t i = 0; i < rows.size(); i++) {
+        while (!above.empty() && rows[above.back()].depth >= rows[i].depth)
+            above.pop_back();
+        if (lower(join_path(rows[i].path)).find(f) != std::string::npos || lower(rows[i].value).find(f) != std::string::npos) {
+            keep[i] = true;
+            for (std::size_t a : above)
+                keep[a] = true;
+        }
+        if (rows[i].table)
+            above.push_back(i);
+    }
+    std::vector<PropertyRow> out;
+    for (std::size_t i = 0; i < rows.size(); i++)
+        if (keep[i])
+            out.push_back(rows[i]);
+    return out;
+}
+
 namespace {
 
+constexpr std::size_t MAX_UNDO = 200;
+
 const std::vector<std::string> META = {"kind", "inherits", "id", "include", "remove", "wad"};
+
+// Which values reference another asset (docs/editor.md "References"): a field of an asset kind
+// (component, field; "*" any) whose 8-hex value names an asset of `target`. A model is named by
+// its name hash (a vz.wad Model), a template by its id (a template of the stock world).
+struct Reference {
+    const char *kind, *component, *field, *target;
+};
+const Reference REFERENCES[] = {
+    {"template", "ModelName", "Model", "model"},
+    // link components' child, *Template fields, DebrisEffect.Template, ...: any template id
+    {"template", "*", "*", "template"},
+};
+
+bool glob_is(const char *pattern, const std::string &s)
+{
+    return std::string(pattern) == "*" || s == pattern;
+}
 
 bool inheriting(const std::string &kind)
 {
@@ -44,11 +114,6 @@ std::optional<double> num(const Value *v)
     return std::nullopt;
 }
 
-// "pmc_hum_chris (preview of rigs/player_gear.toml)"
-std::string view_label(const Asset &target, const Layer &layer)
-{
-    return &target == &layer.asset() ? target.name : target.name + " (preview of " + layer.file() + ")";
-}
 
 std::array<double, 3> vec3(const Value *v)
 {
@@ -64,9 +129,32 @@ std::array<double, 3> vec3(const Value *v)
 Project::Project(ProjectPaths paths) : paths_(std::move(paths))
 {
     assets_ = std::make_unique<Assets>(paths_.assets);
+    // the name dictionary, the surest sources first (the first name of a hash wins)
+    for (const fs::path &t : paths_.name_tables)
+        names_.read(t);
+    if (paths_.game_data) {
+        try {
+            WadReader vz((*paths_.game_data / "vz.wad").string());
+            for (const StockModel &m : assets::stock_models(vz)) {
+                stock_models_.insert(m.hash);
+                names_.add(m.hash, m.name);
+            }
+        } catch (const std::exception &) {
+            // no vz.wad: no stock models
+        }
+    }
+    // our assets' engine names (not a fragment's path) and records
+    for (const auto *list : {&assets_->assets(), &assets_->fragments()})
+        for (const Asset &a : *list) {
+            if (fragment_target(a.kind()).empty() && !is_hex8(a.name))
+                names_.add(a.name);
+            if (const Value *nodes = a.get("nodes"); nodes && nodes->is_table())
+                for (const auto &[n, v] : nodes->table)
+                    names_.add(n);
+        }
     if (paths_.game_data)
-        names_ = exe_names(paths_.game_data->parent_path() / "Mercenaries2.exe");
-    model_schema_ = std::make_unique<ModelSchema>(paths_.game_data, names_);
+        names_.add_all(exe_names(paths_.game_data->parent_path() / "Mercenaries2.exe"));
+    model_schema_ = std::make_unique<ModelSchema>(paths_.game_data, names_.map());
 }
 
 Project::~Project() = default;
@@ -99,7 +187,7 @@ const Schema *Project::schema_for(const std::string &k) const
             throw AssetError("templates resolve over the stock template database: set the game data directory");
         if (!template_schema_) {
             world_ = std::make_unique<World>(stock_world(*paths_.game_data));
-            template_schema_ = std::make_unique<TemplateSchema>(*world_, names_);
+            template_schema_ = std::make_unique<TemplateSchema>(*world_, names_.map());
         }
         return template_schema_.get();
     }
@@ -111,6 +199,23 @@ Document &Project::open(const std::string &file)
     if (Document *d = find(file)) {
         focus(file);
         return *d;
+    }
+    if (std::optional<StockRef> stock = StockRef::parse(file)) {
+        if (!paths_.game_data)
+            throw AssetError(file + ": stock assets need the game data directory");
+        auto doc = std::make_unique<Document>(*this, *stock);
+        if (stock->kind == "model") {
+            model_schema_->stock_model(stock->name, doc->asset());   // InheritError if there is none
+        } else if (stock->kind == "template") {
+            if (!world()->names.count(stock->name))
+                throw AssetError(file + ": no stock template of that Name");
+        } else {
+            throw AssetError(file + ": no stock assets of kind " + stock->kind);
+        }
+        docs_.push_back(std::move(doc));
+        current_ = docs_.back().get();
+        notify({Change::Type::Opened, file, {file}});
+        return *current_;
     }
     if (!assets_->by_file(file))
         throw AssetError(file + ": not an asset file of " + paths_.assets.string());
@@ -155,9 +260,19 @@ void Project::close(const std::string &file, bool discard)
     if ((*it)->dirty()) {
         if (!discard)
             throw AssetError(file + " has unsaved changes");
-        (*it)->revert();
+        if (layers_.at(file)->on_disk()) {
+            (*it)->revert();
+        } else {
+            // a new file never saved: it goes
+            assets_->remove(file);
+            layers_.erase(file);
+            for (auto &d : docs_)
+                if (d->file() != file && d->depends_on().count(file))
+                    d->invalidate();
+        }
         it = std::find_if(docs_.begin(), docs_.end(), [&](const auto &d) { return d->file() == file; });
     }
+    history_.erase(file);
     std::size_t idx = std::size_t(it - docs_.begin());
     bool was_current = it->get() == current_;
     docs_.erase(it);
@@ -187,6 +302,138 @@ void Project::save_all()
             l->save();
             layer_changed(file, Change::Type::Saved);
         }
+}
+
+std::string Project::create(const NewAsset &na)
+{
+    if (na.name.empty())
+        throw AssetError("a new asset needs a name");
+    Value data = Value::make_table();
+    data.set("kind", Value::string(na.kind));
+    if (!na.inherits.empty())
+        data.set("inherits", Value::string(na.inherits));
+    bool templ = na.kind == "template" && paths_.game_data;
+    if (templ) {
+        schema_for("template");   // the stock world
+        if (!na.inherits.empty() && !world_->names.count(na.name)) {
+            // a derived template (a new Name) needs a new id: the first free one of ours
+            std::set<std::uint32_t> used;
+            for (const Asset *t : assets_->templates())
+                if (const Value *id = t->get("id"); id && id->is_string())
+                    used.insert(std::uint32_t(std::strtoul(id->s.c_str(), nullptr, 16)));
+            std::uint32_t id = 0x8000F000u;
+            while (used.count(id))
+                id++;
+            data.set("id", Value::string(hex8(id)));
+        }
+    }
+    std::string file = na.file();
+    const Asset &a = assets_->add(file, data);
+    try {
+        if (templ)   // everything the package build checks of a template
+            build_world(stock_world(*paths_.game_data), {&a}, *assets_);
+        else if (inheriting(a.kind()) && paths_.game_data)
+            resolve(a, *schema_for(a.kind()), *assets_);
+        Layer &l = layer_for(file);
+        l.save();
+    } catch (...) {
+        layers_.erase(file);
+        assets_->remove(file);
+        throw;
+    }
+    Change c{Change::Type::Created, file, {}};
+    for (const auto &d : docs_)
+        if (d->stock_ && d->stock_->kind == na.kind && d->stock_->name == na.name)
+            c.affected.push_back(d->file());   // its override now exists
+    notify(c);
+    return file;
+}
+
+std::string Project::override_of(const StockRef &stock) const
+{
+    const Asset *a = assets_->find(stock.name, stock.kind);
+    if (!a)
+        return {};
+    const Value *inh = a->get("inherits");
+    return inh && inh->is_string() && inh->s == stock.name ? a->file : std::string();
+}
+
+std::string Project::create_override(const StockRef &stock)
+{
+    if (std::string file = override_of(stock); !file.empty())
+        return file;
+    if (stock.kind != "model" && stock.kind != "template")
+        throw AssetError("stock " + stock.kind + " assets can't be overridden");
+    if (stock.name.find('/') != std::string::npos)
+        throw AssetError("stock " + stock.name + ": a name with '/' can't be an asset file name");
+    return create({stock.kind == "model" ? "models" : "templates", stock.kind, stock.name, stock.name});
+}
+
+std::string Project::template_name(std::uint32_t id) const
+{
+    const World *w = world();
+    if (!w)
+        return {};
+    if (template_names_.empty())
+        for (const auto &[name, ids] : w->names)
+            for (std::uint32_t i : ids)
+                template_names_.emplace(i, name);
+    auto it = template_names_.find(id);
+    return it == template_names_.end() ? std::string() : it->second;
+}
+
+const World *Project::world() const
+{
+    if (!paths_.game_data)
+        return nullptr;
+    schema_for("template");
+    return world_.get();
+}
+
+bool Project::can_undo(const std::string &file) const
+{
+    auto it = history_.find(file);
+    return it != history_.end() && !it->second.undo.empty();
+}
+
+bool Project::can_redo(const std::string &file) const
+{
+    auto it = history_.find(file);
+    return it != history_.end() && !it->second.redo.empty();
+}
+
+void Project::undo(const std::string &file)
+{
+    if (!can_undo(file))
+        return;
+    History &h = history_[file];
+    Layer &l = layer_for(file);
+    h.redo.push_back(l.data());
+    l.replace(std::move(h.undo.back()));
+    h.undo.pop_back();
+    layer_changed(file, Change::Type::Edited);
+}
+
+void Project::redo(const std::string &file)
+{
+    if (!can_redo(file))
+        return;
+    History &h = history_[file];
+    Layer &l = layer_for(file);
+    h.undo.push_back(l.data());
+    l.replace(std::move(h.redo.back()));
+    h.redo.pop_back();
+    layer_changed(file, Change::Type::Edited);
+}
+
+void Project::edited(const std::string &file, Value before, Change::Type type, std::shared_ptr<const View> built)
+{
+    History &h = history_[file];
+    h.undo.push_back(std::move(before));
+    if (h.undo.size() > MAX_UNDO)
+        h.undo.erase(h.undo.begin());
+    h.redo.clear();
+    layer_changed(file, type, std::move(built));
 }
 
 int Project::subscribe(Observer o)
@@ -220,8 +467,15 @@ void Project::layer_changed(const std::string &file, Change::Type type, std::sha
                 hit = true;
             if (hit) {
                 d->invalidate();
-                if (built && d->file() == file)
-                    d->view_ = built;
+                if (d->file() == file) {
+                    if (built)
+                        d->view_ = built;
+                    // the selected record may be gone (undo, revert)
+                    if (!d->record(d->selected_)) {
+                        std::vector<Record> rs = d->records();
+                        d->selected_ = rs.empty() ? std::string() : rs.front().name;
+                    }
+                }
             }
         }
         if (hit)
@@ -240,6 +494,14 @@ void Project::notify(const Change &c)
 
 // ---- Document ----------------------------------------------------------------------------------
 
+Document::Document(Project &project, StockRef stock) : project_(&project), stock_(std::move(stock))
+{
+    stock_asset_.name = stock_->name;
+    stock_asset_.file = stock_->id();
+    stock_asset_.data = Value::make_table();
+    stock_asset_.data.set("kind", Value::string(stock_->kind));
+}
+
 Document::Document(Project &project, Layer &layer) : project_(&project), layer_(&layer)
 {
     hosts_ = included_by();
@@ -251,12 +513,69 @@ Document::Document(Project &project, Layer &layer) : project_(&project), layer_(
 
 const std::string &Document::file() const
 {
-    return layer_->file();
+    return layer_ ? layer_->file() : stock_asset_.file;
+}
+
+const Asset &Document::asset() const
+{
+    return layer_ ? layer_->asset() : stock_asset_;
+}
+
+std::string Document::view_label(const Asset &target) const
+{
+    if (stock_)
+        return target.name + " (stock)";
+    return &target == &asset() ? target.name : target.name + " (preview of " + file() + ")";
+}
+
+void Document::require_editable() const
+{
+    if (!layer_)
+        throw AssetError(file() + " is a stock asset: read-only (create an override to edit it)");
+}
+
+std::string Document::override_file() const
+{
+    return stock_ ? project_->override_of(*stock_) : std::string();
+}
+
+std::string Document::create_override()
+{
+    if (!stock_)
+        throw AssetError(file() + " is not a stock asset");
+    return project_->create_override(*stock_);
+}
+
+std::string Document::title() const
+{
+    if (!stock_) {
+        // our file: its name, with its engine identity (a template its id, the rest a name hash)
+        const Asset &a = asset();
+        std::string name = fs::path(file()).stem().string();
+        std::string k = kind();
+        if (!fragment_target(k).empty())
+            return name;
+        if (k == "template") {
+            if (const Value *id = a.get("id"); id && id->is_string())
+                return name + " (" + id->s + ")";
+            if (const World *w = project_->world())
+                if (auto it = w->names.find(a.name); it != w->names.end() && it->second.size() == 1)
+                    return name + " (" + hex8(it->second.front()) + ")";
+            return name;
+        }
+        return is_hex8(a.name) ? name : name + " (" + hex8(hash_of(a.name)) + ")";
+    }
+    if (stock_->kind == "model")
+        return is_hex8(stock_->name) ? stock_->name : stock_->name + " (" + hex8(hash_of(stock_->name)) + ")";
+    if (const World *w = project_->world())
+        if (auto it = w->names.find(stock_->name); it != w->names.end() && it->second.size() == 1)
+            return stock_->name + " (" + hex8(it->second.front()) + ")";
+    return stock_->name;
 }
 
 std::string Document::kind() const
 {
-    return layer_->asset().kind();
+    return asset().kind();
 }
 
 bool Document::fragment() const
@@ -266,7 +585,7 @@ bool Document::fragment() const
 
 bool Document::dirty() const
 {
-    return layer_->dirty();
+    return layer_ && layer_->dirty();
 }
 
 std::vector<std::string> Document::included_by() const
@@ -289,7 +608,7 @@ void Document::set_preview_host(const std::string &file)
 const Asset *Document::target() const
 {
     if (!fragment())
-        return &layer_->asset();
+        return &asset();
     return host_.empty() ? nullptr : project_->assets_->by_file(host_);
 }
 
@@ -322,6 +641,8 @@ Table Document::resolve_target() const
         throw AssetError(file() + " is included by no asset: nothing to resolve it on");
     if (!project_->paths_.game_data)
         throw AssetError("resolving needs the stock assets: set the game data directory");
+    if (stock_)
+        return project_->schema_for(t->kind())->stock(stock_->name, *t);
     return resolve(*t, *project_->schema_for(t->kind()), *project_->assets_);
 }
 
@@ -332,7 +653,7 @@ std::vector<PropertyRow> Document::properties() const
     const std::string &file = this->file();
     // the file's own top-level meta keys
     for (const std::string &m : META)
-        if (const Value *v = layer_->get({m})) {
+        if (const Value *v = layer_ ? layer_->get({m}) : nullptr) {
             PropertyRow r;
             r.name = m;
             r.path = {m};
@@ -413,10 +734,11 @@ std::vector<PropertyRow> Document::properties() const
                 flatten(*e.table, r.path, depth + 1, in_rows || e.table->rows);
             } else {
                 r.value = toml_inline(e.value);
+                annotate(r, e.value);
                 r.origin = origin(e.source);
                 r.source = e.source ? e.source->label : std::string();
                 // a row's field: rows are set as a whole array (OPEN: row editing in the panel)
-                r.editable = !in_rows;
+                r.editable = !in_rows && editable();
                 out.push_back(r);
             }
         }
@@ -425,12 +747,44 @@ std::vector<PropertyRow> Document::properties() const
     return out;
 }
 
+void Document::annotate(PropertyRow &r, const Value &v) const
+{
+    // a key that is a hash: its name (a material, a node)
+    if (is_hex8(r.name))
+        r.name = project_->names_.label(r.name);
+    if (!v.is_string() || !is_hex8(v.s))
+        return;
+    std::uint32_t h = hash_of(v.s);
+    std::string k = target() ? target()->kind() : kind();
+    const std::string &component = r.path.front(), &field = r.path.back();
+    for (const Reference &ref : REFERENCES) {
+        if (k != ref.kind || !glob_is(ref.component, component) || !glob_is(ref.field, field))
+            continue;
+        std::string name;
+        if (std::string(ref.target) == "model" && project_->stock_models_.count(h)) {
+            const std::string *n = project_->names_.find(h);
+            name = n ? *n : hex8(h);
+        } else if (std::string(ref.target) == "template") {
+            name = project_->template_name(h);
+        }
+        if (name.empty())
+            continue;
+        StockRef target{ref.target, name};
+        std::string ours = project_->override_of(target);
+        r.link = ours.empty() ? target.id() : ours;
+        r.display = name == v.s ? v.s : name + " (" + v.s + ")";
+        return;
+    }
+    if (const std::string *n = project_->names_.find(h))
+        r.display = *n + " (" + v.s + ")";
+}
+
 void Document::set_property(const KeyPath &path, const std::string &toml_text)
 {
+    require_editable();
     Value parsed = parse_toml("v = " + toml_text, "value");
     Value v = *parsed.get("v");
     Value before = layer_->data();
-    bool was_dirty = layer_->dirty();
     layer_->set(path, v);
     std::shared_ptr<const View> built;   // the model built to check the edit is the new view
     try {
@@ -441,23 +795,25 @@ void Document::set_property(const KeyPath &path, const std::string &toml_text)
                 built = view_of(Model::read(build_override(*tg, *project_->model_schema_, *project_->assets_).second));
         }
     } catch (...) {
-        layer_->replace(before, was_dirty);
+        layer_->replace(before);
         throw;
     }
-    project_->layer_changed(file(), Change::Type::Edited, built);
+    project_->edited(file(), std::move(before), Change::Type::Edited, built);
 }
 
 void Document::reset_property(const KeyPath &path)
 {
+    require_editable();
+    Value before = layer_->data();
     if (layer_->erase(path))
-        project_->layer_changed(file(), Change::Type::Edited);
+        project_->edited(file(), std::move(before));
 }
 
 std::vector<Record> Document::records() const
 {
     std::vector<Record> out;
     std::string k = kind();
-    if (k != "model" && k != "model_fragment")
+    if (!layer_ || (k != "model" && k != "model_fragment"))
         return out;
     const Value *nodes = layer_->get({"nodes"});
     if (!nodes || !nodes->is_table())
@@ -485,6 +841,7 @@ std::optional<Record> Document::record(const std::string &name) const
 void Document::set_record(const std::string &name, const std::array<double, 3> &offset,
                           const std::array<double, 3> &rotation)
 {
+    require_editable();
     std::optional<Record> cur = record(name);
     if (!cur)
         throw AssetError(file() + " has no record " + name);
@@ -506,8 +863,9 @@ void Document::set_record(const std::string &name, const std::array<double, 3> &
     write("rotation", rotation, cur->rotation);
     if (identical(next, layer_->data()))
         return;
+    Value before = layer_->data();
     layer_->replace(next);
-    project_->layer_changed(file(), Change::Type::Edited);
+    project_->edited(file(), std::move(before));
 }
 
 void Document::select_record(const std::string &name)
@@ -574,15 +932,24 @@ std::shared_ptr<View> Document::build_view() const
     const Asset *t = target();
     if (!t)
         return v->error = file() + " is included by no asset: nothing to preview it on", v;
-    v->label = view_label(*t, *layer_);
+    v->label = view_label(*t);
     const ProjectPaths &paths = project_->paths_;
     const Assets &as = *project_->assets_;
     std::optional<Model> model;
+    std::vector<Model> split;   // a stock split model's GEOM-only files
     try {
         if (t->kind() == "model") {
             if (!paths.game_data)
                 return v->error = "a stock model override needs the game data directory", v;
-            model = Model::read(build_override(*t, *project_->model_schema_, as).second);
+            if (stock_) {
+                const ModelSchema::Stock &st = project_->model_schema_->stock_model(stock_->name, *t);
+                model = Model::read(st.data);
+                std::vector<Bytes> files = st.wad->find_files(hash_of(stock_->name));
+                for (std::size_t k = 1; k < files.size(); k++)
+                    split.push_back(Model::read(files[k]));
+            } else {
+                model = Model::read(build_override(*t, *project_->model_schema_, as).second);
+            }
         } else if (t->kind() == "rigid_model") {
             if (!paths.glb_dir)
                 return v->error = "a rigid model needs its exported .glb (the glb directory)", v;
@@ -602,15 +969,15 @@ std::shared_ptr<View> Document::build_view() const
     } catch (const std::exception &e) {
         return v->error = e.what(), v;
     }
-    return view_of(*model);
+    return view_of(*model, split);
 }
 
-std::shared_ptr<View> Document::view_of(const Model &model) const
+std::shared_ptr<View> Document::view_of(const Model &model, const std::vector<Model> &split) const
 {
     auto v = std::make_shared<View>();
     const Asset *t = target();
-    v->label = t ? view_label(*t, *layer_) : std::string();
-    auto mesh = std::make_shared<Preview>(preview(model));
+    v->label = t ? view_label(*t) : std::string();
+    auto mesh = std::make_shared<Preview>(preview(model, 1, split));
     v->nodes = mesh->nodes;
     v->mesh = mesh;
     // node names: our records from every layer it resolves from (an includer shows a fragment's)
@@ -621,11 +988,10 @@ std::shared_ptr<View> Document::view_of(const Model &model) const
             if (const Value *nodes = a->get("nodes"); nodes && nodes->is_table())
                 for (const auto &[name, n] : nodes->table)
                     ours[hash_of(name)] = name;
-    const auto &names = project_->names_;
     for (const PreviewNode &n : v->nodes) {
         auto it = ours.find(n.hash);
-        auto jt = names.find(n.hash);
-        v->node_names.push_back(it != ours.end() ? it->second : jt != names.end() ? jt->second : hex8(n.hash));
+        const std::string *known = project_->names_.find(n.hash);
+        v->node_names.push_back(it != ours.end() ? it->second : known ? *known : hex8(n.hash));
     }
     for (const Record &r : records()) {
         std::uint32_t h = hash_of(r.name);
@@ -646,7 +1012,7 @@ void Document::invalidate()
 
 void Document::save()
 {
-    if (!layer_->dirty())
+    if (!layer_ || !layer_->dirty())
         return;
     layer_->save();
     project_->layer_changed(file(), Change::Type::Saved);
@@ -654,10 +1020,35 @@ void Document::save()
 
 void Document::revert()
 {
+    require_editable();
+    Value before = layer_->data();
     layer_->revert();
-    if (!record(selected_))
-        selected_ = records().empty() ? std::string() : records().front().name;
-    project_->layer_changed(file(), Change::Type::Reverted);
+    if (identical(before, layer_->data()))
+        project_->layer_changed(file(), Change::Type::Reverted);
+    else
+        project_->edited(file(), std::move(before), Change::Type::Reverted);
+}
+
+bool Document::can_undo() const
+{
+    return project_->can_undo(file());
+}
+
+bool Document::can_redo() const
+{
+    return project_->can_redo(file());
+}
+
+void Document::undo()
+{
+    require_editable();
+    project_->undo(file());
+}
+
+void Document::redo()
+{
+    require_editable();
+    project_->redo(file());
 }
 
 std::optional<fs::path> game_dir_from_launch_conf(const fs::path &conf)

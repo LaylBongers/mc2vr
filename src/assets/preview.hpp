@@ -27,8 +27,10 @@ struct Preview {
     int skipped_slots = 0;                 // mesh slots whose vertex layout isn't decoded
 };
 
-// The triangles of every mesh slot drawn in the LOD sets of `lod_mask` (SEGM bit n = LOD set n;
-// 1 = LOD0), and every node.
-Preview preview(const Model &m, std::uint8_t lod_mask = 1);
+// The triangles drawn in the LOD sets of `lod_mask` (SEGM bit n = LOD set n; 1 = LOD0): each
+// SEGM entry's slot at its node (a slot drawn at several nodes, e.g. wheels, appears at each), and
+// every node. `split`: a split Model's GEOM-only files (Q2..Q0, WadReader::find_files), whose
+// meshes fill the rest of the slot table (docs/reverse_engineering/model_hier.md "Quality split").
+Preview preview(const Model &m, std::uint8_t lod_mask = 1, const std::vector<Model> &split = {});
 
 }  // namespace mc2vr::assets

@@ -2,8 +2,11 @@
 // Composes an Mc2vrAssetBrowser (left) and a notebook of Mc2vrAssetEditor tabs (right), one per
 // open document, the editor type picked by the registry (editors.hpp), and forwards the Project's
 // notifications to the affected tabs. All state and logic live in the Project / Browser.
-//   actions  win.save (the shown tab: activates its editor.save), win.save-all, win.close-tab
-//            (asks about unsaved edits); accels Ctrl+S, Ctrl+Shift+S, Ctrl+W
+//   actions  win.save, win.undo, win.redo (the shown tab: activate its editor.save / .undo /
+//            .redo), win.save-all, win.close-tab (asks about unsaved edits), win.new-asset (the
+//            New asset dialog in the browser's folder, as the browser's "new-asset" signal from
+//            its context menu; the file opens in a tab); accels Ctrl+S, Ctrl+Z, Ctrl+Shift+Z /
+//            Ctrl+Y, Ctrl+Shift+S, Ctrl+W, Ctrl+N
 #pragma once
 
 #include <gtk/gtk.h>

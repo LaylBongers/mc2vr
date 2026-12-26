@@ -37,6 +37,8 @@ struct Category {
 };
 extern const std::vector<Category> CATEGORIES;
 extern const std::vector<std::string> ASSET_KINDS;
+// The kinds a category directory holds: its own, then the two fragment kinds.
+std::vector<std::string> category_kinds(const Category &cat);
 // fragment kind -> the inheriting kind it merges into ("model_fragment" -> "model"); empty if not one.
 std::string fragment_target(const std::string &kind);
 inline const char *DEFAULT_BLOCK = "blocks\\MC2VR\\mc2vr_P000_Q3.block";
@@ -67,6 +69,13 @@ public:
     // Replaces the in-memory TOML of the asset or fragment read from `file`: an editor's unsaved
     // layer, which resolving and building then see. Its kind can't change (AssetError).
     void set_data(const std::string &file, Value data);
+    // A new asset file not on disk yet ("templates/My Thing.toml", an editor's new layer), checked
+    // as discovery checks a file (category, kind, fields, a free name); AssetError if it isn't
+    // valid or the file exists. Saving it (Layer::save) writes the file.
+    const Asset &add(const std::string &file, Value data);
+    // Forgets the asset or fragment read from `file` (a new layer dropped unsaved); the file on
+    // disk is untouched. False if none.
+    bool remove(const std::string &file);
 
     // Every file the asset set is read from (package.toml, the asset files, the fragments).
     std::vector<fs::path> files() const;
@@ -92,6 +101,8 @@ public:
     std::string override_block(const std::string &name) const;
 
 private:
+    // Checks one asset file's data (`rel` in `cat`) and adds it.
+    const Asset &insert(const Category &cat, const std::string &rel, Value data);
     fs::path dir_;
     std::string block_;
     std::vector<Asset> assets_;

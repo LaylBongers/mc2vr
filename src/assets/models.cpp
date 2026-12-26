@@ -376,4 +376,44 @@ std::pair<Bytes, Bytes> build_override(const Asset &a, const ModelSchema &schema
     return {stock, m.serialize()};
 }
 
+std::vector<StockModel> stock_models(const WadReader &wad)
+{
+    constexpr std::uint32_t ASSET_CLASS_INSTANCES = 9, TYPE_INSTANCES = 0xE6B81A54;
+    std::vector<StockModel> out;
+    std::map<std::uint32_t, std::size_t> at;   // hash -> index in out
+    std::set<std::uint16_t> blocks;            // the instance files' blocks (each read once)
+    for (const WadAsset &a : wad.assets()) {
+        if (a.cls == ASSET_CLASS_MODEL && at.emplace(a.name, out.size()).second)
+            out.push_back({a.name, {}});
+        if (a.cls == ASSET_CLASS_INSTANCES)
+            for (int q = 3; q >= 0; q--)
+                if (a.q[std::size_t(q)] != 0xFFFF) {
+                    blocks.insert(a.q[std::size_t(q)]);
+                    break;
+                }
+    }
+    for (std::uint16_t b : blocks)
+        for (const BlockFile &f : block_files(wad.block(b))) {
+            if (f.type != TYPE_INSTANCES)
+                continue;
+            // "_<name> " runs: a name is printable, without spaces
+            const Bytes &s = f.data;
+            for (std::size_t i = 0; i < s.size(); i++) {
+                if (s[i] != '_')
+                    continue;
+                std::size_t j = i + 1;
+                while (j < s.size() && s[j] > 0x20 && s[j] <= 0x7e)
+                    j++;
+                if (j < s.size() && s[j] == ' ' && j > i + 1) {
+                    std::string name(s.begin() + std::ptrdiff_t(i + 1), s.begin() + std::ptrdiff_t(j));
+                    auto it = at.find(name_hash(name));
+                    if (it != at.end() && out[it->second].name.empty())
+                        out[it->second].name = name;
+                }
+                i = j - 1;
+            }
+        }
+    return out;
+}
+
 }  // namespace mc2vr::assets

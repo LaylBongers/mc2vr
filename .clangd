@@ -1,6 +1,14 @@
-# clangd (editors): the build's compilation database (exported by CMake,
-# CMAKE_EXPORT_COMPILE_COMMANDS).
-# Optional: clangd --query-driver=/usr/bin/*-w64-mingw32-* (editor setting)
-# takes the system headers from the MinGW compilers themselves.
+# clangd (editors): each part of the tree uses the compilation database of the build that compiles
+# it (CMake exports them, CMAKE_EXPORT_COMPILE_COMMANDS; docs/build.md "clangd").
+# The carrier and the launcher: the MinGW win32 build. Optional: clangd
+# --query-driver=/usr/bin/*-w64-mingw32-* (editor setting) takes the system headers from the MinGW
+# compilers themselves.
 CompileFlags:
   CompilationDatabase: build/win32
+---
+# The asset library, the packager and the GTK4 editor: the native build (./launch_editor.sh, or
+# cmake -S src/assets -B build/editor), which has the GTK include paths.
+If:
+  PathMatch: src/(assets|packager|editor)/.*
+CompileFlags:
+  CompilationDatabase: build/editor

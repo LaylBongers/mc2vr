@@ -118,6 +118,9 @@ int main(int argc, char **argv)
         s.paths.glb_dir = glb;
     else if (fs::is_directory(repo / "build/assets"))
         s.paths.glb_dir = repo / "build/assets";
+    // the recovered names (docs/reverse_engineering/asset_names.md "Name table")
+    for (const char *t : {"names.txt", "material_names.csv"})
+        s.paths.name_tables.push_back(repo / "docs/reverse_engineering/data" / t);
     try {
         s.project = std::make_unique<Project>(s.paths);
     } catch (const std::exception &e) {

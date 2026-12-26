@@ -33,8 +33,9 @@ if(NOT MC2VR_GTK4_FOUND)
     return()
 endif()
 
-add_executable(mc2vr_editor app/main.cpp app/window.cpp app/asset_browser.cpp app/browser_item.cpp app/asset_editor.cpp app/editors.cpp
-               app/components.cpp)
+add_executable(mc2vr_editor app/main.cpp app/window.cpp app/asset_browser.cpp app/browser_item.cpp app/asset_editor.cpp
+               app/editors.cpp app/new_asset_dialog.cpp app/component.cpp app/viewport.cpp app/properties_panel.cpp
+               app/property_item.cpp app/record_list.cpp app/host_picker.cpp)
 target_link_libraries(mc2vr_editor PRIVATE mc2vr_editor_render PkgConfig::MC2VR_GTK4)
 target_compile_definitions(mc2vr_editor PRIVATE MC2VR_REPO_DIR="${MC2VR_ASSETS_ROOT}")
 target_compile_options(mc2vr_editor PRIVATE -Wall -Wextra)
