@@ -1,0 +1,105 @@
+// The asset files (docs/mod_assets.md "Asset files", the schema; assets.py): discovery of
+// assets/{models,rigs,templates,scripts}/*.toml, fragments, package.toml, the rigid_model kind
+// (materials, variants, the .glb) and the reverse lookups an editor needs.
+#pragma once
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "assets/common.hpp"
+#include "assets/rigid.hpp"
+#include "assets/value.hpp"
+
+namespace mc2vr::assets {
+
+struct AssetError : Error {
+    using Error::Error;
+};
+
+namespace fs = std::filesystem;
+
+// One asset file: an asset (an engine name) or a fragment ("rigs/player_gear").
+struct Asset {
+    std::string name;   // the file's stem (an asset's engine name) / "<category>/<stem>" (a fragment)
+    std::string file;   // relative to the assets directory, '/'-separated: "models/pmc_hum_jen.toml"
+    fs::path dir;       // the file's directory (sources are relative to it)
+    Value data;         // the file's TOML table, keys sorted
+    std::string kind() const;
+    const Value *get(std::string_view key) const { return data.get(key); }
+};
+
+// The category directories in build order, and the kinds each holds (fragments in any of them).
+struct Category {
+    const char *dir;
+    std::vector<std::string> kinds;
+};
+extern const std::vector<Category> CATEGORIES;
+extern const std::vector<std::string> ASSET_KINDS;
+// fragment kind -> the inheriting kind it merges into ("model_fragment" -> "model"); empty if not one.
+std::string fragment_target(const std::string &kind);
+inline const char *DEFAULT_BLOCK = "blocks\\MC2VR\\mc2vr_P000_Q3.block";
+
+// Reads a TOML file as a Value table (keys sorted); AssetError on a syntax error.
+Value load_toml(const fs::path &path);
+// Parses TOML text (for tests and the editor).
+Value parse_toml(const std::string &text, const std::string &name = "<string>");
+
+// A rigid model ready to build: engine name, mesh, serialized material.
+struct RigidModelSpec {
+    std::string name;
+    RigidMesh mesh;
+    Bytes material;
+};
+
+class Assets {
+public:
+    explicit Assets(const fs::path &root);
+
+    const fs::path &dir() const { return dir_; }
+    const std::string &block() const { return block_; }
+    const std::vector<Asset> &assets() const { return assets_; }
+    const std::vector<Asset> &fragments() const { return fragments_; }   // discovery order
+    const Asset *find_fragment(const std::string &path) const;           // "rigs/player_gear"
+
+    // Every file the asset set is read from (package.toml, the asset files, the fragments).
+    std::vector<fs::path> files() const;
+    // The .blend sources of the rigid models (each once).
+    std::vector<fs::path> sources() const;
+    // (module name, source path) of the script assets; the name lowercase.
+    std::vector<std::pair<std::string, fs::path>> scripts() const;
+    // Every rigid model (each variant) with its mesh from <glb_dir>/<source stem>.glb.
+    std::vector<RigidModelSpec> models(const fs::path &glb_dir, const std::optional<fs::path> &game_data) const;
+    // The engine names of the rigid models (each variant).
+    std::vector<std::string> model_names() const;
+    std::vector<const Asset *> overrides() const;   // kind = "model"
+    std::vector<const Asset *> templates() const;   // kind = "template"
+    // Our asset of that engine name and kind, or null.
+    const Asset *find(const std::string &name, const std::string &kind) const;
+    // The fragment an `include` entry names, for an asset of `kind` (AssetError if wrong).
+    const Asset &fragment(const std::string &path, const std::string &kind, const std::string &at) const;
+    // The assets whose `include` names the fragment `path`, by file name.
+    std::vector<const Asset *> included_by(const std::string &path) const;
+    // Every fragment validated on its own against its target kind's schema.
+    void check_fragments(const std::optional<fs::path> &game_data) const;
+    // An overridden stock model's (or the world's) own block path, next to the package's block.
+    std::string override_block(const std::string &name) const;
+
+private:
+    fs::path dir_;
+    std::string block_;
+    std::vector<Asset> assets_;
+    std::vector<Asset> fragments_;
+};
+
+// [(engine model name, uniform scale)] of a rigid_model (`variants` or `scale`).
+std::vector<std::pair<std::string, double>> variants(const Asset &a);
+// The serialized PgMaterial of a rigid_model's [materials.<key>] (named <key>).
+Bytes material(const std::string &key, const Value &e, const std::optional<fs::path> &game_data);
+// A name hash from a TOML value: a name / 8 hex digits (string) or an integer.
+std::uint32_t hash_value(const Value &v);
+// "<file>" / "<file> [<sub>]" for messages.
+std::string where(const Asset &a, const std::string &sub = {});
+
+}  // namespace mc2vr::assets

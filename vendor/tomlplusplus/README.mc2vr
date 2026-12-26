@@ -1,0 +1,10 @@
+toml++ v3.4.0 (https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.4.0.tar.gz,
+sha256 8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d25155):
+the single-header toml.hpp and LICENSE (MIT) only. Unmodified, header-only.
+
+Used by the asset library (src/assets, docs/asset_library.md "TOML") to read the
+asset files (and, later, the editor's writer). Its tables are sorted maps: key
+order in an asset file carries no meaning (ordered data is an array). Built with
+TOML_FLOAT_CHARCONV=1 (CMakeLists.txt): floats parsed / printed with
+std::from_chars / std::to_chars (correctly rounded, locale-independent; toml++
+defaults GCC to an iostream fallback).

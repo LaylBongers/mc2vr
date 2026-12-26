@@ -1,6 +1,6 @@
 kind = "model_fragment"
 
-[nodes.HP_BeltGrenade]
+[nodes.HP_BeltSecondary]
 parent = "Bone_Hips"
 offset = [0.13, -0.02, 0.12]
 rotation = [0, 0, 0]

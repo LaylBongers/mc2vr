@@ -7,6 +7,7 @@
 #include "reimpl/weapons/inventory_common.hpp"
 #include "reimpl/weapons/inventory_holster.hpp"
 #include "reimpl/weapons/inventory_holster_done.hpp"
+#include "reimpl/weapons/inventory_secondary.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::reimpl {
@@ -30,6 +31,7 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source, int ha
     // VR (two hands): a VR slot gun goes into one hand; the gun that hand
     // holds (if any) is the one displaced, the other hand's gun stays.
     const bool two_hands = u32(eq, equipment::kType) == 0 && weapons::slot_gun(human, eq, link);
+    uint32_t replaced = 0;  // the secondary this equip replaces (type 1)
     // (Engine equips: a link flagged in hand is restored to the hand its
     // record names, EquipmentLink_OnLoaded's re-equip after a load or a wake.)
     if (two_hands && source == Source::kEngine) hand = weapons::link_hand(link);
@@ -75,6 +77,7 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source, int ha
     }
     case 1: {
         uint32_t &secondary = u32(inv, inv_::kSecondary);
+        replaced = secondary;
         if (secondary != 0 && secondary != weapon) {
             // (The original looks up the primary's link here, inv +0.)
             if (uint8_t *old = equipment_link(u32(inv, inv_::kPrimary), human)) {
@@ -95,15 +98,22 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source, int ha
     // (VR: the hand the link names; the left palm for the left hand).
     const uint32_t parent = weapons::hand_hardpoint(human, eq, link);
     // Belt items (docs/belt.md): a secondary with no hand hardpoint (the
-    // grenades and C4: EquipRemote 0) isn't attached anywhere by the stock
-    // equip, only hidden (the selection is what matters; the throw spawns its
-    // own projectile). With an EquipmentDock it stays on (or goes to) its
-    // dock instead: the holster placement, by link +4, else the first free
-    // one, else the stock hidden no-slot state. Selection is unchanged.
+    // grenades, C4, the detonator: EquipRemote 0) isn't attached anywhere by
+    // the stock equip, only hidden (the selection is what matters; the throw
+    // spawns its own projectile). VR: it's placed by the dock rule instead
+    // (Inventory_PlaceSecondary): the secondary it replaced leaves the one
+    // dock, then this one takes it if available (else the stock no-slot
+    // state, as before). A kept temporary (link flags 2 | 4: the detonator
+    // Inventory_EquipTemporaryWeapon equips after a C4 throw) too; a plain
+    // temporary keeps the stock attach (the holster placement would destroy
+    // it).
+    const uint8_t lf = link[equipment_link::kFlags];
     if (parent == 0 && u32(eq, equipment::kType) == 1 &&
-        (link[equipment_link::kFlags] & equipment_link::kTemporary) == 0) {
-        Inventory_AttachToHolster(weapon, human, link);
+        ((lf & equipment_link::kTemporary) == 0 || (lf & equipment_link::kKept) != 0)) {
+        if (replaced != 0 && replaced != weapon) Inventory_PlaceSecondary(human, replaced);
+        Inventory_PlaceSecondary(human, weapon);
         if (void *actor = Physics_GetActor(weapon)) PhysicsActor_RemoveFromWorld(actor);
+        Weapon_SetOwner(weapon, human);
         const uint32_t msg[4] = {weapon, kEventWeaponEquipped, 0, human};
         EventQueue16_Post(msg);
         return true;

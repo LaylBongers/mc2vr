@@ -67,9 +67,11 @@ add_library(mc2vr_carrier SHARED
     reimpl/physics/stance.cpp
     reimpl/player/aim_ray.cpp
     reimpl/player/context_action.cpp
+    reimpl/player/throw_velocity.cpp
     reimpl/weapons/inventory_draw.cpp
     reimpl/weapons/inventory_holster.cpp
     reimpl/weapons/inventory_holster_done.cpp
+    reimpl/weapons/inventory_secondary.cpp
     reimpl/weapons/inventory_switch.cpp
     reimpl/weapons/inventory_visibility.cpp
     reimpl/weapons/lua_disable_weapons.cpp
@@ -79,6 +81,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/hud/hud_weapons_poll.cpp
     reimpl/hud/reticle_state.cpp
     reimpl/weapons/weapon_scatter.cpp
+    reimpl/weapons/throwable_events.cpp
     reimpl/weapons/weapon_trigger.cpp
     reimpl/weapons/weapon_update_fire.cpp
     # vr/: the VR implementation, plain C++.
@@ -100,6 +103,7 @@ add_library(mc2vr_carrier SHARED
     vr/weapons.cpp
     vr/weapons_provider.cpp
     vr/belt.cpp
+    vr/belt_engine.cpp
     vr/body_zones.cpp
     vr/controls.cpp
     vr/device_params.cpp

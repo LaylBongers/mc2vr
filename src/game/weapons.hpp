@@ -39,6 +39,7 @@ inline constexpr uintptr_t kPrevPrimary = 0x0c;       // u32 handle: holstered /
 inline constexpr uintptr_t kPrevSecondary = 0x10;     // u32 handle
 inline constexpr uintptr_t kPrevTempSecondary = 0x14; // u32 handle
 inline constexpr uintptr_t kPendingPickup = 0x18;     // u32 handle
+inline constexpr uintptr_t kHeldProjectile = 0x1c;    // u32 handle: the thrown projectile held in hand (Inventory_SpawnHeldProjectile)
 inline constexpr uintptr_t kBusyWeapon = 0x20;        // u32 handle
 inline constexpr uintptr_t kNetAnimId = 0x24;         // u32
 inline constexpr uintptr_t kVisibilityMode = 0x28;    // u32: Inventory_SetWeaponVisibility's last mode (0, 1, 2)
@@ -51,10 +52,14 @@ inline constexpr uintptr_t kAimDir = 0x0c;    // vec3
 inline constexpr uintptr_t kOwner = 0x18;     // u32 handle
 inline constexpr uintptr_t kOwnerEntry = 0x1c;
 inline constexpr uintptr_t kReserve = 0x24;   // u16
-inline constexpr uintptr_t kFlags26 = 0x26;   // u16: &3 class (0 gun, 1 thrown, 2 placed), 0x10 trigger held, 0x20 aim point dirty
+inline constexpr uintptr_t kFlags26 = 0x26;   // u16: &3 class (WeaponClass), 0x10 trigger held, 0x20 aim point dirty
 inline constexpr uintptr_t kRefire = 0x2c;    // float timer
 inline constexpr uintptr_t kClip = 0x30;      // u16
 inline constexpr uintptr_t kFlags32 = 0x32;   // u16: 1 reloading, 2 waiting for aim, 4/8 min-shot / release-after-shot
+// Thrown (class 1) weapons reuse +0x20 / +0x28 / +0x2c (explosives.md):
+inline constexpr uintptr_t kLastProjectile = 0x20;  // u32 handle: the projectile its last release launched
+inline constexpr uintptr_t kThrowSpeed = 0x28;      // float: the release speed (Weapon_ReleaseTrigger's a; < 0 = a drop)
+inline constexpr uintptr_t kThrowState = 0x2c;      // u8: 1 the throw animation started (Weapon_BeginThrowAnim), 2 a projectile spawned in hand
 }  // namespace runtime_weapon
 
 namespace weapon_component {
@@ -147,6 +152,14 @@ struct RuntimeWeapon {
 static_assert(sizeof(RuntimeWeapon) == 0x34 && offsetof(RuntimeWeapon, owner) == 0x18 &&
               offsetof(RuntimeWeapon, reserve) == 0x24 && offsetof(RuntimeWeapon, aim_source) == 0x28 &&
               offsetof(RuntimeWeapon, clip) == 0x30);
+// The weapon class, RuntimeWeapon +0x26 & 3: which branch the trigger, fire
+// and release code takes (explosives.md).
+enum class WeaponClass : uint8_t {
+    kGun = 0,      // clip and reserve (WeaponComponent)
+    kThrown = 1,   // a stack of thrown projectiles (WeaponThrown: grenades, C4, mines, designators)
+    kTrigger = 2,  // sets off thrown projectiles by TriggerName (WeaponTrigger: the C4 detonator)
+};
+inline WeaponClass weapon_class(const RuntimeWeapon &rw) { return static_cast<WeaponClass>(rw.flags26 & 3); }
 
 namespace human_state {
 inline constexpr uintptr_t kAimAngleOut = 0x1c;    // float: Weapon_UpdateFire's clamped (+-pi/4) aim angle for the animation
@@ -263,6 +276,76 @@ inline constexpr uint32_t kAnimEventFireWhileReloading = 0xfa39962eu;
 // Thrown weapons' release continuation: cdecl(owner, rw, b).
 inline constexpr Function<void(uint32_t owner, void *rw, uint32_t b)> Weapon_BeginThrowAnim{
     "Weapon_BeginThrowAnim", 0x00519430u, {STK, STK, STK}};
+
+// ---- secondaries: explosives and the C4 detonator (explosives.md) ----
+// WeaponThrown (template, store 0x017bb9a8 = g_Store_017bb9a8): the thrown classes' rows.
+inline constexpr uintptr_t g_Store_WeaponThrown = g_Store_017bb9a8;
+namespace weapon_thrown {
+inline constexpr uintptr_t kAmmoTemplate = 0x00;      // u32: the projectile's template
+inline constexpr uintptr_t kMaxReserve = 0x04;        // i32: -1 = infinite
+inline constexpr uintptr_t kTriggerTemplate = 0x0c;   // u32: equipped as a temporary secondary after a throw (C4 -> C4 Detonator)
+inline constexpr uintptr_t kPitchLowest = 0x10;       // float degrees (ReticlePitch Lowest / Middle / Highest)
+inline constexpr uintptr_t kPitchMiddle = 0x14;
+inline constexpr uintptr_t kPitchHighest = 0x18;
+inline constexpr uintptr_t kVelocityLowest = 0x1c;    // float m/s at those pitches
+inline constexpr uintptr_t kVelocityMiddle = 0x20;
+inline constexpr uintptr_t kVelocityHighest = 0x24;
+inline constexpr uintptr_t kThrowAngle = 0x28;        // float degrees added to the aim pitch
+inline constexpr uintptr_t kGravityScale = 0x2c;      // float
+inline constexpr uintptr_t kFlags = 0x30;             // u8: bit 0 bCook, bit 1 bLeftHanded
+}  // namespace weapon_thrown
+// WeaponTrigger (template): the detonator's {TriggerName +0, bBroadcast +4 bit 0}.
+inline constexpr uintptr_t g_Store_WeaponTrigger = 0x017bb9f8u;
+namespace weapon_trigger {
+inline constexpr uintptr_t kTriggerName = 0x00;  // u32: the projectile-owner relation's child key it sets off
+inline constexpr uintptr_t kFlags = 0x04;        // u8: bit 0 bBroadcast (any thrower's projectiles, not only the owner's)
+}  // namespace weapon_trigger
+// The projectile-owner relation: parent = a thrown projectile (registered by
+// Inventory_SpawnHeldProjectile), child = 0xCAF30DA8 for every one of them,
+// record +0 = the thrower. TriggerEvent_Dispatch walks it by child (index
+// rel +0x50); the row's parent handle is rel +0x44[row].
+inline constexpr uintptr_t g_Rel_ProjectileOwner = 0x00df8290u;
+inline constexpr uint32_t kTriggerNameThrown = 0xCAF30DA8u;  // the child key; the C4 Detonator's TriggerName
+inline constexpr uintptr_t kRelParentTable = 0x44;           // u32 *: parent handle by row
+// The action states Weapon_PullTrigger requests for thrown / trigger weapons
+// (EventQueue12_Post {owner, state, 0}; names by hash, explosives.md).
+inline constexpr uint32_t kActionGrabGrenade = 0x10fb87afu;
+inline constexpr uint32_t kActionAIGrabGrenade = 0x526719ddu;   // bAlt
+inline constexpr uint32_t kActionGrabGrenadeAlt = 0x9332feb1u;  // FUN_006cdab0(owner) (name unknown)
+inline constexpr uint32_t kActionTriggerDetonator = 0x0798a42du;
+// The instant secondary switch: cdecl(human, weapon | 0 = the next one) -> 1 /
+// 0 (refused: locked, a busy weapon that isn't a reloading gun, nothing to
+// switch to). Rotates inv +4 / +0x10 / +0x14; Inventory_Unequip the old one
+// (a TYPE 1 stays where it is; a kept temporary link with flag 8 is
+// destroyed), Inventory_PutInHand the new one (no attach for TYPE 1). The
+// picker (Inventory_PickNextPrimary(1, 0, current)) only when +0x10 is empty;
+// no reserve check anywhere (an empty explosive is selectable). Plaintext.
+// Reimplemented (reimpl/weapons/inventory_secondary.hpp).
+inline constexpr Function<bool(uint32_t human, uint32_t weapon)> Inventory_SwitchSecondary{
+    "Inventory_SwitchSecondary", 0x00527d50u, {STK, STK}};
+// The object-label relation (LuaObject_AddLabel / RemoveLabel): parent = an
+// object, child = a label hash. Inventory_SwitchSecondary asks it whether the
+// previous secondary carries the label 0xCAF30DA8 (kTriggerNameThrown).
+inline constexpr uintptr_t g_Rel_ObjectLabel = 0x00df7108u;
+// The animation event createexplosiveprop's work, cdecl(human): with inv +0x1c
+// empty and a busy thrown weapon (inv +0x20): reserve -1 (refused at 0 unless
+// infinite), the projectile spawned from WeaponThrown AmmoTemplate, linked to
+// the palm (bLeftHanded: the left), inv +0x1c = it, rw +0x2c |= 2; its fuse
+// runs from now. Plaintext.
+inline constexpr Function<void(uint32_t human)> Inventory_SpawnHeldProjectile{
+    "Inventory_SpawnHeldProjectile", 0x0051a3a0u, {STK}};
+// Spawns a temporary weapon from a template and equips it: EAX = human,
+// cdecl(template, a2, a3, bKeep, bPull) -> the weapon | 0. bKeep: link flag 4
+// (kept on unequip until flag 8) and, with inv +0x14 set, re-equips the
+// existing kept temporaries instead of spawning; bPull: pulls its trigger at
+// once (the designator). Refused while a busy weapon isn't a reloading gun.
+// Entry `sub esp,0x58; jmp 0x004be0c8` (gate) -> body 0x00529e98.
+inline constexpr Function<uint32_t(uint32_t human, uint32_t tmpl, uint32_t a2, uint32_t a3, uint32_t keep, uint32_t pull)>
+    Inventory_EquipTemporaryWeapon{"Inventory_EquipTemporaryWeapon", 0x00529e90u, {EAX, STK, STK, STK, STK, STK}};
+// EAX = weapon, ESI = direction (vec3) -> AL: rw +0 = the zero vector at
+// 0x011756f0, rw +0xc = direction.
+inline constexpr Function<bool(uint32_t weapon, const float *dir)> Weapon_SetAimDir{
+    "Weapon_SetAimDir", 0x0051ff60u, {EAX, ESI}};
 // EventQueue12_Post (below) is the 12-byte animation message post; EventQueue16_Post the 16-byte weapon message post.
 
 // Inventory_Unequip: EAX = weapon, cdecl(human) -> AL (relocated mutated
@@ -380,6 +463,10 @@ inline constexpr uintptr_t kFlags = 0x08;      // u8 bitfield unit: 1 in hand, 2
 // (docs/reverse_engineering/weapon_inventory.md#equipmentlink-padding).
 inline constexpr uintptr_t kPadding = 0x09;
 inline constexpr uint8_t kInHand = 1, kTemporary = 2, kAttachPending = 0x10;
+// A kept temporary (2 | 4: Inventory_EquipTemporaryWeapon's bKeep, the C4
+// detonator) survives an unequip until 8 is set too (a trigger weapon's
+// Weapon_ReleaseTrigger sets it: the detonator after a detonation).
+inline constexpr uint8_t kKept = 4, kKeptDone = 8;
 }  // namespace equipment_link
 
 // ---- holster placement and the draw / equip primitives (weapon_inventory.md

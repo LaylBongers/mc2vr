@@ -17,6 +17,7 @@
 #include "game/weapons.hpp"
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
+#include "vr/controls.hpp"
 #include "vr/full_body.hpp"
 #include "vr/interaction.hpp"
 #include "vr/tracking.hpp"
@@ -47,7 +48,8 @@ Provider *const *providers(int *n)
     return list;
 }
 
-Prompt g_sent;  // the prompt last sent to the HUD
+Prompt g_sent;        // the prompt last sent to the HUD
+Prompt g_sent_claim;  // and the claim's prompt beside it
 
 uint32_t human_of(const uint8_t *player)
 {
@@ -105,6 +107,7 @@ struct Gate {
 constexpr Gate kGates[] = {
     {kActionGrab, pad_id::kRB, "grab (RB)"},
     {kActionFire, pad_id::kRT, "fire (RT)"},
+    {kActionUse, pad_id::kY, "use (Y)"},
 };
 constexpr int kGateCount = static_cast<int>(sizeof kGates / sizeof kGates[0]);
 
@@ -326,7 +329,11 @@ void on_player_update(uint8_t *player)
         f.character = human;
         full_body::StageFrame sf;
         f.stage = full_body::stage_frame(&sf);
-        if (f.stage) f.head = sf.head;
+        if (f.stage) {
+            f.head = sf.head;
+            f.stage_to_world = sf.stage_to_world;
+        }
+        f.button[static_cast<int>(Button::kUse)] = controls::command_down(tracking::Command::kUse);
         for (int h = 0; h < kHands; h++) {
             Frame::Hand &hand = f.hand[h];
             alignas(16) float m[16];
@@ -354,21 +361,31 @@ bool on_context_action(const uint8_t *player, int *id, uint32_t *target, char *t
     const uint32_t human = human_of(player);
     if (human == 0 || !r.active || human != r.character) return false;
     // The game's own offer wins (enter vehicle, grapple...): the hands' prompt
-    // only fills an empty slot. Re-sent when it comes back.
+    // only fills an empty slot. Re-sent when it comes back. A claimed use
+    // button's prompt goes beside the hands' (or alone).
+    const Prompt &claim = r.button[static_cast<int>(Button::kUse)].prompt;
+    char main_buf[128], claim_buf[96];
     const char *s = *id == 0 && !r.prompt.none()
-                        ? r.prompt.provider->describe(Text::kPrompt, r.prompt.kind, r.prompt.target, text, text_size)
+                        ? r.prompt.provider->describe(Text::kPrompt, r.prompt.kind, r.prompt.target, main_buf,
+                                                      sizeof main_buf)
                         : nullptr;
-    if (s == nullptr) {
+    const char *c = *id == 0 && !claim.none()
+                        ? claim.provider->describe(Text::kPrompt, claim.kind, claim.target, claim_buf, sizeof claim_buf)
+                        : nullptr;
+    if (s == nullptr && c == nullptr) {
         g_sent = Prompt{};
+        g_sent_claim = Prompt{};
         return false;
     }
-    if (s != text) snprintf(text, text_size, "%s", s);
+    if (s != nullptr && c != nullptr) snprintf(text, text_size, "%s | %s", s, c);
+    else snprintf(text, text_size, "%s", s != nullptr ? s : c);
     *id = context_action::kStowHvt;
-    *target = r.prompt.target;
-    if (!(r.prompt == g_sent)) {
+    *target = s != nullptr ? r.prompt.target : claim.target;
+    if (!(r.prompt == g_sent) || !(claim == g_sent_claim)) {
         // Another prompt on the same target (an ammo add, then a draw of the
         // gun it went into) must still re-send: the store compares (id, target).
         g_sent = r.prompt;
+        g_sent_claim = claim;
         *resend = true;
     }
     return true;

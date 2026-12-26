@@ -1,7 +1,6 @@
 kind = "model"
 inherits = "pmc_hum_mattias"
 include = ["rigs/player_gear"]
-# left out, drawn by head and body ranges (split the draws first): B97F113E
 
 [materials]
 "DefaultLib.head_mattias".flags = ["cast_shadow", "first_person_hidden"]

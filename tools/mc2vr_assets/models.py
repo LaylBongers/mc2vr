@@ -146,6 +146,23 @@ class ModelSchema(Schema):
         return t
 
 
+def canonical_order(records):
+    """New records [(name, spec, where)] in their canonical append order: by name (UTF-8 bytes),
+    except that a record parented to another new record comes after it: each step takes the first
+    record by name whose parent is a stock node or an already placed record. (A parent cycle: the
+    first remaining one, whose parent append_records then doesn't find.)"""
+    pending = sorted(records, key=lambda r: r[0].encode())
+    new = {hash_of(r[0]) for r in records}
+    placed, out = set(), []
+    while pending:
+        i = next((k for k, r in enumerate(pending)
+                  if hash_of(r[1]["parent"]) not in new or hash_of(r[1]["parent"]) in placed), 0)
+        r = pending.pop(i)
+        out.append(r)
+        placed.add(hash_of(r[0]))
+    return out
+
+
 def build(a, schema, assets):
     """(stock bytes, edited bytes) of a model asset (an in-place override of the stock model of its
     name)."""
@@ -215,7 +232,7 @@ def build(a, schema, assets):
         if "parent" not in spec:
             raise ModelError(f"{where}: `parent` missing (a new record: parent, offset, rotation)")
         records.append((nodes.name(nh), spec, where))
-    for rname, spec, where in records:
+    for rname, spec, where in canonical_order(records):
         try:
             rigs.append_records(m, [(rname, spec)])
         except rigs.RigError as err:

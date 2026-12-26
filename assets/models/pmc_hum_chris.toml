@@ -1,7 +1,6 @@
 kind = "model"
 inherits = "pmc_hum_chris"
 include = ["rigs/player_gear"]
-# left out, drawn by head and body ranges (split the draws first): DefaultLib.head_pocket
 
 [materials]
 "DefaultLib.head_low".flags = ["first_person_hidden"]

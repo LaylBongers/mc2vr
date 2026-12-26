@@ -18,6 +18,15 @@ cmake --build build/win64 --parallel "$(nproc)"
 
 → `build/win64/bin/mc2vr_poser.exe`. Same root `CMakeLists.txt`: a 64-bit configure builds only `src/poser/` and its test ([poser_server.md](poser_server.md#build)). `-O3`; the forward pass with `-mavx2 -mfma` (runtime CPU check). Its data comes from `python3 tools/egoposer_export.py` (README), into `build/data/egoposer/`. `launch.sh` builds and exports what's missing, non-fatally.
 
+## Build (host / win64: the asset library and packager)
+
+```
+cmake -S src/assets -B build/host
+cmake --build build/host
+```
+
+→ `build/host/bin/{mc2vr_packager,mc2vr_assets_test}` (`src/assets/`, `src/packager/`): the asset library's own standalone project, native Linux; for Windows the same with `-DCMAKE_TOOLCHAIN_FILE=cmake/x86_64-w64-mingw32.cmake` in its own build dir (`.exe`s). 64-bit only, a 32-bit configure is refused ([asset_library.md](asset_library.md#build)); the top-level configures don't build it yet.
+
 ## Editor / clangd
 
 - The build exports `compile_commands.json`, with include paths inline instead of in the MinGW toolchain's response files; `.clangd` points at `build/win32`.
@@ -49,11 +58,13 @@ Not Proton's built-in `d3dcompiler_47`: that is Wine's, backed by vkd3d-shader, 
 - SafetyHook v0.7.0 vendored in `vendor/safetyhook/` (amalgamated + Zydis, BSL-1.0, C++23).
 - OpenXR SDK 1.1.54 vendored; the carrier uses its headers only and has no loader ([xr_session.md](xr_session.md)).
 - Lua 5.1.5 vendored (`vendor/lua-5.1.5/`, float `lua_Number`; `README.mc2vr`): the core of the build-time script compiler `tools/luac` (`mc2vr_luac.exe`, run under Wine from the same prefix as `hlslc`; [mod_scripts.md](mod_scripts.md)). Nothing of it is linked into the carrier.
+- zlib 1.4 (`vendor/zlib-1.4/`, deflate core) and toml++ v3.4.0 (`vendor/tomlplusplus/`, header-only) vendored, each with a `README.mc2vr`: the asset library ([asset_library.md](asset_library.md)).
 - Vulkan-Headers 1.4.363 vendored (`vendor/vulkan-headers/`), headers only: the carrier takes Vulkan from the library DXVK loaded.
 - `tools/analyze_dumps.py [dir]` — measures eye-pair dumps (`debug_eye_dump_frames=N`).
 - `tools/test/test_vp_camera.cpp` — native g++ unit test for the camera math ([camera.md](camera.md)); build line in its header.
 - `tools/test/test_call_shim.cpp` — the game call shim under Wine ([reimpl.md](reimpl.md#tests)).
 - `tools/test/test_game_entry.cpp` — the entry for replacements under Wine ([reimpl.md](reimpl.md#tests)).
+- `tools/test/test_assets.cpp` — the asset library, native (`build/host`, `ctest --test-dir build/host`); `tools/test/assets_compare.sh [--roundtrip]` — the C++ packager against the Python reference with game data ([asset_library.md](asset_library.md#validation)).
 - `tools/test/test_hlsl.cpp` — the build-time HLSL pipeline under Wine (above).
 - `tools/test/test_poser.cpp` (win64) — the poser server's features, forward pass and FK against the Python/PyTorch reference; `tools/test/test_poser_link.cpp` (win32) — the carrier link against the real server ([poser_server.md](poser_server.md#tests)).
 - `tools/egoposer_export.py` — EgoPoser weights, rest skeleton and test vectors from `data/` into `build/data/egoposer/` (never committed; [poser_server.md](poser_server.md#files)).

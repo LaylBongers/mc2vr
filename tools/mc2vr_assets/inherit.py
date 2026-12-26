@@ -1,10 +1,11 @@
 """Asset inheritance: one rule for every inheriting kind (docs/mod_assets.md "Inheritance").
 
-Everything is a keyed table, deep-merged: a table merges key by key (a key a layer sets replaces
-the value below it, unset keys are inherited) at every level; any other value is a leaf and
-replaces the one below it whole (numbers, strings, and lists that are one value: a vec3, a pose, a
-material's `flags`). Which keys are tables and which are leaves is fixed by each kind's schema,
-never chosen by the author.
+Keyed tables are deep-merged: a table merges key by key (a key a layer sets replaces the value
+below it, unset keys are inherited) at every level; any other value is a leaf and replaces the one
+below it whole (numbers, strings, lists that are one value: a vec3, a pose, a material's `flags`,
+and arrays of rows: ordered rows, e.g. a template's multi-row component, are an array of tables, set
+as a whole). Which keys are tables, row arrays and leaves is fixed by each kind's schema, never
+chosen by the author.
 
 An asset resolves as layers, in order: its parent resolved (`inherits`: the stock asset of that
 name, or one of ours) -> each `include`d fragment -> `remove` (explicit deletions of inherited
@@ -14,7 +15,8 @@ stock set, so everything else stays byte-identical.
 
 A kind plugs in a `Schema`: `canon(path, key, value)` maps an authored key to its canonical key (a
 component name, a row key, a field's name hash, ...) and checks the value's shape; `stock(name)`
-gives a stock asset as the bottom layer; `removable(path)` says whether a key may be removed.
+gives a stock asset as the bottom layer; `removable(path)` says whether a key may be removed;
+`rows(path)` says whether the key at `path` is an array of rows.
 """
 
 
@@ -41,16 +43,18 @@ class Leaf:
 
 class Table:
     """A resolved table: canonical key -> Table | Leaf, in resolved order (inherited keys first,
-    new keys in the order the layers add them; the order is data: rows are written in it)."""
+    new keys in the order the layers add them). `rows`: an array of rows (keys "0", "1", ... in
+    array order: the order is data, rows are written in it), replaced whole by a layer setting it."""
 
-    def __init__(self, source, base=None):
+    def __init__(self, source, base=None, rows=False):
         self.items = {}
         self.names = {}       # canonical key -> the key as written (for messages and dumps)
         self.source = source  # the layer that created the table
         self.base = base      # opaque data a stock layer attaches (a row's stock bytes, ...)
+        self.rows = rows
 
     def copy(self):
-        t = Table(self.source, self.base)
+        t = Table(self.source, self.base, self.rows)
         t.names = dict(self.names)
         t.items = {k: v.copy() if isinstance(v, Table) else Leaf(v.value, v.source) for k, v in self.items.items()}
         return t
@@ -86,30 +90,44 @@ class Schema:
         """None if the canonical `path` may be removed, else the reason it can't."""
         return None
 
+    def rows(self, path):
+        """Whether the key at the canonical `path` is an array of rows (tables)."""
+        return False
+
 
 def layer(d, source, schema, path=(), shown=()):
-    """An authored TOML table as a Table of canonical keys (`shown`: the path as written, for
-    messages)."""
+    """An authored TOML table as a Table of canonical keys (`shown`: the path as written, formatted
+    segments, for messages)."""
     t = Table(source)
     for k, v in d.items():
         try:
             ck, disp = schema.canon(path, k, v)
         except InheritError as err:
-            if len(shown) < 2:
+            if len(path) < 2:
                 raise
-            raise InheritError(f"[{'.'.join(fmt_key(x) for x in shown)}] {err}") from None
+            raise InheritError(f"[{'.'.join(shown)}] {err}") from None
         if ck in t.items:
             raise InheritError(f"[{fmt_path(path, disp)}]: given twice (as {t.names[ck]!r} and {k!r})")
         t.names[ck] = disp
-        t.items[ck] = layer(v, source, schema, path + (ck,), shown + (k,)) if isinstance(v, dict) else Leaf(v, source)
+        if schema.rows(path + (ck,)):   # an array of rows (canon checked: a list of tables)
+            rt = Table(source, rows=True)
+            for i, row in enumerate(v):
+                rt.names[str(i)] = str(i)
+                rt.items[str(i)] = layer(row, source, schema, path + (ck, str(i)), shown + (f"{fmt_key(k)}[{i}]",))
+            t.items[ck] = rt
+        elif isinstance(v, dict):
+            t.items[ck] = layer(v, source, schema, path + (ck,), shown + (fmt_key(k),))
+        else:
+            t.items[ck] = Leaf(v, source)
     return t
 
 
 def merge(dst, src):
-    """Deep merge `src` over `dst` (in place): tables merge key by key, anything else replaces."""
+    """Deep merge `src` over `dst` (in place): keyed tables merge key by key, anything else (leaves,
+    arrays of rows) replaces."""
     for k, v in src.items.items():
         cur = dst.items.get(k)
-        if isinstance(v, Table) and isinstance(cur, Table):
+        if isinstance(v, Table) and isinstance(cur, Table) and not v.rows:
             merge(cur, v)
             if not _is_hex(src.names[k]):   # display the key as an author wrote it (not a bare hash)
                 dst.names[k] = src.names[k]
@@ -123,7 +141,7 @@ def _is_hex(s):
 
 
 def parse_path(s):
-    """A `remove` entry: TOML dotted-key syntax, `EquipmentDock.3`, `materials."DefaultLib.hair"`."""
+    """A `remove` entry: TOML dotted-key syntax, `Stimulus`, `materials."DefaultLib.hair"`."""
     out, i = [], 0
     while True:
         if i < len(s) and s[i] in "\"'":
@@ -153,7 +171,7 @@ def remove(dst, entry, schema):
     segs = parse_path(entry)
     t, path = dst, ()
     for n, seg in enumerate(segs):
-        ck, disp = schema.canon(path, seg, {} if n < len(segs) - 1 else None)
+        ck, disp = schema.canon(path, seg, None)   # a path, no value to check
         if not isinstance(t, Table) or ck not in t.items:
             raise InheritError(f"remove {entry!r}: nothing inherited at {fmt_path(path, disp)}")
         if n == len(segs) - 1:
@@ -191,24 +209,29 @@ def fmt_value(v):
 
 
 def dump(t, header=(), describe=None):
-    """The resolved table as TOML, each key's layer in a trailing comment. `describe(header,
+    """The resolved table as TOML, each key's layer in a trailing comment; an array of rows as
+    `[[header]]` tables (pasteable into an asset that restates the rows). `describe(header,
     table)` may add a comment line under a table's header (e.g. opaque stock rows)."""
     lines = []
     for k, v in t.items.items():
         if isinstance(v, Leaf):
             lines.append(f"{fmt_key(t.name(k))} = {fmt_value(v.value)}".ljust(44) + f"  # {v.source}")
+        elif v.rows and not v.items:
+            lines.append(f"{fmt_key(t.name(k))} = []".ljust(44) + f"  # {v.source}")
     for k, v in t.items.items():
-        if isinstance(v, Table):
+        if isinstance(v, Table) and (v.items or not v.rows):
             h = header + (fmt_key(t.name(k)),)
-            if lines:
-                lines.append("")
-            lines.append(f"[{'.'.join(h)}]".ljust(44) + f"  # {v.source}")
-            extra = describe(h, v) if describe else None
-            if extra:
-                lines.append(f"# {extra}")
-            sub = dump(v, h, describe)
-            if sub:
-                lines.append(sub)
+            for sub_t in (v.items.values() if v.rows else (v,)):
+                if lines:
+                    lines.append("")
+                hdr = f"[[{'.'.join(h)}]]" if v.rows else f"[{'.'.join(h)}]"
+                lines.append(hdr.ljust(44) + f"  # {sub_t.source}")
+                extra = describe(h, sub_t) if describe else None
+                if extra:
+                    lines.append(f"# {extra}")
+                sub = dump(sub_t, h, describe)
+                if sub:
+                    lines.append(sub)
     return "\n".join(lines)
 
 
@@ -242,7 +265,7 @@ def resolve(a, schema, assets, stack=()):
             raise InheritError(f"{f['_file']} (included by {at}): {err}") from None
     rm = a.get("remove", [])
     if not isinstance(rm, list) or not all(isinstance(x, str) for x in rm):
-        raise InheritError(f"{at}: `remove`: a list of key paths (\"EquipmentDock.3\")")
+        raise InheritError(f"{at}: `remove`: a list of key paths (\"Stimulus\")")
     try:
         for entry in rm:
             remove(t, entry, schema)

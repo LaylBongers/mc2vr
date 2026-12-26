@@ -6,10 +6,11 @@ docs/reverse_engineering/tdb_format.md).
   templates/<Name>.toml   kind = "template", inherits = "<stock template Name>"
                           <Name> = the inherited Name: an in-place override; another Name: a new
                           template derived from it (`id` required)
-    [<Component>]         a single-row component: its fields
-    [<Component>.<row>]   a multi-row component (some stock template has several rows of it, or a
-                          link component): keyed rows, the inherited ones by position (`0`, `1`, ...
-                          in stock data order), new ones by a word
+    [<Component>]         a single-row component: its fields (merged field by field)
+    [[<Component>]]       a multi-row component (some stock template has several rows of it, or a
+                          link component): an array of rows, in data order (the engine reads rows
+                          in order); setting it replaces the inherited rows whole (restate the ones
+                          to keep: `resolve` prints them)
 
 Fields by name (hashed, case-folded) or 8 hex digits; 32-bit values a number, a name (hashed) or
 8 hex digits. The template's resolved components are its `flgs` set (the component types it has);
@@ -276,16 +277,17 @@ class TemplateSchema(Schema):
                 raise InheritError(f"{key!r} isn't a component of the template database")
             if key == MANAGED or key in OPAQUE_ROW:
                 raise InheritError(f"{key}: not editable ({'the file name is the Name' if key == MANAGED else 'raw rows'})")
-            if value is not None and not isinstance(value, dict):
+            if key in self.w.multi:
+                if value is not None and not (isinstance(value, list) and all(isinstance(x, dict) for x in value)):
+                    raise InheritError(f"{key} has several rows per template: an array of rows ([[{key}]])")
+            elif value is not None and not isinstance(value, dict):
                 raise InheritError(f"{key}: a table ([{key}])")
             return key, key
         comp = path[0]
         if comp not in self.w.comps:
             raise InheritError(f"{comp} has no fields (an empty [{comp}] gives the template the component)")
         if comp in self.w.multi:
-            if len(path) == 1:
-                if value is not None and not isinstance(value, dict):
-                    raise InheritError(f"{comp} has several rows per template: key its rows ([{comp}.0], [{comp}.<name>])")
+            if len(path) == 1:   # a row by position (only `remove` names one: refused)
                 return str(key), str(key)
             if len(path) == 2:
                 return self._field(comp, key, value)
@@ -296,9 +298,15 @@ class TemplateSchema(Schema):
         raise InheritError(f"{'.'.join(map(str, path))}.{key}: too deep")
 
     def removable(self, path):
-        if len(path) == 1 or (len(path) == 2 and path[0] in self.w.multi):
+        if len(path) == 1:
             return None
+        if len(path) == 2 and path[0] in self.w.multi:
+            return (f"rows aren't removed one by one: set [[{path[0]}]], restating the rows to keep "
+                    f"(resolve prints them)")
         return "a field can't be removed (every row holds every field: set it)"
+
+    def rows(self, path):
+        return len(path) == 1 and path[0] in self.w.multi
 
     def stock(self, name, asset=None):
         w = self.w
@@ -311,7 +319,7 @@ class TemplateSchema(Schema):
             if not rows and not flagged:
                 continue
             if cname in w.multi:
-                ct = Table(src)
+                ct = Table(src, rows=True)
                 for k, row in enumerate(rows):
                     ct.items[str(k)] = self._row(c, row, src)
                     ct.names[str(k)] = str(k)
@@ -332,16 +340,6 @@ class TemplateSchema(Schema):
                 rt.items[h] = Leaf(v, src)
                 rt.names[h] = self.field_names.get(h, f"{h:08X}")
         return rt
-
-    def check(self, t, at):
-        """Post-resolution rules: new rows of a multi-row component are named with words (numbers
-        are the inherited rows' positions)."""
-        for cname, ct in t.items.items():
-            if cname in self.w.multi:
-                for k, rt in ct.items.items():
-                    if not rt.source.stock and k.isdigit():
-                        raise InheritError(f"{at}: [{cname}.{k}]: no inherited row {k} (numbers name the "
-                                           f"inherited rows by position; name a new row with a word)")
 
     def describe(self, header, table):
         if not header or header[0] not in (MANAGED, *OPAQUE_ROW) or table.base is None:
@@ -419,7 +417,6 @@ def _write(out, sw, schema, a, assets):
     component set."""
     at = a["_file"]
     t = resolve(a, schema, assets)
-    schema.check(t, at)
     new_name = None
     if a.get("inherits") == a["_name"]:
         if "id" in a:

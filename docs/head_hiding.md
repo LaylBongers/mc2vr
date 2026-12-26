@@ -23,24 +23,24 @@ Built and verified live 2026-12-25 ([Verdict](#verdict)). Code: `reimpl/render/m
 
 ## Assets
 
-Built 2026-12-25: `assets/models/pmc_hum_*.toml`, `kind = "model"` (each head material's `flags` = stock + `first_person_hidden`), one per player model ([mod_assets.md](mod_assets.md#model-overrides); opt-in, needs the game data at build). Lists proposed by `mc2vr_assets suggest-head`; a material that head and body ranges both draw is left out (a flag would cut the body) and named in a comment of the model's file.
+Built 2026-12-25: `assets/models/pmc_hum_*.toml`, `kind = "model"` (each head material's `flags` = stock + `first_person_hidden`), one per player model ([mod_assets.md](mod_assets.md#model-overrides); opt-in, needs the game data at build). Lists proposed by `mc2vr_assets suggest-head`; a material that head and body ranges both draw is left out (a flag would cut the body): listed here, not in the asset files (which carry no comments, [asset_library.md](asset_library.md#toml)); `suggest-head` names them.
 
 | model | flagged | left out (shared head/body) |
 |---|---|---|
-| mattias | 7: `head_mattias`, `teeth`, `hair`, `head_mattias_low` (LOD2/3 head, a mouth piece at LOD0), `hair_low`, `eyes`, `eyes_reflection` | `B97F113E` (LOD0 collar + LOD1 head) |
+| mattias | 7: `head_mattias`, `teeth`, `hair`, `head_mattias_low` (LOD2/3 head, a mouth piece at LOD0), `hair_low`, `eyes`, `eyes_reflection` | `B97F113E` (name unrecovered; LOD0 collar + LOD1 head) |
 | mattias_v2 | 8 (incl. `B97F113E`: no collar) | — |
-| mattias_v3 | 11 (incl. hat) | `0B451385` (hair + hood to the chest) |
+| mattias_v3 | 11 (incl. hat) | `DefaultLib.hair` `0B451385` (hair + hood to the chest) |
 | mattias_v4 | 9 (incl. glasses) | `B97F113E` |
-| mattias_chickensuit | 10 (incl. the LOD2 chicken head) | `2BE6E4C6` (LOD0/1 chicken head + suit) |
-| chris | 5 | `F4823640` (LOD1 head + LOD0 body) |
-| chris_v2 | 7 | `98473D15` (glasses + a neck piece) |
-| chris_v3 | 8 | `383E2319` (LOD2/3 head piece + LOD2 body) |
-| chris_v4 | 9 | `98473D15` |
-| chris_chickensuit | 12 | `BEF5DB3E`, `E0F84F5B` (eyes, also a rigid LOD1 mesh off the head), `57B72146` (chicken head + suit) |
-| jen | 9 | `E4173F4B` (45 vertices at y 1.56–1.60: neck-weighted in LOD0, head-weighted in LOD1) |
-| jen_v2 | 8 | `9475E9C0` (LOD2/3 head + a neck piece) |
+| mattias_chickensuit | 10 (incl. the LOD2 chicken head) | `DefaultLib.chicken_feather` `2BE6E4C6` (LOD0/1 chicken head + suit) |
+| chris | 5 | `DefaultLib.head_pocket` `F4823640` (LOD1 head + LOD0 body) |
+| chris_v2 | 7 | `DefaultLib.glasses_frame` `98473D15` (glasses + a neck piece) |
+| chris_v3 | 8 | `DefaultLib.chris_bandana_low` `383E2319` (LOD2/3 head piece + LOD2 body) |
+| chris_v4 | 9 | `DefaultLib.glasses_frame` `98473D15` |
+| chris_chickensuit | 12 | `BEF5DB3E`, `E0F84F5B` (names unrecovered; eyes, also a rigid LOD1 mesh off the head), `57B72146` (chicken head + suit) |
+| jen | 9 | `DefaultLib.choker` `E4173F4B` (45 vertices at y 1.56–1.60: neck-weighted in LOD0, head-weighted in LOD1) |
+| jen_v2 | 8 | `DefaultLib.jennifer_head_low` `9475E9C0` (LOD2/3 head + a neck piece) |
 | jen_v3, jen_v4, jen_v5 | 9 each | — |
-| jen_chickensuit | 10 | `2BE6E4C6` |
+| jen_chickensuit | 10 | `DefaultLib.chicken_feather` `2BE6E4C6` |
 
 - Every LOD0 face, mouth and eyes is flagged; the gaps are LOD1–3 heads, neck pieces and the chicken heads. Fix: split the draws in the model override (the head ranges onto a copy of the material), [OPEN](#open).
 - The 51 head-weighted vertices of a body mesh are mattias_v2's coat collar (`C0EFBC10`, body: stays visible); chris_v4's face skin `47884297` is head-only once the clavicles count as seam.

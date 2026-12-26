@@ -1,6 +1,6 @@
 # Grab indicator rings
 
-Rings at the grab points within reach of the hands, on top of the scene and world-sized: `vr/grab_rings.{hpp,cpp}` draws them, the interaction core decides which ([interaction.md](interaction.md)).
+Rings at the grab points within reach of the hands, and the aim dots of a held throwable, on top of the scene and world-sized: `vr/grab_rings.{hpp,cpp}` draws them, the interaction core decides which ([interaction.md](interaction.md)).
 
 ## The set (core, update thread)
 
@@ -8,6 +8,7 @@ Rings at the grab points within reach of the hands, on top of the scene and worl
 - **One ring per `Result::in_range` item** (the provider's `indicator` flag + a point + within `kIndicatorFadeRange` = 3 m of an unsuspended tracked palm, fading in to full at `kIndicatorRange` = 2 m), at `point`. The slot guns publish no point and no indicator, so the shoulders get no rings. `Interactable::indicator_when_active` shows a ring only while a hand's grab would activate it (the two-hand support point).
 - **Not for held items:** an item equal to a hand's hold (provider, kind, id) gets none (the support point while the support hand grips it).
 - **The highlight:** `active[h]` (the hand's candidate) moves the ring to where that hand would grab (`hand[h].point`, else `point`), bit *h* in `hands`. Both hands on one item: one ring (`hands = 3`) if their grab points are within 1 cm, else one per hand. So the support ring slides along the barrel segment to the off hand's grab spot once that hand is in reach; out of reach it sits at the segment's middle.
+- **Aim dots** (`IndicatorKind::kAimDot`): for each hand with a published `Aim` (not suspended), `kAimDots` (8) points 0.3 m apart from the release point along the release direction (`aim_points` in the core: the one function a trajectory preview replaces), fading from 1 to 0.4 along the line ([belt.md](belt.md#aim-indicator)).
 - Each set carries its step's frame number and a `steady_clock` stamp (the snapshot age).
 
 ## Where in the frame
@@ -28,13 +29,14 @@ Rings at the grab points within reach of the hands, on top of the scene and worl
 - **In range only:** white, 50 % opaque, a thin ring (inner edge at 0.86 r).
 - **Highlighted:** opaque, thick (inner edge at 0.6 r), a 25–30 % filled disc, 15 % larger. White for either hand; always full opacity.
 - A faint dark halo around each ring for contrast on bright scenes.
+- **Aim dots:** solid warm discs (1, 0.85, 0.35), 90 % opaque, 0.3 of the ring radius (about 1 cm), with the halo.
 - Colours are display-encoded: the front holds LDR display values ([post_modern.md](post_modern.md)).
 
 ## Shader (`vr/GrabRing.hlsl`)
 
 - `GrabRingVP` (vs_3_0): the clip rows in c0–c3, uploaded with `device::set_vs_constant_direct` (past the view rewrite's tap).
 - `GrabRingFP` (ps_3_0): an annulus distance field with alpha from `fwidth`, so the curve is anti-aliased in the 4× MSAA front, where geometry AA alone would leave it jagged ([msaa.md](msaa.md)). Output is premultiplied: ring over halo.
-- Vertex: FVF `XYZ | DIFFUSE | TEX2` (position relative to the eye, colour, uv, shape: inner edge, fill, halo). One `DrawPrimitiveUP` triangle list, 6 vertices per ring, at most `kMaxIndicators` (50) rings.
+- Vertex: FVF `XYZ | DIFFUSE | TEX2` (position relative to the eye, colour, uv, shape: inner edge, fill, halo; inner 0 = a solid disc). One `DrawPrimitiveUP` triangle list, 6 vertices per indicator, at most `kMaxIndicators` (66: 50 rings + 16 aim dots).
 - Created on first use through `device::create_vs_direct` / `create_ps_direct`, bound with `set_ps_direct`: no shader substitution, no scene twin. A refusal is fatal. D3D9 shaders aren't pool resources, so they survive Reset; they're released when a new device is hooked (`grab_rings::on_device`). No buffers.
 
 ## Render state
@@ -57,7 +59,7 @@ The set is built on the update thread. The render thread draws it with the eye c
 ## Log
 
 Every 10 s, while any ring frame happened:
-`grab_rings: frames= drawn L/R= rings per eye avg L/R= max= highlighted= per frame | snapshot age avg= max= ms | skipped: noCamera= stale= noSnapshot= noPose= | failures=`.
+`grab_rings: frames= drawn L/R= rings per eye avg L/R= max= highlighted= aim dots= per frame | snapshot age avg= max= ms | skipped: noCamera= stale= noSnapshot= noPose= | failures=`.
 - `frames`: pass-1 frames with a fresh, non-empty set.
 - `drawn L/R`: the eye passes that drew. Expected equal to `frames`.
 - `noCamera`: an eye pass without an eye record. Expected 0 in gameplay.

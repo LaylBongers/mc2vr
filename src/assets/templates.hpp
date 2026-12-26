@@ -1,0 +1,125 @@
+// The template database `world` (the one TDB; docs/reverse_engineering/tdb_format.md) and the
+// `template` kind (templates.py; docs/mod_assets.md "template"): COMP row groups, flgt / flgs,
+// UNIQ, the Name lookup, the inheritance schema of template keys and the writer that applies
+// template assets to a copy of the stock world.
+#pragma once
+
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "assets/assets.hpp"
+#include "assets/inherit.hpp"
+#include "assets/ucfx.hpp"
+
+namespace mc2vr::assets {
+
+struct TemplateError : Error {
+    using Error::Error;
+};
+
+inline const std::uint32_t TYPE_TDB = 0x5647C35D;   // name_hash("TDB")
+inline const std::uint32_t WORLD = 0x50075B3B;      // name_hash("world")
+inline const std::uint32_t ASSET_CLASS_TDB = 17;    // the stock world's ASET class
+
+// A COMP chunk: info {name, hash, schema version, row count, flags}, schm, data = row groups
+// {u32 n, n template ids, one row}; info's row count = the number of groups.
+struct Comp {
+    struct Field {
+        std::uint32_t type, hash, zero, offset;   // offset >> 24: bitfield width << 24 | bit << 16 | byte
+    };
+    struct Group {
+        std::vector<std::uint32_t> ids;
+        Bytes row;
+    };
+    std::size_t root = 0;   // index of the COMP chunk in World::roots
+    std::string name;
+    std::uint32_t hash = 0, version = 0, nrows = 0, flags = 0;
+    std::uint32_t row_size = 0;
+    std::vector<Field> fields;
+    std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> by_hash;   // field hash -> (type, offset)
+    bool opaque = false;   // Name / NetCategoryInfo: rows carried raw
+    std::vector<Group> groups;
+    bool dirty = false;
+
+    std::vector<Bytes> rows(std::uint32_t tid) const;
+    // The template's rows replaced: its id leaves every group (an emptied group is dropped), then
+    // one single-id group per row is appended.
+    void set_rows(std::uint32_t tid, const std::vector<Bytes> &rows);
+    // {field hash: value} of a fixed-size row (a short row reads zero-padded), in schm order.
+    std::vector<std::pair<std::uint32_t, Value>> decode(const Bytes &row) const;
+    // Writes field `h` = authored value `v` into `row` (ValueError on a value of the wrong shape).
+    void put(Bytes &row, std::uint32_t h, const Value &v) const;
+};
+
+// The template database `world`, editable.
+class World {
+public:
+    explicit World(const Bytes &data);
+    std::vector<Chunk> roots;
+    std::vector<Comp> comps;                        // file order
+    std::map<std::string, int> bits;                // flgt: component type -> flag bit
+    std::vector<std::string> bits_order;            // flgt order
+    std::map<std::uint32_t, Bytes> flgs;            // template id -> 32-byte component set
+    std::vector<std::uint32_t> flgs_order;
+    std::vector<std::uint32_t> uniq;
+    std::map<std::string, std::vector<std::uint32_t>> names;   // Name -> template ids
+    std::set<std::string> multi;                    // multi-row components
+    bool flgs_dirty = false, uniq_dirty = false;
+
+    const Comp *comp(const std::string &name) const;
+    Comp *comp(const std::string &name);
+    std::uint32_t template_id(const std::string &name) const;   // InheritError unless exactly one
+    bool has_flag(std::uint32_t tid, const std::string &comp) const;
+    void set_flag(std::uint32_t tid, const std::string &comp, bool on);
+    void add_template(std::uint32_t tid);
+    Bytes serialize();
+
+private:
+    Chunk &root(const std::string &tag);
+};
+
+// The stock `world` TDB's bytes from <game_data>/vz.wad.
+Bytes stock_world(const fs::path &game_data);
+
+// Template keys: component -> (row ->) field.
+class TemplateSchema : public Schema {
+public:
+    explicit TemplateSchema(const World &world, std::map<std::uint32_t, std::string> field_names = {})
+        : w_(world), field_names_(std::move(field_names)) {}
+    std::string kind() const override { return "template"; }
+    std::vector<std::string> meta() const override { return {"id"}; }
+    std::pair<Key, std::string> canon(const Path &path, const std::string &key, const Value *value) const override;
+    std::optional<std::string> removable(const Path &path) const override;
+    bool rows(const Path &path) const override;
+    Table stock(const std::string &name, const Asset &asset) const override;
+    std::optional<std::string> describe(const std::vector<std::string> &header, const Table &table) const override;
+    const World &world() const { return w_; }
+
+private:
+    std::pair<Key, std::string> field(const std::string &comp, const std::string &key, const Value *value) const;
+    Table row_table(const Comp &c, const std::optional<Bytes> &row, const SourceRef &src) const;
+    const World &w_;
+    std::map<std::uint32_t, std::string> field_names_;
+};
+
+// [row bytes] of a resolved component table (null: the template doesn't have it).
+std::vector<Bytes> encode_rows(const Comp &c, const Table *ct, bool multi, const std::string *new_name);
+
+// What build_world did per template asset.
+struct TemplateReport {
+    const Asset *asset;
+    std::uint32_t id;
+    std::vector<std::string> comps;   // components rewritten
+    int flags;                        // flag bits changed
+};
+
+// The stock world with every template asset written (overrides first, then derived ones, each in
+// file order); only components whose resolved rows differ are rewritten.
+Bytes build_world(const Bytes &stock, const std::vector<const Asset *> &templates, const Assets &assets,
+                  std::vector<TemplateReport> *report = nullptr,
+                  const std::map<std::uint32_t, std::string> &field_names = {});
+
+}  // namespace mc2vr::assets

@@ -26,6 +26,19 @@ inline uint8_t *equipment_link(uint32_t weapon, uint32_t human)
         reinterpret_cast<const void *>(game::g_Rel_RuntimeEquipmentLink), weapon, human));
 }
 
+// A thrown weapon's ammo test (Weapon_CanFire's class-1 check, also the
+// availability of a thrown secondary, Secondary_Available): reserve left, an
+// infinite template (WeaponThrown MaxAmmoReserve -1) or the owner in
+// InfiniteAmmo; and an owner.
+inline bool thrown_has_ammo(const game::RuntimeWeapon &rw, uint32_t weapon)
+{
+    if (rw.owner == 0) return false;
+    if (rw.reserve > 0) return true;
+    const uint8_t *thrown = find(game::g_Store_WeaponThrown, weapon);
+    return (thrown != nullptr && static_cast<int32_t>(u32(thrown, game::weapon_thrown::kMaxReserve)) == -1) ||
+           game::Relation_Contains(reinterpret_cast<const void *>(game::g_Rel_InfiniteAmmo), rw.owner) != 0;
+}
+
 // The check every inventory operation starts with: refused while the
 // inventory is locked (flag 8), or while a busy weapon (inv +0x20) isn't a
 // reloading gun; a reloading one has its trigger released and its
@@ -36,7 +49,7 @@ inline bool ready(uint8_t *inv)
     const uint32_t busy = u32(inv, game::runtime_inventory::kBusyWeapon);
     if (busy == 0) return true;
     auto *rw = reinterpret_cast<game::RuntimeWeapon *>(find(game::g_Store_RuntimeWeapon, busy));
-    if (rw == nullptr || (rw->flags26 & 3) != 0 || (rw->flags32 & 1) == 0) return false;
+    if (rw == nullptr || game::weapon_class(*rw) != game::WeaponClass::kGun || (rw->flags32 & 1) == 0) return false;
     if (rw->flags26 & 0x10) reimpl::Weapon_ReleaseTrigger(busy, game::g_WeaponFloat_MinusOne::get(), 0);
     rw->flags32 &= 0xef;
     return true;

@@ -45,6 +45,8 @@ struct Look {
 constexpr Look kIdle = {1.0f, 1.0f, 1.0f, 0.5f, 0.86f, 0.0f, 0.22f, 1.0f};
 // A hand's candidate (either hand): opaque white, thick, filled, a little larger.
 constexpr Look kActive = {1.0f, 1.0f, 1.0f, 1.0f, 0.6f, 0.3f, 0.45f, 1.15f};
+// An aim dot (a held object's release line): a small solid warm disc.
+constexpr Look kAimDot = {1.0f, 0.85f, 0.35f, 0.9f, 0.0f, 0.0f, 0.4f, 0.3f};
 
 // A look faded by the ring's opacity (the fade-in band).
 Look faded(Look l, float alpha)
@@ -77,6 +79,7 @@ struct Window {
     uint64_t draws[2];             // eye passes drawn
     uint64_t rings[2], rings_max;  // rings drawn per eye
     uint64_t highlighted;          // highlighted rings (pass 1)
+    uint64_t aim_dots;             // aim dots (pass 1)
     uint64_t no_pose, no_camera, stale, no_snapshot, failures;
     double age_sum, age_max;       // snapshot age at pass 1, ms
 };
@@ -139,7 +142,8 @@ void take_snapshot()
     w.age_sum += age * 1e3;
     if (age * 1e3 > w.age_max) w.age_max = age * 1e3;
     for (int i = 0; i < g_snap.count; i++) {
-        if (g_snap.ring[i].hands != 0) w.highlighted++;
+        if (g_snap.ring[i].kind == interaction::IndicatorKind::kAimDot) w.aim_dots++;
+        else if (g_snap.ring[i].hands != 0) w.highlighted++;
     }
 }
 
@@ -190,7 +194,10 @@ void draw(uint32_t pass)
                        (float)((double)ring.point.y - (double)cam.C.y),
                        (float)((double)ring.point.z - (double)cam.C.z)};
         if (math::dot(rel, cam.F) <= 0.0f) continue;  // behind the eye
-        v = emit_quad(v, rel, cam, faded(ring.hands != 0 ? kActive : kIdle, ring.alpha));
+        const Look &look = ring.kind == interaction::IndicatorKind::kAimDot ? kAimDot
+                           : ring.hands != 0                                  ? kActive
+                                                                              : kIdle;
+        v = emit_quad(v, rel, cam, faded(look, ring.alpha));
     }
     const UINT n = (UINT)(v - verts);
     if (n == 0) return;
@@ -277,11 +284,11 @@ void log_window(const Window &s)
     const double fl = s.draws[0] ? (double)s.rings[0] / (double)s.draws[0] : 0.0;
     const double fr = s.draws[1] ? (double)s.rings[1] / (double)s.draws[1] : 0.0;
     MC2VR_LOG("grab_rings: frames=%llu drawn L/R=%llu/%llu rings per eye avg L/R=%.1f/%.1f max=%llu highlighted=%.2f "
-              "per frame | snapshot age avg=%.1f max=%.1f ms | skipped: noCamera=%llu stale=%llu noSnapshot=%llu "
+              "aim dots=%.2f per frame | snapshot age avg=%.1f max=%.1f ms | skipped: noCamera=%llu stale=%llu noSnapshot=%llu "
               "noPose=%llu | failures=%llu",
               (unsigned long long)s.frames, (unsigned long long)s.draws[0], (unsigned long long)s.draws[1], fl, fr,
               (unsigned long long)s.rings_max, s.frames ? (double)s.highlighted / (double)s.frames : 0.0,
-              s.frames ? s.age_sum / (double)s.frames : 0.0, s.age_max, (unsigned long long)s.no_camera,
+              s.frames ? (double)s.aim_dots / (double)s.frames : 0.0, s.frames ? s.age_sum / (double)s.frames : 0.0, s.age_max, (unsigned long long)s.no_camera,
               (unsigned long long)s.stale, (unsigned long long)s.no_snapshot, (unsigned long long)s.no_pose,
               (unsigned long long)s.failures);
 }

@@ -67,6 +67,7 @@
 #include "reimpl/weapons/inventory_holster.hpp"
 #include "reimpl/weapons/inventory_holster_done.hpp"
 #include "reimpl/weapons/inventory_visibility.hpp"
+#include "reimpl/weapons/inventory_secondary.hpp"
 #include "reimpl/weapons/inventory_switch.hpp"
 #include "reimpl/weapons/lua_disable_weapons.hpp"
 #include "reimpl/weapons/lua_get_all_weapons.hpp"
@@ -123,6 +124,7 @@ const std::array kReplacements = {
     replace<game::AmmoState_PublishVars, &reimpl::AmmoState_PublishVars>(0x005ee95fu),
     replace<game::GuiMgr_DrawViewWidgets, &reimpl::GuiMgr_DrawViewWidgets>(0x00619a84u),
     replace<game::Inventory_SwitchPrimary, &reimpl::Inventory_SwitchPrimary>(0x00527b62u),
+    replace<game::Inventory_SwitchSecondary, &reimpl::Inventory_SwitchSecondary>(0x00527ed8u),
     replace<game::Inventory_AttachToHardpoint, &reimpl::Inventory_AttachToHardpoint>(0x00527308u),
     replace<game::Inventory_AttachToHolster, &reimpl::Inventory_AttachToHolster>(0x0052a481u),
     replace<game::Inventory_EquipWeapon, &reimpl::Inventory_EquipWeapon>(0x0052a719u),

@@ -1,7 +1,6 @@
 kind = "model"
 inherits = "pmc_hum_chris_v2"
 include = ["rigs/player_gear"]
-# left out, drawn by head and body ranges (split the draws first): DefaultLib.glasses_frame
 
 [materials]
 "2F99AF51".flags = ["first_person_hidden"]

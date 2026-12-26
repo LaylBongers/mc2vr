@@ -4,6 +4,7 @@
 
 #include "game/weapons.hpp"
 #include "reimpl/weapons/inventory_common.hpp"
+#include "reimpl/weapons/throwable_events.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::reimpl {
@@ -23,6 +24,25 @@ constexpr uint32_t kAnimEventReleasedAfterRefire = 0x169d67c0u;
 RuntimeWeapon *runtime_weapon(uint32_t weapon)
 {
     return reinterpret_cast<RuntimeWeapon *>(find(g_Store_RuntimeWeapon, weapon));
+}
+
+// Who pulls / releases: game code (the controller, AI, scripts, the engine's
+// own releases) or a tracked hand (Weapon_PullTriggerByHand /
+// Weapon_ReleaseTriggerByHand: the VR belt).
+enum class Source { kEngine, kHand };
+
+// VR: a thrown weapon's release from a tracked hand, at the trigger's release
+// instead of the throw animation's events: what releasegrenade does (the
+// thrown branch of Weapon_FireShot: the held projectile unlinked at the
+// hand's pose, launched at rw +0xc · +0x28; a speed < 0 drops it), then what
+// entering the throw action state does (Human_EnterThrowState: rw +0x2c &=
+// ~3, the TriggerTemplate equipped). Stock order: the trigger is released
+// first, then the animation releases.
+void release_from_hand(uint32_t weapon, RuntimeWeapon *rw)
+{
+    const uint32_t owner = rw->owner;
+    Weapon_FireShot(weapon, rw, nullptr, nullptr);
+    Human_EnterThrowState(owner, weapon);
 }
 
 } // namespace
@@ -47,20 +67,16 @@ bool Weapon_CanFire(uint32_t weapon)
     }
     const RuntimeWeapon *rw = runtime_weapon(weapon);
     if (rw == nullptr) return false;
-    switch (rw->flags26 & 3) {
-    case 0:
+    switch (weapon_class(*rw)) {
+    case WeaponClass::kGun:
         if (!(static_cast<float>(rw->clip) > 0.0f)) return false;
         if (rw->refire > 0.0f) return false;
         if (rw->flags32 & 0x20) return false;
         break;
-    case 1: {
-        const uint8_t *tmpl = find(g_Store_017bb9a8, weapon);
-        const bool ammo = rw->reserve > 0 || (tmpl != nullptr && static_cast<int32_t>(u32(tmpl, 4)) == -1) ||
-                          Relation_Contains(reinterpret_cast<const void *>(g_Rel_InfiniteAmmo), rw->owner) != 0;
-        if (!ammo || rw->owner == 0) return false;
+    case WeaponClass::kThrown:
+        if (!thrown_has_ammo(*rw, weapon)) return false;
         break;
-    }
-    case 2:
+    case WeaponClass::kTrigger:
         if (rw->owner == 0) return false;
         break;
     default:
@@ -76,13 +92,17 @@ bool Weapon_CanFire(uint32_t weapon)
     return true;
 }
 
-bool Weapon_PullTrigger(uint32_t weapon, uint32_t alt)
+namespace {
+
+bool pull(uint32_t weapon, uint32_t alt, Source source)
 {
     RuntimeWeapon *rw = runtime_weapon(weapon);
     if (rw == nullptr || (rw->flags26 & 0x10) != 0) return false;
-    // Thrown and placed weapons: the original (not used by the VR player's guns).
-    if ((rw->flags26 & 3) != 0) return game::Weapon_PullTrigger(weapon, alt);
     const uint32_t owner = rw->owner;
+    // Thrown and trigger weapons: the original, except a tracked hand's pull
+    // (transcribed below).
+    const bool by_hand = weapon_class(*rw) != WeaponClass::kGun && source == Source::kHand;
+    if (weapon_class(*rw) != WeaponClass::kGun && !by_hand) return game::Weapon_PullTrigger(weapon, alt);
     // (The original loads the inventory store from the runtime slot 0x024ddbc8,
     // which SecuROM fills lazily — still 0 when our reimplementation runs
     // before the original ever has; live crash 2026-12-22. It's RuntimeInventory:
@@ -93,8 +113,9 @@ bool Weapon_PullTrigger(uint32_t weapon, uint32_t alt)
         const uint32_t busy = u32(inv, inv_::kBusyWeapon);
         if (busy != 0) {
             // VR: the other hand's busy gun doesn't block this one; inv +0x20
-            // stays the other gun's.
-            if (!weapons::other_hand_busy(owner, busy, weapon)) return false;
+            // stays the other gun's. (Not for a hand's thrown / trigger
+            // weapon: the throw needs inv +0x20, the original's rule.)
+            if (by_hand || !weapons::other_hand_busy(owner, busy, weapon)) return false;
             set_busy = false;
         }
         const uint8_t flags = inv[inv_::kFlags];
@@ -104,6 +125,22 @@ bool Weapon_PullTrigger(uint32_t weapon, uint32_t alt)
             EventQueue16_Post(msg);
             return false;
         }
+    }
+    if (by_hand) {
+        // Thrown: refused while its throw animation plays (+0x2c & 1). Both
+        // classes need an owner. The original then requests the action state
+        // (EventQueue12_Post {owner, GrabGrenade / AIGrabGrenade / 0x9332feb1
+        // | TriggerDetonator, 0}); VR: not for a tracked hand: the hand is the
+        // animation (its input spawns, releases or detonates, docs/belt.md).
+        if (owner == 0) return false;
+        if (weapon_class(*rw) == WeaponClass::kThrown &&
+            (reinterpret_cast<const uint8_t *>(rw)[runtime_weapon::kThrowState] & 1))
+            return false;
+        rw->flags26 |= 0x10;
+        if (inv != nullptr) u32(inv, inv_::kBusyWeapon) = weapon;
+        const uint32_t msg[4] = {weapon, kEventTriggerPulled, 0, owner};
+        EventQueue16_Post(msg);
+        return true;
     }
     // The gun path.
     if (rw->flags32 & 8) return false;
@@ -117,7 +154,7 @@ bool Weapon_PullTrigger(uint32_t weapon, uint32_t alt)
     return true;
 }
 
-bool Weapon_ReleaseTrigger(uint32_t weapon, float a, uint32_t b)
+bool release(uint32_t weapon, float a, uint32_t b, Source source)
 {
     RuntimeWeapon *rw = runtime_weapon(weapon);
     if (rw == nullptr) return false;
@@ -137,9 +174,10 @@ bool Weapon_ReleaseTrigger(uint32_t weapon, float a, uint32_t b)
         if (inv != nullptr && busy_self) u32(inv, inv_::kBusyWeapon) = 0;
     };
     auto *raw = reinterpret_cast<uint8_t *>(rw);
+    bool throw_now = false;
 
-    switch (rw->flags26 & 3) {
-    case 0: {
+    switch (weapon_class(*rw)) {
+    case WeaponClass::kGun: {
         const uint8_t f = rw->flags32;
         if (f & 8) return false;
         const bool min_shot = (f & 4) != 0 || (rw->player != 0 && (f & 2) != 0 && (f & 1) == 0);
@@ -160,17 +198,21 @@ bool Weapon_ReleaseTrigger(uint32_t weapon, float a, uint32_t b)
         rw->flags32 &= 0xfd;
         break;
     }
-    case 1: {
+    case WeaponClass::kThrown: {
         if (rw->owner == 0) return false;
-        *reinterpret_cast<float *>(raw + 0x28) = a;
-        if (raw[0x2c] & 2) Weapon_BeginThrowAnim(rw->owner, rw, b);
-        if ((raw[0x2c] & 1) == 0) clear_busy();
+        *reinterpret_cast<float *>(raw + runtime_weapon::kThrowSpeed) = a;
+        // VR: a tracked hand's release has no throw animation; with the
+        // projectile spawned its release follows at once (below).
+        throw_now = source == Source::kHand && (raw[runtime_weapon::kThrowState] & 2) != 0;
+        if ((raw[runtime_weapon::kThrowState] & 2) && !throw_now) Weapon_BeginThrowAnim(rw->owner, rw, b);
+        if ((raw[runtime_weapon::kThrowState] & 1) == 0) clear_busy();
         break;
     }
-    case 2: {
+    case WeaponClass::kTrigger: {
         if (rw->owner == 0) return false;
         uint8_t *link = equipment_link(weapon, rw->owner);
-        if (link != nullptr && (link[equipment_link::kFlags] & 4)) link[equipment_link::kFlags] |= 8;
+        if (link != nullptr && (link[equipment_link::kFlags] & equipment_link::kKept))
+            link[equipment_link::kFlags] |= equipment_link::kKeptDone;
         break;
     }
     default:
@@ -184,7 +226,15 @@ bool Weapon_ReleaseTrigger(uint32_t weapon, float a, uint32_t b)
     rw->x20 = 0;
     // VR: the other hand's gun, still firing or reloading, becomes the busy one.
     if (inv != nullptr && busy_self && u32(inv, inv_::kBusyWeapon) == 0) weapons::on_busy_released(rw->owner, inv);
+    if (throw_now) release_from_hand(weapon, rw);
     return true;
 }
+
+} // namespace
+
+bool Weapon_PullTrigger(uint32_t weapon, uint32_t alt) { return pull(weapon, alt, Source::kEngine); }
+bool Weapon_PullTriggerByHand(uint32_t weapon) { return pull(weapon, 0, Source::kHand); }
+bool Weapon_ReleaseTrigger(uint32_t weapon, float a, uint32_t b) { return release(weapon, a, b, Source::kEngine); }
+bool Weapon_ReleaseTriggerByHand(uint32_t weapon, float speed) { return release(weapon, speed, 0, Source::kHand); }
 
 } // namespace mc2vr::reimpl

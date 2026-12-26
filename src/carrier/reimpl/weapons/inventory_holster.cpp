@@ -4,6 +4,7 @@
 
 #include "game/weapons.hpp"
 #include "reimpl/weapons/inventory_common.hpp"
+#include "reimpl/weapons/inventory_secondary.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::reimpl {
@@ -30,6 +31,14 @@ void stow_vr_slot_gun(uint32_t human, uint32_t weapon)
     hide(Object_GetSceneInstance(weapon));
 }
 
+// VR (belt items, docs/belt.md): a secondary takes a dock only while it's
+// the selected, available one (Secondary_Docks); every other one gets the
+// stock no-slot state, as if its template had no EquipmentDock.
+bool undocked_secondary(uint32_t human, uint32_t weapon, const uint8_t *equipment)
+{
+    return equipment != nullptr && u32(equipment, equipment::kType) == 1 && !Secondary_Docks(human, weapon);
+}
+
 } // namespace
 
 void Inventory_AttachToHardpoint(const uint8_t *equipment, uint32_t weapon, uint32_t human, uint8_t *link,
@@ -47,7 +56,8 @@ void Inventory_AttachToHardpoint(const uint8_t *equipment, uint32_t weapon, uint
         // The hand (VR: the hand the link names, weapons::hand_hardpoint).
         parent = weapons::hand_hardpoint(human, equipment, link);
         hash = u32(equipment, equipment::kLocalHardpoint);
-    } else if (!(vr_slot = weapons::place_in_slot(human, weapon, equipment, link) >= 0)) {
+    } else if (!(vr_slot = weapons::place_in_slot(human, weapon, equipment, link) >= 0) &&
+               !undocked_secondary(human, weapon, equipment)) {
         // A holster slot: the one +4 names (bReholster), the first free one
         // (bHolsterFree, or bReholster with +4 = 0).
         const uint8_t *slot = nullptr;
@@ -78,7 +88,7 @@ void Inventory_AttachToHardpoint(const uint8_t *equipment, uint32_t weapon, uint
 bool Inventory_AttachToHolster(uint32_t weapon, uint32_t human, uint8_t *link)
 {
     const uint8_t flags = link[equipment_link::kFlags];
-    if ((flags & equipment_link::kTemporary) && !(flags & 4)) {
+    if ((flags & equipment_link::kTemporary) && !(flags & equipment_link::kKept)) {
         FUN_00528210(human, weapon);
         return true;
     }
@@ -91,8 +101,11 @@ bool Inventory_AttachToHolster(uint32_t weapon, uint32_t human, uint8_t *link)
         Weapon_SetOwner(weapon, human);
         return true;
     }
-    if (attached != 0) slot = Inventory_FindHolsterSlotByHardpoint(human, weapon, attached);
-    if (slot == nullptr) slot = Inventory_FindFreeHolsterSlot(weapon, human);
+    // (VR: an undocked secondary, undocked_secondary: no slot.)
+    if (!undocked_secondary(human, weapon, find(g_Store_Equipment, weapon))) {
+        if (attached != 0) slot = Inventory_FindHolsterSlotByHardpoint(human, weapon, attached);
+        if (slot == nullptr) slot = Inventory_FindFreeHolsterSlot(weapon, human);
+    }
 
     uint32_t parent = 0;
     Pose local{};

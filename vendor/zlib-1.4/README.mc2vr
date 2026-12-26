@@ -1,0 +1,10 @@
+zlib 1.4 (https://zlib.net/zlib-1.4.tar.gz,
+sha256 02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584):
+the deflate / inflate / crc32 core (*.c, *.h; gzguts.h only for zutil.c), LICENSE and README (no gz*.c,
+build files, contrib, examples). Unmodified. CMakeLists.txt builds it.
+
+Used by the asset library (src/assets, docs/asset_library.md) for the wads'
+"sges" streams and the UCFX CSUM. Vendored rather than the system zlib so every
+build (native, win64, i686) deflates the same bytes: the same version as the
+Python reference's runtime zlib (1.4), which the byte-exact validation compares
+against.

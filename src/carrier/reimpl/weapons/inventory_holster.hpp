@@ -34,6 +34,13 @@
 // invisible and in no holster, the state the engine's visibility pass leaves
 // alone (it shows / hides only links with +4 != 0).
 //
+// VR (belt items, docs/belt.md; Secondary_Docks): a secondary (Equipment
+// type 1) takes an EquipmentDock only while it's the owner's selected,
+// available secondary; any other gets the stock no-slot attach (parent 0,
+// identity, hidden, +4 = 0). One dock record serves all secondaries, so the
+// one docked is the one the belt offers; the selection's transitions
+// re-place them (Inventory_PlaceSecondary).
+//
 // Deviations: the original's local poses start in uninitialised stack (their
 // change serials come out as garbage, partly the compiler overlapping them
 // with the temporary's quaternion); ours start zeroed.

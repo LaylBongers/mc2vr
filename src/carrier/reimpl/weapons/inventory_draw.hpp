@@ -39,9 +39,11 @@
 // frame is the right one's mirror image, so the identity grip mirrors the
 // hold). inv +0 = the new gun (the active gun).
 // Belt items (docs/belt.md): a secondary without a hand hardpoint (grenade,
-// C4) keeps its EquipmentDock placement (Inventory_AttachToHolster) instead
-// of the stock parent-0 attach, which would hide it; without a dock the
-// placement hides it as before.
+// C4; also a kept temporary, link flags 2 | 4: the C4 detonator
+// Inventory_EquipTemporaryWeapon equips after a C4 throw) is placed by the
+// dock rule (Inventory_PlaceSecondary, inventory_secondary.hpp) instead of
+// the stock parent-0 attach: the secondary it replaces leaves the one dock,
+// then it takes the dock if available; else the stock hidden no-slot state.
 // Temporary weapons (the designator) keep the stock in-hand behaviour: their
 // equip is Inventory_EquipTemporaryWeapon's, a temporary link.
 //

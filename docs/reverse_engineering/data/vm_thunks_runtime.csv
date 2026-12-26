@@ -73,7 +73,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0040FFB0,024D711C,0256A040,0256A040,securom,securom,0,1,2026-10-03 startup
 00410910,024D7498,0256EED0,024FD350,securom,securom,1,1,2026-12-22 gameplay (partial: log)
 00410B50,024DC284,025621F0,0059E820,securom,text,1,1,2026-12-22 gameplay (partial: log)
-00410CD0,024DD488,02565FD0,02565FD0,securom,securom,0,1,2026-10-03 startup
+00410CD0,024DD488,02565FD0,006CE1D0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00410E50,024D2CE0,02536440,00504A66,securom,text,1,1,2026-12-22 gameplay (partial: log)
 00411400,024D5F60,0256A010,005B4DC0,securom,text,1,1,2026-12-22 gameplay (partial: log)
 00412740,024D72B4,0256EEB0,005333C0,securom,text,1,1,2026-12-22 gameplay (partial: log)
@@ -151,7 +151,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0042CB90,024D2C70,02534590,004BED2A,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0042CCA0,024D6EC8,0256A2B0,024F76D0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0042CD80,024D6FE8,0256A280,024F8E40,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
-0042CE30,024DB57C,0256F150,0256F150,securom,securom,0,1,2026-10-03 startup
+0042CE30,024DB57C,0256F150,004075C0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0042F07B,024CD82C,02536340,004DE016,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 00430D50,024DC590,025623E0,004A39D0,securom,text,1,1,2026-12-22 gameplay (partial: log)
 00430DA0,024D5FE4,02566200,0060EE50,securom,text,1,1,2026-12-22 gameplay (partial: log)
@@ -160,7 +160,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00431098,024CDD2C,02538750,00586051,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 00431280,024DC388,025661D0,004F02F0,securom,text,1,1,2026-12-22 gameplay (partial: log)
 004312E0,024DD410,0256A240,004C9DC0,securom,text,1,1,2026-12-22 gameplay (partial: log)
-00431320,024D6ED8,0256F110,0256F110,securom,securom,0,1,2026-10-03 startup
+00431320,024D6ED8,0256F110,006BFBF0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00431776,024CD02C,02532E40,004B3C71,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 004321F0,024D7DA0,025623B0,025093B0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 004327A0,024DC8F4,025661A0,025661A0,securom,securom,0,1,2026-10-03 startup
@@ -186,17 +186,17 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0043D6F0,024DB73C,025626E0,00468B70,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0043D760,024DC944,02566560,00688720,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0043EE47,024CDBAC,02534540,0052FDA6,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
-0043F080,024DD1E4,0256A760,0256A760,securom,securom,0,1,2026-10-03 startup
+0043F080,024DD1E4,0256A760,005157D0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00440B20,024D7FF8,0256F560,0250C3F0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 00441810,024DB938,025626B0,0049E2A0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 00441881,024CD69C,025362A0,004E5B56,securom,text,1,0,2026-12-22 gameplay (partial: log)
 00441E01,024CD718,025386E0,0056A8F6,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 00441E80,024D71C0,0256A740,024FACC0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
-00443146,024CD828,02534510,02534510,securom,securom,0,0,2026-10-03 startup
+00443146,024CD828,02534510,004DE30F,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00443F20,024D72D0,0256A720,024FB8D0,securom,securom,1,1,2026-12-22 gameplay (partial: log)
 00443F80,024CD918,02536270,0050AC6E,securom,text,1,1,2026-12-22 gameplay (partial: log)
-004446B1,024D3724,025386B0,025386B0,securom,securom,0,0,2026-10-03 startup
-00444B00,024D7FEC,0256F530,0256F530,securom,securom,0,1,2026-10-03 startup
+004446B1,024D3724,025386B0,00515102,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
+00444B00,024D7FEC,0256F530,0250C1E0,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00446380,024D2D18,02532E00,0054053F,securom,text,1,1,2026-10-03 startup
 00450060,024D3174,025344E0,0058641B,securom,text,1,1,"2026-12-22 gameplay: slots, driving, NPC fights, emplaced gun"
 00450EE0,024DC7B4,03700000,03700000,securom,securom,0,1,2026-10-03 startup
@@ -290,7 +290,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0047AEB0,024D7634,0256B020,024FF050,securom,securom,1,1,2026-10-03 startup
 0047AF60,024DBB60,0255E330,00526A80,securom,text,1,1,2026-10-03 startup
 0047B390,024DB870,02948000,02948000,securom,securom,0,1,2026-10-03 startup
-0047B500,024DCBA4,02566C50,02566C50,securom,securom,0,1,2026-10-03 startup
+0047B500,024DCBA4,02566C50,00500410,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0047D090,024D60D4,0256B000,006A4880,securom,text,1,1,2026-10-03 startup
 0047D490,024D64AC,0256AFD0,0069B870,securom,text,1,1,2026-10-03 startup
 0047D720,024D7820,0255E310,02501250,securom,securom,1,1,2026-10-03 startup
@@ -345,7 +345,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00495EA0,024DCC58,02562BA0,00412CA0,securom,text,1,1,2026-12-22 gameplay (partial: log)
 00495F5E,024D31BC,02538B40,004935A6,securom,text,1,0,2026-12-22 gameplay (partial: log)
 00496660,024DCCE0,02566A70,00559EC0,securom,text,1,1,2026-12-22 gameplay (partial: log)
-00498C34,024CDCCC,02534880,02534880,securom,securom,0,0,2026-10-03 startup
+00498C34,024CDCCC,02534880,00504A7E,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00499750,024D7894,0255E0E0,02502180,securom,securom,1,1,2026-10-03 startup
 0049A380,024DB91C,02562B70,004FE4D0,securom,text,1,1,2026-12-22 gameplay (partial: log)
 0049B380,024CD778,025367B0,025367B0,securom,securom,0,1,2026-10-03 startup
@@ -522,19 +522,19 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004D6B60,024D669C,02567910,02567910,securom,securom,0,1,2026-10-03 startup
 004D6BA0,024D7710,0256BEB0,025000B0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 004D6C70,024DBC14,03200000,03200000,securom,securom,0,1,2026-10-03 startup
-004D6D20,024DCDC0,02563980,02563980,securom,securom,0,1,2026-10-03 startup
+004D6D20,024DCDC0,02563980,00581E30,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 004D6D80,024D680C,025678F0,025678F0,securom,securom,0,1,2026-10-03 startup
-004D78D0,024D6C44,0256BE80,0256BE80,securom,securom,0,1,2026-10-03 startup
+004D78D0,024D6C44,0256BE80,024F4B50,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 004D96A0,024D7B44,0255F380,0255F380,securom,securom,0,1,2026-10-03 startup
 004D9790,024DD114,025678C0,025678C0,securom,securom,0,1,2026-10-03 startup
 004D9870,024D6C34,0256BE60,0256BE60,securom,securom,0,1,2026-10-03 startup
 004D9960,024D7E94,0255F350,0255F350,securom,securom,0,1,2026-10-03 startup
 004D9A10,024DCB80,02563950,02563950,securom,securom,0,1,2026-10-03 startup
-004DACB6,024D3624,025366B0,025366B0,securom,securom,0,0,2026-10-03 startup
+004DACB6,024D3624,025366B0,0058212D,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 004DB520,024DCEF4,025678A0,025678A0,securom,securom,0,1,2026-10-03 startup
 004DB560,024D6960,0256BE40,0256BE40,securom,securom,0,1,2026-10-03 startup
 004DB5D0,024DBE60,03300000,03300000,securom,securom,0,1,2026-10-03 startup
-004DBE90,024D6954,02567870,02567870,securom,securom,0,1,2026-10-03 startup
+004DBE90,024D6954,02567870,006D55E0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 004DC900,024D7E7C,0255E620,0255E620,securom,securom,0,1,2026-10-03 startup
 004DC9C0,024DC308,025638F0,00586460,securom,text,1,1,2026-12-22 gameplay (partial: log)
 004DCA90,024D6584,02567840,00477C60,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
@@ -566,10 +566,10 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004E0F40,024D7F84,0256C320,0256C320,securom,securom,0,1,2026-10-03 startup
 004E0FE0,024D7FCC,0256C2F0,0256C2F0,securom,securom,0,1,2026-10-03 startup
 004E1074,024CD0F4,02533310,0041EB06,securom,text,1,0,2026-12-22 gameplay (partial: log)
-004E11C0,024D79D0,0255F950,0255F950,securom,securom,0,1,2026-10-03 startup
+004E11C0,024D79D0,0255F950,02504480,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 004E1280,024DBEC4,02972000,02972000,securom,securom,0,1,2026-10-03 startup
-004E1330,024DD0A0,02567CE0,02567CE0,securom,securom,0,1,2026-10-03 startup
-004E1380,024D6A98,0256C2D0,0256C2D0,securom,securom,0,1,2026-10-03 startup
+004E1330,024DD0A0,02567CE0,005008D0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
+004E1380,024D6A98,0256C2D0,006954D0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 004E1AB3,024D335C,02534980,004F903D,securom,text,1,0,2026-12-22 gameplay (partial: log)
 004E2620,024D7F7C,0255F930,0250BB50,securom,securom,1,1,2026-10-03 startup
 004E3070,024D7890,0255F910,02501F30,securom,securom,1,1,2026-12-22 gameplay (partial: log)
@@ -636,7 +636,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004EC890,024D6074,025680B0,024E9890,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 004EC9E0,024D71B0,0256C760,006CF5F0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 004EF5F0,024D7E6C,0255FE40,0255FE40,securom,securom,0,1,2026-10-03 startup
-004EF8F0,024D60A4,02568090,02568090,securom,securom,0,1,2026-10-03 startup
+004EF8F0,024D60A4,02568090,024E9D50,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 004F00D0,024D6800,0256C740,024F0B10,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 004F0160,024D7A0C,0255FE20,025048F0,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 004F02E0,024DBF50,02564210,004E52F0,securom,text,1,1,2026-10-03 startup
@@ -696,7 +696,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004F8570,024D7E90,02560190,0250A2D0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 004F8600,024DC470,03580000,03580000,securom,securom,0,1,2026-10-03 startup
 004F8F9D,024CD230,02534910,00518C26,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
-004F9020,024DCDDC,025682C0,025682C0,securom,securom,0,1,2026-10-03 startup
+004F9020,024DCDDC,025682C0,0045D880,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 004F9050,024D67E8,0256C9E0,024F0810,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 004F9180,024D697C,0256C9B0,024F25E0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 004F92B0,024D7B68,02560170,02506720,securom,securom,1,1,2026-10-03 startup
@@ -717,19 +717,19 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 004FCED0,024DD3F0,02564410,0069E6B0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 004FD0E0,024DCE44,02568250,005856A0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 004FD120,024D6970,0256C920,024F24E0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
-004FD1E0,024D6984,0256C900,0256C900,securom,securom,0,1,2026-10-03 startup
+004FD1E0,024D6984,0256C900,024F26B0,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 004FD2C0,024D7B70,025600B0,025068C0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 004FD840,024DC678,025643F0,005A2FD0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 004FDB54,024D2EA8,02534AD0,02534AD0,securom,securom,0,0,2026-10-03 startup
 004FE330,024DD144,02568230,024E51A0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 004FE910,024D71F4,0256C8E0,00649D80,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 004FEE10,024DC304,02560090,02560090,securom,securom,0,1,2026-10-03 startup
-004FF370,024D6BAC,0256CE40,0256CE40,securom,securom,0,1,2026-10-03 startup
+004FF370,024D6BAC,0256CE40,024F4520,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 004FF800,024DB588,025605D0,025605D0,securom,securom,0,1,2026-10-03 startup
-004FFB20,024DD064,02564860,02564860,securom,securom,0,1,2026-10-03 startup
-004FFB90,024D6A74,02568610,02568610,securom,securom,0,1,2026-10-03 startup
-004FFE80,024DD408,02564840,02564840,securom,securom,0,1,2026-10-03 startup
-004FFF40,024D6F04,025685F0,025685F0,securom,securom,0,1,2026-10-03 startup
+004FFB20,024DD064,02564860,005FD320,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
+004FFB90,024D6A74,02568610,024F3520,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
+004FFE80,024DD408,02564840,006BD0E0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
+004FFF40,024D6F04,025685F0,024F7B10,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00500280,024DBA64,03130000,03130000,securom,securom,0,1,2026-10-03 startup
 00500400,024DBBDC,0256CDD0,004C28B0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 00500470,024DCD1C,025605A0,0059DB40,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
@@ -797,7 +797,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0050FB70,024D75F0,02564AB0,024FE8E0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 00511000,024D7408,02568800,02568800,securom,securom,0,1,2026-10-03 startup
 005110B0,024DB87C,0256D080,00434250,securom,text,1,1,2026-12-22 gameplay (partial: log)
-00512209,024CD7C8,02534A60,02534A60,securom,securom,0,0,2026-10-03 startup
+00512209,024CD7C8,02534A60,0043F086,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00513530,024DBD60,02966000,02966000,securom,securom,0,1,2026-10-03 startup
 005138B0,024D6B9C,02564A80,006C7150,securom,text,1,1,"2026-12-22 gameplay: two hands, emplaced + vehicle guns"
 00513A20,024DB998,0294F000,0294F000,securom,securom,0,1,2026-10-03 startup
@@ -814,7 +814,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00515970,024D6C6C,02564A20,006BE860,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 00515C10,024DBB64,0295A000,0295A000,securom,securom,0,1,2026-10-03 startup
 00515CB0,024DCCA0,0256CFD0,006345F0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
-00515FB0,024CD220,02533350,02533350,securom,securom,0,1,2026-10-03 startup
+00515FB0,024CD220,02533350,0050A2C6,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00516280,024DCBE0,025607B0,024E1760,securom,securom,1,1,2026-10-03 startup
 00516360,024D775C,02568760,00602E80,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 005164B9,024CD28C,02534A40,0046B31B,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
@@ -833,7 +833,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 005192F0,024DBD9C,0296A000,0296A000,securom,securom,0,1,2026-10-03 startup
 00519D96,024CD154,02536980,004E593B,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 0051A580,024DD1D0,02560CD0,00607230,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
-0051B160,024D7884,02568B80,02568B80,securom,securom,0,1,2026-10-03 startup
+0051B160,024D7884,02568B80,02501C30,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0051DBB0,024DCEA4,0256D610,006BB3F0,securom,text,1,1,2026-12-22 gameplay (partial: log)
 0051DC60,024D69D4,02560CA0,024F2B60,securom,securom,1,1,2026-12-22 gameplay (partial: log)
 0051DD00,024D7B9C,02564EC0,02507090,securom,securom,1,1,2026-12-22 gameplay (partial: log)
@@ -852,7 +852,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00520800,024DC514,0256D530,004F1630,securom,text,1,1,2026-10-03 startup
 00520870,024D5F88,02560C20,024E8C90,securom,securom,1,1,2026-10-03 startup
 005209E0,024DB56C,02939000,02939000,securom,securom,0,1,2026-10-03 startup
-00520B60,024D2FE8,025349F0,025349F0,securom,securom,0,1,2026-10-03 startup
+00520B60,024D2FE8,025349F0,00538EE1,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00520C10,024DCFA4,0256D500,0059D730,securom,text,1,1,2026-10-03 startup
 00520E80,024D7CD0,02564E50,025087E0,securom,securom,1,1,2026-10-03 startup
 00520F90,024CDC04,02536950,0045D782,securom,text,1,1,2026-12-22 gameplay (partial: log)
@@ -866,7 +866,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 005215E0,024DC1BC,0256D460,004E9D00,securom,text,1,1,2026-10-03 startup
 00521820,024D5F84,02560BD0,00692FB0,securom,text,1,1,2026-12-22 gameplay (partial: log)
 00521890,024DB490,02568A80,00408940,securom,text,1,1,2026-12-22 gameplay (partial: log)
-00521AC0,024DCDD8,0256D440,0256D440,securom,securom,0,1,2026-10-03 startup
+00521AC0,024DCDD8,0256D440,0068E470,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00522090,024DCD14,02560BB0,006B4B10,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 005263F0,024DBF3C,03380000,03380000,securom,securom,0,1,2026-10-03 startup
 005267A0,024DD4AC,02560B90,024E7DD0,securom,securom,1,1,2026-10-03 startup
@@ -881,7 +881,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 005280D0,024DCD28,02560B40,02560B40,securom,securom,0,1,2026-10-03 startup
 00528130,024D78B8,02569090,02569090,securom,securom,0,1,2026-10-03 startup
 00528180,024DBD38,03280000,03280000,securom,securom,0,1,2026-10-03 startup
-00528210,024DCEC4,02561280,02561280,securom,securom,0,1,2026-10-03 startup
+00528210,024DCEC4,02561280,0057DDE0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00528250,024D6918,02565310,024F1D10,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 00528640,024D7E5C,02569070,02509DF0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 00528810,024DC560,0256DBD0,00431330,securom,text,1,1,2026-12-22 gameplay (partial: log)
@@ -970,10 +970,10 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0054B3D0,024CDCC8,02534BC0,0050196F,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0054B490,024DC10C,02986000,02986000,securom,securom,0,1,2026-10-03 startup
 0054ECC0,024CDB28,02536B20,00416076,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
-0054ED70,024DD1C8,0256DE00,0256DE00,securom,securom,0,1,2026-10-03 startup
+0054ED70,024DD1C8,0256DE00,006BC0A0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0054EE00,024D6CDC,025614D0,024F55D0,securom,securom,1,1,2026-10-03 startup
-0054F200,024D2F34,02538DA0,02538DA0,securom,securom,0,1,2026-10-03 startup
-0054F9ED,024D3614,02534BA0,02534BA0,securom,securom,0,0,2026-10-03 startup
+0054F200,024D2F34,02538DA0,0040A2A1,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
+0054F9ED,024D3614,02534BA0,0056F2DB,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00551590,024D6D6C,02565490,004CC5A0,securom,text,1,1,2026-12-22 gameplay (partial: log)
 005515D0,024D7E50,025691B0,004FC5A0,securom,text,1,1,2026-12-22 gameplay (partial: log)
 00551610,024DC408,03540000,03540000,securom,securom,0,1,2026-10-03 startup
@@ -1017,7 +1017,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00566A00,024DCF48,0256E140,00441820,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 00567890,024D612C,02561820,02561820,securom,securom,0,1,2026-10-03 startup
 00567A86,024D2D9C,02534DE0,004A3D92,securom,text,1,0,2026-12-22 gameplay (partial: log)
-00567BE0,024D7B98,025656B0,025656B0,securom,securom,0,1,2026-10-03 startup
+00567BE0,024D7B98,025656B0,02507000,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00567C50,024DC0C8,03410000,03410000,securom,securom,0,1,2026-10-03 startup
 00568334,024CDB4C,02536D70,0045FF35,securom,text,1,0,2026-12-22 gameplay (partial: log)
 00568A54,024CD210,02531B30,02531B30,securom,securom,0,0,2026-10-03 startup
@@ -1028,11 +1028,11 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0056A750,024D7014,02565690,024F9100,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0056A7E0,024DB4E8,02DC0000,02DC0000,securom,securom,0,1,2026-10-03 startup
 0056A8F0,024DC6F0,03690000,03690000,securom,securom,0,1,2026-10-03 startup
-0056AA50,024D69B4,025617D0,025617D0,securom,securom,0,1,2026-10-03 startup
+0056AA50,024D69B4,025617D0,004D6930,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0056AEB0,024D7F68,02565670,0250B800,securom,securom,1,1,2026-12-22 gameplay (partial: log)
 0056B130,024D7A58,02569380,02505260,securom,securom,1,1,2026-12-22 gameplay (partial: log)
 0056B83C,024CD89C,02534DA0,02534DA0,securom,securom,0,0,2026-10-03 startup
-0056BCC0,024CD510,02536D50,02536D50,securom,securom,0,1,2026-10-03 startup
+0056BCC0,024CD510,02536D50,0046075F,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0056C3E1,024D31B4,02531B10,00493BED,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 0056CE96,024D2C64,02534D80,004BEA27,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 0056E10A,024D2B2C,02531AF0,0047AFF4,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
@@ -1045,7 +1045,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0056F240,024DD038,02561780,00494410,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0056F2C0,024D7B90,02569330,004B7B60,securom,text,1,1,2026-10-03 startup
 0056F330,024DC0B8,0256E000,0256E000,securom,securom,0,1,2026-10-03 startup
-0056F350,024DD174,02561760,02561760,securom,securom,0,1,2026-10-03 startup
+0056F350,024DD174,02561760,005A0C30,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0056F460,024D6C78,02565610,006BEA80,securom,text,1,1,2026-12-22 gameplay (partial: log)
 00570AB0,024DCF94,0256DFE0,005A2E90,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 00572570,024DD450,02561730,0069FCE0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
@@ -1144,7 +1144,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0058F610,024D6310,02561B40,005E58F0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0058F660,024D7358,025658E0,025658E0,securom,securom,0,1,2026-10-03 startup
 0058F860,024DB9BC,02569730,02569730,securom,securom,0,1,2026-10-03 startup
-0058F8B0,024DCB18,0256E540,0256E540,securom,securom,0,1,2026-10-03 startup
+0058F8B0,024DCB18,0256E540,004E9580,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0058FA40,024D6E00,02561B20,006BEDC0,securom,text,1,1,"2026-12-22 gameplay: slots, driving, NPC fights, emplaced gun"
 0058FAB0,024D7F5C,025658C0,0250B6A0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0058FBF0,024DC4E0,02569700,00513A30,securom,text,1,1,2026-12-22 gameplay (partial: log)
@@ -1171,7 +1171,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0059CBB0,024D6F88,02562080,024F8830,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0059D4C0,024D7174,02565DF0,024FA810,securom,securom,1,1,2026-10-03 startup
 0059D660,024DB81C,02947000,02947000,securom,securom,0,1,2026-10-03 startup
-0059D720,024DCA60,0256EC90,0256EC90,securom,securom,0,1,2026-10-03 startup
+0059D720,024DCA60,0256EC90,0056B140,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0059DB30,024D6F60,02562050,024F8300,securom,securom,1,1,2026-10-03 startup
 0059DC10,024DB500,02DD0000,02DD0000,securom,securom,0,1,2026-10-03 startup
 0059DC80,024DC614,03650000,03650000,securom,securom,0,1,2026-10-03 startup
@@ -1188,12 +1188,12 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0059E180,024D6E54,02565D80,024F7290,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0059E3A0,024DB558,02E00000,02E00000,securom,securom,0,1,2026-10-03 startup
 0059E470,024DC75C,036D0000,036D0000,securom,securom,0,1,2026-10-03 startup
-0059E560,024D6298,02561FB0,02561FB0,securom,securom,0,1,2026-10-03 startup
+0059E560,024D6298,02561FB0,024EB800,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0059E740,024D74B4,02565D60,024FD630,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0059E810,024DBA34,02952000,02952000,securom,securom,0,1,2026-10-03 startup
 0059E990,024DCC44,0256EB90,024E1CC0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0059ECA0,024D60A0,0256E430,0256E430,securom,securom,0,1,2026-10-03 startup
-0059ED70,024D716C,02561F80,02561F80,securom,securom,0,1,2026-10-03 startup
+0059ED70,024D716C,02561F80,024FA730,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0059EF90,024DB814,03070000,03070000,securom,securom,0,1,2026-10-03 startup
 0059F060,024D7E14,02569C70,02509C00,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0059F150,024DC3F0,02998000,02998000,securom,securom,0,1,2026-10-03 startup
@@ -1243,7 +1243,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 005A34A0,024DC98C,0256F020,024DFF20,securom,securom,1,1,2026-10-03 startup
 005A35E0,024D6454,02562320,024ECFB0,securom,securom,1,1,2026-10-03 startup
 005A37D0,024D76D4,025660D0,024FF810,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
-005A48D0,024DBBF8,0256A140,0256A140,securom,securom,0,1,2026-10-03 startup
+005A48D0,024DBBF8,0256A140,004CDF40,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 005AB3C0,024DC868,029BC000,029BC000,securom,securom,0,1,2026-10-03 startup
 005AB4A0,024D637C,025622F0,025622F0,securom,securom,0,1,2026-10-03 startup
 005ABA00,024DC604,029A5000,029A5000,securom,securom,0,1,2026-10-03 startup
@@ -1253,11 +1253,11 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 005B2C02,024CDB58,02536C40,02536C40,securom,securom,0,0,2026-10-03 startup
 005B4CF0,024DB78C,025660A0,00460080,securom,text,1,1,2026-10-03 startup
 005B4D50,024DC9B8,0256A0E0,0053D5B0,securom,text,1,1,2026-10-03 startup
-005B4DB0,024D63B0,0256EF90,0256EF90,securom,securom,0,1,2026-10-03 startup
+005B4DB0,024D63B0,0256EF90,006D4790,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 005B4E30,024D7504,025622A0,005890F0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 005BB3DA,024CDC1C,02531A30,004B2881,securom,text,1,0,2026-10-03 startup
-005BC810,024D781C,02566080,02566080,securom,securom,0,1,2026-10-03 startup
-005BCD50,024DC9B4,0256A0C0,0256A0C0,securom,securom,0,1,2026-10-03 startup
+005BC810,024D781C,02566080,02501130,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
+005BCD50,024DC9B4,0256A0C0,024E0310,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 005BE040,024DC578,0256EF70,024DEF30,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 005BF7D0,024D2BCC,02534FB0,02534FB0,securom,securom,0,1,2026-10-03 startup
 005C04B0,024DCA0C,0256EF50,0256EF50,securom,securom,0,1,2026-10-03 startup
@@ -1273,8 +1273,8 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 005D5530,024D6530,025625C0,004EF8A0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 005D5570,024D75C0,025663E0,024FE6B0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 005D9560,024DBA54,03120000,03120000,securom,securom,0,1,2026-10-03 startup
-005D9720,024DCD04,0256F3A0,0256F3A0,securom,securom,0,1,2026-10-03 startup
-005D9810,024D67C8,02562590,02562590,securom,securom,0,1,2026-10-03 startup
+005D9720,024DCD04,0256F3A0,024E2A40,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
+005D9810,024D67C8,02562590,024F0430,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 005D9C10,024DB808,02946000,02946000,securom,securom,0,1,2026-10-03 startup
 005E5880,024DBD4C,032A0000,032A0000,securom,securom,0,1,2026-10-03 startup
 005E58E0,024DCE30,0256F380,0256F380,securom,securom,0,1,2026-10-03 startup
@@ -1402,21 +1402,21 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00609010,024D6EF4,0255DE40,024F79A0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 00609490,024D7338,0255DE10,00649F90,securom,text,1,1,2026-10-03 startup
 00609530,024DB894,02949000,02949000,securom,securom,0,1,2026-10-03 startup
-00609A60,024D5FB0,02566890,02566890,securom,securom,0,1,2026-10-03 startup
+00609A60,024D5FB0,02566890,024E9180,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00609BF0,024D7118,0256AB70,0256AB70,securom,securom,0,1,2026-10-03 startup
 0060A080,024D6EE4,0255DDF0,0255DDF0,securom,securom,0,1,2026-10-03 startup
 0060A0A0,024D80B4,02562930,02562930,securom,securom,0,1,2026-10-03 startup
 0060AE80,024D746C,0256B2C0,0256B2C0,securom,securom,0,1,2026-10-03 startup
 0060AEC0,024DB8C8,030A0000,030A0000,securom,securom,0,1,2026-10-03 startup
 0060AFF0,024DCB1C,02562F20,024E0CD0,securom,securom,1,1,2026-10-03 startup
-0060B89C,024D2C18,025336C0,025336C0,securom,securom,0,0,2026-10-03 startup
+0060B89C,024D2C18,025336C0,0045F0CE,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0060BF70,024D64F4,02566E90,02566E90,securom,securom,0,1,2026-10-03 startup
-0060C700,024D65C4,0256B290,0256B290,securom,securom,0,1,2026-10-03 startup
+0060C700,024D65C4,0256B290,004C0E10,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0060CC74,024CD3D8,02534F40,0050AE5D,securom,text,1,0,2026-10-03 startup
 0060CDA0,024DB7D4,03030000,03030000,securom,securom,0,1,2026-10-03 startup
 0060CF40,024D64D8,02566E60,006A03B0,securom,text,1,1,2026-10-03 startup
 0060D020,024DD4EC,0256B270,00602C50,securom,text,1,1,2026-10-03 startup
-0060D070,024D6F40,0255E580,0255E580,securom,securom,0,1,2026-10-03 startup
+0060D070,024D6F40,0255E580,024F81F0,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0060D1B0,024DB4E4,02DB0000,02DB0000,securom,securom,0,1,2026-10-03 startup
 0060D400,024DC8C0,02566E30,00430D60,securom,text,1,1,2026-12-22 gameplay (partial: log)
 0060D420,024D62FC,0256B250,0256B250,securom,securom,0,1,2026-10-03 startup
@@ -1469,8 +1469,8 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0061C470,024CD508,02534EC0,0045F0D9,securom,text,1,1,2026-10-03 startup
 0061CDF0,024DB82C,0255E3A0,004A3CB0,securom,text,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 0061D280,024DB614,02E80000,02E80000,securom,securom,0,1,2026-10-03 startup
-0061D640,024DCB50,02566CE0,02566CE0,securom,securom,0,1,2026-10-03 startup
-00620A00,024CD584,02531C40,02531C40,securom,securom,0,1,2026-10-03 startup
+0061D640,024DCB50,02566CE0,00572580,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
+00620A00,024CD584,02531C40,00544384,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00620D80,024D73F8,0256B080,024FC890,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 00620DD0,024DB84C,03080000,03080000,securom,securom,0,1,2026-10-03 startup
 006217F0,024D66C8,0256B6C0,024EF120,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
@@ -1480,7 +1480,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00622810,024D6770,0256B6A0,024EFFF0,securom,securom,1,1,2026-10-03 startup
 006229E0,024D7900,0255E9D0,02502B20,securom,securom,1,1,2026-10-03 startup
 00622A80,024DC63C,029A6000,029A6000,securom,securom,0,1,2026-10-03 startup
-00622BE3,024D2E60,02533610,02533610,securom,securom,0,0,2026-10-03 startup
+00622BE3,024D2E60,02533610,004BEE0C,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00622C20,024D62D0,02567190,00649EF0,securom,text,1,1,2026-10-03 startup
 00622FC0,024D7608,0256B680,024FEA90,securom,securom,1,1,2026-10-03 startup
 00623030,024D6FB4,0255E9B0,024F8A80,securom,securom,1,1,2026-10-03 startup
@@ -1499,17 +1499,17 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00627A40,024DC668,029A8000,029A8000,securom,securom,0,1,2026-10-03 startup
 00627BB0,024CD7A4,02531C10,005515B6,securom,text,1,1,2026-10-03 startup
 00627C30,024D62C0,02567120,0057C900,securom,text,1,1,2026-10-03 startup
-00628640,024D659C,0256B600,0256B600,securom,securom,0,1,2026-10-03 startup
-006290C6,024D2D7C,025335F0,025335F0,securom,securom,0,0,2026-10-03 startup
+00628640,024D659C,0256B600,00477B80,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
+006290C6,024D2D7C,025335F0,00494776,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0062D1C6,024CD870,02536E10,00521056,securom,text,1,0,2026-12-22 gameplay (partial: log)
 0062DD66,024D3730,02534E80,00528311,securom,text,1,0,2026-12-22 gameplay (partial: log)
 0062E4E0,024D7420,0255E900,024FCA60,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0062E540,024D7514,0255E8E0,024FDAF0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0062FF90,024DCBA8,02563170,0057DE60,securom,text,1,1,2026-10-03 startup
-0062FFE0,024D65A4,02567100,02567100,securom,securom,0,1,2026-10-03 startup
+0062FFE0,024D65A4,02567100,024EE390,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00630840,024D6790,0256B5E0,024F00F0,securom,securom,1,1,2026-10-03 startup
 00630970,024DBD80,032D0000,032D0000,securom,securom,0,1,2026-10-03 startup
-006309E0,024D6898,0256B9A0,0256B9A0,securom,securom,0,1,2026-10-03 startup
+006309E0,024D6898,0256B9A0,005F21C0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00630A90,024DB5DC,0255EDC0,004944D0,securom,text,1,1,2026-10-03 startup
 00630BE0,024DC824,03720000,03720000,securom,securom,0,1,2026-10-03 startup
 00630C60,024D5F48,02567440,024E88B0,securom,securom,1,1,2026-10-03 startup
@@ -1542,7 +1542,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 00633F6A,024CCF44,025335D0,004ACF9E,securom,text,1,0,2026-10-03 startup
 00633FA0,024DBAEC,02959000,02959000,securom,securom,0,1,2026-10-03 startup
 00634120,024DB5C0,0293A000,0293A000,securom,securom,0,1,2026-10-03 startup
-006341F0,024D6190,0256B8A0,0256B8A0,securom,securom,0,1,2026-10-03 startup
+006341F0,024D6190,0256B8A0,024EABB0,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00634330,024D739C,0255EBB0,024FC280,securom,securom,1,1,"2026-12-22 gameplay: HQ in/out, saves, loads"
 006345E0,024DCB44,02567370,024E0F00,securom,securom,1,1,2026-10-03 startup
 00634D70,024D747C,0256B880,024FD1E0,securom,securom,1,1,"2026-12-22 gameplay: slots, driving, NPC fights, emplaced gun"
@@ -1620,9 +1620,9 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0067E670,024D7B58,0255F680,0059DDB0,securom,text,1,1,2026-12-22 gameplay (partial: log)
 00680726,024D3464,02535010,02535010,securom,securom,0,0,2026-10-03 startup
 00682610,024DCFFC,02567AB0,0048A440,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
-00682910,024D6DDC,0256C0F0,0256C0F0,securom,securom,0,1,2026-10-03 startup
+00682910,024D6DDC,0256C0F0,024F6790,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 006859CA,024CD8F8,02536FB0,00409478,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
-00685B90,024DBB6C,0255F650,0255F650,securom,securom,0,1,2026-10-03 startup
+00685B90,024DBB6C,0255F650,0040FF60,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00685C50,024DCD4C,02563C50,024E2B80,securom,securom,1,1,2026-10-03 startup
 00685D60,024D7968,0256C0C0,02503600,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 006869B0,024D7F0C,0255F630,0250AA70,securom,securom,1,1,2026-10-03 startup
@@ -1686,7 +1686,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0069B860,024DC28C,034B0000,034B0000,securom,securom,0,1,2026-10-03 startup
 0069B910,024DD448,02567E70,02567E70,securom,securom,0,1,2026-10-03 startup
 0069CDA8,024D33E8,02536F60,0047F2F6,securom,text,1,0,2026-12-22 gameplay (partial: log)
-0069E6A0,024D6ACC,0256C4D0,0256C4D0,securom,securom,0,1,2026-10-03 startup
+0069E6A0,024D6ACC,0256C4D0,024F3C50,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0069F0A0,024D75A8,0255FBD0,024FE580,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 0069F120,024DBAC0,02957000,02957000,securom,securom,0,1,2026-10-03 startup
 0069FCD0,024DBCFC,02962000,02962000,securom,securom,0,1,2026-10-03 startup
@@ -1700,7 +1700,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 006A1B80,024D68D8,02567E10,024F18D0,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 006A1F90,024D7E04,0256C480,02509B10,securom,securom,1,1,"2026-12-22 gameplay: firing, reload"
 006A2080,024D7794,0255FB30,0255FB30,securom,securom,0,1,2026-10-03 startup
-006A21C0,024DBCDC,02563FC0,02563FC0,securom,securom,0,1,2026-10-03 startup
+006A21C0,024DBCDC,02563FC0,004F4A40,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 006A2250,024DCEA0,02567DF0,006B41B0,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 006A3840,024D6F54,0256C460,00412750,securom,text,1,1,"2026-12-22 gameplay: slots, driving, NPC fights, emplaced gun"
 006A3860,024DB454,0255FB10,00403070,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
@@ -1712,7 +1712,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 006A4940,024DB518,02DE0000,02DE0000,securom,securom,0,1,2026-10-03 startup
 006A53C0,024DCFB4,02567DD0,006BB640,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 006A5490,024D6AB4,0256C400,0256C400,securom,securom,0,1,2026-10-03 startup
-006A5580,024D7CAC,0255FAB0,0255FAB0,securom,securom,0,1,2026-10-03 startup
+006A5580,024D7CAC,0255FAB0,02508660,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 006A74D9,024D3558,02531CF0,02531CF0,securom,securom,0,0,2026-10-03 startup
 006A79E7,024D35CC,025351C0,00521036,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
 006A94E0,024D7BEC,0255FA80,0255FA80,securom,securom,0,1,2026-10-03 startup
@@ -1758,7 +1758,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 006B41A0,024D6830,0256C820,0256C820,securom,securom,0,1,2026-10-03 startup
 006B4320,024D7B0C,0255FF50,006C9800,securom,text,1,1,2026-10-03 startup
 006B4370,024D7B50,0255FF20,02506390,securom,securom,1,1,2026-10-03 startup
-006B4A90,024DCE18,025642D0,025642D0,securom,securom,0,1,2026-10-03 startup
+006B4A90,024DCE18,025642D0,0059F8C0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 006B4B00,024D6920,02568160,024F1E30,securom,securom,1,1,2026-10-03 startup
 006B4C80,024DBF6C,02977000,02977000,securom,securom,0,1,2026-10-03 startup
 006B4E00,024DD230,025642A0,00590880,securom,text,1,1,2026-10-03 startup
@@ -1766,7 +1766,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 006B52D0,024DBE88,03320000,03320000,securom,securom,0,1,2026-10-03 startup
 006B5340,024DCFF0,02568450,02568450,securom,securom,0,1,2026-10-03 startup
 006B53D0,024D6A64,0256CB80,024F3490,securom,securom,1,1,2026-12-22 gameplay (partial: log)
-006B5440,024D7C70,025603F0,025603F0,securom,securom,0,1,2026-10-03 startup
+006B5440,024D7C70,025603F0,02507D80,securom,securom,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 006B54A0,024DC0B0,03400000,03400000,securom,securom,0,1,2026-10-03 startup
 006B5560,024DD2B8,02568420,0067BA90,securom,text,1,1,2026-10-03 startup
 006B5810,024D7008,0256CB60,024F8FD0,securom,securom,1,1,2026-10-03 startup
@@ -1799,7 +1799,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 006B9F70,024D6DF8,02568370,024F6A90,securom,securom,1,1,2026-10-03 startup
 006BA110,024D6864,0256CA80,0256CA80,securom,securom,0,1,2026-10-03 startup
 006BA190,024D7958,02560250,02560250,securom,securom,0,1,2026-10-03 startup
-006BB070,024D7844,02560230,02560230,securom,securom,0,1,2026-10-03 startup
+006BB070,024D7844,02560230,006C88F0,securom,text,1,1,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 006BB0B7,024D3354,02535180,02535180,securom,securom,0,0,2026-10-03 startup
 006BB3E0,024DBFC8,02564510,02564510,securom,securom,0,1,2026-10-03 startup
 006BB630,024DD3F8,02568340,02568340,securom,securom,0,1,2026-10-03 startup
@@ -2023,11 +2023,11 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0070A250,024D2AFC,02537270,005515AB,securom,text,1,1,2026-10-03 startup
 0070D3CA,024CD8E0,025338E0,004E3A51,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 0070E276,024CDA14,02535250,02535250,securom,securom,0,0,2026-10-03 startup
-0070F415,024CCF24,02537240,02537240,securom,securom,0,0,2026-10-03 startup
+0070F415,024CCF24,02537240,004936F6,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0070FBE1,024CCF70,02531EF0,004E037C,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 00713F97,024D2F78,02535220,004DB531,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 0071602B,024CD41C,02537220,0057996D,securom,text,1,0,"2026-12-22 gameplay: slots, car enter/exit"
-00720CA5,024CD3EC,02531EC0,02531EC0,securom,securom,0,0,2026-10-03 startup
+00720CA5,024CD3EC,02531EC0,005192B6,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00724FC3,024CD58C,025338B0,025338B0,securom,securom,0,0,2026-10-03 startup
 00729DC0,024D2D5C,02537200,0046DBD4,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
 0072A48A,024CDA60,02531E90,00495796,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
@@ -2069,7 +2069,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0076027E,024CCFEC,02535330,0057ECCC,securom,text,1,0,2026-10-03 startup
 00760B20,024D308C,02537410,0048C99B,securom,text,1,1,2026-10-03 startup
 00761777,024CD2F0,02531FC0,0051DDF6,securom,text,1,0,2026-10-03 startup
-0076260A,024CD9BC,02533990,02533990,securom,securom,0,0,2026-10-03 startup
+0076260A,024CD9BC,02533990,004FF81C,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 00762D5C,024D2E28,02535300,0046DC97,securom,text,1,0,2026-10-03 startup
 00763730,024CD5EC,025373E0,005828FB,securom,text,1,1,2026-10-03 startup
 00766E79,024D29E4,025373B0,025373B0,securom,securom,0,0,2026-10-03 startup
@@ -2178,7 +2178,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 007E8EC6,024D29F0,02532560,02532560,securom,securom,0,0,2026-10-03 startup
 007E9708,024D3520,02533E50,02533E50,securom,securom,0,0,2026-10-03 startup
 007EC0CD,024CD66C,02537C10,02537C10,securom,securom,0,0,2026-10-03 startup
-007EC74D,024CDD5C,02532540,02532540,securom,securom,0,0,2026-10-03 startup
+007EC74D,024CDD5C,02532540,0050197B,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 007ED35E,024D3510,025359D0,025359D0,securom,securom,0,0,2026-10-03 startup
 007ED9E1,024D33DC,02537BE0,02537BE0,securom,securom,0,0,2026-10-03 startup
 007EE41F,024D3720,02532520,0050F6B6,securom,text,1,0,"2026-12-22 gameplay: HQ in/out, saves, loads"
@@ -2310,8 +2310,8 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 008D0023,024D30D4,02535ED0,004E5BFC,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 008D09A2,024CDD0C,02538330,02538330,securom,securom,0,0,2026-10-03 startup
 008D4EC0,024CD680,02534230,004D6D86,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
-008D53AA,024D36EC,02535EB0,02535EB0,securom,securom,0,0,2026-10-03 startup
-008D57DD,024D2ED8,02538300,02538300,securom,securom,0,0,2026-10-03 startup
+008D53AA,024D36EC,02535EB0,004DDD36,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
+008D57DD,024D2ED8,02538300,00559E92,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 008D5D84,024D3050,025382E0,0041EB1D,securom,text,1,0,2026-12-22 gameplay (partial: log)
 008D618E,024D3194,02532B20,0043D83B,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 008D6640,024CDA30,02534210,0045D78E,securom,text,1,1,"2026-12-22 gameplay: firing, reload"
@@ -2380,7 +2380,7 @@ thunk,slot,file_target,runtime_target,file_region,runtime_region,patched,aligned
 0093F764,024CD454,02538630,004DCBD0,securom,text,1,0,2026-12-22 gameplay (partial: log)
 00940647,024CD610,025344C0,00406EFD,securom,text,1,0,2026-12-22 gameplay (partial: log)
 00943416,024D2F5C,025361C0,0049478C,securom,text,1,0,2026-12-22 gameplay (partial: log)
-0094B106,024CD998,02538610,02538610,securom,securom,0,0,2026-10-03 startup
+0094B106,024CD998,02538610,004DE170,securom,text,1,0,"2026-12-26 gameplay: belt, C4 throw, detonator trigger"
 0094BFA6,024D2E0C,02532DD0,02532DD0,securom,securom,0,0,2026-10-03 startup
 0094EBC4,024CD8D4,025361A0,004CC446,securom,text,1,0,"2026-12-22 gameplay: firing, reload"
 00952496,024D30CC,025385F0,025385F0,securom,securom,0,0,2026-10-03 startup

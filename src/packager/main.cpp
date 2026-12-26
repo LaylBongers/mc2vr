@@ -1,0 +1,411 @@
+// mc2vr_packager: build the mod's own wad, mc2vr.wad, from assets/ (docs/mod_assets.md,
+// docs/asset_library.md). The C++ port of tools/mc2vr_assets: same commands, arguments and outputs
+// (the wad and per-model files byte-identical to the Python reference's).
+//
+// Usage: mc2vr_packager [--assets <dir>] <command> ...
+//   build [-o build/data/mc2vr.wad] [--game-data <GAME_DIR>/data] [--glb-dir D] [--model-dir D] [--script-dir D]
+//   sources | script-sources | list
+//   resolve <asset> --game-data <dir> [--exe <exe>]
+//   verify <wad> [-q]
+//   roundtrip <wad> <block-regex>
+//   materials <wad> <model>
+//   suggest-head <wad> <model>...
+// Not ported yet: check-scripts (needs Wine and tools/lua_dis.py's compare; docs/asset_library.md).
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "assets/assets.hpp"
+#include "assets/heads.hpp"
+#include "assets/inherit.hpp"
+#include "assets/models.hpp"
+#include "assets/package.hpp"
+#include "assets/pynum.hpp"
+#include "assets/templates.hpp"
+#include "assets/wad.hpp"
+
+using namespace mc2vr::assets;
+
+namespace {
+
+const char *USAGE =
+    "usage: mc2vr_packager [--assets DIR] <command> ...\n"
+    "  build [-o OUT] [--game-data DIR] [--glb-dir DIR] [--model-dir DIR] [--script-dir DIR]\n"
+    "  sources | script-sources | list\n"
+    "  resolve <asset> [--game-data DIR] [--exe EXE]\n"
+    "  verify <wad> [-q]\n"
+    "  roundtrip <wad> <block-regex>\n"
+    "  materials <wad> <model>\n"
+    "  suggest-head <wad> <model>...\n";
+
+struct UsageError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+// Options of one command: --name value / --name=value / short aliases; positionals in order.
+struct Args {
+    std::map<std::string, std::string> opts;
+    std::vector<std::string> pos;
+    std::optional<std::string> get(const std::string &k) const
+    {
+        auto it = opts.find(k);
+        return it == opts.end() ? std::nullopt : std::optional<std::string>(it->second);
+    }
+};
+
+Args parse(const std::vector<std::string> &argv, const std::map<std::string, std::string> &aliases,
+           const std::vector<std::string> &flags)
+{
+    Args a;
+    for (std::size_t i = 0; i < argv.size(); i++) {
+        std::string s = argv[i];
+        if (s.size() > 1 && s[0] == '-') {
+            std::string val;
+            bool has_val = false;
+            if (auto eq = s.find('='); eq != std::string::npos && s.rfind("--", 0) == 0) {
+                val = s.substr(eq + 1);
+                s = s.substr(0, eq);
+                has_val = true;
+            }
+            auto al = aliases.find(s);
+            if (al == aliases.end())
+                throw UsageError("unrecognized argument: " + s);
+            std::string key = al->second;
+            if (std::find(flags.begin(), flags.end(), key) != flags.end()) {
+                a.opts[key] = "1";
+                continue;
+            }
+            if (!has_val) {
+                if (i + 1 >= argv.size())
+                    throw UsageError("argument " + s + ": expected one argument");
+                val = argv[++i];
+            }
+            a.opts[key] = val;
+        } else {
+            a.pos.push_back(s);
+        }
+    }
+    return a;
+}
+
+void write_atomic(const fs::path &path, const Bytes &data)
+{
+    if (path.has_parent_path())
+        fs::create_directories(path.parent_path());
+    fs::path tmp = path;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out)
+            throw Error("cannot write " + tmp.string());
+        out.write(reinterpret_cast<const char *>(data.data()), std::streamsize(data.size()));
+        if (!out)
+            throw Error("cannot write " + tmp.string());
+    }
+    fs::rename(tmp, path);
+}
+
+std::string resolved(const fs::path &p)
+{
+    std::error_code ec;
+    fs::path r = fs::weakly_canonical(fs::absolute(p), ec);
+    return (ec ? fs::absolute(p) : r).string();
+}
+
+std::optional<fs::path> opt_path(const Args &a, const std::string &k)
+{
+    auto v = a.get(k);
+    if (!v || v->empty())
+        return std::nullopt;
+    return fs::path(*v);
+}
+
+const fs::path REPO = MC2VR_REPO_DIR;
+
+int cmd_build(const fs::path &assets_dir, const Args &a)
+{
+    Assets man(assets_dir);
+    BuildOptions opt;
+    opt.glb_dir = a.get("glb-dir").value_or((REPO / "build/assets").string());
+    opt.script_dir = a.get("script-dir").value_or((REPO / "build/assets").string());
+    opt.game_data = opt_path(a, "game-data");
+    std::string model_dir = a.get("model-dir").value_or((REPO / "build/assets").string());
+    std::string out_path = a.get("out").value_or((REPO / "build/data/mc2vr.wad").string());
+    BuildOutput out = build_package(man, opt);
+    for (const auto &m : out.messages)
+        std::cout << m << "\n";
+    for (const auto &[name, data] : out.files)
+        write_atomic(fs::path(model_dir) / name, data);
+    write_atomic(out_path, out.wad);
+    std::cout << out.summary(out_path, model_dir) << "\n";
+    return 0;
+}
+
+std::string list_repr(const Value &v)
+{
+    // Python's repr of a list of strings, as the resolve header prints it
+    return py_repr(v);
+}
+
+void print_fragment(const Assets &man, const Asset &f, const std::optional<fs::path> &game_data)
+{
+    std::string users;
+    for (const Asset *u : man.included_by(f.name))
+        users += (users.empty() ? "" : ", ") + u->file;
+    std::string target = fragment_target(f.kind());
+    std::cout << "# " << f.file << ": kind = " << py::repr(std::string_view(f.kind())) << " (merges into " << target
+              << "s); included by: " << (users.empty() ? "nothing" : users) << "\n";
+    std::unique_ptr<World> world;
+    std::unique_ptr<Schema> schema;
+    if (target == "model") {
+        schema = std::make_unique<ModelSchema>(std::nullopt);
+    } else if (game_data) {
+        world = std::make_unique<World>(stock_world(*game_data));
+        schema = std::make_unique<TemplateSchema>(*world);
+    } else {
+        throw AssetError("resolve: pass --game-data <GAME_DIR>/data (a template_fragment's schema)");
+    }
+    std::cout << dump(layer(content(f, schema.get()), make_source(f.file), *schema)) << "\n";
+}
+
+int cmd_resolve(const fs::path &assets_dir, const Args &a)
+{
+    if (a.pos.size() != 1)
+        throw UsageError("resolve: one asset");
+    Assets man(assets_dir);
+    auto game_data = opt_path(a, "game-data");
+    man.check_fragments(game_data);
+    std::string want = a.pos[0];
+    if (want.size() > 5 && want.compare(want.size() - 5, 5, ".toml") == 0)
+        want.resize(want.size() - 5);
+    if (const Asset *f = man.find_fragment(want)) {
+        print_fragment(man, *f, game_data);
+        return 0;
+    }
+    std::vector<const Asset *> found;
+    for (const Asset &x : man.assets())
+        if (want == x.name || want == x.file.substr(0, x.file.size() - 5))
+            found.push_back(&x);
+    if (found.size() != 1)
+        throw AssetError("resolve " + py::repr(std::string_view(a.pos[0])) + ": " + std::to_string(found.size()) +
+                         " assets match (a name or <category>/<name>)");
+    const Asset &x = *found[0];
+    if (x.kind() != "model" && x.kind() != "template")
+        throw AssetError(x.file + ": a " + x.kind() + " doesn't inherit");
+    if (!game_data)
+        throw AssetError("resolve: pass --game-data <GAME_DIR>/data (the stock parents)");
+    fs::path exe = a.get("exe") ? fs::path(*a.get("exe")) : game_data->parent_path() / "Mercenaries2.exe";
+    auto names = exe_names(exe);
+    std::unique_ptr<World> world;
+    std::unique_ptr<Schema> schema;
+    if (x.kind() == "model") {
+        schema = std::make_unique<ModelSchema>(game_data, names);
+    } else {
+        world = std::make_unique<World>(stock_world(*game_data));
+        schema = std::make_unique<TemplateSchema>(*world, names);
+    }
+    Table t = resolve(x, *schema, man);
+    const Value *inh = x.get("inherits");
+    std::string head = "# " + x.file + " resolved: kind = " + py::repr(std::string_view(x.kind())) +
+                       ", inherits = " + (inh ? py_repr(*inh) : "None");
+    if (const Value *inc = x.get("include"); inc && !(inc->is_array() && inc->arr.empty()))
+        head += ", include = " + list_repr(*inc);
+    if (const Value *rm = x.get("remove"); rm && !(rm->is_array() && rm->arr.empty()))
+        head += ", remove = " + list_repr(*rm);
+    std::cout << head << "\n" << dump(t, x.kind() == "template" ? schema.get() : nullptr) << "\n";
+    return 0;
+}
+
+int cmd_list(const fs::path &assets_dir)
+{
+    Assets man(assets_dir);
+    for (const std::string &n : man.model_names())
+        std::cout << hex8(name_hash(n)) << " " << n << "\n";
+    for (const Asset *o : man.overrides()) {
+        std::string inc;
+        if (const Value *v = o->get("include"); v && v->is_array() && !v->arr.empty()) {
+            inc = ", include ";
+            for (std::size_t i = 0; i < v->arr.size(); i++)
+                inc += (i ? ", " : "") + (v->arr[i].is_string() ? v->arr[i].s : py_repr(v->arr[i]));
+        }
+        const Value *inh = o->get("inherits");
+        std::cout << hex8(name_hash(o->name)) << " " << o->name << " (model, inherits "
+                  << (inh ? (inh->is_string() ? inh->s : py_repr(*inh)) : "None") << inc << ")\n";
+    }
+    for (const Asset *t : man.templates()) {
+        const Value *inh = t->get("inherits");
+        const Value *id = t->get("id");
+        std::string how = inh && inh->is_string() && inh->s == t->name
+                              ? "override"
+                              : "derived from " + (inh ? (inh->is_string() ? inh->s : py_repr(*inh)) : "None") + ", id " +
+                                    (id ? (id->is_string() ? id->s : py_repr(*id)) : "None");
+        std::cout << hex8(WORLD) << " world: template " << t->name << " (" << how << "; " << t->file << ")\n";
+    }
+    return 0;
+}
+
+int cmd_verify(const fs::path &assets_dir, const Args &a)
+{
+    if (a.pos.size() != 1)
+        throw UsageError("verify: one wad");
+    std::map<std::uint32_t, std::string> names;
+    if (fs::is_regular_file(assets_dir / "package.toml"))
+        for (const std::string &n : Assets(assets_dir).model_names())
+            names[name_hash(n)] = n;
+    for (const std::string &l : verify_wad(a.pos[0], names, a.get("quiet").has_value()))
+        std::cout << l << "\n";
+    return 0;
+}
+
+Model load_model(const WadReader &w, const std::string &name)
+{
+    auto f = w.find_file(name);
+    if (!f)
+        throw Error("no Model " + name + " in " + w.path());
+    return Model::read(*f);
+}
+
+template <std::size_t N>
+std::string float_list(const std::array<double, N> &v)
+{
+    std::string out = "[";
+    for (std::size_t i = 0; i < N; i++)
+        out += (i ? ", " : "") + py::repr(v[i]);
+    return out + "]";
+}
+
+int cmd_materials(const Args &a)
+{
+    if (a.pos.size() != 2)
+        throw UsageError("materials: <wad> <model>");
+    const std::string &model = a.pos[1];
+    WadReader w(a.pos[0]);
+    Model m = load_model(w, model);
+    std::cout << "# A rigid_model's materials (rename the key, set blender_material). To edit one of " << model << "'s\n"
+              << "# materials in place: models/" << model << ".toml, kind = \"model\", [materials.<stock key>] with only\n"
+              << "# the fields that change (resolve shows the rest).\n\n";
+    for (const Material &x : m.materials) {
+        std::string tex, flags, scalars;
+        for (std::size_t i = 0; i < x.textures.size(); i++)
+            tex += (i ? ", \"" : "\"") + hex8(x.textures[i]) + "\"";
+        Value names = material_flags_names(x.flags);
+        for (std::size_t i = 0; i < names.arr.size(); i++) {
+            const Value &f = names.arr[i];
+            char b[32];
+            std::snprintf(b, sizeof b, "0x%llx", (long long)f.i);
+            flags += (i ? ", " : "") + (f.is_string() ? "\"" + f.s + "\"" : std::string(b));
+        }
+        for (std::size_t i = 0; i < 4; i++) {
+            char b[32];
+            std::snprintf(b, sizeof b, "0x%x", x.scalars[i]);
+            scalars += (i ? ", " : "") + std::string(b);
+        }
+        std::string text = "[materials.my_material]   # in models/<my_model>.toml; the key is the engine name: rename; stock material " +
+                           hex8(x.name) + " of model " + model + "\n" + "blender_material = \"my_blender_material\"\n" +
+                           "shader = \"" + hex8(x.shader) + "\"\nsurface = \"" + hex8(x.surface) + "\"\nflags = [" + flags +
+                           "]\n" + "textures = [" + tex + "]\ncolours = " + float_list(x.colours) + "\nscalars = [" + scalars +
+                           "]\n" + "v40 = " + float_list(x.v40) + "\nuv = " + float_list(x.uv) + "\n# or: copy_stock = \"" +
+                           hex8(x.name) + "\", from_model = \"" + model + "\"\n";
+        std::string clean;
+        for (char c : text)
+            if (c != '\'')
+                clean.push_back(c);
+        std::cout << clean << "\n";
+    }
+    return 0;
+}
+
+int run(std::vector<std::string> argv)
+{
+    fs::path assets_dir = REPO / "assets";
+    std::size_t i = 0;
+    while (i < argv.size() && argv[i].rfind("--assets", 0) == 0) {
+        if (argv[i] == "--assets") {
+            if (i + 1 >= argv.size())
+                throw UsageError("argument --assets: expected one argument");
+            assets_dir = argv[i + 1];
+            i += 2;
+        } else if (argv[i].rfind("--assets=", 0) == 0) {
+            assets_dir = argv[i].substr(9);
+            i++;
+        } else {
+            break;
+        }
+    }
+    if (i < argv.size() && (argv[i] == "-h" || argv[i] == "--help")) {
+        std::cout << USAGE;
+        return 0;
+    }
+    if (i >= argv.size())
+        throw UsageError("a command is required");
+    std::string cmd = argv[i];
+    std::vector<std::string> rest(argv.begin() + std::ptrdiff_t(i) + 1, argv.end());
+    if (cmd == "build") {
+        return cmd_build(assets_dir, parse(rest, {{"-o", "out"}, {"--out", "out"}, {"--glb-dir", "glb-dir"},
+                                                  {"--model-dir", "model-dir"}, {"--script-dir", "script-dir"},
+                                                  {"--game-data", "game-data"}},
+                                           {}));
+    }
+    if (cmd == "sources") {
+        for (const fs::path &s : Assets(assets_dir).sources())
+            std::cout << resolved(s) << "\n";
+        return 0;
+    }
+    if (cmd == "script-sources") {
+        for (const auto &[name, src] : Assets(assets_dir).scripts())
+            std::cout << name << "|" << resolved(src) << "\n";
+        return 0;
+    }
+    if (cmd == "list")
+        return cmd_list(assets_dir);
+    if (cmd == "resolve")
+        return cmd_resolve(assets_dir, parse(rest, {{"--game-data", "game-data"}, {"--exe", "exe"}}, {}));
+    if (cmd == "verify")
+        return cmd_verify(assets_dir, parse(rest, {{"-q", "quiet"}, {"--quiet", "quiet"}}, {"quiet"}));
+    if (cmd == "roundtrip") {
+        Args a = parse(rest, {}, {});
+        if (a.pos.size() != 2)
+            throw UsageError("roundtrip: <wad> <block-regex>");
+        RoundtripResult r = roundtrip(a.pos[0], a.pos[1]);
+        for (const auto &m : r.messages)
+            std::cout << m << "\n";
+        std::cout << r.models << " models, " << r.identical << " byte-identical\n";
+        return r.models == r.identical ? 0 : 1;
+    }
+    if (cmd == "materials")
+        return cmd_materials(parse(rest, {}, {}));
+    if (cmd == "suggest-head") {
+        Args a = parse(rest, {}, {});
+        if (a.pos.size() < 2)
+            throw UsageError("suggest-head: <wad> <model>...");
+        WadReader w(a.pos[0]);
+        for (std::size_t k = 1; k < a.pos.size(); k++)
+            std::cout << (k > 1 ? "\n\n" : "") << heads::report(load_model(w, a.pos[k]), a.pos[k]);
+        std::cout << "\n";
+        return 0;
+    }
+    if (cmd == "check-scripts")
+        throw UsageError("check-scripts isn't ported yet: python3 -I tools/mc2vr_assets check-scripts (docs/asset_library.md)");
+    throw UsageError("unknown command " + cmd);
+}
+
+}  // namespace
+
+int main(int argc, char **argv)
+{
+    try {
+        return run(std::vector<std::string>(argv + 1, argv + argc));
+    } catch (const UsageError &e) {
+        std::cerr << USAGE << "mc2vr_packager: error: " << e.what() << "\n";
+        return 2;
+    } catch (const std::exception &e) {
+        std::cout.flush();
+        std::cerr << "mc2vr_assets: error: " << e.what() << "\n";
+        return 1;
+    }
+}

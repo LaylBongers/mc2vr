@@ -192,8 +192,8 @@ class Assets:
                 schema = tschema
             else:
                 for k, v in content(f, ()).items():
-                    if not isinstance(v, dict):
-                        raise AssetError(f"{f['_file']}: {k}: a component table ([{k}])")
+                    if not (isinstance(v, dict) or isinstance(v, list) and all(isinstance(x, dict) for x in v)):
+                        raise AssetError(f"{f['_file']}: {k}: a component table ([{k}]) or an array of rows ([[{k}]])")
                 continue
             try:
                 layer(content(f, schema), Source(f["_file"]), schema)
@@ -208,11 +208,22 @@ class Assets:
 
 
 def load(path):
+    """An asset file's TOML, every table's keys sorted (by code point = UTF-8 bytes, as the C++
+    port's toml++): key order in a file carries no meaning (ordered data is an array), so nothing
+    downstream may depend on it (docs/mod_assets.md "Inheritance")."""
     try:
         with open(path, "rb") as f:
-            return tomllib.load(f)
+            return sort_keys(tomllib.load(f))
     except tomllib.TOMLDecodeError as err:
         raise AssetError(f"{path}: {err}") from None
+
+
+def sort_keys(v):
+    if isinstance(v, dict):
+        return {k: sort_keys(v[k]) for k in sorted(v)}
+    if isinstance(v, list):
+        return [sort_keys(x) for x in v]
+    return v
 
 
 def variants(a):

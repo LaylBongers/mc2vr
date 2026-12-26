@@ -2,7 +2,8 @@
 // 0x02975000) — reimplementation: the weapons' per-frame visibility.
 //
 // STATUS: transcribed (2026-12-22) from the relocated native code
-// (tools/securom_trace.py); not live-verified yet. Ghidra plates:
+// (tools/securom_trace.py). Live (2026-12-22): two hands, NPC weapons,
+// emplaced and vehicle guns. Ghidra plates:
 // Inventory_SetWeaponVisibility, FUN_02975000. Notes:
 // docs/reverse_engineering/weapon_inventory.md (Visibility per frame),
 // docs/weapons.md ("Two hands").
@@ -27,6 +28,14 @@
 // flag 1 (in hand), so the VR player's second in-hand gun (two hands,
 // docs/weapons.md) stays visible and keeps its trigger. For every other
 // human the two agree (one in-hand primary).
+//
+// Belt items (docs/belt.md): no rule of their own. The stock rule shows a
+// docked secondary (Equipment type 1, +4 != 0) in modes 0 and 2 and hides it
+// in mode 1 (seats); the dock rule (Secondary_Docks,
+// inventory_secondary.hpp) docks only the selected, available secondary, so
+// the belt shows exactly that one. This pass runs only on the human's
+// state-change events (live 2026-12-26: not every frame), so the placement
+// that docks one applies the current mode itself (Inventory_PlaceSecondary).
 //
 // Calls (original): ComponentStore_Find, RelationIter_Begin / _Next (and the
 // pool return), Weapon_SetVisible, Weapon_ResetOnHide. Writes:

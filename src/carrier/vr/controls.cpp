@@ -11,6 +11,7 @@
 #include "game/character.hpp"
 #include "game/player.hpp"
 #include "game/weapons.hpp"
+#include "hooks/frame_tick.hpp"
 #include "log.hpp"
 #include "reimpl/physics/human_commands.hpp"
 #include "vr/interaction.hpp"
@@ -84,7 +85,7 @@ bool g_sprint_off_held = false;
 
 // Window stats (update thread writes, poller reads).
 std::atomic<uint32_t> g_frames{0}, g_rt_down{0}, g_move_frames{0}, g_move_answered{0}, g_use_presses{0},
-    g_use_answered{0}, g_sprint_presses{0}, g_sprint_answered{0}, g_sprint_offs{0}, g_snaps{0}, g_snaps_taken{0},
+    g_use_answered{0}, g_use_withheld{0}, g_sprint_presses{0}, g_sprint_answered{0}, g_sprint_offs{0}, g_snaps{0}, g_snaps_taken{0},
     g_snaps_gated{0};
 
 // Ends the player's sprint: the sprint-off character command
@@ -187,6 +188,13 @@ float move_axis(int id_pos, int id_neg)
 }
 
 namespace {
+// The use button is the interaction system's while a claim took its press
+// (interaction::button_taken): the stock queries don't see that press, its
+// holding or its release.
+bool use_taken()
+{
+    return interaction::button_taken(interaction::Button::kUse, hooks::frame_count());
+}
 const Button *button_for(int pad_id)
 {
     if (pad_id == game::pad_id::kY) return &g_sample.use;
@@ -203,6 +211,10 @@ bool button_pressed(int pad_id)
 {
     const Button *b = button_for(pad_id);
     if (b == nullptr || !b->pressed) return false;
+    if (pad_id == game::pad_id::kY && use_taken()) {
+        g_use_withheld.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
     count_answer(pad_id);
     return true;
 }
@@ -210,14 +222,21 @@ bool button_pressed(int pad_id)
 bool button_released(int pad_id)
 {
     const Button *b = button_for(pad_id);
-    return b != nullptr && b->released;
+    return b != nullptr && b->released && !(pad_id == game::pad_id::kY && use_taken());
 }
 
 bool button_down(int pad_id)
 {
     const Button *b = button_for(pad_id);
     if (pad_id == game::pad_id::kL3 && g_sprint_off_held) return false;
-    return b != nullptr && b->down;
+    return b != nullptr && b->down && !(pad_id == game::pad_id::kY && use_taken());
+}
+
+bool command_down(tracking::Command c)
+{
+    if (c == tracking::Command::kUse) return g_sample.use.down;
+    if (c == tracking::Command::kSprint) return g_sample.sprint.down;
+    return false;
 }
 
 bool end_sprint()
@@ -252,11 +271,12 @@ void report_window()
 {
     const uint32_t frames = g_frames.exchange(0);
     if (frames == 0) return;
-    MC2VR_LOG("controls: frames=%u | move out of dead zone %u, answered on-foot reads %u | use presses %u, answered %u "
+    MC2VR_LOG("controls: frames=%u | move out of dead zone %u, answered on-foot reads %u | use presses %u, answered %u, "
+              "withheld (claimed) %u "
               "| sprint presses %u, answered %u, turned off %u | snap turns %u (taken %u, gated %u, %.0f deg) | right fire -> RT (right "
               "hand: stock item) down %u",
               frames, g_move_frames.exchange(0), g_move_answered.exchange(0), g_use_presses.exchange(0),
-              g_use_answered.exchange(0), g_sprint_presses.exchange(0), g_sprint_answered.exchange(0), g_sprint_offs.exchange(0), g_snaps.exchange(0), g_snaps_taken.exchange(0), g_snaps_gated.exchange(0),
+              g_use_answered.exchange(0), g_use_withheld.exchange(0), g_sprint_presses.exchange(0), g_sprint_answered.exchange(0), g_sprint_offs.exchange(0), g_snaps.exchange(0), g_snaps_taken.exchange(0), g_snaps_gated.exchange(0),
               g_snap_deg, g_rt_down.exchange(0));
 }
 

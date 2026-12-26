@@ -33,6 +33,18 @@ struct HandState {
 HandState g_hand[kHands] = {};
 bool g_was_active = false;  // the previous step was active (else the next active one seeds the hands)
 
+// The claimable buttons' own state, across frames.
+struct ButtonCore {
+    bool down;   // held last step (the edges)
+    bool taken;  // the current press is a claimer's (until the release frame has passed)
+};
+ButtonCore g_button[kButtons] = {};
+
+// This gather's claims (all providers'), before the choice per button.
+constexpr int kMaxClaims = 8;
+Claim g_claims[kMaxClaims];
+int g_n_claims = 0;
+
 Result g_result{};
 Provider *const *g_providers = nullptr;
 int g_n_providers = 0;
@@ -60,6 +72,8 @@ struct Window {
     uint32_t prompt_frames[kMaxProviders][kMaxKinds];
     uint32_t active_frames, suspended_frames[kHands], fire_held_unarmed[kHands];
     uint32_t grab_disabled_frames, fire_disabled_frames, gated_presses[kHands], fire_held_disabled[kHands];
+    uint32_t button_claimed[kButtons], button_stock[kButtons], button_gated[kButtons], claim_frames[kButtons];
+    uint32_t aim_frames[kHands];
 };
 WindowReport<Window> g_window;
 Window &w = g_window.w;
@@ -71,7 +85,7 @@ void overflow_once(bool &logged, const char *what, const char *detail)
     logged = true;
     MC2VR_LOG("interaction: %s overflow (%s); the rest is dropped (logged once)", what, detail);
 }
-bool g_over_items = false, g_over_providers = false, g_over_kinds = false;
+bool g_over_items = false, g_over_providers = false, g_over_kinds = false, g_over_claims = false;
 
 int provider_index(const Provider *p)
 {
@@ -128,6 +142,22 @@ public:
             if ((hands & (1u << h)) && !g_result.hand[h].suspended.on()) g_result.hand[h].suspended = {why, text};
         }
     }
+    void claim(const Claim &c) override
+    {
+        if (discard || static_cast<int>(c.button) >= kButtons) return;
+        if (g_n_claims >= kMaxClaims) {
+            overflow_once(g_over_claims, "claims", provider->name());
+            return;
+        }
+        Claim &k = g_claims[g_n_claims++];
+        k = c;
+        k.provider = provider;
+    }
+    void aim(int hand, const Aim &a) override
+    {
+        if (discard || hand < 0 || hand >= kHands || !a.on) return;
+        if (!g_result.hand[hand].aim.on) g_result.hand[hand].aim = a;
+    }
 };
 
 // The empty hand's candidate: the highest priority among the items its test
@@ -158,11 +188,18 @@ int choose(int h)
 void gather(const Frame &f)
 {
     g_result.count = 0;
+    g_n_claims = 0;
     for (Result::Hand &rh : g_result.hand) {
         rh.held = Hold{};
         rh.release = Prompt{};
         rh.suspended = Suspend{};
         rh.candidate = -1;
+        rh.aim = Aim{};
+    }
+    for (Result::ButtonState &bs : g_result.button) {
+        bs.claimed = false;
+        bs.claim = Claim{};
+        bs.prompt = Prompt{};
     }
     Collector c;
     for (int i = 0; i < g_n_providers; i++) {
@@ -184,6 +221,22 @@ void gather(const Frame &f)
         if (grab_blocked(f, h)) rh.release = Prompt{};
         rh.candidate = rh.held.empty() && !grab_blocked(f, h) ? choose(h) : -1;
         if (rh.candidate >= 0) g_result.items[rh.candidate].active[h] = true;
+        if (rh.suspended.on()) rh.aim = Aim{};
+    }
+    // Each button's claim: the highest priority (publish order breaks a tie)
+    // among the claims of unsuspended hands (or of no hand).
+    for (int i = 0; i < g_n_claims; i++) {
+        const Claim &c = g_claims[i];
+        if (c.hand >= 0 && c.hand < kHands && g_result.hand[c.hand].suspended.on()) continue;
+        Result::ButtonState &bs = g_result.button[static_cast<int>(c.button)];
+        if (bs.claimed && c.priority <= bs.claim.priority) continue;
+        bs.claimed = true;
+        bs.claim = c;
+    }
+    for (int b = 0; b < kButtons; b++) {
+        Result::ButtonState &bs = g_result.button[b];
+        if (bs.claimed && bs.claim.prompt_kind != 0 && (f.enabled & kButtonAction[b]))
+            bs.prompt = {bs.claim.provider, bs.claim.prompt_kind, bs.claim.prompt_target};
     }
 }
 
@@ -325,6 +378,51 @@ bool fire(const Frame &f, int h)
     return !rh.held.empty() && rh.held.provider->hold_update(f, h, rh.held, in);
 }
 
+// The claimable buttons' edges; true if a press changed what a hand holds.
+// A press goes to the winning claim (taken through to its release), else it
+// is the stock command's; the game's gate for the button (kButtonAction)
+// keeps claims from taking it.
+bool buttons(const Frame &f)
+{
+    bool changed = false;
+    for (int b = 0; b < kButtons; b++) {
+        ButtonCore &bc = g_button[b];
+        Result::ButtonState &bs = g_result.button[b];
+        const bool down = f.button[b];
+        const bool pressed = down && !bc.down;
+        if (!down && !bc.down) bc.taken = false;  // the release frame has passed
+        bc.down = down;
+        bs.down = down;
+        if (bs.claimed) w.claim_frames[b]++;
+        if (!pressed) {
+            bs.taken = bc.taken;
+            continue;
+        }
+        const char *name = button_name(static_cast<Button>(b));
+        if (!bs.claimed) {
+            bc.taken = false;
+            w.button_stock[b]++;
+            MC2VR_LOG("interaction: %s press -> no claim: the game's | frame %llu", name, (unsigned long long)f.number);
+        } else if (!(f.enabled & kButtonAction[b])) {
+            bc.taken = false;
+            w.button_gated[b]++;
+            MC2VR_LOG("interaction: %s press -> not taken: disabled by the game (%s); claim was %s %s %08X | frame %llu",
+                      name, f.gating != nullptr ? f.gating : "?", bs.claim.provider->name(),
+                      kind_name(bs.claim.provider, bs.claim.kind), bs.claim.id, (unsigned long long)f.number);
+        } else {
+            bc.taken = true;
+            w.button_claimed[b]++;
+            const Claim c = bs.claim;
+            MC2VR_LOG("interaction: %s press -> taken by %s %s %08X (priority %d%s%s) | frame %llu", name,
+                      c.provider->name(), kind_name(c.provider, c.kind), c.id, c.priority,
+                      c.hand >= 0 ? ", hand " : "", c.hand >= 0 ? hand_name(c.hand) : "", (unsigned long long)f.number);
+            changed |= c.provider->press(f, c);
+        }
+        bs.taken = bc.taken;
+    }
+    return changed;
+}
+
 // ---- grab indicators ----
 // Single writer (the update thread, end of step), any reader: a seqlock.
 std::atomic<uint32_t> g_ind_seq{0};
@@ -334,13 +432,26 @@ Indicators g_ind_build;  // the writer's scratch
 // Merge distance for two hands highlighting the same item at one spot.
 constexpr float kIndicatorMerge = 0.01f;
 
-void add_indicator(Indicators &out, const Vec3 &p, uint8_t hands, float alpha)
+void add_indicator(Indicators &out, const Vec3 &p, uint8_t hands, float alpha,
+                   IndicatorKind kind = IndicatorKind::kRing)
 {
     if (out.count >= kMaxIndicators) return;
     out.ring[out.count].point = p;
     out.ring[out.count].hands = hands;
     out.ring[out.count].alpha = alpha;
+    out.ring[out.count].kind = kind;
     out.count++;
+}
+
+// The aim indicator's points: kAimDots along the release direction from the
+// release point, kAimDotSpacing apart. The one place a trajectory preview
+// would replace (the same Aim: lay the points along the arc instead).
+int aim_points(const Aim &a, Vec3 *out)
+{
+    Vec3 dir;
+    if (!math::normalize(a.velocity, &dir, 1e-4f)) return 0;
+    for (int i = 0; i < kAimDots; i++) out[i] = a.origin + dir * (kAimDotSpacing * (float)(i + 1));
+    return kAimDots;
 }
 
 // Opacity by the nearest palm's distance: 1 within kIndicatorRange, fading
@@ -391,6 +502,15 @@ void publish_indicators()
             }
         }
     }
+    // The held objects' aim dots, fading along the line.
+    for (int h = 0; h < kHands; h++) {
+        const Aim &a = g_result.hand[h].aim;
+        if (!a.on) continue;
+        Vec3 pts[kAimDots];
+        const int n = aim_points(a, pts);
+        for (int i = 0; i < n; i++)
+            add_indicator(b, pts[i], (uint8_t)(1u << h), 1.0f - 0.6f * (float)i / (float)kAimDots, IndicatorKind::kAimDot);
+    }
     const uint32_t s = g_ind_seq.load(std::memory_order_relaxed);
     g_ind_seq.store(s + 1, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
@@ -422,6 +542,13 @@ void log_window(const Window &s)
               s.nearest_kind != nullptr ? s.nearest_kind : "-", s.fire_held_unarmed[kRight],
               s.fire_held_unarmed[kLeft], s.fire_held_disabled[kRight], s.fire_held_disabled[kLeft],
               len ? prompts : " none");
+    for (int b = 0; b < kButtons; b++) {
+        if (s.claim_frames[b] == 0 && s.button_stock[b] == 0) continue;
+        MC2VR_LOG("interaction: %s claimed frames=%u | presses taken=%u, the game's=%u, not taken (disabled)=%u | aim "
+                  "indicator frames R/L=%u/%u",
+                  button_name(static_cast<Button>(b)), s.claim_frames[b], s.button_claimed[b], s.button_stock[b],
+                  s.button_gated[b], s.aim_frames[kRight], s.aim_frames[kLeft]);
+    }
 }
 
 // The hold fire was last delivered for, when its provider no longer takes
@@ -450,6 +577,11 @@ void release_unserved(const Frame &f, int h)
 void step_inactive(const Frame &f)
 {
     for (HandState &st : g_hand) st = HandState{};
+    for (int b = 0; b < kButtons; b++) {
+        g_button[b] = ButtonCore{f.button[b], false};
+        g_result.button[b] = Result::ButtonState{};
+        g_result.button[b].down = f.button[b];
+    }
     g_was_active = false;
     gather(f);
     for (int i = 0; i < g_n_providers; i++) g_providers[i]->end_frame(g_off);
@@ -543,6 +675,10 @@ void step(const Frame &in, Provider *const *providers, int n)
         changed |= fire(f, h);
     }
     if (changed) gather(f);
+    if (buttons(f)) gather(f);
+    for (int h = 0; h < kHands; h++) {
+        if (g_result.hand[h].aim.on) w.aim_frames[h]++;
+    }
     for (int i = 0; i < n; i++) providers[i]->end_frame(frame_for(f, i));
 
     // The prompts.
@@ -577,6 +713,16 @@ void step(const Frame &in, Provider *const *providers, int n)
 }
 
 const Result &result() { return g_result; }
+
+bool button_taken(Button b, uint64_t frame)
+{
+    const int i = static_cast<int>(b);
+    if (i < 0 || i >= kButtons) return false;
+    const Result::ButtonState &bs = g_result.button[i];
+    if (g_result.frame == frame) return bs.taken;
+    // Ahead of this frame's step: its decision will follow the last claim.
+    return bs.taken || (g_result.active && bs.claimed && (g_result.enabled & kButtonAction[i]));
+}
 
 void report_window() { g_window.request(); }
 

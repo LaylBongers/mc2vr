@@ -1,7 +1,6 @@
 kind = "model"
 inherits = "pmc_hum_jen_v2"
 include = ["rigs/player_gear"]
-# left out, drawn by head and body ranges (split the draws first): DefaultLib.jennifer_head_low
 
 [materials]
 "DefaultLib.jennifer_head".flags = ["two_sided", "cast_shadow", "first_person_hidden"]
