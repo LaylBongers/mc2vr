@@ -2,7 +2,43 @@
 
 #include <zlib.h>
 
+#include <charconv>
+#include <cmath>
+
 namespace mc2vr::assets {
+
+std::uint16_t half_from_double(double x)
+{
+    std::uint16_t sign = std::signbit(x) ? 0x8000 : 0;
+    double a = std::fabs(x);
+    if (!std::isfinite(a) || a >= 65520.0)   // 65520 and up round to infinity
+        throw ValueError("half float: " + std::to_string(x) + " out of range");
+    if (a < 0x1p-14)   // subnormal (or zero): a multiple of 2^-24; rounding up to 1024 gives the smallest normal
+        return std::uint16_t(sign | std::uint16_t(std::nearbyint(a * 0x1p24)));
+    int e;
+    double q = std::nearbyint(std::ldexp(std::frexp(a, &e), 11));   // a = q * 2^(e - 11), q in [1024, 2048]
+    if (q == 2048.0) {
+        q = 1024.0;
+        e++;
+    }
+    return std::uint16_t(sign | ((e + 14) << 10) | (std::uint16_t(q) - 1024));
+}
+
+double half_to_double(std::uint16_t h)
+{
+    int e = (h >> 10) & 0x1f, f = h & 0x3ff;
+    double x = e == 0x1f ? (f ? NAN : INFINITY) : e == 0 ? std::ldexp(double(f), -24) : std::ldexp(double(f | 0x400), e - 25);
+    return h & 0x8000 ? -x : x;
+}
+
+double f32_decimal(double x)
+{
+    char b[32];
+    auto r = std::to_chars(b, b + sizeof b, float(x));
+    double out = 0.0;
+    std::from_chars(b, r.ptr, out);
+    return out;
+}
 
 std::uint32_t name_hash(std::string_view bytes)
 {
@@ -52,17 +88,6 @@ std::string latin1_to_utf8(std::string_view s)
             out.push_back(char(0xC0 | (c >> 6)));
             out.push_back(char(0x80 | (c & 0x3F)));
         }
-    }
-    return out;
-}
-
-std::string latin1_lower(std::string_view s)
-{
-    std::string out(s);
-    for (char &ch : out) {
-        unsigned char c = static_cast<unsigned char>(ch);
-        if ((c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7))
-            ch = char(c + 0x20);
     }
     return out;
 }

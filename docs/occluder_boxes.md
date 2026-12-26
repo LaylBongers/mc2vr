@@ -40,15 +40,14 @@ Fixed where the source would be, in three reimplementations ([reimpl.md](reimpl.
 
 OPEN: the scene pass also requires the object's cull mask to share bits with the view's `objectMasks[objectMaskIdx]` (`ViewContext +0x950` / `+0xa90`); the pre-pass has no mask (the caller doesn't pass it). `maskMismatch` counts pre-pass-drawn objects the mask then rejects (depth without colour). If it is ever non-zero, the pre-pass needs the mask too, which means reimplementing its caller or passing the list.
 
-## Regression checks
+## Logs
 
-HMD, gameplay, per 10 s `occlusion: window:` and `depth prepass:`:
+Per 10 s `occlusion: window:` and `depth prepass:`:
 - Boot: `occlusion: carrier ring installed (4096 slots, per-eye queries)`.
 - `created=1` after boot and after each render-target setup (with `released=1` before it on a render-size switch), then 0. A failed query creation is fatal.
 - `pairDrift` (cumulative `issuedL` − `issuedR`) at 0; `boxesNoVcd=0` (else boxes are drawn with the mono camera). Per window `issuedL`/`issuedR` can differ by a frame that straddles the report; only a lasting `pairDrift` is a desync.
 - `ringFull=0` (else raise the ring size) and `aliasedReads=0` (else objects read other objects' boxes: wrong hides, smears).
 - `polls hidden > 0` (culling works; `hidden=0` with `visible > 0` = the boxes always pass, e.g. drawn without depth); `leftOnly` = objects only the left eye saw.
-- In the HMD, in a dense area (`issuedL` above ~5,000 per 10 s): no undrawn objects or stale-colour smears, near ones included.
 - `depth prepass:` `objHidden > 0` and `submeshCulled > 0` in dense areas; `maskMismatch=0` (else see OPEN above).
 - `debug_occlusion_off=on` (our `ViewObjects_DrawAndEmitOcclusionBoxes` emits no boxes) turns occlusion culling off, to tell whether a visual issue comes from it.
 

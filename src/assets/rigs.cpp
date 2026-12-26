@@ -4,8 +4,6 @@
 
 namespace mc2vr::assets::rigs {
 
-using py::Num;
-
 namespace {
 
 Mat mul(const Mat &a, const Mat &b)
@@ -13,10 +11,10 @@ Mat mul(const Mat &a, const Mat &b)
     Mat out;
     for (int r = 0; r < 4; r++)
         for (int c = 0; c < 4; c++) {
-            Num t[4];
+            double t = 0.0;
             for (int k = 0; k < 4; k++)
-                t[k] = a[std::size_t(4 * r + k)] * b[std::size_t(4 * k + c)];
-            out[std::size_t(4 * r + c)] = py::sum(t, 4);
+                t += a[std::size_t(4 * r + k)] * b[std::size_t(4 * k + c)];
+            out[std::size_t(4 * r + c)] = t;
         }
     return out;
 }
@@ -24,42 +22,51 @@ Mat mul(const Mat &a, const Mat &b)
 // Inverse of a rigid row-vector matrix (rotation rows 0-2, translation row 3).
 Mat rigid_inverse(const Mat &m)
 {
-    Num rt[3][3];
+    double rt[3][3];
     for (int i = 0; i < 3; i++)
         for (int j = 0; j < 3; j++)
             rt[i][j] = m[std::size_t(4 * j + i)];
-    Num ti[3];
+    double ti[3];
     for (int j = 0; j < 3; j++) {
-        Num t[3];
+        double t = 0.0;
         for (int k = 0; k < 3; k++)
-            t[k] = m[std::size_t(12 + k)] * rt[k][j];
-        ti[j] = -py::sum(t, 3);
+            t += m[std::size_t(12 + k)] * rt[k][j];
+        ti[j] = -t;
     }
-    return {rt[0][0], rt[0][1], rt[0][2], Num(0.0), rt[1][0], rt[1][1], rt[1][2], Num(0.0),
-            rt[2][0], rt[2][1], rt[2][2], Num(0.0), ti[0], ti[1], ti[2], Num(1.0)};
+    return {rt[0][0], rt[0][1], rt[0][2], 0.0, rt[1][0], rt[1][1], rt[1][2], 0.0,
+            rt[2][0], rt[2][1], rt[2][2], 0.0, ti[0], ti[1], ti[2], 1.0};
 }
 
 // Row-vector rotation: about X, then Y, then Z (model axes), degrees.
 Mat euler_xyz(const std::array<double, 3> &deg)
 {
-    const Num I0 = Num::integer(0), I1 = Num::integer(1);
+    const double I0 = 0.0, I1 = 1.0;
     auto rx = [&](double a) {
-        Num c = std::cos(a), s = std::sin(a);
+        double c = std::cos(a), s = std::sin(a);
         return Mat{I1, I0, I0, I0, I0, c, s, I0, I0, -s, c, I0, I0, I0, I0, I1};
     };
     auto ry = [&](double a) {
-        Num c = std::cos(a), s = std::sin(a);
+        double c = std::cos(a), s = std::sin(a);
         return Mat{c, I0, -s, I0, I0, I1, I0, I0, s, I0, c, I0, I0, I0, I0, I1};
     };
     auto rz = [&](double a) {
-        Num c = std::cos(a), s = std::sin(a);
+        double c = std::cos(a), s = std::sin(a);
         return Mat{c, s, I0, I0, -s, c, I0, I0, I0, I0, I1, I0, I0, I0, I0, I1};
     };
-    double x = py::radians(deg[0]), y = py::radians(deg[1]), z = py::radians(deg[2]);
+    constexpr double RAD = 3.14159265358979323846 / 180.0;
+    double x = deg[0] * RAD, y = deg[1] * RAD, z = deg[2] * RAD;
     return mul(mul(rx(x), ry(y)), rz(z));
 }
 
 }  // namespace
+
+Mat record_rest(const Mat &parent_rest, const Record &rec)
+{
+    Mat m = euler_xyz(rec.rotation);
+    for (int k = 0; k < 3; k++)
+        m[std::size_t(12 + k)] = parent_rest[std::size_t(12 + k)] + rec.offset[std::size_t(k)];
+    return m;
+}
 
 std::vector<Mat> rest_world(const std::vector<HierNode> &nodes)
 {
@@ -68,7 +75,7 @@ std::vector<Mat> rest_world(const std::vector<HierNode> &nodes)
     for (const HierNode &n : nodes) {
         Mat local;
         for (int i = 0; i < 16; i++)
-            local[std::size_t(i)] = Num(n.local[std::size_t(i)]);
+            local[std::size_t(i)] = n.local[std::size_t(i)];
         if (n.parent < 0)
             out.push_back(local);
         else
@@ -95,10 +102,7 @@ void append_records(Model &model, const std::vector<Record> &records)
         std::size_t p = parents[0];
         std::vector<Mat> world = rest_world(model.nodes);
         const Mat &pw = world[p];
-        // Model-space rest: the rotation in model axes at the parent's rest origin plus the offset.
-        Mat m = euler_xyz(rec.rotation);
-        for (int k = 0; k < 3; k++)
-            m[std::size_t(12 + k)] = pw[std::size_t(12 + k)] + Num(rec.offset[std::size_t(k)]);
+        Mat m = record_rest(pw, rec);
         Mat local = mul(m, rigid_inverse(pw));
         Mat inv = rigid_inverse(m);
         std::size_t idx = model.nodes.size();
@@ -110,8 +114,8 @@ void append_records(Model &model, const std::vector<Record> &records)
         node.next_sibling = -1;
         node.pad = 0;
         for (int i = 0; i < 16; i++) {
-            node.local[std::size_t(i)] = local[std::size_t(i)].d();
-            node.inv_bind[std::size_t(i)] = inv[std::size_t(i)].d();
+            node.local[std::size_t(i)] = local[std::size_t(i)];
+            node.inv_bind[std::size_t(i)] = inv[std::size_t(i)];
         }
         node.bbox = {-0.01, -0.01, -0.01, 1.0, 0.01, 0.01, 0.01, 1.0};
         // Link at the end of the parent's child chain.

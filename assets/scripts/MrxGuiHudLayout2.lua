@@ -1,6 +1,6 @@
 -- MrxGuiHudLayout2: transcription of the stock Mercenaries 2 HUD layout (vz.wad
 -- guilayouts block), with the VR changes in `-- mc2vr {` regions. Stripped of them
--- it compiles to the stock code (mc2vr_assets check-scripts).
+-- it compiles to the stock code (mc2vr_packager check-scripts).
 
 LocalWidgetList = {}
 

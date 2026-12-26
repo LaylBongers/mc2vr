@@ -1,0 +1,173 @@
+#include "editor/model/browser.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <functional>
+
+#include "assets/assets.hpp"
+#include "editor/model/project.hpp"
+
+namespace mc2vr::editor {
+
+namespace {
+
+std::string lower(std::string s)
+{
+    for (char &c : s)
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+bool under(const std::string &folder, const std::string &root)
+{
+    return root.empty() || folder == root || folder.rfind(root + "/", 0) == 0;
+}
+
+}  // namespace
+
+std::string AssetDirSource::label() const
+{
+    return "assets";
+}
+
+std::vector<std::string> AssetDirSource::folders() const
+{
+    std::vector<std::string> out;
+    const fs::path &dir = project_->paths().assets;
+    std::error_code ec;
+    for (auto it = fs::recursive_directory_iterator(dir, ec); !ec && it != fs::recursive_directory_iterator();
+         it.increment(ec)) {
+        std::string name = it->path().filename().string();
+        if (!name.empty() && name[0] == '.') {
+            if (it->is_directory())
+                it.disable_recursion_pending();
+            continue;
+        }
+        if (it->is_directory())
+            out.push_back(fs::relative(it->path(), dir).generic_string());
+    }
+    return out;
+}
+
+std::vector<BrowserEntry> AssetDirSource::entries() const
+{
+    std::vector<BrowserEntry> out;
+    const assets::Assets &as = project_->assets();
+    for (const auto *list : {&as.assets(), &as.fragments()})
+        for (const assets::Asset &a : *list) {
+            if (std::any_of(out.begin(), out.end(), [&](const BrowserEntry &e) { return e.id == a.file; }))
+                continue;
+            BrowserEntry e;
+            e.id = a.file;
+            std::size_t slash = a.file.rfind('/');
+            e.folder = slash == std::string::npos ? std::string() : a.file.substr(0, slash);
+            e.name = fs::path(a.file).stem().string();
+            e.kind = a.kind();
+            e.fragment = !assets::fragment_target(e.kind).empty();
+            out.push_back(std::move(e));
+        }
+    return out;
+}
+
+std::size_t Browser::add_root(std::unique_ptr<BrowserSource> source)
+{
+    roots_.push_back({std::move(source), {}, {}});
+    scan(roots_.back());
+    return roots_.size() - 1;
+}
+
+void Browser::refresh()
+{
+    for (Root &r : roots_)
+        scan(r);
+}
+
+void Browser::scan(Root &r)
+{
+    r.entries = r.source->entries();
+    std::sort(r.entries.begin(), r.entries.end(), [](const BrowserEntry &a, const BrowserEntry &b) {
+        std::string la = lower(a.name), lb = lower(b.name);
+        return la != lb ? la < lb : a.id < b.id;
+    });
+    std::vector<std::string> folders = r.source->folders();
+    for (const BrowserEntry &e : r.entries)
+        if (!e.folder.empty())
+            folders.push_back(e.folder);
+    std::sort(folders.begin(), folders.end());
+    folders.erase(std::unique(folders.begin(), folders.end()), folders.end());
+    r.tree = FolderNode{r.source->label(), "", {}, 0, 0};
+    for (const std::string &f : folders) {
+        // walk / create the path's nodes
+        FolderNode *node = &r.tree;
+        std::size_t start = 0;
+        while (start <= f.size()) {
+            std::size_t end = f.find('/', start);
+            if (end == std::string::npos)
+                end = f.size();
+            std::string part = f.substr(start, end - start);
+            auto it = std::find_if(node->children.begin(), node->children.end(),
+                                   [&](const FolderNode &c) { return c.name == part; });
+            if (it == node->children.end()) {
+                node->children.push_back({part, f.substr(0, end), {}, 0, 0});
+                it = node->children.end() - 1;
+            }
+            node = &*it;
+            start = end + 1;
+        }
+    }
+    std::function<void(FolderNode &)> finish = [&](FolderNode &n) {
+        std::sort(n.children.begin(), n.children.end(),
+                  [](const FolderNode &a, const FolderNode &b) { return lower(a.name) < lower(b.name); });
+        n.assets = std::size_t(std::count_if(r.entries.begin(), r.entries.end(),
+                                             [&](const BrowserEntry &e) { return e.folder == n.path; }));
+        n.total = std::size_t(std::count_if(r.entries.begin(), r.entries.end(),
+                                            [&](const BrowserEntry &e) { return under(e.folder, n.path); }));
+        for (FolderNode &c : n.children)
+            finish(c);
+    };
+    finish(r.tree);
+}
+
+const FolderNode *Browser::folder(std::size_t root, const std::string &path) const
+{
+    if (root >= roots_.size())
+        return nullptr;
+    std::function<const FolderNode *(const FolderNode &)> find = [&](const FolderNode &n) -> const FolderNode * {
+        if (n.path == path)
+            return &n;
+        for (const FolderNode &c : n.children)
+            if (under(path, c.path))
+                return find(c);
+        return nullptr;
+    };
+    return find(roots_[root].tree);
+}
+
+bool Browser::matches(const std::string &name, const std::string &filter)
+{
+    return filter.empty() || lower(name).find(lower(filter)) != std::string::npos;
+}
+
+std::vector<BrowserEntry> Browser::list(std::size_t root, const std::string &folder, const std::string &filter) const
+{
+    std::vector<BrowserEntry> out;
+    if (root >= roots_.size())
+        return out;
+    for (const BrowserEntry &e : roots_[root].entries)
+        if (e.folder == folder && matches(e.name, filter))
+            out.push_back(e);
+    return out;
+}
+
+const BrowserEntry *Browser::find(std::size_t root, const std::string &id) const
+{
+    if (root >= roots_.size())
+        return nullptr;
+    for (const BrowserEntry &e : roots_[root].entries)
+        if (e.id == id)
+            return &e;
+    return nullptr;
+}
+
+}  // namespace mc2vr::editor

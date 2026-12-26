@@ -113,10 +113,10 @@ Writers into DepthBufferCopy (`0x211020`, `0x2112f0`, `0x2114b0`) take `z/w` fro
 - **CPU readbacks:** none of depth. The culling frustum, camera clearance and shadow fit use the near value, not the depth buffer.
 - **Eye images, replay, mirror:** colour only. Motion-blur reprojection is removed ([motion_blur.md](motion_blur.md)).
 
-## Verification
+## Logs
 
 - **Format line** at the first takeover (above).
-- **Always-on**, every 10 s: `depth: window: compares remapped=… biases flipped=… clears flipped=… reissues=… flagUploads=… misses=… | binds reversed=… standard=… none=…`; `misses` must be 0. And `depth: draws depth-testing a reversed surface by view type (camera/screen/missed): vtN=a/b/c …`: record draws with ZENABLE on a reversed surface, by the vertex shader's depth (the view's camera, one of ours, or a miss).
+- **Always-on**, every 10 s: `depth: window: compares remapped=… biases flipped=… clears flipped=… reissues=… flagUploads=… misses=… | binds reversed=… standard=… none=…`; `misses`: the misses above. And `depth: draws depth-testing a reversed surface by view type (camera/screen/missed): vtN=a/b/c …`: record draws with ZENABLE on a reversed surface, by the vertex shader's depth (the view's camera, one of ours, or a miss).
 - **Shaders:** `shaders: <hash> <name> -> reimplementation` at each vertex shader's first substitution, and `shaders: window: CreateVertexShader calls=… | substituted: …`.
 - **`debug_depth_census=on`**, every 10 s: `depth census: window: renderStates=… clears=… entries=… surfaces=…`; per view type `depth census: draws view type N: VS depth camera|screen-space, depth reversed|standard|none, ZENABLE on|off xN`; per surface `depth census: surface <ptr> reversed|standard: D3D format F WxH ms=M -> VkFormat V`; per distinct value and caller `depth census: ZFUNC LESSEQUAL -> GREATEREQUAL on <ptr> (reversed) xN | caller=<ret> <- <caller above>`, the same for `DEPTHBIAS`/`SLOPESCALEDEPTHBIAS` (bits and value) and `Clear flags=TZS colour=0x… z 1 -> 0`.
 - **Census shader pairs:** `depth census: screen-space draws on a reversed surface, view type N: VS <hash> (<name>|original) PS <hash> (<name>|original) xN`, the FNV-1a hashes of the created bytecode (ours for ours; originals' names from `tools/shader_hash.py`).

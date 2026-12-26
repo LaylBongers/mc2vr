@@ -2,7 +2,7 @@
 
 #include <set>
 
-#include "assets/pynum.hpp"
+#include "assets/toml_writer.hpp"
 #include "assets/ucfx.hpp"
 
 namespace mc2vr::assets {
@@ -71,12 +71,14 @@ Proto parse_function(Reader &r)
     for (std::size_t n = count(r), i = 0; i < n; i++)   // line info
         r.i32();
     for (std::size_t n = count(r), i = 0; i < n; i++) {   // locals
-        read_string(r);
-        r.i32();
-        r.i32();
+        Local l;
+        l.name = read_string(r).value_or("");
+        l.start_pc = r.i32();
+        l.end_pc = r.i32();
+        p.locals.push_back(std::move(l));
     }
     for (std::size_t n = count(r), i = 0; i < n; i++)   // upvalue names
-        read_string(r);
+        p.upvalues.push_back(read_string(r).value_or(""));
     return p;
 }
 
@@ -100,8 +102,7 @@ constexpr std::uint8_t INFO_VERSION = 5;
 
 bool is_ws(unsigned char c)
 {
-    // Python's \s on latin-1-decoded text
-    return c == ' ' || (c >= '\t' && c <= '\r') || (c >= 0x1c && c <= 0x1f) || c == 0x85 || c == 0xa0;
+    return c == ' ' || (c >= '\t' && c <= '\r');
 }
 
 // ^\s*--\s*mc2vr\s*<brace>\s*$
@@ -215,13 +216,13 @@ std::pair<Bytes, std::optional<Bytes>> info_deps(const std::string &name, const 
         throw ScriptError(name + ": trailing bytes after the chunk");
     if (!main.source || *main.source != name)
         throw ScriptError(name + ": chunk named " +
-                          (main.source ? py::repr(std::string_view(latin1_to_utf8(*main.source))) : std::string("None")) +
+                          (main.source ? toml_string(latin1_to_utf8(*main.source)) : std::string("(none)")) +
                           " (compile with the module name)");
     std::vector<Call> cs;
     calls(main, cs);
-    std::set<std::string> targets;
+    std::set<std::uint32_t> targets;   // module names as the engine matches them: by name hash
     for (const Call &c : cs)
-        targets.insert(latin1_lower(c.module));
+        targets.insert(name_hash(c.module));
     std::set<std::string> globals_set;
     for (std::uint32_t ins : main.code) {
         if (int(ins & 0x3f) != OP_SETGLOBAL)
@@ -230,14 +231,14 @@ std::pair<Bytes, std::optional<Bytes>> info_deps(const std::string &name, const 
         if (bx >= main.consts.size() || main.consts[bx].kind != lua::Const::Kind::String)
             throw ScriptError(name + ": SETGLOBAL of a non-string constant");
         const std::string &g = main.consts[bx].s;
-        if (!targets.count(latin1_lower(g)))
+        if (!targets.count(name_hash(g)))
             globals_set.insert(g);
     }
     std::vector<std::uint32_t> deps;
     int inherits = 0;
     for (const Call &c : cs) {
         if (c.fn != "dynamic_import")
-            deps.push_back(hash_of(latin1_to_utf8(latin1_lower(c.module))));
+            deps.push_back(name_hash(c.module));
         if (c.fn == "inherit")
             inherits++;
     }

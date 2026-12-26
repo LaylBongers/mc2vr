@@ -23,7 +23,7 @@ Built and verified live 2026-12-25 ([Verdict](#verdict)). Code: `reimpl/render/m
 
 ## Assets
 
-Built 2026-12-25: `assets/models/pmc_hum_*.toml`, `kind = "model"` (each head material's `flags` = stock + `first_person_hidden`), one per player model ([mod_assets.md](mod_assets.md#model-overrides); opt-in, needs the game data at build). Lists proposed by `mc2vr_assets suggest-head`; a material that head and body ranges both draw is left out (a flag would cut the body): listed here, not in the asset files (which carry no comments, [asset_library.md](asset_library.md#toml)); `suggest-head` names them.
+Built 2026-12-25: `assets/models/pmc_hum_*.toml`, `kind = "model"` (each head material's `flags` = stock + `first_person_hidden`), one per player model ([mod_assets.md](mod_assets.md#model-overrides); opt-in, needs the game data at build). Lists proposed by `mc2vr_packager suggest-head`; a material that head and body ranges both draw is left out (a flag would cut the body): listed here, not in the asset files (which carry no comments, [asset_library.md](asset_library.md#toml)); `suggest-head` names them.
 
 | model | flagged | left out (shared head/body) |
 |---|---|---|

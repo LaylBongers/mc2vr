@@ -25,7 +25,6 @@ A deliberate look change, 2026-11-28. Since 2026-11-28 it has been part of `shad
 - **Device refusals** of any of our builds are fatal ([shaders.md](shaders.md)).
 - The other bloom passes (FP3, the blurs) and the adaptation are shared by both modes.
 - **Knobs:** `kBloomScale`, `kShoulderStart` and `kShoulderDesat` (`PgToneMappingFP.hlsl`), and the combiner's level weights. They are compile-time for now.
-- **Checks:** classic is unchanged (`shader_equiv.py`, 0 of 351). `shader_iface.py --modern` keeps the modern builds within the originals' interfaces; its registry parser now allows trailing flags. `shader_equiv.py --modern-finite` finds no non-finite output where the original is finite.
 
 ## Not done
 
@@ -92,12 +91,7 @@ So every effect, the flames included, takes the environment's sun colour. The Xb
   - Rejected: a per-frame receiver switch (impossible: one object per shader, chosen at creation).
 - **The measure** (`PgLogLuminanceFP_modern`) re-encodes the texel, so the adaptation's authored ranges keep their units.
 - **The step-2 composite** re-encodes the scene, the bloom and the DOF level before the game's curve (with the display-space roll-off). Step 3 replaces this with a scene-linear transform.
-- **Checks:**
-  - classic is unchanged: `shader_equiv.py --shadow lit` 0 of 351, `shader_iface.py` 0 of 351;
-  - `shader_iface.py --modern`: 0 of 351 outside the originals' interfaces (cameraPos per `kAddsCameraPos`; `MODERN_ADDITIONS`: the effects' `globalLightData`);
-  - `shader_equiv.py --modern-finite`: no non-finite output on plausible lights;
-  - the twin patch (`tools/test/test_ps_output_decode.cpp` + `check_ps_output_decode.py`): all 405 ps_3_0 shaders of `shader3.bin` patched, each emulated exactly rgb^2.2 with alpha unchanged;
-  - re-encoded linear against modern output, all-positive inputs, lit or shadowed: median luminance ratio 1.000 in every family, p10–p90 ≈ 0.85–1.09 (terrain up to 1.3), where light now adds linearly.
+- **Measured:** re-encoded linear against modern output, all-positive inputs, lit or shadowed: median luminance ratio 1.000 in every family, p10–p90 ≈ 0.85–1.09 (terrain up to 1.3), where light now adds linearly.
 - **Live, 2026-11-28 (first run):** "a lot of areas very washed out, with sharp blotchy artifacts on extreme-angle terrain or buildings".
   - The log was clean: 346 linear builds substituted, the post chain modern, 15 scene twins, no refusals. (`hlslc` printed the compiler's messages only on failure then; it prints its warnings on success now, and a full rebuild has none.)
   - **Diagnosis** (static, unconfirmed live): grazing-angle GGX specular spikes. The output clamp caps them at 32^2.2 ≈ 2048 in linear light, which displays the same per pixel as the gamma pipeline's 32. But the bloom averages linear light, so a spike gives up to 512 at the /2 level: blocky blotches at bloom resolution. Many spikes over sunlit glossy surfaces lift the whole bloom into a haze, which reads as washed out. In the gamma pipeline they carried ~64× less.
@@ -156,9 +150,7 @@ So every effect, the flames included, takes the environment's sun colour. The Xb
   Classic's greys are slightly green: its XYZ→RGB slip; modern's are neutral.
 - The combiner still writes the bloom's luminance into alpha; the modern composite no longer reads it.
 - **Why c8:** the first register after the composite's c0–c7. The only pixel shader in `shader3.bin` that declares it is the lens flare (`scaleset`, `@0x1ddf10`), whose block c0–c8 the composite already overwrites up to c7. The free lanes (`imageParams.w`, `projectParams.zw`) would have split one value over two of the original's constants.
-- **Checks of the CPU calibration:**
-  - `mc2vr_display_calibration_test` ([reimpl.md](reimpl.md#tests)): the sigmoid meets the original chain's level and slope over the authored ranges, and no input (NaN and infinities included) gives an out-of-range constant.
-  - Emulated against the per-pixel calibration it replaced (200k trials per set, dark to HDR, adapted 0.01–1.4; script not kept): at most 5e-6 of display over the authored ranges, 1.3e-4 over far wider ones. The shader went from 229 to 68 arithmetic and control instructions.
+- **CPU calibration accuracy:** emulated against the per-pixel calibration it replaced (200k trials per set, dark to HDR, adapted 0.01–1.4; script not kept): at most 5e-6 of display over the authored ranges, 1.3e-4 over far wider ones. The shader went from 229 to 68 arithmetic and control instructions.
 - **Dead work left in:** the emitter always turns depth of field and motion blur off (`filterParams.w` = 1, zero velocity), so 5 of the composite's 8 texture reads (three scene taps, `depthMap`, `blurMap2`) don't affect the image. Dropping them would change the result by float rounding only.
 
 - **Live, 2026-11-29 (step 3, first run):** looking towards the sun, geometry (camera-facing terrain too, not just grazing angles) looks much more desaturated than classic; the haze also needs its fix.
@@ -207,12 +199,6 @@ Every atmosphere in the scene buffer now follows the receivers' rule (`atmospher
 - **Clouds** (`PgCloudRenderFP1_modern`, new). Cloud render 1 lights the layer, then fogs it with `PgCloudRenderVP1`'s atmosphere (`TEXCOORD3` = T × sun × scale, `TEXCOORD4` = inscatter, the effects' form) into `mCloudOutRT`. Cloud render 2 (`PgCloudRenderFP2`) only copies that texture into the scene, alpha-blended.
   - The new build hazes by the rule, lin(colour × `TEXCOORD3`) + lin(`TEXCOORD4`), and **re-encodes** it, so `mCloudOutRT` keeps the authored encoding. FP2 stays a twin: decoding the colour and letting the hardware blend linear light is the right equivalent for a straight-alpha copy. The march, shading and alpha are the original's. `PgCloudGenFP1` writes density, not colour: untouched.
   - FP1 never draws into the scene buffer (census: `other` only), so its entry being "linear" never affects the twins.
-- **Checks** (emulated against the originals, `shader_equiv.py`'s machine; script not kept):
-  - receivers: `PgFastFP_modern` with (T, I) = its no-fog output × T^2.2 + I^2.2, to 1e-7;
-  - effects, water (5 builds, shoreline at s 0 and 0.53), sky and cloud FP1: no fog and full fog equal the decoded original, and in between the rule holds (all to ≤ 1e-6 relative; the sky's t = 0 to 5e-5, as emulated at t = 1e-6);
-  - cloud FP1 with zero inscatter at any T equals the original to 5e-7, alpha exactly, which checks the whole transcription;
-  - flames: the rule without inscatter, alpha 0;
-  - classic unchanged (0 of 351, both tools); `shader_iface.py --modern` 0 of 351 outside the interfaces; `--modern-finite` clean.
 - **OPEN, the rule's energy:** it reproduces both endpoints exactly (no fog: the surface; over black: the authored haze). As a result, its weights in linear light, T^2.2 and (1 − T)^2.2, sum to less than 1. A surface the colour of the haze darkens in mid fog: at T 0.5 to 0.435 in linear light, 0.685 displayed.
   - The sky crossfade does the same over terrain that's already hazed towards the sky colour: a darker band before the horizon.
   - An energy-conserving form (s × T' + (1 − T') × F, with F = inscatter / (1 − T)) can't keep both endpoints exact. It's a decision for every user of `atmosphere()` at once. Look for the band live first.
@@ -227,10 +213,6 @@ Glossy GGX lobes (α down to 0.03) on normal-mapped, curved or distant surfaces 
 - **Where α' goes:** the lobe only. `PbrMaterial.alpha` is α' (direct specular from the sun and every local light), the environment fit takes √α', the Metal/Refl reflection mip α' × 6 (still capped at 1). `PbrMaterial.roughness` stays the material's √α, Burley's (diffuse filtering isn't the aliasing source).
 - **Derivatives:** taken in the material setup (`dielectric()`, PgDiff's main), before `sun_visibility`'s `[branch]`. In the assembly: `PgDiffSpecSSSNormAmbOccRimFP_pl_sl_li_modern` has `dsx/dsy` of the mapped normal before the first branch; in `PgTerrainMeshFP_pl_sl_li_modern` fxc schedules them after the shadow band's `endif`, still at nesting depth 0 (defined).
 - **Cost:** two gradients, two dot products, a sqrt. All 702 builds compile. At O1 (temp limit at O3), since the per-light specular form: `PgDiffSpecSSSNormAmbOcc(Rim)FP` in `_pl`, `_pl_sl`, and `PgDiffSpecSSSNormAmbOccFP_sl_li`, `PgDiffSpecSSSNormAmbOccRimFP_sl`. The `_pl_sl_li` variants schedule at O3.
-- **Checks:**
-  - classic: all 351 headers byte-identical to the pre-change build; `shader_equiv.py --shadow lit` 0 of 351, `shader_iface.py --shadow-band` 0 of 351;
-  - modern with derivatives 0 (`shader_equiv`'s machine, `DERIVS_ZERO`), against the pre-change builds: 351 of 351 equal (worst 1.1e-9 relative); with the affine mock, the 337 GGX builds differ (the 14 others are byte-identical);
-  - `shader_iface.py --modern` 0 of 351 outside the interfaces; `--modern-finite` (with and without `--derivs zero`): 0 on plausible lights, 773 on random light constants as before; family luminance ratios within 0.3%.
 - **Numbers** (the BRDF in numpy, view and sun 30° either side of N, |ddx N| = |ddy N| = θ):
 
   | θ / px | α' (α 0.03) | peak | half-width | lobe albedo | α' (α 0.8) |

@@ -1,10 +1,10 @@
 kind = "model"
-inherits = "pmc_hum_chris"
 include = ["rigs/player_gear"]
+inherits = "pmc_hum_chris"
 
 [materials]
-"DefaultLib.head_low".flags = ["first_person_hidden"]
 "DefaultLib.eyes".flags = ["cast_shadow", "first_person_hidden"]
 "DefaultLib.eyes_reflection".flags = ["alpha_blend", "cast_shadow", "first_person_hidden"]
 "DefaultLib.head".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.head_low".flags = ["first_person_hidden"]
 "DefaultLib.teeth".flags = ["cast_shadow", "first_person_hidden"]

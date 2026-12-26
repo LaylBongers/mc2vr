@@ -1,5 +1,5 @@
 // Triangle meshes to the engine's rigid Model: triangle strips, the stride-20 vertex layout, AREA,
-// PRMT and the one-node Model around them (rigid.py; docs/mod_assets.md "Layout").
+// PRMT and the one-node Model around them (docs/mod_assets.md "Layout").
 #pragma once
 
 #include <array>
@@ -41,7 +41,7 @@ Model build_model(const std::string &name, const RigidMesh &mesh, const Bytes &m
 struct GeometryCheck {
     std::size_t verts = 0, indices = 0, triangles = 0, front_facing = 0;
     std::array<double, 6> bbox{};
-    std::string str() const;   // as the reference prints its dict
+    std::string str() const;   // one line for `verify`
 };
 GeometryCheck check_geometry(const Model &m);
 

@@ -65,6 +65,19 @@ Live 2026-12-26: looking down at the belt, the hips sit well behind the real one
 - **No interpretation bug found.** The input frames, the head-joint offset (`o_head` turned with the HMD), the scaling and the head-joint anchoring match the repo ([egoposer.md](egoposer.md)). The carrier hangs the Root on EgoPoser's head joint → pelvis line from the character's head bone; that anchor (5 cm below, 7.4 cm behind the eyes, against J15's 9.2 / 6.6 cm) puts the Root 0.7 cm back of EgoPoser's standing level and 2–2.5 cm *ahead* of it looking down 40–75°. Live, `pelvis off EgoPoser's` is 2–3 cm on average.
 - **EgoPoser's own bias.** Standing level it places the pelvis within 0.5 cm. Looking down 40–75° with the flexion at the neck base and upper spine (an eye drop of 11–25 cm, as live), its pelvis is behind the true one by 5–6 cm with the arms hanging, 9 cm with the arms forward, 0–3 cm with the hands at the belt; with the flexion at the neck base only, 0–2.5 cm. The true pelvis is 6–14 cm behind the head joint in these postures; EgoPoser's 8–22 cm.
 - **Live** (poser `last body` samples): the pelvis 15–25 cm behind the head joint whenever the head joint is 6–8 cm below its standing height (1.39–1.42 against 1.47 m), ~3 cm upright. That is EgoPoser's range on exact inputs, the top of it past any true posture tested: its bias explains 5–9 cm, the rest is either the real posture (a forward lean) or extra bias from real input (the grips, the player's proportions). The `body: lean` line separates them by pitch.
+- **`body: lean`, live 2026-12-26** (short run, normal play with belt grabs; 9 windows, frame-weighted; posture-on frames include stick locomotion):
+
+  | head pitch down | frames | EgoPoser behind its head joint | behind the HMD | posed behind the eyes | hmd y |
+  |---|---|---|---|---|---|
+  | < 20° | 2688 | 4.0 | 11.0 | 11.0 | 1.54 m |
+  | 20–45° | 1703 | 7.5 | 17.0 | 15.2 | 1.49 m |
+  | ≥ 45° | 2633 | 11.1 (windows 7.4–14.5) | 21.4 | 18.0 | 1.42 m |
+
+  - ≥ 45°: 11 cm behind the head joint is inside a real posture's 6–14 cm and mid EgoPoser's 8–22. Real input adds no bias past the offline one. The earlier 15–25 cm `last body` samples were spot frames, not the mean.
+  - The carrier adds nothing: posed matches EgoPoser upright and sits 1.8 / 3.4 cm *ahead* of it looking down (the head-bone anchor, as offline).
+  - The posture: the eye drop (5 cm at 20–45°, 12 cm at ≥ 45°) is what neck-only flexion of ~27° / ~55° gives with a standing torso (eye 8–9 cm ahead of and 12–14 cm above the neck base). That model, anchored on the upright bucket, puts the true pelvis 15.6 and 17.4–18.5 cm behind the eyes. So EgoPoser's bias is +1.4 and +3–4 cm; the posed body is within ±1 cm of it in both buckets. A hip lean or upper-spine flexion would put the true pelvis further back, so the posed one would be *ahead* of it.
+  - **Verdict:** in normal play the posed hips are not measurably behind the real ones. The carrier's anchor about cancels EgoPoser's bias. Leaning on the documented options would move the hips ≤ 2 cm. A belt-reach complaint more likely comes from the belt's own placement on the posed body ([belt.md](belt.md)) or from a specific posture this mix hides.
+  - **Not separated yet:** hands at the belt vs hanging, the pitch spread inside ≥ 45°, standing still vs locomotion. A controlled capture separates them: each held ≥ 12 s, so that it fills one 10 s window. The postures are: stand tall looking ahead; neck-only look at the belt with the arms hanging; the same with the hands on the belt's front-left; a deliberate lean from the hips; repeated real grabs. Plus the user's report of where the virtual belt sits against the real one.
 
 ## Verdicts (live 2026-12-25)
 
@@ -74,7 +87,7 @@ Live 2026-12-26: looking down at the belt, the hips sit well behind the real one
 
 ## OPEN
 
-- **Pelvis behind the head looking down** ([above](#pelvis-behind-the-head-looking-down)): EgoPoser's bias, not a decoding bug. Options, after a `body: lean` run:
+- **Pelvis behind the head looking down** ([above](#pelvis-behind-the-head-looking-down)): the first `body: lean` run shows the posed hips within ~1 cm of a neck-flexion posture, so no correction is warranted on it. Pending the controlled capture (above). Pick an option only if hands-at-belt ≥ 45° puts the posed Root > 3 cm past that model:
   - A pitch-conditioned correction of EgoPoser's horizontal head → pelvis offset, fitted offline from the numbers above (cheap; a fitted patch on the model, wrong for a real lean).
   - The horizontal pelvis from a fixed neck model (the HMD → neck base, the pelvis under it, as VR body IK such as VRIK does), EgoPoser kept for the height, the posture and leans past a dead band (deterministic; drops what EgoPoser knows about leaning).
   - The hip hinge (below), so a lean that EgoPoser does report bends at the hips instead of moving the pelvis.

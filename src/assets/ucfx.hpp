@@ -1,6 +1,5 @@
 // UCFX chunk trees (docs/reverse_engineering/tdb_format.md "UCFX", asset_pipeline.md): the
-// container of Models, textures, scripts and the template database. formats.py's Chunk,
-// ucfx_read, ucfx_write.
+// container of Models, textures, scripts and the template database.
 #pragma once
 
 #include <string>

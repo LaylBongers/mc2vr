@@ -1,6 +1,7 @@
-// Asset inheritance: one rule for every inheriting kind (docs/mod_assets.md "Inheritance";
-// inherit.py). Keyed tables are deep-merged; any other value is a leaf replacing the one below it
-// whole, arrays of rows included (ordered rows, e.g. a multi-row component: set as a whole). An asset resolves as layers: its parent resolved (`inherits`) -> each
+// Asset inheritance: one rule for every inheriting kind (docs/mod_assets.md "Inheritance").
+// Keyed tables are deep-merged; any other value is a leaf replacing the one below it whole, arrays
+// of rows included (ordered rows, e.g. a multi-row component: set as a whole). An asset resolves
+// as layers: its parent resolved (`inherits`) -> each
 // `include`d fragment -> `remove` -> its own keys. Every resolved key remembers the layer that set
 // it (Source): the editor's inherited / overridden view, and the encoders write only what a layer
 // above stock set.
@@ -41,8 +42,8 @@ struct Key {
         if (is_hash != o.is_hash) return is_hash < o.is_hash;
         return is_hash ? hash < o.hash : str < o.str;
     }
-    // Python's str(key): the string, or the hash in decimal.
-    std::string text() const { return is_hash ? std::to_string(hash) : str; }
+    // For messages: the string, or the hash as 8 hex digits (as the asset files write an unknown name).
+    std::string text() const { return is_hash ? hex8(hash) : str; }
 };
 using Path = std::vector<Key>;
 
@@ -95,7 +96,7 @@ struct Table {
     void set_leaf(const Key &k, std::string name, Value v, SourceRef src);
     Table &set_table(const Key &k, std::string name, Table t);
     void erase(const Key &k);
-    // The key as written (else Python's str(key)).
+    // The key as written (else Key::text).
     std::string name(const Key &k) const;
     bool source_stock() const { return source && source->stock; }
 };
@@ -108,7 +109,7 @@ public:
     // Top-level fields that aren't content (besides kind / inherits / include / remove).
     virtual std::vector<std::string> meta() const { return {}; }
     // (canonical key, display name) of `key` under the canonical `path`; InheritError on an unknown
-    // key or a value of the wrong shape. `value` null = no value to check (Python None).
+    // key or a value of the wrong shape. `value` null = no value to check.
     virtual std::pair<Key, std::string> canon(const Path &path, const std::string &key, const Value *value) const = 0;
     // The stock asset `name` as a Table (every key's source a stock Source).
     virtual Table stock(const std::string &name, const Asset &asset) const = 0;
@@ -140,8 +141,6 @@ Table resolve(const Asset &a, const Schema &schema, const Assets &assets, std::v
 // tables (as inherit.dump).
 std::string dump(const Table &t, const Schema *describe = nullptr, const std::vector<std::string> &header = {});
 
-std::string fmt_key(const std::string &k);
-std::string fmt_value(const Value &v);
 std::string fmt_path(const Path &path, const std::string *last = nullptr);
 
 }  // namespace mc2vr::assets

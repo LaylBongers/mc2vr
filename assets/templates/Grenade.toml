@@ -2,5 +2,5 @@ kind = "template"
 inherits = "Grenade"
 
 [[EquipmentDock]]
-priority = 1.0
 RemoteHardpoint = "HP_BeltSecondary"
+priority = 1.0

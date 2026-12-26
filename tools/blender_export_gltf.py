@@ -3,7 +3,7 @@ Blender's built-in glTF exporter. Run by the build:
 
   blender -b --factory-startup <file.blend> --python tools/blender_export_gltf.py -- <out.glb>
 
-Standard glTF (+Y up: glTF (x, y, z) = Blender (x, z, -y)); tools/mc2vr_assets undoes it. Only
+Standard glTF (+Y up: glTF (x, y, z) = Blender (x, z, -y)); the asset packager (src/assets/gltf.cpp) undoes it. Only
 geometry, normals, UVs and material names matter; options this Blender doesn't know are skipped, so
 the script survives exporter option renames.
 """

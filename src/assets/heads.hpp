@@ -1,4 +1,4 @@
-// Which materials of a character model draw only its head (heads.py; docs/head_hiding.md): every
+// Which materials of a character model draw only its head (docs/head_hiding.md): every
 // draw range classified head / seam / body by what it hangs on (rigid meshes) or its vertices'
 // bone weights (SKIN meshes). Used by the model override's head-hiding check and suggest-head.
 #pragma once

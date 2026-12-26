@@ -1,6 +1,6 @@
 # Asset names
 
-What the game's asset names looked like before hashing, and the evidence. Every hash here is the case-folding FNV-1a ([skeleton.md](skeleton.md#skeleton-havok-45), "Name hash"; `hash_of` in `tools/mc2vr_assets/formats.py`). Case is lost, so the casing below is the likely convention, for readability only. Static, 2026-12-25; scripts were throwaway.
+What the game's asset names looked like before hashing, and the evidence. Every hash here is the case-folding FNV-1a ([skeleton.md](skeleton.md#skeleton-havok-45), "Name hash"; `hash_of` in `src/assets/common.hpp`). Case is lost, so the casing below is the likely convention, for readability only. Static, 2026-12-25; scripts were throwaway.
 
 ## Materials: XSI library paths
 

@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include "assets/assets.hpp"
-#include "assets/pynum.hpp"
+#include "assets/toml_writer.hpp"
 
 namespace mc2vr::assets {
 
@@ -95,48 +95,6 @@ std::string fmt_path(const Path &path, const std::string *last)
     return out;
 }
 
-std::string fmt_key(const std::string &k)
-{
-    bool bare = !k.empty();
-    for (unsigned char c : k)
-        if (!(std::isalnum(c) || c == '_' || c == '-' || c >= 0x80))
-            bare = false;
-    if (bare)
-        return k;
-    std::string out = "\"";
-    for (char c : k) {
-        if (c == '\\' || c == '"')
-            out.push_back('\\');
-        out.push_back(c);
-    }
-    return out + "\"";
-}
-
-std::string fmt_value(const Value &v)
-{
-    switch (v.kind) {
-    case Value::Kind::Bool: return v.b ? "true" : "false";
-    case Value::Kind::String: {
-        std::string out = "\"";
-        for (char c : v.s) {
-            if (c == '\\' || c == '"')
-                out.push_back('\\');
-            out.push_back(c);
-        }
-        return out + "\"";
-    }
-    case Value::Kind::Float: return py::repr(v.f);
-    case Value::Kind::Array: {
-        std::string out = "[";
-        for (std::size_t i = 0; i < v.arr.size(); i++)
-            out += (i ? ", " : "") + fmt_value(v.arr[i]);
-        return out + "]";
-    }
-    case Value::Kind::Int: return std::to_string(v.i);
-    default: return py_repr(v);
-    }
-}
-
 namespace {
 
 std::string ljust(std::string s, std::size_t n)
@@ -160,19 +118,19 @@ std::string join(const std::vector<std::string> &v, const std::string &sep)
 
 std::string dump(const Table &t, const Schema *describe, const std::vector<std::string> &header)
 {
-    auto label = [](const SourceRef &s) { return s ? s->label : std::string("None"); };
+    auto label = [](const SourceRef &s) { return s ? s->label : std::string("(none)"); };
     std::vector<std::string> lines;
     for (const Entry &e : t.items) {
         if (!e.is_table())
-            lines.push_back(ljust(fmt_key(e.name) + " = " + fmt_value(e.value), 44) + "  # " + label(e.source));
+            lines.push_back(ljust(toml_key(e.name) + " = " + value_text(e.value), 44) + "  # " + label(e.source));
         else if (e.table->rows && e.table->items.empty())
-            lines.push_back(ljust(fmt_key(e.name) + " = []", 44) + "  # " + label(e.table->source));
+            lines.push_back(ljust(toml_key(e.name) + " = []", 44) + "  # " + label(e.table->source));
     }
     for (const Entry &e : t.items) {
         if (!e.is_table() || (e.table->rows && e.table->items.empty()))
             continue;
         std::vector<std::string> h = header;
-        h.push_back(fmt_key(e.name));
+        h.push_back(toml_key(e.name));
         std::vector<const Table *> subs;
         if (e.table->rows)
             for (const Entry &r : e.table->items)
@@ -212,8 +170,8 @@ Table layer(const Value &d, const SourceRef &source, const Schema &schema, const
         }
         auto &[ck, disp] = c;
         if (const Entry *e = t.find(ck))
-            throw InheritError("[" + fmt_path(path, &disp) + "]: given twice (as " + py::repr(std::string_view(e->name)) +
-                               " and " + py::repr(std::string_view(k)) + ")");
+            throw InheritError("[" + fmt_path(path, &disp) + "]: given twice (as " + toml_string(e->name) +
+                               " and " + toml_string(k) + ")");
         Path p2 = path;
         p2.push_back(ck);
         if (schema.rows(p2)) {   // an array of rows (canon checked: a list of tables)
@@ -222,13 +180,13 @@ Table layer(const Value &d, const SourceRef &source, const Schema &schema, const
                 Path p3 = p2;
                 p3.push_back(Key::of(std::to_string(i)));
                 std::vector<std::string> s3 = shown;
-                s3.push_back(fmt_key(k) + "[" + std::to_string(i) + "]");
+                s3.push_back(toml_key(k) + "[" + std::to_string(i) + "]");
                 rt.set_table(Key::of(std::to_string(i)), std::to_string(i), layer(v.arr[i], source, schema, p3, s3));
             }
             t.set_table(ck, disp, std::move(rt));
         } else if (v.is_table()) {
             std::vector<std::string> s2 = shown;
-            s2.push_back(fmt_key(k));
+            s2.push_back(toml_key(k));
             t.set_table(ck, disp, layer(v, source, schema, p2, s2));
         } else {
             t.set_leaf(ck, disp, v, source);
@@ -270,7 +228,7 @@ std::vector<std::string> parse_path(const std::string &s)
             char q = s[i];
             std::size_t e = s.find(q, i + 1);
             if (e == std::string::npos)
-                throw InheritError("remove " + py::repr(std::string_view(s)) + ": unterminated quote");
+                throw InheritError("remove " + toml_string(s) + ": unterminated quote");
             out.push_back(s.substr(i + 1, e - i - 1));
             i = e + 1;
         } else {
@@ -279,14 +237,14 @@ std::vector<std::string> parse_path(const std::string &s)
                 e = s.size();
             std::string seg = strip(s.substr(i, e - i));
             if (seg.empty())
-                throw InheritError("remove " + py::repr(std::string_view(s)) + ": empty key");
+                throw InheritError("remove " + toml_string(s) + ": empty key");
             out.push_back(seg);
             i = e;
         }
         if (i == s.size())
             return out;
         if (s[i] != '.')
-            throw InheritError("remove " + py::repr(std::string_view(s)) + ": expected '.' at " + std::to_string(i));
+            throw InheritError("remove " + toml_string(s) + ": expected '.' at " + std::to_string(i));
         i++;
     }
 }
@@ -301,12 +259,12 @@ void remove(Table &dst, const std::string &entry, const Schema &schema)
         auto [ck, disp] = schema.canon(path, segs[n], nullptr);   // a path, no value to check
         Entry *e = t ? t->find(ck) : nullptr;
         if (!e)
-            throw InheritError("remove " + py::repr(std::string_view(entry)) + ": nothing inherited at " + fmt_path(path, &disp));
+            throw InheritError("remove " + toml_string(entry) + ": nothing inherited at " + fmt_path(path, &disp));
         if (last) {
             Path p2 = path;
             p2.push_back(ck);
             if (auto why = schema.removable(p2))
-                throw InheritError("remove " + py::repr(std::string_view(entry)) + ": " + *why);
+                throw InheritError("remove " + toml_string(entry) + ": " + *why);
             t->erase(ck);
         } else {
             t = e->table.get();   // a leaf: the next segment finds nothing

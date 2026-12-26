@@ -1,4 +1,5 @@
 #include "assets/model.hpp"
+#include "assets/toml_writer.hpp"
 
 #include <algorithm>
 
@@ -168,9 +169,9 @@ std::string hexlower(std::int64_t v)
     return b;
 }
 
-std::string flag_str(const Value &v)   // Python str() of a flags entry, for the canonical compare
+std::string flag_str(const Value &v)   // a flags entry as text, for the canonical compare
 {
-    return v.is_string() ? v.s : v.is_int() ? std::to_string(v.i) : py_repr(v);
+    return v.is_string() ? v.s : v.is_int() ? std::to_string(v.i) : value_text(v);
 }
 
 }  // namespace
@@ -178,7 +179,7 @@ std::string flag_str(const Value &v)   // Python str() of a flags entry, for the
 std::uint16_t material_flags_word(const Value &flags)
 {
     if (!flags.is_array())
-        throw ValueError("flags " + py_repr(flags) + ": a list of names (and integers for unnamed bits)");
+        throw ValueError("flags " + value_text(flags) + ": a list of names (and integers for unnamed bits)");
     std::uint32_t word = 0;
     for (const Value &f : flags.arr) {
         std::uint32_t mask, val;
@@ -188,18 +189,18 @@ std::uint16_t material_flags_word(const Value &flags)
                 std::string known;
                 for (const MaterialFlag &k : MATERIAL_FLAGS)
                     known += (known.empty() ? "" : ", ") + std::string(k.name);
-                throw ValueError("flag " + py_repr(f) + " unknown (known: " + known + ")");
+                throw ValueError("flag " + value_text(f) + " unknown (known: " + known + ")");
             }
             mask = m->mask;
             val = m->value;
             if (word & mask)
-                throw ValueError("flags " + py_repr(flags) + ": " + py_repr(f) + " conflicts with another entry of its field");
+                throw ValueError("flags " + value_text(flags) + ": " + value_text(f) + " conflicts with another entry of its field");
         } else if (f.is_int() && f.i > 0 && f.i <= 0xFFFF) {
             mask = val = std::uint32_t(f.i);
             if (word & mask)
-                throw ValueError("flags " + py_repr(flags) + ": " + hexlower(f.i) + " overlaps another entry");
+                throw ValueError("flags " + value_text(flags) + ": " + hexlower(f.i) + " overlaps another entry");
         } else {
-            throw ValueError("flag " + py_repr(f) + ": a name or an integer 1..0xffff");
+            throw ValueError("flag " + value_text(f) + ": a name or an integer 1..0xffff");
         }
         word |= val;
     }
@@ -210,7 +211,7 @@ std::uint16_t material_flags_word(const Value &flags)
     std::sort(a.begin(), a.end());
     std::sort(b.begin(), b.end());
     if (a != b)
-        throw ValueError("flags " + py_repr(flags) + ": write it as " + py_repr(canon) + " (integers only for unnamed bits)");
+        throw ValueError("flags " + value_text(flags) + ": write it as " + value_text(canon) + " (integers only for unnamed bits)");
     return std::uint16_t(word);
 }
 

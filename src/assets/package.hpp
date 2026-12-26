@@ -1,4 +1,4 @@
-// The package build (the reference's `build` command, __main__.py cmd_build) and the read-back
+// The package build (the packager's `build` command) and the read-back
 // checks (`verify`), as library calls: the packager CLI wraps them, the launcher will call
 // build_package with the user's game data to make the client-side patches.
 #pragma once

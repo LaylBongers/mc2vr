@@ -1,4 +1,4 @@
-// Script assets: the game's compiled Lua scripts (scripts.py; docs/mod_scripts.md, format:
+// Script assets: the game's compiled Lua scripts (docs/mod_scripts.md, format:
 // docs/reverse_engineering/gui_scripts.md). A script file is a UCFX tree {INFO, DEPS (absent when
 // empty), BINN (the Lua 5.1 chunk, float lua_Number)}; INFO and DEPS are derived from the chunk.
 // Compiling stays tools/luac (mc2vr_luac); this packs its output.
@@ -30,6 +30,14 @@ struct Const {
     std::string s;   // latin-1 bytes
 };
 
+// A local variable's debug info: its name and the pc range it is live in.
+struct Local {
+    std::string name;   // latin-1 bytes
+    int start_pc = 0, end_pc = 0;
+};
+
+// A function prototype. Of the debug info, line numbers are dropped (our sources are formatted for
+// reading); local and upvalue names are kept (check-scripts compares them).
 struct Proto {
     std::optional<std::string> source;
     int line = 0, last_line = 0;
@@ -37,9 +45,11 @@ struct Proto {
     std::vector<std::uint32_t> code;
     std::vector<Const> consts;
     std::vector<Proto> protos;
+    std::vector<Local> locals;
+    std::vector<std::string> upvalues;   // upvalue names (latin-1 bytes)
 };
 
-// (main function, end offset) of the chunk at `off` (tools/lua_dis.py parse_chunk).
+// (main function, end offset) of the chunk at `off`.
 std::pair<Proto, std::size_t> parse_chunk(const Bytes &data, std::size_t off = 0);
 
 }  // namespace lua

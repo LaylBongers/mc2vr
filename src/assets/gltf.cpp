@@ -7,33 +7,29 @@
 
 namespace mc2vr::assets::gltf {
 
-using py::Num;
-
 namespace {
 
 constexpr long long MODE_TRIANGLES = 4;
 
-Num jnum(const json::Value &v)
+double jnum(const json::Value &v)
 {
-    if (v.kind == json::Value::Kind::Int)
-        return Num::integer(v.i);
     if (v.kind == json::Value::Kind::Bool)
-        return Num::integer(v.b);
-    return Num(v.number());
+        return v.b ? 1.0 : 0.0;
+    return v.number();
 }
 
-using Mat4 = std::array<std::array<Num, 4>, 4>;
-using Mat3 = std::array<std::array<Num, 3>, 3>;
+using Mat4 = std::array<std::array<double, 4>, 4>;
+using Mat3 = std::array<std::array<double, 3>, 3>;
 
 Mat4 mat_mul(const Mat4 &a, const Mat4 &b)
 {
     Mat4 out;
     for (int i = 0; i < 4; i++)
         for (int j = 0; j < 4; j++) {
-            std::array<Num, 4> t;
+            double t = 0.0;
             for (int k = 0; k < 4; k++)
-                t[k] = a[i][k] * b[k][j];
-            out[i][j] = py::sum(t);
+                t += a[i][k] * b[k][j];
+            out[i][j] = t;
         }
     return out;
 }
@@ -48,31 +44,31 @@ Mat4 node_matrix(const json::Value &n)
         return out;
     }
     auto vec = [&](const char *key, std::initializer_list<long long> def) {
-        std::vector<Num> v;
+        std::vector<double> v;
         if (const json::Value *x = n.get(key)) {
             for (const json::Value &e : x->arr)
                 v.push_back(jnum(e));
         } else {
             for (long long d : def)
-                v.push_back(Num::integer(d));
+                v.push_back(double(d));
         }
         return v;
     };
-    std::vector<Num> t = vec("translation", {0, 0, 0}), q = vec("rotation", {0, 0, 0, 1}), s = vec("scale", {1, 1, 1});
+    std::vector<double> t = vec("translation", {0, 0, 0}), q = vec("rotation", {0, 0, 0, 1}), s = vec("scale", {1, 1, 1});
     if (t.size() != 3 || q.size() != 4 || s.size() != 3)
         throw ValueError("glTF node: translation / rotation / scale size");
-    const Num x = q[0], y = q[1], z = q[2], w = q[3];
-    const Num one = Num::integer(1), two = Num::integer(2);
+    const double x = q[0], y = q[1], z = q[2], w = q[3];
+    const double one = 1.0, two = 2.0;
     Mat3 r = {{{one - two * (y * y + z * z), two * (x * y - z * w), two * (x * z + y * w)},
                {two * (x * y + z * w), one - two * (x * x + z * z), two * (y * z - x * w)},
                {two * (x * z - y * w), two * (y * z + x * w), one - two * (x * x + y * y)}}};
     for (int i = 0; i < 3; i++)
         out[i] = {r[i][0] * s[0], r[i][1] * s[1], r[i][2] * s[2], t[i]};
-    out[3] = {Num::integer(0), Num::integer(0), Num::integer(0), Num::integer(1)};
+    out[3] = {0.0, 0.0, 0.0, 1.0};
     return out;
 }
 
-Num det3(const Mat4 &m)
+double det3(const Mat4 &m)
 {
     return (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])) +
            m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
@@ -87,7 +83,7 @@ Mat3 normal_matrix(const Mat4 &m)
         for (int j = 0; j < 3; j++)
             c[i][j] = m[(i + 1) % 3][(j + 1) % 3] * m[(i + 2) % 3][(j + 2) % 3] -
                       m[(i + 1) % 3][(j + 2) % 3] * m[(i + 2) % 3][(j + 1) % 3];
-    Num sign = det3(m).d() < 0 ? Num(-1.0) : Num(1.0);
+    double sign = det3(m) < 0 ? -1.0 : 1.0;
     for (auto &row : c)
         for (auto &x : row)
             x = sign * x;
@@ -134,7 +130,7 @@ Glb::Glb(const std::string &path) : path_(path)
         throw ValueError(path + ": no JSON chunk");
 }
 
-std::vector<std::vector<Num>> Glb::accessor(std::size_t i) const
+std::vector<std::vector<double>> Glb::accessor(std::size_t i) const
 {
     const json::Value &a = json_["accessors"][i];
     if (a.has("sparse"))
@@ -150,7 +146,7 @@ std::vector<std::vector<Num>> Glb::accessor(std::size_t i) const
     default: throw ValueError(path_ + ": componentType " + std::to_string(ct));
     }
     if (!a.has("bufferView"))
-        return std::vector<std::vector<Num>>(n, std::vector<Num>(std::size_t(w), Num::integer(0)));
+        return std::vector<std::vector<double>>(n, std::vector<double>(std::size_t(w), 0.0));
     const json::Value &bv = json_["bufferViews"][std::size_t(a["bufferView"].integer())];
     if (const json::Value *b = bv.get("buffer"); b && b->integer() != 0)
         throw ValueError(path_ + ": external buffers are not supported");
@@ -161,7 +157,7 @@ std::vector<std::vector<Num>> Glb::accessor(std::size_t i) const
     bool normalized = false;
     if (const json::Value *nv = a.get("normalized"))
         normalized = nv->kind == json::Value::Kind::Bool ? nv->b : nv->number() != 0;
-    std::vector<std::vector<Num>> out(n);
+    std::vector<std::vector<double>> out(n);
     for (std::size_t k = 0; k < n; k++) {
         std::size_t off = base + stride * k;
         if (off + elem > bin_.size())
@@ -170,14 +166,14 @@ std::vector<std::vector<Num>> Glb::accessor(std::size_t i) const
         out[k].resize(std::size_t(w));
         for (int c = 0; c < w; c++) {
             const std::uint8_t *q = p + c * csize;
-            Num v;
+            double v;
             switch (ct) {
-            case 5120: v = Num::integer(std::int8_t(q[0])); break;
-            case 5121: v = Num::integer(q[0]); break;
-            case 5122: v = Num::integer(rd_i16(q)); break;
-            case 5123: v = Num::integer(rd_u16(q)); break;
-            case 5125: v = Num::integer(rd_u32(q)); break;
-            default: v = Num(double(rd_f32(q))); break;
+            case 5120: v = std::int8_t(q[0]); break;
+            case 5121: v = q[0]; break;
+            case 5122: v = rd_i16(q); break;
+            case 5123: v = rd_u16(q); break;
+            case 5125: v = rd_u32(q); break;
+            default: v = rd_f32(q); break;
             }
             if (normalized) {
                 double lim;
@@ -188,8 +184,8 @@ std::vector<std::vector<Num>> Glb::accessor(std::size_t i) const
                 case 5123: lim = 65535; break;
                 default: throw ValueError(path_ + ": normalized accessor of componentType " + std::to_string(ct));
                 }
-                double x = v.d() / lim;
-                v = Num(x < -1.0 ? -1.0 : x);
+                double x = v / lim;
+                v = x < -1.0 ? -1.0 : x;
             }
             out[k][std::size_t(c)] = v;
         }
@@ -223,7 +219,7 @@ std::vector<Primitive> Glb::primitives() const
     Mat4 ident;
     for (int i = 0; i < 4; i++)
         for (int k = 0; k < 4; k++)
-            ident[i][k] = Num(i == k ? 1.0 : 0.0);
+            ident[i][k] = i == k ? 1.0 : 0.0;
     if (const json::Value *nodes = scene.get("nodes"))
         for (const json::Value &ni : nodes->arr)
             Walk{*this, out}(std::size_t(ni.integer()), ident);
@@ -236,7 +232,7 @@ std::vector<Primitive> Glb::mesh(std::size_t mi, const Mat4 &m) const
     const json::Value &mesh = j["meshes"][mi];
     std::string mesh_name = mesh.has("name") ? mesh["name"].str() : "mesh" + std::to_string(mi);
     Mat3 nm = normal_matrix(m);
-    bool flip = det3(m).d() < 0;
+    bool flip = det3(m) < 0;
     std::vector<Primitive> prims;
     for (const json::Value &p : mesh["primitives"].arr) {
         if ((p.has("mode") ? p["mode"].integer() : MODE_TRIANGLES) != MODE_TRIANGLES)
@@ -250,38 +246,32 @@ std::vector<Primitive> Glb::mesh(std::size_t mi, const Mat4 &m) const
         for (const auto &v : accessor(std::size_t(at["POSITION"].integer()))) {
             Vec3 pos;
             for (int r = 0; r < 3; r++) {
-                std::array<Num, 3> t;
+                double t = 0.0;
                 for (int c = 0; c < 3; c++)
-                    t[c] = m[r][c] * v[std::size_t(c)];
-                pos[r] = (py::sum(t) + m[r][3]).d();
+                    t += m[r][c] * v[std::size_t(c)];
+                pos[r] = t + m[r][3];
             }
             prim.positions.push_back(pos);
         }
         for (const auto &v : accessor(std::size_t(at["NORMAL"].integer()))) {
-            std::array<Num, 3> t;
-            for (int r = 0; r < 3; r++) {
-                std::array<Num, 3> u;
+            std::array<double, 3> t{0.0, 0.0, 0.0};
+            for (int r = 0; r < 3; r++)
                 for (int c = 0; c < 3; c++)
-                    u[c] = nm[r][c] * v[std::size_t(c)];
-                t[r] = py::sum(u);
-            }
-            std::array<Num, 3> sq;
-            for (int k = 0; k < 3; k++)
-                sq[k] = t[k] * t[k];
-            double l = std::sqrt(py::sum(sq).d());
+                    t[r] += nm[r][c] * v[std::size_t(c)];
+            double l = std::sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
             if (l == 0.0)
                 l = 1.0;
-            prim.normals.push_back({t[0].d() / l, t[1].d() / l, t[2].d() / l});
+            prim.normals.push_back({t[0] / l, t[1] / l, t[2] / l});
         }
         for (const auto &v : accessor(std::size_t(at["TEXCOORD_0"].integer()))) {
             if (v.size() < 2)
                 throw ValueError(path_ + ": TEXCOORD_0 not a VEC2");
-            prim.uvs.push_back({v[0].d(), v[1].d()});
+            prim.uvs.push_back({v[0], v[1]});
         }
         std::vector<long long> idx;
         if (p.has("indices")) {
             for (const auto &v : accessor(std::size_t(p["indices"].integer())))
-                idx.push_back(v[0].is_int ? v[0].i : (long long)v[0].f);
+                idx.push_back((long long)v[0]);
         } else {
             for (std::size_t k = 0; k < prim.positions.size(); k++)
                 idx.push_back((long long)k);

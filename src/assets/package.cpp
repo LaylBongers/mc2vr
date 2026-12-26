@@ -6,7 +6,6 @@
 #include <set>
 
 #include "assets/models.hpp"
-#include "assets/pynum.hpp"
 #include "assets/scripts.hpp"
 #include "assets/templates.hpp"
 #include "assets/wad.hpp"
@@ -61,7 +60,7 @@ BuildOutput build_package(const Assets &man, const BuildOptions &opt)
     // Overridden stock models: each in a block of its own, Q3 only, as the stock player models.
     std::vector<const Asset *> overrides = man.overrides(), templates = man.templates();
     if ((!overrides.empty() || !templates.empty()) && !opt.game_data) {
-        out.messages.push_back("mc2vr_assets: " + std::to_string(overrides.size()) + " overridden stock model(s) and " +
+        out.messages.push_back(std::to_string(overrides.size()) + " overridden stock model(s) and " +
                                std::to_string(templates.size()) +
                                " template(s) skipped (no --game-data; CMake: -DMC2VR_GAME_DATA=<GAME_DIR>/data, docs/mod_assets.md)");
         overrides.clear();
@@ -130,14 +129,14 @@ std::vector<std::string> verify_wad(const std::string &path, const std::map<std:
 {
     std::vector<std::string> out;
     WadReader w(path);
-    std::string chunks = "{";
+    std::string chunks;
     for (std::size_t i = 0; i < w.chunks().size(); i++) {
         const auto &c = w.chunks()[i];
-        chunks += (i ? ", '" : "'") + c.tag + "': (" + std::to_string(c.a) + ", " + std::to_string(c.b) + ")";
+        chunks += (i ? ", " : "") + c.tag + " " + std::to_string(c.a) + " / " + std::to_string(c.b);
     }
-    out.push_back(path + ": chunks " + chunks + "}");
+    out.push_back(path + ": chunks " + chunks);
     out.push_back(std::string("  salts ") + (w.salts() == TYPE_SALTS ? "= stock" : "DIFFER from stock") + ", PTHS trailer " +
-                  (w.trailer() == PTHS_TRAILER ? "= stock" : "b" + py::repr(std::string_view(w.trailer()).substr(0, 20))));
+                  (w.trailer() == PTHS_TRAILER ? "= stock" : "DIFFERS from stock (" + std::to_string(w.trailer().size()) + " B)"));
     std::size_t max_files = 0;
     std::map<std::size_t, std::vector<BlockFile>> blocks;
     std::regex prx("_P(\\d+)_Q");

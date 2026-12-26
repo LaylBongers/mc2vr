@@ -1,4 +1,4 @@
-// The asset files (docs/mod_assets.md "Asset files", the schema; assets.py): discovery of
+// The asset files (docs/mod_assets.md "Asset files", the schema): discovery of
 // assets/{models,rigs,templates,scripts}/*.toml, fragments, package.toml, the rigid_model kind
 // (materials, variants, the .glb) and the reverse lookups an editor needs.
 #pragma once
@@ -62,6 +62,11 @@ public:
     const std::vector<Asset> &assets() const { return assets_; }
     const std::vector<Asset> &fragments() const { return fragments_; }   // discovery order
     const Asset *find_fragment(const std::string &path) const;           // "rigs/player_gear"
+    // The asset or fragment read from `file` ("rigs/player_gear.toml"), or null.
+    const Asset *by_file(const std::string &file) const;
+    // Replaces the in-memory TOML of the asset or fragment read from `file`: an editor's unsaved
+    // layer, which resolving and building then see. Its kind can't change (AssetError).
+    void set_data(const std::string &file, Value data);
 
     // Every file the asset set is read from (package.toml, the asset files, the fragments).
     std::vector<fs::path> files() const;

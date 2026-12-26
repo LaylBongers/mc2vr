@@ -1,14 +1,14 @@
 kind = "model"
-inherits = "pmc_hum_jen_v4"
 include = ["rigs/player_gear"]
+inherits = "pmc_hum_jen_v4"
 
 [materials]
-"DefaultLib.jennifer_head".flags = ["two_sided", "cast_shadow", "first_person_hidden"]
-"DefaultLib.teeth".flags = ["cast_shadow", "first_person_hidden"]
+29203C90.flags = ["cast_shadow", "first_person_hidden"]
 "DefaultLib.eyelash".flags = ["two_sided", "cast_shadow", "first_person_hidden"]
-"DefaultLib.hair".flags = ["alpha_test", "two_sided", "cast_shadow", "first_person_hidden"]
-"29203C90".flags = ["cast_shadow", "first_person_hidden"]
-"DefaultLib.hair_low".flags = ["cast_shadow", "first_person_hidden"]
-"DefaultLib.jennifer_head_low".flags = ["first_person_hidden"]
 "DefaultLib.eyes".flags = ["cast_shadow", "first_person_hidden"]
 "DefaultLib.eyes_reflection".flags = ["alpha_blend", "cast_shadow", "first_person_hidden"]
+"DefaultLib.hair".flags = ["alpha_test", "two_sided", "cast_shadow", "first_person_hidden"]
+"DefaultLib.hair_low".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.jennifer_head".flags = ["two_sided", "cast_shadow", "first_person_hidden"]
+"DefaultLib.jennifer_head_low".flags = ["first_person_hidden"]
+"DefaultLib.teeth".flags = ["cast_shadow", "first_person_hidden"]

@@ -1,6 +1,6 @@
 // Blocks and the wad container (docs/reverse_engineering/wad_format.md): the block payload, the
 // "sges" deflate stream, the wad writer laid out as the stock wads, and a reader that finds a file
-// through ASET as the engine does. formats.py.
+// through ASET as the engine does.
 #pragma once
 
 #include <array>

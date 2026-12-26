@@ -47,14 +47,55 @@ add_subdirectory(src/carrier)
 add_subdirectory(tools/test)
 
 # The mod's own wad (docs/mod_assets.md): assets/models/*.blend --(A: Blender's glTF exporter)-->
-# build/assets/<name>.glb --(B: tools/mc2vr_assets, with the asset files assets/package.toml and
-# assets/{models,rigs,templates,scripts}/<name>.toml)--> build/assets/<model>.model + build/data/mc2vr.wad.
-# Outputs under <repo>/build/ (shared by both configures; launch.sh deploys the wad to
-# <GAME_DIR>/mc2vr/data/). No game data needed, except for the overridden stock models (kind
+# build/assets/<name>.glb --(B: the asset packager mc2vr_packager, with the asset files
+# assets/package.toml and assets/{models,rigs,templates,scripts}/<name>.toml)--> build/assets/<model>.model
+# + build/data/mc2vr.wad. Outputs under <repo>/build/ (shared by both configures; launch.sh deploys the
+# wad to <GAME_DIR>/mc2vr/data/). No game data needed, except for the overridden stock models (kind
 # "model": head flags, rig records) and the patched world (kind "template"): opt in with
 # -DMC2VR_GAME_DATA=<GAME_DIR>/data (launch.sh passes it); without it they are left out of the wad.
 # rigs/ holds fragments (kind "model_fragment") the models include: globbed too (the wad depends on them).
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
+#
+# The packager runs on the build host, but this configure cross-compiles: it drives a nested native
+# configure of cmake/host_packager (src/assets + src/packager only) into <this build>/host and builds
+# its mc2vr_packager target there (docs/build.md "Asset packager"): once now, because the asset
+# queries below run at configure time, and on every build (a no-op when nothing changed), so a
+# library edit rebuilds the packager and the wad.
+set(MC2VR_HOST_DIR ${CMAKE_BINARY_DIR}/host)
+set(MC2VR_PACKAGER ${MC2VR_HOST_DIR}/bin/mc2vr_packager)
+set(MC2VR_HOST_BUILD ${CMAKE_COMMAND} --build ${MC2VR_HOST_DIR} --target mc2vr_packager)
+set(MC2VR_HOST_SOURCE ${CMAKE_SOURCE_DIR}/cmake/host_packager)
+set(_home)
+if(EXISTS ${MC2VR_HOST_DIR}/CMakeCache.txt)
+    file(STRINGS ${MC2VR_HOST_DIR}/CMakeCache.txt _home REGEX "^CMAKE_HOME_DIRECTORY:INTERNAL=")
+    string(REPLACE "CMAKE_HOME_DIRECTORY:INTERNAL=" "" _home "${_home}")
+    if(NOT _home STREQUAL MC2VR_HOST_SOURCE)   # configured from elsewhere: start over
+        file(REMOVE_RECURSE ${MC2VR_HOST_DIR})
+    endif()
+endif()
+if(NOT EXISTS ${MC2VR_HOST_DIR}/CMakeCache.txt)
+    message(STATUS "Configuring the native asset packager in ${MC2VR_HOST_DIR}")
+    # A clean environment for the host compilers: no cross toolchain, no inherited CC/CXX.
+    execute_process(
+        COMMAND ${CMAKE_COMMAND} -E env --unset=CC --unset=CXX
+                ${CMAKE_COMMAND} -S ${MC2VR_HOST_SOURCE} -B ${MC2VR_HOST_DIR}
+                -G ${CMAKE_GENERATOR} -DCMAKE_BUILD_TYPE=Release
+        OUTPUT_VARIABLE _out ERROR_VARIABLE _err RESULT_VARIABLE _rc)
+    if(NOT _rc EQUAL 0)
+        message(FATAL_ERROR "native configure of the asset packager (cmake/host_packager) failed:\n${_out}${_err}")
+    endif()
+endif()
+cmake_host_system_information(RESULT _jobs QUERY NUMBER_OF_LOGICAL_CORES)
+execute_process(COMMAND ${MC2VR_HOST_BUILD} --parallel ${_jobs} OUTPUT_VARIABLE _out ERROR_VARIABLE _err RESULT_VARIABLE _rc)
+if(NOT _rc EQUAL 0)
+    message(FATAL_ERROR "building the native asset packager (${MC2VR_HOST_DIR}) failed:\n${_out}${_err}")
+endif()
+# Always run (the host build decides what is stale); the byproduct only changes when the packager is
+# relinked, so the wad repacks for a new packager and not otherwise.
+add_custom_target(mc2vr_packager_host
+    COMMAND ${MC2VR_HOST_BUILD}
+    BYPRODUCTS ${MC2VR_PACKAGER}
+    COMMENT "Asset packager (native, ${MC2VR_HOST_DIR})"
+    VERBATIM)
 find_program(BLENDER_EXECUTABLE blender)
 if(NOT BLENDER_EXECUTABLE)
     message(FATAL_ERROR
@@ -63,7 +104,6 @@ if(NOT BLENDER_EXECUTABLE)
 endif()
 set(MC2VR_ASSETS_DIR ${CMAKE_SOURCE_DIR}/assets)
 set(MC2VR_ASSETS_OUT ${CMAKE_SOURCE_DIR}/build/assets)
-set(MC2VR_ASSETS_TOOL ${CMAKE_SOURCE_DIR}/tools/mc2vr_assets)
 set(MC2VR_WAD ${CMAKE_SOURCE_DIR}/build/data/mc2vr.wad)
 # The asset files, one per asset: the glob re-configures when one is added or removed; they name the
 # sources, so each is re-read at configure time when it changes.
@@ -74,11 +114,11 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MC2VR_ASSET_FIL
 # The list itself, rewritten only when it changes: the wad DEPENDS on it, so a removed asset repacks.
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mc2vr_asset_files.txt CONTENT "${MC2VR_ASSET_FILES}")
 execute_process(
-    COMMAND ${Python3_EXECUTABLE} -I ${MC2VR_ASSETS_TOOL} sources
+    COMMAND ${MC2VR_PACKAGER} --assets ${MC2VR_ASSETS_DIR} sources
     OUTPUT_VARIABLE MC2VR_ASSET_SOURCES ERROR_VARIABLE _err RESULT_VARIABLE _rc
     OUTPUT_STRIP_TRAILING_WHITESPACE)
 if(NOT _rc EQUAL 0)
-    message(FATAL_ERROR "tools/mc2vr_assets sources failed: ${_err}")
+    message(FATAL_ERROR "mc2vr_packager sources failed: ${_err}")
 endif()
 string(REPLACE "\n" ";" MC2VR_ASSET_SOURCES "${MC2VR_ASSET_SOURCES}")
 set(MC2VR_GLBS)
@@ -98,11 +138,11 @@ endforeach()
 # Scripts (docs/mod_scripts.md): assets/scripts/<Module>.lua --(tools/luac under Wine)-->
 # build/assets/<module>.luac, the chunk named <module> as the game's are.
 execute_process(
-    COMMAND ${Python3_EXECUTABLE} -I ${MC2VR_ASSETS_TOOL} script-sources
+    COMMAND ${MC2VR_PACKAGER} --assets ${MC2VR_ASSETS_DIR} script-sources
     OUTPUT_VARIABLE MC2VR_SCRIPT_SOURCES ERROR_VARIABLE _err RESULT_VARIABLE _rc
     OUTPUT_STRIP_TRAILING_WHITESPACE)
 if(NOT _rc EQUAL 0)
-    message(FATAL_ERROR "tools/mc2vr_assets script-sources failed: ${_err}")
+    message(FATAL_ERROR "mc2vr_packager script-sources failed: ${_err}")
 endif()
 string(REPLACE "\n" ";" MC2VR_SCRIPT_SOURCES "${MC2VR_SCRIPT_SOURCES}")
 if(MC2VR_SCRIPT_SOURCES AND NOT MC2VR_WINE)
@@ -124,7 +164,6 @@ foreach(_line IN LISTS MC2VR_SCRIPT_SOURCES)
         VERBATIM)
     list(APPEND MC2VR_LUACS ${_luac})
 endforeach()
-file(GLOB MC2VR_ASSETS_TOOL_SOURCES CONFIGURE_DEPENDS ${MC2VR_ASSETS_TOOL}/*.py)
 set(MC2VR_GAME_DATA "" CACHE PATH
     "<GAME_DIR>/data: the stock wads mc2vr.wad's model and template overrides read (empty: left out)")
 set(MC2VR_GAME_DATA_ARGS)
@@ -140,12 +179,11 @@ else()
 endif()
 add_custom_command(
     OUTPUT ${MC2VR_WAD}
-    COMMAND ${Python3_EXECUTABLE} -I ${MC2VR_ASSETS_TOOL} build -o ${MC2VR_WAD}
+    COMMAND ${MC2VR_PACKAGER} --assets ${MC2VR_ASSETS_DIR} build -o ${MC2VR_WAD}
             --glb-dir ${MC2VR_ASSETS_OUT} --model-dir ${MC2VR_ASSETS_OUT} --script-dir ${MC2VR_ASSETS_OUT}
             ${MC2VR_GAME_DATA_ARGS}
-    DEPENDS ${MC2VR_ASSET_FILES} ${CMAKE_CURRENT_BINARY_DIR}/mc2vr_asset_files.txt ${MC2VR_GLBS} ${MC2VR_LUACS} ${MC2VR_ASSETS_TOOL_SOURCES}
-            ${CMAKE_SOURCE_DIR}/tools/lua_dis.py
-            ${CMAKE_SOURCE_DIR}/tools/tdb_dump.py
+    DEPENDS ${MC2VR_ASSET_FILES} ${CMAKE_CURRENT_BINARY_DIR}/mc2vr_asset_files.txt ${MC2VR_GLBS} ${MC2VR_LUACS}
+            ${MC2VR_PACKAGER} mc2vr_packager_host
             ${MC2VR_GAME_DATA_WADS}
     COMMENT "Building mc2vr.wad"
     VERBATIM)

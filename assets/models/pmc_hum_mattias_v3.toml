@@ -1,16 +1,16 @@
 kind = "model"
-inherits = "pmc_hum_mattias_v3"
 include = ["rigs/player_gear"]
+inherits = "pmc_hum_mattias_v3"
 
 [materials]
-"DefaultLib.mattias_head".flags = ["two_sided", "cast_shadow", "first_person_hidden"]
-"DefaultLib.teeth".flags = ["cast_shadow", "first_person_hidden"]
-"DefaultLib.mattias_head_low".flags = ["cast_shadow", "first_person_hidden"]
-"0E8BB9FE".flags = ["cast_shadow", "first_person_hidden"]
-"DefaultLib.head_low".flags = ["first_person_hidden"]
-"DefaultLib.hair_low".flags = ["alpha_test", "cast_shadow", "first_person_hidden"]
-"DefaultLib.mattias_hat".flags = ["two_sided", "cast_shadow", "first_person_hidden"]
-"DefaultLib.glasses".flags = ["two_sided", "cast_shadow", "first_person_hidden"]
-"DefaultLib.glass_frame".flags = ["cast_shadow", "first_person_hidden"]
+0E8BB9FE.flags = ["cast_shadow", "first_person_hidden"]
 "DefaultLib.eyes".flags = ["cast_shadow", "first_person_hidden"]
 "DefaultLib.eyes_reflection".flags = ["alpha_blend", "two_sided", "cast_shadow", "first_person_hidden"]
+"DefaultLib.glass_frame".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.glasses".flags = ["two_sided", "cast_shadow", "first_person_hidden"]
+"DefaultLib.hair_low".flags = ["alpha_test", "cast_shadow", "first_person_hidden"]
+"DefaultLib.head_low".flags = ["first_person_hidden"]
+"DefaultLib.mattias_hat".flags = ["two_sided", "cast_shadow", "first_person_hidden"]
+"DefaultLib.mattias_head".flags = ["two_sided", "cast_shadow", "first_person_hidden"]
+"DefaultLib.mattias_head_low".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.teeth".flags = ["cast_shadow", "first_person_hidden"]

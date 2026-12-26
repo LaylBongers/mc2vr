@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "assets/pynum.hpp"
+#include "assets/toml_writer.hpp"
 #include "assets/wad.hpp"
 
 namespace mc2vr::assets {
@@ -167,14 +167,14 @@ std::vector<std::pair<std::uint32_t, Value>> Comp::decode(const Bytes &in) const
                 std::uint32_t u = std::uint32_t(get_uint(row, off + 4 * std::size_t(k), 4));
                 float x;
                 std::memcpy(&x, &u, 4);
-                l.arr.push_back(Value::real(py::round_f32(x)));
+                l.arr.push_back(Value::real(f32_decimal(x)));
             }
             set(f.hash, std::move(l));
         } else if (t == 7) {
             std::uint32_t u = std::uint32_t(get_uint(row, off, 4));
             float x;
             std::memcpy(&x, &u, 4);
-            set(f.hash, Value::real(py::round_f32(x)));
+            set(f.hash, Value::real(f32_decimal(x)));
         } else if (t == 6 || t == 9) {
             set(f.hash, Value::string(hex8(std::uint32_t(get_uint(row, off, 4)))));
         } else {
@@ -204,7 +204,7 @@ void Comp::put(Bytes &row, std::uint32_t h, const Value &vin) const
         v = Value::integer(v.b);
     if (off >> 24) {
         if (!v.is_int())
-            throw ValueError(py_repr(v) + ": an integer");
+            throw ValueError(value_text(v) + ": an integer");
         std::uint32_t width = off >> 24, bit = (off >> 16) & 0xFF, byte = off & 0xFFFF;
         Fmt u = fmt_upper(t);
         if (!(v.i >= 0 && (width >= 63 || v.i < (1LL << width))))
@@ -213,29 +213,28 @@ void Comp::put(Bytes &row, std::uint32_t h, const Value &vin) const
         std::uint64_t mask = ((1ull << width) - 1) << bit;
         std::uint64_t nw = (word & ~mask) | (std::uint64_t(v.i) << bit);
         if (u.size < 8 && (nw >> (8 * u.size)))
-            throw ValueError(std::string("'") + u.code + "' format requires 0 <= number <= " +
-                             std::to_string((1ull << (8 * u.size)) - 1));
+            throw ValueError(std::to_string(v.i) + " doesn't fit its " + std::to_string(u.size) + "-byte field");
         put_uint(row, byte, u.size, nw);
     } else if (int n = list_len(t)) {
         bool ok = v.is_array() && int(v.arr.size()) == n;
         if (ok)
             for (const Value &x : v.arr)
-                ok = ok && (x.is_number() || x.is_bool());
+                ok = ok && x.is_number();
         if (!ok)
-            throw ValueError(py_repr(vin) + ": " + std::to_string(n) + " numbers (" +
+            throw ValueError(value_text(vin) + ": " + std::to_string(n) + " numbers (" +
                              (t == 10 ? "vec3" : "pose: pos3, serial, quat4") + ")");
         for (int k = 0; k < n; k++)
             put_f32(row, off + 4 * std::size_t(k), v.arr[std::size_t(k)].number());
     } else if (t == 7) {
         if (!v.is_number())
-            throw ValueError(py_repr(vin) + ": a number");
+            throw ValueError(value_text(vin) + ": a number");
         put_f32(row, off, v.number());
     } else if ((t == 5 || t == 6 || t == 9) && v.is_string()) {
         put_uint(row, off, 4, hash_of(v.s));   // a name (hashed) or 8 hex digits
     } else if (v.is_int()) {
         put_int(row, off, fmt_req(t), v.i);
     } else {
-        throw ValueError(py_repr(vin) + ": a number" + ((t == 5 || t == 6 || t == 9) ? ", a name or 8 hex digits" : ""));
+        throw ValueError(value_text(vin) + ": a number" + ((t == 5 || t == 6 || t == 9) ? ", a name or 8 hex digits" : ""));
     }
 }
 
@@ -407,7 +406,7 @@ std::uint32_t World::template_id(const std::string &name) const
     auto it = names.find(name);
     std::size_t n = it == names.end() ? 0 : it->second.size();
     if (n != 1)
-        throw InheritError(std::to_string(n) + " templates are named " + py::repr(std::string_view(name)) + " (one wanted)");
+        throw InheritError(std::to_string(n) + " templates are named " + toml_string(name) + " (one wanted)");
     return it->second[0];
 }
 
@@ -499,7 +498,7 @@ std::pair<Key, std::string> TemplateSchema::field(const std::string &comp, const
     const Comp &c = *w_.comp(comp);
     std::uint32_t h = hash_of(key);
     if (!c.by_hash.count(h))
-        throw InheritError(comp + " has no field " + py::repr(std::string_view(key)));
+        throw InheritError(comp + " has no field " + toml_string(key));
     if (value && value->is_table())
         throw InheritError(comp + "." + key + ": a field, not a table");
     if (value) {
@@ -517,7 +516,7 @@ std::pair<Key, std::string> TemplateSchema::canon(const Path &path, const std::s
 {
     if (path.empty()) {
         if (!w_.comp(key) && !w_.bits.count(key))
-            throw InheritError(py::repr(std::string_view(key)) + " isn't a component of the template database");
+            throw InheritError(toml_string(key) + " isn't a component of the template database");
         if (is_opaque_name(key))
             throw InheritError(key + ": not editable (" + (key == MANAGED ? "the file name is the Name" : "raw rows") + ")");
         if (w_.multi.count(key)) {
@@ -543,7 +542,7 @@ std::pair<Key, std::string> TemplateSchema::canon(const Path &path, const std::s
     } else if (path.size() == 1) {
         if (value && value->is_table())
             throw InheritError(comp + " has one row per template: [" + comp + "] holds its fields (" +
-                               py::repr(std::string_view(key)) + " isn't one)");
+                               toml_string(key) + " isn't one)");
         return field(comp, key, value);
     }
     throw InheritError(fmt_path(path) + "." + key + ": too deep");
@@ -607,7 +606,7 @@ std::optional<std::string> TemplateSchema::describe(const std::vector<std::strin
     if (header[0] == MANAGED) {
         auto z = std::find(table.base->begin(), table.base->end(), 0);
         std::string text = latin1_to_utf8(std::string(table.base->begin(), z));
-        return py::repr(std::string_view(text)) + ": not editable (a derived template's is its file name)";
+        return toml_string(text) + ": not editable (a derived template's is its file name)";
     }
     return "raw row, " + std::to_string(table.base->size()) + " B: not editable";
 }

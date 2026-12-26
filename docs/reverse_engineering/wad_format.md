@@ -11,7 +11,7 @@ Static, 2026-12-23. Reader: `tools/wad_extract.py` (list / extract blocks). The 
 - **Block data:** back-to-back `segs` streams (one per block in the blocks checked), padded with zeros to the sector. The magic reads "sges" in file order; then u16 4, u16 segment count, u32 unpacked size, u32 packed size (the 16-aligned end); then 8 bytes per segment `{u16 packed, u16 unpacked (0 = 0x10000), u32 offset from the stream start | 1 = deflated}`, each segment 64 KB unpacked and starting 16-aligned (the gaps hold stale bytes). Segments are raw deflate (zlib wbits −15).
 - **Unpacked block:** u32 file count, then `{name hash, type hash, 0, size}` per file, then the files in order, unaligned. (In P001+ blocks the third word is the size of the lower tiers' file: a mip chain offset.) Hashes are `Lti_LazyNameHash` (fold-case FNV-1a, [shader_containers.md](shader_containers.md)), so type names resolve against the exe's strings: `TDB`, `texture`, `Model`, `animation`, `script`, `SoundBank`, `WaveBank`, `path`, `LineRegion`, …
 - Most file types are `UCFX` chunk trees ([tdb_format.md](tdb_format.md#ucfx)).
-- Writer: `tools/mc2vr_assets/formats.py` ([../mod_assets.md](../mod_assets.md)); `mc2vr_assets verify` checks the INDX words, ASET and every UCFX CSUM of a stock wad.
+- Writer: `src/assets/wad.cpp`, `ucfx.cpp` ([../asset_library.md](../asset_library.md)); `mc2vr_packager verify` checks the INDX words, ASET and every UCFX CSUM of a stock wad.
 
 ## OPEN
 

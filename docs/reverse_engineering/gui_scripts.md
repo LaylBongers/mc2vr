@@ -15,7 +15,7 @@ The HUD is built and driven by compiled Lua scripts. The engine widgets ([gui_wi
   - `INFO`: u8 5, u16 name length, the name + NUL, u16 X, u8 Y. Y = the number of `inherit()` calls (240 of 240). X ≈ the number of distinct globals the main chunk assigns, import targets excluded (the exact rule is open: 603 of 645 files rebuild byte for byte); no plaintext reader of X or Y.
   - `DEPS` (absent when empty): u8 n, n hashes of the lowercased `import`/`inherit` targets, one per call in code order, repeats kept (645 of 645 distinct script files in vz.wad). The loader requests each.
   - `BINN`: the Lua chunk.
-- Resolved by name through the packages, newest first, like every resource ([asset_pipeline.md](asset_pipeline.md#packages)). Writer: `tools/mc2vr_assets/scripts.py` ([../mod_scripts.md](../mod_scripts.md)).
+- Resolved by name through the packages, newest first, like every resource ([asset_pipeline.md](asset_pipeline.md#packages)). Writer: `src/assets/scripts.cpp` ([../mod_scripts.md](../mod_scripts.md)).
 - **The Lua state:** `ScriptSystem_InitLuaState` (at boot and again on the world reload, same `lua_State`; live 2026-12-24) opens the base libraries, nils `dofile` & co., and registers every module of the registry `0x00dfc478`: its binding table goes through a SecuROM-mutated walker (thunk `0x005a2fc0`), then its init script (embedded Lua source) runs. The first init script defines the module system: `import(name)` = `_SYS._IMPORT(getfenv(2), name)` (each module gets its own environment, metatable `__index = _SYS._MODULEINDEX`), `inherit`, `dynamic_import`.
 - The Lua C API is compiled in (lapi.c around `0x0085d000`): `lua_pushcclosure`, `lua_setfield`, `lua_createtable`, `lua_checkstack` named; register-passed `L` (ESI), see the plates.
 

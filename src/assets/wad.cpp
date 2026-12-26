@@ -84,8 +84,8 @@ std::vector<BlockFile> block_files(const Bytes &data)
 
 namespace {
 
-// Raw deflate, level 9, window 15, memLevel 8: the reference's zlib.compressobj(9, DEFLATED, -15)
-// with its call sequence (compress(): Z_NO_FLUSH over all input, then flush(): Z_FINISH).
+// Raw deflate, level 9, window 15, memLevel 8, one fixed call sequence (Z_NO_FLUSH over all input,
+// then Z_FINISH): with the vendored zlib, the same bytes on every platform.
 Bytes deflate_raw(const std::uint8_t *data, std::size_t n)
 {
     z_stream z{};
@@ -431,7 +431,7 @@ RoundtripResult roundtrip(const std::string &wad_path, const std::string &patter
                 std::size_t k = 0, n = std::min(out.size(), f.data.size());
                 while (k < n && out[k] == f.data[k])
                     k++;
-                res.messages.push_back("  " + p + " " + hex8(f.name) + ": DIFFERS at " + (k < n ? std::to_string(k) : "None") +
+                res.messages.push_back("  " + p + " " + hex8(f.name) + ": DIFFERS at " + (k < n ? std::to_string(k) : "the end") +
                                        " (" + std::to_string(f.data.size()) + " vs " + std::to_string(out.size()) + " B)");
             }
         }

@@ -88,6 +88,9 @@ For VR support, the launch script in this project is set up to launch the game u
 
 To play without the mod enabled, run `./launch_novr.sh`.
 
+To edit the mod's assets, run `./launch_editor.sh` (needs GTK4 and libepoxy from your distribution; see
+`docs/editor.md`).
+
 ### EgoPoser
 
 First person poses the player's body from the headset and controllers with

@@ -1,5 +1,5 @@
 // The template database `world` (the one TDB; docs/reverse_engineering/tdb_format.md) and the
-// `template` kind (templates.py; docs/mod_assets.md "template"): COMP row groups, flgt / flgs,
+// `template` kind (docs/mod_assets.md "template"): COMP row groups, flgt / flgs,
 // UNIQ, the Name lookup, the inheritance schema of template keys and the writer that applies
 // template assets to a copy of the stock world.
 #pragma once

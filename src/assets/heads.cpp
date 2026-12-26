@@ -5,7 +5,6 @@
 #include <map>
 #include <set>
 
-#include "assets/pynum.hpp"
 
 namespace mc2vr::assets::heads {
 
@@ -90,7 +89,7 @@ std::vector<SkinPrmg> skin_prmgs(const Chunk &chunk)
                 std::size_t base = std::size_t(v) * stride;
                 if (base + stride > data.size())
                     throw FormatError("SKIN STRM data size");
-                sp.ys.push_back(py::half_to_double(rd_u16(&data[base + std::size_t(op) + 2])));
+                sp.ys.push_back(half_to_double(rd_u16(&data[base + std::size_t(op) + 2])));
                 std::vector<std::pair<int, int>> w;
                 for (int k = 0; k < 4; k++) {
                     int idx = data[base + std::size_t(oi) + std::size_t(k)];

@@ -248,7 +248,7 @@ struct Parser {
         } else {
             v.kind = Value::Kind::Int;
             auto r = std::from_chars(b, e, v.i);
-            if (r.ptr != e) {   // beyond 64 bits: as a float (Python ints are unbounded)
+            if (r.ptr != e) {   // beyond 64 bits: as a float
                 v.kind = Value::Kind::Float;
                 std::from_chars(b, e, v.f);
             }

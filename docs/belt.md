@@ -1,4 +1,4 @@
-# Belt items: the secondaries (OPEN: redesigned 2026-12-26, live test due)
+# Belt items: the secondaries (live-verified 2026-12-26; tuning OPEN)
 
 The VR player's secondaries (grenade, C4, the C4 detonator) on the belt: the selected one, if available, hangs there; it's grabbed, cycled, thrown and fired with the tracked hands. Built the way the engine holsters guns (a hardpoint record on the player models plus an `EquipmentDock` row on each item's template) and on the engine's own selection, trigger and throw paths. Engine side: [reverse_engineering/explosives.md](reverse_engineering/explosives.md), [reverse_engineering/hardpoints.md](reverse_engineering/hardpoints.md), [reverse_engineering/tdb_format.md](reverse_engineering/tdb_format.md). Not the VR gun slots ([weapons.md](weapons.md)), which hide stowed guns.
 
@@ -7,7 +7,7 @@ The VR player's secondaries (grenade, C4, the C4 detonator) on the belt: the sel
 - `assets/rigs/player_gear.toml` (`kind = "model_fragment"`, [mod_assets.md](mod_assets.md#inheritance)), included by all 16 player model files: **one record, `HP_BeltSecondary`**, under `Bone_Hips`, offset (0.13, −0.02, 0.12) m in model axes (front left of the belt; a first guess).
 - `assets/templates/Grenade.toml`, `C4.toml`, `C4 Detonator.toml` (`kind = "template"`, overrides): one `EquipmentDock` row each (`[[EquipmentDock]]`: the stock templates have none), RemoteHardpoint `HP_BeltSecondary`, priority 1, no stow/equip actions (the attach is instant).
 - **One shared record** works because only one secondary is ever docked (the dock rule below): a dock is free only while no physical link child of the human uses it as parent (`Inventory_FindFreeHolsterSlot`), and the old selection always leaves it before the new one takes it.
-- All need game data (`-DMC2VR_GAME_DATA`). `mc2vr_assets resolve "C4 Detonator" --game-data <GAME_DIR>/data` shows a resolved template.
+- All need game data (`-DMC2VR_GAME_DATA`). `mc2vr_packager resolve "C4 Detonator" --game-data <GAME_DIR>/data` shows a resolved template.
 
 ## Engine side (`reimpl/weapons/inventory_secondary.hpp`)
 
@@ -73,11 +73,10 @@ The held item's prompt names its class's use verb (`use_verb`: thrown "throw", t
 ## Live
 
 - 2026-12-26 (before the redesign): the patched `world` loads, the record follows the hips, grabbing / releasing feel right; cycling, throws (grenades 12.9–14.1 m/s, C4 6.5 m/s), cooking, dropping a live grenade, the aim dots, the stock use away from the belt (blocked while a grenade is held) work; a C4 throw selected the detonator. Seen then: grenade and C4 shown overlapping (the visibility pass doesn't run per frame), and a spent detonator returned to the belt: both the reason for this redesign.
+- Redesign (2026-12-26, the user's run): behaves as intended, no pain points: one item on the belt (36 state lines, never more than one `(docked)`); cycling as expected; C4 sticks, several can be deployed, the detonator sets them off; the detonator's `targets` count fell 1 → 0 after its C4 went off (the projectile-owner rows go away with their projectiles).
 
 ## OPEN
 
-- **Live test of the redesign:** exactly one item on the belt (the state line's owned list: at most one `(docked)`); use at the belt cycles, skipping unavailable; the last grenade thrown cycles on; a C4 throw leaves the detonator docked; firing the detonator, then letting go, switches it away (destroyed); a detonator whose C4 was blown up by something else disappears (held: on letting go); a grenade in flight keeps the detonator available (expected). If the detonator never becomes unavailable after its C4 explodes, the projectile-owner rows outlive their projectiles (`targets` in the state line).
-- Still due live: an actual detonation of a live C4; C4 sticking; throw distance/direction feel with the palm aim.
 - The record's place and orientation on the body (the items' model axes unknown: identity for now; one record now serves all items, so a per-item offset would go on the item side); a hand-relative grip pose for the held item.
 - The aim axis: a tuning tilt.
 - Two hands: a gun's trigger held in the other hand refuses the pull (one busy weapon per inventory, the original's rule), and a cooking projectile blocks the other hand's gun; fire disabled by the game while cooking (binoculars) throws it (the release edge).

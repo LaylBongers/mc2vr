@@ -1,5 +1,5 @@
-// A minimal JSON reader for the glTF header (gltf.cpp): objects, arrays, strings, numbers (int vs
-// float as Python's json module tells them apart), true / false / null.
+// A minimal JSON reader for the glTF header (gltf.cpp): objects, arrays, strings, numbers (an
+// integer literal as an int, one with a fraction or exponent as a float), true / false / null.
 #pragma once
 
 #include <map>

@@ -1,5 +1,5 @@
 // The `model` kind: stock models overridden in place, resolved by the inheritance rule and
-// re-serialized under their stock name (models.py; docs/mod_assets.md "model"). The stock bytes
+// re-serialized under their stock name (docs/mod_assets.md "model"). The stock bytes
 // come through byte-identical except the fields a layer above stock sets.
 #pragma once
 

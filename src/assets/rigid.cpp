@@ -1,12 +1,11 @@
 #include "assets/rigid.hpp"
+#include "assets/toml_writer.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <set>
 #include <unordered_set>
-
-#include "assets/pynum.hpp"
 
 namespace mc2vr::assets {
 
@@ -27,8 +26,7 @@ V3 sub(const V3 &a, const V3 &b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]
 
 double sum_sq(const V3 &v)
 {
-    py::Num t[3] = {py::Num(v[0] * v[0]), py::Num(v[1] * v[1]), py::Num(v[2] * v[2])};
-    return py::sum(t, 3).d();
+    return v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
 }
 
 bool degenerate(const Tri &t) { return t[0] == t[1] || t[1] == t[2] || t[0] == t[2]; }
@@ -187,7 +185,7 @@ Model build_model(const std::string &name, const RigidMesh &mesh, const Bytes &m
     Writer vdata;
     for (const RigidVertex &v : verts) {
         for (double x : {v.pos[0], v.pos[1], v.pos[2], 1.0, v.uv[0], v.uv[1], v.normal[0], v.normal[1], v.normal[2], 1.0})
-            vdata.u16(py::half_from_double(x));
+            vdata.u16(half_from_double(x));
     }
     V3 mn = verts[0].pos, mx = verts[0].pos;
     for (const RigidVertex &v : verts)
@@ -198,19 +196,19 @@ Model build_model(const std::string &name, const RigidMesh &mesh, const Bytes &m
     V3 centre;
     for (int k = 0; k < 3; k++)
         centre[k] = (mn[k] + mx[k]) / 2;
-    double radius = py::dist3(mn.data(), mx.data()) / 2;
+    double radius = std::sqrt(sum_sq(sub(mx, mn))) / 2;
     // AREA: one half-float per strip triangle, its area (0 for the degenerates)
     std::vector<V3> hp;
     hp.reserve(verts.size());
     for (const RigidVertex &v : verts)
-        hp.push_back({py::half_round(v.pos[0]), py::half_round(v.pos[1]), py::half_round(v.pos[2])});
+        hp.push_back({half_round(v.pos[0]), half_round(v.pos[1]), half_round(v.pos[2])});
     std::size_t prims = idx.size() - 2;
     Writer areas;
     for (std::size_t t = 0; t < prims; t++) {
         long long a = idx[t], b = idx[t + 1], c = idx[t + 2];
         V3 cr = cross(sub(hp[std::size_t(b)], hp[std::size_t(a)]), sub(hp[std::size_t(c)], hp[std::size_t(a)]));
         double area = (a == b || b == c || a == c) ? 0.0 : 0.5 * std::sqrt(sum_sq(cr));
-        areas.u16(py::half_from_double(area));
+        areas.u16(half_from_double(area));
     }
     std::set<long long> used(idx.begin(), idx.end());
     long long lo = *used.begin(), hi = *used.rbegin();
@@ -289,12 +287,11 @@ Model build_model(const std::string &name, const RigidMesh &mesh, const Bytes &m
 
 std::string GeometryCheck::str() const
 {
-    std::string b = "[";
+    std::string b;
     for (std::size_t i = 0; i < 6; i++)
-        b += (i ? ", " : "") + py::repr(bbox[i]);
-    b += "]";
-    return "{'verts': " + std::to_string(verts) + ", 'indices': " + std::to_string(indices) + ", 'triangles': " +
-           std::to_string(triangles) + ", 'front_facing': " + std::to_string(front_facing) + ", 'bbox': " + b + "}";
+        b += (i ? ", " : "") + toml_float(bbox[i]);
+    return std::to_string(verts) + " verts, " + std::to_string(indices) + " indices, " + std::to_string(triangles) +
+           " triangles (" + std::to_string(front_facing) + " front-facing), bbox [" + b + "]";
 }
 
 GeometryCheck check_geometry(const Model &m)
@@ -307,7 +304,7 @@ GeometryCheck check_geometry(const Model &m)
     std::vector<std::array<double, 10>> V(st.count);
     for (std::size_t i = 0; i < st.count; i++)
         for (int k = 0; k < 10; k++)
-            V[i][std::size_t(k)] = py::half_to_double(rd_u16(&st.data[st.stride * i + 2 * std::size_t(k)]));
+            V[i][std::size_t(k)] = half_to_double(rd_u16(&st.data[st.stride * i + 2 * std::size_t(k)]));
     std::vector<long long> I;
     for (std::uint32_t k = 0; k < pg.ibuf.n; k++)
         I.push_back(rd_u16(&pg.ibuf.data[2 * k]));
@@ -338,8 +335,8 @@ GeometryCheck check_geometry(const Model &m)
             lo = std::min(lo, v[std::size_t(k)]);
             hi = std::max(hi, v[std::size_t(k)]);
         }
-        g.bbox[std::size_t(k)] = py::round_n(lo, 4);
-        g.bbox[std::size_t(k + 3)] = py::round_n(hi, 4);
+        g.bbox[std::size_t(k)] = lo;
+        g.bbox[std::size_t(k + 3)] = hi;
     }
     return g;
 }

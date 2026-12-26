@@ -1,5 +1,5 @@
-// Authored values: what an asset file (TOML) holds, as the reference's assets.load gives it (a dict
-// with its keys sorted, lists, str, int, float, bool). Key order in a file carries no meaning;
+// Authored values: what an asset file (TOML) holds (tables with their keys sorted, arrays, strings,
+// integers, floats, booleans). Key order in a file carries no meaning;
 // ordered data is an array (docs/mod_assets.md "Inheritance").
 #pragma once
 
@@ -33,13 +33,13 @@ struct Value {
 
     bool is_none() const { return kind == Kind::None; }
     bool is_bool() const { return kind == Kind::Bool; }
-    bool is_int() const { return kind == Kind::Int; }          // Python int, not bool
+    bool is_int() const { return kind == Kind::Int; }
     bool is_float() const { return kind == Kind::Float; }
     bool is_number() const { return kind == Kind::Int || kind == Kind::Float; }   // int/float, not bool
     bool is_string() const { return kind == Kind::String; }
     bool is_array() const { return kind == Kind::Array; }
     bool is_table() const { return kind == Kind::Table; }
-    // Python's float(v) for int / float / bool.
+    // An int / float / bool as a double.
     double number() const { return kind == Kind::Float ? f : kind == Kind::Int ? double(i) : b ? 1.0 : 0.0; }
 
     // Table access (nullptr if absent / not a table).
@@ -51,8 +51,5 @@ struct Value {
 
     bool operator==(const Value &o) const;
 };
-
-// Python's str(v) / fmt_value-style rendering for messages: 'x', 1, 1.0, ['a', 1].
-std::string py_repr(const Value &v);
 
 }  // namespace mc2vr::assets

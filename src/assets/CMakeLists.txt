@@ -2,7 +2,7 @@
 # asset files and their inheritance, the package build. GTK-free, dependencies vendored (zlib,
 # toml++). Targets: native Linux and win64 (cmake/x86_64-w64-mingw32.cmake) only; nothing links it
 # as win32 (the launcher will run the win64 packager as a process). Fixed-width on-disk fields, IEEE
-# double arithmetic without contraction: the byte-exact outputs depend on it.
+# double arithmetic without contraction: deterministic outputs depend on it.
 #
 # Standalone (native host build of the library, the packager and the tests):
 #   cmake -S src/assets -B build/host && cmake --build build/host && ctest --test-dir build/host
@@ -22,8 +22,8 @@ endif()
 
 get_filename_component(MC2VR_ASSETS_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
 
-# 64-bit only: on i386 the double arithmetic would need -msse2 -mfpmath=sse to stay byte-exact, and
-# no 32-bit program links the library (docs/asset_library.md "Build").
+# 64-bit only: on i386 the double arithmetic would need -msse2 -mfpmath=sse to stay deterministic,
+# and no 32-bit program links the library (docs/asset_library.md "Build").
 if(CMAKE_SIZEOF_VOID_P EQUAL 4)
     message(FATAL_ERROR "mc2vr_assets targets native Linux and win64 only (64-bit)")
 endif()
@@ -37,7 +37,6 @@ endif()
 
 add_library(mc2vr_assets STATIC
     common.cpp
-    pynum.cpp
     value.cpp
     ucfx.cpp
     model.cpp
@@ -53,24 +52,25 @@ add_library(mc2vr_assets STATIC
     templates.cpp
     scripts.cpp
     package.cpp
+    toml_writer.cpp
+    layer.cpp
+    preview.cpp
 )
 # Headers are included as "assets/<name>.hpp".
 target_include_directories(mc2vr_assets PUBLIC ${MC2VR_ASSETS_ROOT}/src)
 target_link_libraries(mc2vr_assets PUBLIC mc2vr_zlib PRIVATE mc2vr_tomlplusplus)
 target_compile_features(mc2vr_assets PUBLIC cxx_std_20)
 target_compile_options(mc2vr_assets PRIVATE -Wall -Wextra
-    # The reference's float results are reproduced bit for bit: no FMA contraction (x86-64 does
-    # its doubles in SSE2, no x87 excess precision).
+    # Deterministic floats (the wad's bytes must not depend on the compiler or the platform): no
+    # FMA contraction; x86-64 does its doubles in SSE2, no x87 excess precision.
     -ffp-contract=off)
 
 if(MC2VR_ASSETS_STANDALONE)
     add_subdirectory(${MC2VR_ASSETS_ROOT}/src/packager ${CMAKE_BINARY_DIR}/packager)
     enable_testing()
-    add_executable(mc2vr_assets_test ${MC2VR_ASSETS_ROOT}/tools/test/test_assets.cpp)
-    target_link_libraries(mc2vr_assets_test PRIVATE mc2vr_assets)
-    target_compile_definitions(mc2vr_assets_test PRIVATE MC2VR_REPO_DIR="${MC2VR_ASSETS_ROOT}")
-    if(WIN32)
-        target_link_options(mc2vr_assets_test PRIVATE -static -static-libgcc -static-libstdc++)
-    endif()
-    add_test(NAME mc2vr_assets_test COMMAND mc2vr_assets_test)
+    # A lint on the asset data, not a code test: the repo's asset files are in the canonical form
+    # (`mc2vr_packager format` rewrites them).
+    add_test(NAME mc2vr_assets_canonical COMMAND mc2vr_packager --assets ${MC2VR_ASSETS_ROOT}/assets format --check)
+    # The GTK4 editor: optional, only where GTK4 and libepoxy are installed (docs/editor.md).
+    add_subdirectory(${MC2VR_ASSETS_ROOT}/src/editor ${CMAKE_BINARY_DIR}/editor)
 endif()

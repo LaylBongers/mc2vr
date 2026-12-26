@@ -1,12 +1,12 @@
 kind = "model"
-inherits = "pmc_hum_chris_v2"
 include = ["rigs/player_gear"]
+inherits = "pmc_hum_chris_v2"
 
 [materials]
-"2F99AF51".flags = ["first_person_hidden"]
-"DefaultLib.glasses".flags = ["alpha_blend", "cast_shadow", "first_person_hidden"]
-"35977A2C".flags = ["cast_shadow", "first_person_hidden"]
+2F99AF51.flags = ["first_person_hidden"]
+35977A2C.flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.chris_head".flags = ["cast_shadow", "first_person_hidden"]
 "DefaultLib.eyes".flags = ["cast_shadow", "first_person_hidden"]
 "DefaultLib.eyes_reflection".flags = ["alpha_blend", "cast_shadow", "first_person_hidden"]
-"DefaultLib.chris_head".flags = ["cast_shadow", "first_person_hidden"]
+"DefaultLib.glasses".flags = ["alpha_blend", "cast_shadow", "first_person_hidden"]
 "DefaultLib.teeth".flags = ["cast_shadow", "first_person_hidden"]

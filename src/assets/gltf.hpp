@@ -1,5 +1,5 @@
 // A minimal glTF 2.0 binary (.glb) reader: the triangle meshes of the default scene with their node
-// transforms applied (gltf.py). Reads POSITION, NORMAL, TEXCOORD_0, the indices and the material
+// transforms applied. Reads POSITION, NORMAL, TEXCOORD_0, the indices and the material
 // names; positions and normals in glTF's own axes (+Y up), the caller maps them to the engine's.
 #pragma once
 
@@ -10,7 +10,6 @@
 
 #include "assets/common.hpp"
 #include "assets/json.hpp"
-#include "assets/pynum.hpp"
 
 namespace mc2vr::assets::gltf {
 
@@ -34,8 +33,8 @@ public:
     const json::Value &json() const { return json_; }
 
 private:
-    using Mat4 = std::array<std::array<py::Num, 4>, 4>;
-    std::vector<std::vector<py::Num>> accessor(std::size_t i) const;
+    using Mat4 = std::array<std::array<double, 4>, 4>;
+    std::vector<std::vector<double>> accessor(std::size_t i) const;
     std::vector<Primitive> mesh(std::size_t mi, const Mat4 &m) const;
     std::string path_;
     json::Value json_;

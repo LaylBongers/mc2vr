@@ -58,7 +58,7 @@ So the grip is a frame on the hand, not on the controller. With a natural hold b
 
 The first guess it replaced (until 2026-12-20) took the axis definitions alone: the tube exactly perpendicular to the fingers (C_L rows (0,−1,0)/(−1,0,0)/(0,0,−1), C_R (0,1,0)/(1,0,0)/(0,0,−1)), and O = 8 cm straight back along the forearm, with no palm-to-wrist depth.
 
-**Validation.** Grips derived by inverting this mapping from known template postures reproduce EgoPoser's exact-wrist-input result, so the mapping is self-consistent; whether real runtimes place the grip where the specification says shows live in the server's `wrists vs fed` line (2026-12-20: 3.5–5.8 cm average, EgoPoser's own error on exact inputs being 2–6 cm).
+**Consistency.** Grips derived by inverting this mapping from known template postures reproduce EgoPoser's exact-wrist-input result, so the mapping is self-consistent; whether real runtimes place the grip where the specification says shows live in the server's `wrists vs fed` line (2026-12-20: 3.5–5.8 cm average, EgoPoser's own error on exact inputs being 2–6 cm).
 
 - The derived mapping reproduces the exact-input baseline (EgoPoser fed the wrist joints themselves) to 0.00 mm. The conversion chain adds no error.
 - EgoPoser's own wrist error on those exact inputs is 1.9–6.4 cm, and 8.4–9.4 cm on the right wrist with arms forward while looking down. It is over 5 cm in the forward, raised and look-down postures, for one wrist or both.

@@ -1,11 +1,12 @@
 #include "assets/models.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <set>
 
 #include "assets/heads.hpp"
-#include "assets/pynum.hpp"
+#include "assets/toml_writer.hpp"
 #include "assets/rigs.hpp"
 
 namespace mc2vr::assets {
@@ -77,7 +78,7 @@ Value f32_list(const std::array<double, N> &v)
 {
     Value out = Value::array();
     for (double x : v)
-        out.arr.push_back(Value::real(py::round_f32(x)));
+        out.arr.push_back(Value::real(f32_decimal(x)));
     return out;
 }
 
@@ -87,7 +88,7 @@ std::pair<Key, std::string> ModelSchema::canon(const Path &path, const std::stri
 {
     if (path.empty()) {
         if (key != "materials" && key != "nodes")
-            throw InheritError("unknown key " + py::repr(std::string_view(key)) + " (a model: materials, nodes)");
+            throw InheritError("unknown key " + toml_string(key) + " (a model: materials, nodes)");
         if (value && !value->is_table())
             throw InheritError(key + ": a table");
         return {Key::of(key), key};
@@ -180,9 +181,9 @@ Table ModelSchema::stock(const std::string &name, const Asset &asset) const
             std::size_t p = std::size_t(n.parent);
             nt.set_leaf(Key::of("parent"), "parent", Value::string(display(m.nodes[p].hash)), src);
             Value off = Value::array();
-            for (int k = 0; k < 3; k++)
+            for (int k = 0; k < 3; k++)   // to 0.1 mm: informational, without float32 noise
                 off.arr.push_back(Value::real(
-                    py::round_n((world[i][std::size_t(12 + k)] - world[p][std::size_t(12 + k)]).d(), 4)));
+                    std::round((world[i][std::size_t(12 + k)] - world[p][std::size_t(12 + k)]) * 1e4) / 1e4));
             nt.set_leaf(Key::of("offset"), "offset", off, src);
         }
         nodes.set_table(Key::of_hash(n.hash), display(n.hash), std::move(nt));
@@ -217,7 +218,7 @@ std::pair<Bytes, Bytes> build_override(const Asset &a, const ModelSchema &schema
     if (!inh || !inh->is_string() || inh->s != name) {
         if (!inh)
             throw ModelError(at + ": `inherits` missing: the stock model it overrides (its own name)");
-        throw ModelError(at + ": inherits " + py_repr(*inh) +
+        throw ModelError(at + ": inherits " + value_text(*inh) +
                          ": deriving a new model from another isn't built (docs/mod_assets.md OPEN); to override the stock model, inherits = \"" +
                          name + "\"");
     }

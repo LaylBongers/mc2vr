@@ -33,10 +33,8 @@ Because the unpacking is steep above 0.375, a blend undercounts the bright texel
 - **fp16 targets:** the device's CreateTexture (slot 23, `hooks/device.cpp`) turns an A16B16G16R16 render target created from inside `PgLtiBloom_CreateSurfaces` (by return address, `game::kBloomCreateSurfacesBegin/End`) into **A16B16G16R16F**. That's the same 64 bits per texel, and bilinear filtering is now linear.
 - **Linear passes:** the six shaders above are reimplemented to read and store the values themselves (`bloom.hlsli`: `bloom_read` / `bloom_store` = clamp(…, 0, 11871.73), the packing's exact range). Everything else is the originals': the curve, the weights, the composite's tone mapping, grain and grade.
 - **Together or not at all:** a linear pass into an integer target would clamp the bloom at 1. `bloom_targets::on_device` checks filtered fp16 render-target support at device creation; without it the carrier stops (fatal; DXVK always has it). A device refusing one of our six is fatal too ([shaders.md](shaders.md)).
-- **Checks:**
-  - `shader_iface.py`: the interfaces match.
-  - `shader_equiv.py` (`BLOOM_CHAIN`, "[bloom linear]"): the original reads its packed inputs through its own packing and has its packed output unpacked; ours reads and writes the values. HDR mocks scaled ×1, ×30, ×3000 and ×20000 (the clamp). All six agree to < 1e-6, and `--perturb def` is caught on each.
-  - **Pitfall found on the way:** the disassembler prints def constants to six digits. The composite's dither constant is (3 − √5)/2 to the last float bit, and `0.381966` moved the dither by a whole step at large `vPos.y`. Copy constants at full precision (`shader_equiv.f32` on the def tokens).
+- **Emulation:** `shader_equiv.py` (`BLOOM_CHAIN`, "[bloom linear]") reads the original's packed inputs through its own packing and unpacks its packed output; ours reads and writes the values.
+- **Pitfall:** the disassembler prints def constants to six digits. The composite's dither constant is (3 − √5)/2 to the last float bit, and `0.381966` moved the dither by a whole step at large `vPos.y`. Copy constants at full precision (`shader_equiv.f32` on the def tokens).
 - **Log:** `bloom: linear, in fp16 targets` at device creation, and `bloom: target WxH created as A16B16G16R16F` per target (9 at start and after each Reset).
 
 ## The authored parameters

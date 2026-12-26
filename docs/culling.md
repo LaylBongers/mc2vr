@@ -27,13 +27,12 @@ Why 16:9 and not the game's own extents: in VR the engine builds at the eye's re
 
 Found by (2026-10-08): A/B (no pull-in with `cull_hmd_fov=off`); `debug_watch` on the slot-ctx tans (render readers only); `debug_watch` on the frustum struct catching the `rep movsd` copies — `0x00472E2F` (render thread) / `0x005314C7` = cull-side readers (should see the HMD frustum), `0x005046C3` per-player focus, `0x007107F7` the camera.
 
-## Regression checks
+## Logs
 
 HMD tracked, gameplay.
 
 1. Boot: `reimpl: ViewContext_BuildCameraConstants @ 008591a0 replaced` + `cullfov: installed camera-clearance MidHook @ 007107f9`.
 2. Per 10 s `cullfov: window:` — `widened` ≈ two per frame; `game 18.5°/20.4° -> cull 57.0°/54.7°` (game angles follow the render aspect); `camClear 36.7°/22.7°` (unzoomed) with `restored` ≈ one per frame and `stock≈0`. `camtable: window:` ends with `fov union` (= cull) and `cant` (0 on parallel-display headsets). Failure signatures: `widened=0, otherView>0` (the exact view identification failed: see the per-view `cullfov:   view` lines); `camClear stock>0` while widened (copy match failed, pull-in returns); `noFov>0` (no tracked pose in the last second).
-3. In the HMD: no pop-in at the edges when turning/nodding (incl. water top and bottom); no camera pull-in near obstacles.
 
 ## Open items
 
@@ -72,4 +71,4 @@ Cause: the coarse grid query ahead of the frustum tests ([reverse_engineering/sp
 
 Fix: both functions are reimplemented ([reimpl.md](reimpl.md)): the grown polygon is clipped to the grid, fanned, and filled per triangle by the original's scan fill; the growth bevels corners past a miter limit of 4 margins; the 0x1000-entry candidate buffer is capped. Live-verified 2026-12-25 (no props lost through the band; candidate count peak ~1900).
 
-Regression check: boot line `reimpl: SpatialGrid_RasterizeTriangle @ 00469c00 replaced`; a `gridquery: candidate buffer full` line means the cap dropped objects.
+Log: boot line `reimpl: SpatialGrid_RasterizeTriangle @ 00469c00 replaced`; a `gridquery: candidate buffer full` line means the cap dropped objects.

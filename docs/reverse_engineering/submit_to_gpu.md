@@ -20,7 +20,7 @@ Stock bug, static 2026-12-25 (plate: `RenderCmd_ExecuteStream`). `RenderCmd_Exec
 
 ## Verification
 
-Verified against the original by paired passes ([../reimpl.md](../reimpl.md#verifying-a-new-reimplementation)): two original passes are identical in gameplay, and ours matched the original's call sequence in every pass. A dry run can't check this function, because its callees change state it reads straight afterwards.
+Matches the original by paired passes: two original passes are identical in gameplay, and ours matched the original's call sequence in every pass. A dry run can't check this function, because its callees change state it reads straight afterwards.
 
 ## OPEN
 

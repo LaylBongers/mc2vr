@@ -1,6 +1,6 @@
 -- MrxGuiHudReticle: transcription of the stock Mercenaries 2 GUI script (vz.wad
 -- resident block), with the VR changes in `-- mc2vr {` regions. Stripped of them
--- it compiles to the stock code (mc2vr_assets check-scripts).
+-- it compiles to the stock code (mc2vr_packager check-scripts).
 
 import("MrxGui")
 

@@ -1,7 +1,7 @@
 // The typed Model (ModelResource_Load and its chunk readers): INFO, HIER, MTRL, SEGM, GEOM {INFO,
 // INDX, MESH {INFO, PRMG {INFO, STRM, AREA, IBUF, PRMT}}}; unknown chunks (PHY2, STAM, BSHP, MIXR,
 // SKIN/TINY meshes, blend-shape chunks) kept raw in their place, so a stock Model re-serializes
-// byte-identically. formats.py; docs/reverse_engineering/asset_pipeline.md.
+// byte-identically. docs/reverse_engineering/asset_pipeline.md.
 //
 // Floats are carried as double (exact for the values read) and packed as float32 on write, as the
 // reference does: values computed in double (rigs.cpp) are rounded only once.
@@ -50,7 +50,7 @@ struct Segm {
 };
 
 // The serialized PgMaterial flag word (u16) as names: (name, field mask, value). Meanings and
-// evidence: formats.py MATERIAL_FLAGS, docs/reverse_engineering/asset_pipeline.md "Material flags".
+// evidence: docs/reverse_engineering/asset_pipeline.md "Material flags".
 struct MaterialFlag {
     const char *name;
     std::uint16_t mask, value;

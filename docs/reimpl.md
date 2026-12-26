@@ -20,11 +20,7 @@ A reimplementation is plain C++ with the original's signature (`bool LtiRenderer
 
 Game code still calls the original's address with the original's convention. The hook there jumps to an entry generated from the original's `Function` declaration (`hooks/entry.hpp`, the inverse of the call shim; the convention facts stay in the `game/` declaration). A per-replacement stub (`push info; jmp`) hands the shared asm entry (`hooks/entry.cpp`) its adapter. The entry saves the caller's registers, the adapter reads each parameter from its declared location and calls ours, and the entry returns like the original: result in EAX, every other general register restored, the declared `Pops{N}` bytes popped. Float (x87) and 64-bit returns are not supported yet (`static_assert`). Once every caller of an original is reimplemented, its entry is never reached.
 
-Inside reimplemented code, prefer native calls (the device, Win32, our log) over the game's wrappers, except where the game keeps state around the call (the `Dx9_*` caches, [hooks.md](hooks.md)).
-
-## Verifying a new reimplementation
-
-No comparison harness by default: reconstruct from the disassembly carefully (the reimpl directory builds with scalar SSE), then verify in a live run.
+Inside reimplemented code, prefer native calls (the device, Win32, our log) over the game's wrappers, except where the game keeps state around the call (the `Dx9_*` caches, [hooks.md](hooks.md)). The reimpl directory builds with scalar SSE.
 
 ## Status
 

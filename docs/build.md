@@ -7,7 +7,17 @@ cmake -B build/win32 -DCMAKE_TOOLCHAIN_FILE=cmake/i686-w64-mingw32.cmake
 cmake --build build/win32 --parallel "$(nproc)"
 ```
 
-→ `build/win32/bin/{mc2vr_launcher.exe,mc2vr_carrier.dll}`, and `build/data/mc2vr.wad` from `assets/` (needs Blender, [mod_assets.md](mod_assets.md)). The game side is 32-bit; a native configure is refused.
+→ `build/win32/bin/{mc2vr_launcher.exe,mc2vr_carrier.dll}`, and `build/data/mc2vr.wad` from `assets/` (needs Blender and a native C++ compiler, [mod_assets.md](mod_assets.md); target `mc2vr_wad` alone: `--target mc2vr_wad`). The game side is 32-bit; a native configure is refused.
+
+### Asset packager
+
+The wad is packed by `mc2vr_packager` (`src/assets/` + `src/packager/`, [asset_library.md](asset_library.md)), a program for the build host, while this configure cross-compiles for win32. The configure therefore drives a **nested native configure of `cmake/host_packager/` into `build/win32/host/`** (the host's default compilers, no toolchain file, `CC`/`CXX` unset, same generator, Release) and builds its `mc2vr_packager` target there. `cmake/host_packager` is a four-line project over `src/assets`' parent-project interface (the library only) plus `src/packager`; a host dir configured from another source is wiped and redone.
+
+- **At configure time** (every configure, built first): the configure itself runs `mc2vr_packager sources` / `script-sources` (the .blend and .lua sources the asset files name, for the per-source custom commands), so the packager must exist before generation.
+- **At build time**, the always-run target `mc2vr_packager_host` re-invokes that host build (a no-op when nothing changed; under make it joins the jobserver). Its byproduct is the executable, which the wad's custom command DEPENDS on: an edit in `src/assets` or `src/packager` relinks the packager and repacks the wad; an unchanged packager keeps its timestamp and repacks nothing.
+- Not `src/assets`' standalone project: that one also configures the optional GTK4 editor; the wad build must not depend on it (nor on GTK4).
+- Not chosen: `ExternalProject` (it doesn't track source changes without `BUILD_ALWAYS`, and builds at build time only, too late for the configure-time queries); making `launch.sh` / the README build `build/host` first (two commands for one wad, and a stale packager would go unnoticed).
+- Known gap: a change to how the packager *lists* sources only takes effect at the next configure (asset-file edits re-configure anyway).
 
 ## Build (win64: the poser server)
 
@@ -25,7 +35,15 @@ cmake -S src/assets -B build/host
 cmake --build build/host
 ```
 
-→ `build/host/bin/{mc2vr_packager,mc2vr_assets_test}` (`src/assets/`, `src/packager/`): the asset library's own standalone project, native Linux; for Windows the same with `-DCMAKE_TOOLCHAIN_FILE=cmake/x86_64-w64-mingw32.cmake` in its own build dir (`.exe`s). 64-bit only, a 32-bit configure is refused ([asset_library.md](asset_library.md#build)); the top-level configures don't build it yet.
+→ `build/host/bin/mc2vr_packager` (`src/assets/`, `src/packager/`): the asset library's own standalone project, native Linux; for Windows the same with `-DCMAKE_TOOLCHAIN_FILE=cmake/x86_64-w64-mingw32.cmake` in its own build dir (`.exe`s). 64-bit only, a 32-bit configure is refused ([asset_library.md](asset_library.md#build)). For development; the wad build uses its own host dir ([Asset packager](#asset-packager)).
+
+## Build (host: the asset editor)
+
+```
+./launch_editor.sh            # or: cmake -S src/assets -B build/editor && cmake --build build/editor
+```
+
+→ `build/editor/bin/mc2vr_editor` (`src/editor/`, [editor.md](editor.md)), in `src/assets`' standalone project. **GTK4 (≥ 4.10) and libepoxy are system dependencies found with pkg-config, never vendored**: without them the configure prints `mc2vr_editor: skipped (…)` and builds the rest; `launch_editor.sh` stops with a message. The win64 editor needs a MinGW GTK4 from the system / MSYS2 (OPEN). `ctest --test-dir build/editor` runs `format --check` over `assets/` (a lint on the asset files, [mod_assets.md](mod_assets.md#asset-files)).
 
 ## Editor / clangd
 
@@ -62,13 +80,12 @@ Not Proton's built-in `d3dcompiler_47`: that is Wine's, backed by vkd3d-shader, 
 - Vulkan-Headers 1.4.363 vendored (`vendor/vulkan-headers/`), headers only: the carrier takes Vulkan from the library DXVK loaded.
 - `tools/analyze_dumps.py [dir]` — measures eye-pair dumps (`debug_eye_dump_frames=N`).
 - `tools/test/test_vp_camera.cpp` — native g++ unit test for the camera math ([camera.md](camera.md)); build line in its header.
-- `tools/test/test_call_shim.cpp` — the game call shim under Wine ([reimpl.md](reimpl.md#tests)).
-- `tools/test/test_game_entry.cpp` — the entry for replacements under Wine ([reimpl.md](reimpl.md#tests)).
-- `tools/test/test_assets.cpp` — the asset library, native (`build/host`, `ctest --test-dir build/host`); `tools/test/assets_compare.sh [--roundtrip]` — the C++ packager against the Python reference with game data ([asset_library.md](asset_library.md#validation)).
+- `tools/test/test_call_shim.cpp` — the game call shim under Wine ([reimpl.md](reimpl.md)).
+- `tools/test/test_game_entry.cpp` — the entry for replacements under Wine ([reimpl.md](reimpl.md#replacement)).
 - `tools/test/test_hlsl.cpp` — the build-time HLSL pipeline under Wine (above).
 - `tools/test/test_poser.cpp` (win64) — the poser server's features, forward pass and FK against the Python/PyTorch reference; `tools/test/test_poser_link.cpp` (win32) — the carrier link against the real server ([poser_server.md](poser_server.md#tests)).
 - `tools/egoposer_export.py` — EgoPoser weights, rest skeleton and test vectors from `data/` into `build/data/egoposer/` (never committed; [poser_server.md](poser_server.md#files)).
 - `tools/shader_iface.py <shader3.bin> [--modern]` — reimplemented shaders (classic builds; `--modern`: the modern builds) against the originals' interfaces ([shaders.md](shaders.md)).
-- `tools/lua_dis.py` — the game's compiled Lua scripts: list, disassemble, compare ([reverse_engineering/gui_scripts.md](reverse_engineering/gui_scripts.md)); `python3 -I tools/mc2vr_assets check-scripts --game-data <GAME_DIR>/data` — our scripts against the stock modules ([mod_scripts.md](mod_scripts.md)).
+- `tools/lua_dis.py` — the game's compiled Lua scripts: list, disassemble, compare ([reverse_engineering/gui_scripts.md](reverse_engineering/gui_scripts.md)); `mc2vr_packager check-scripts` — our scripts against the stock modules ([mod_scripts.md](mod_scripts.md#checking-a-transcription)).
 - `tools/shader_equiv.py <shader3.bin> [--modern-finite]` — the same, numerically: original and ours emulated on random inputs (`--modern-finite`: the modern builds stay finite; [shaders.md](shaders.md)).
-- `tools/diagrams/render_pipeline.py` → `docs/render_pipeline.svg`: one frame end to end, for people (publishing), not for agents. It's ~70 KB of layout; the facts it shows are in the notes. Re-run it after notes change what it shows.
+- `tools/diagrams/render_pipeline.py` → `docs/render_pipeline.svg`: one frame end to end, for people (publishing), not for agents. It's ~70 KB of layout; the facts it shows are in the notes.

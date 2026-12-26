@@ -11,9 +11,9 @@
 #include "assets/gltf.hpp"
 #include "assets/inherit.hpp"
 #include "assets/models.hpp"
-#include "assets/pynum.hpp"
 #include "assets/templates.hpp"
 #include "assets/wad.hpp"
+#include "assets/toml_writer.hpp"
 
 namespace mc2vr::assets {
 
@@ -22,7 +22,7 @@ namespace mc2vr::assets {
 namespace {
 
 // toml++ (vendor/tomlplusplus): tables are sorted maps, so a Value's tables come out sorted by key
-// (bytes), as the reference's assets.load sorts them: key order in a file carries no meaning.
+// (bytes): key order in a file carries no meaning.
 // Floats through <charconv> (TOML_FLOAT_CHARCONV=1): locale-independent, correctly rounded.
 Value convert(const toml::node &v, const std::string &where)
 {
@@ -108,7 +108,7 @@ std::string list_repr(const std::vector<std::string> &v)
 {
     std::string out = "[";
     for (std::size_t i = 0; i < v.size(); i++)
-        out += (i ? ", " : "") + py::repr(std::string_view(v[i]));
+        out += (i ? ", " : "") + toml_string(v[i]);
     return out + "]";
 }
 
@@ -139,7 +139,7 @@ std::uint32_t hash_value(const Value &v)
         return std::uint32_t(v.i);
     if (v.is_string())
         return hash_of(v.s);
-    throw AssetError(py_repr(v) + ": a name or 8 hex digits");
+    throw AssetError(value_text(v) + ": a name or 8 hex digits");
 }
 
 // ---- Assets ----------------------------------------------------------------------------------
@@ -156,7 +156,7 @@ Assets::Assets(const fs::path &root) : dir_(root)
             extra.push_back(k);
     std::sort(extra.begin(), extra.end());
     if (!extra.empty())
-        throw AssetError(package.string() + ": unknown field(s) " + list_repr(extra) + " (known: ['block'])");
+        throw AssetError(package.string() + ": unknown field(s) " + list_repr(extra) + " (known: block)");
     const Value *b = pkg.get("block");
     block_ = b ? (b->is_string() ? b->s : throw AssetError(package.string() + ": block: a string")) : DEFAULT_BLOCK;
 
@@ -188,11 +188,11 @@ Assets::Assets(const fs::path &root) : dir_(root)
             if (!kv || !kv->is_string() || std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) {
                 std::string holds;
                 for (std::size_t i = 0; i < kinds.size(); i++)
-                    holds += (i ? " / " : "") + py::repr(std::string_view(kinds[i]));
+                    holds += (i ? " / " : "") + toml_string(kinds[i]);
                 std::string all;
                 for (std::size_t i = 0; i < ASSET_KINDS.size(); i++)
                     all += (i ? ", " : "") + ASSET_KINDS[i];
-                throw AssetError(rel + ": kind " + (kv ? py_repr(*kv) : "None") + ": " + cat.dir + "/ holds " + holds +
+                throw AssetError(rel + ": kind " + (kv ? value_text(*kv) : "(none)") + ": " + cat.dir + "/ holds " + holds +
                                  " (kinds: " + all + ")");
             }
             if (a.data.has("name") || (a.data.has("id") && kind != "template"))
@@ -235,6 +235,27 @@ const Asset *Assets::find_fragment(const std::string &path) const
         if (f.name == path)
             return &f;
     return nullptr;
+}
+
+const Asset *Assets::by_file(const std::string &file) const
+{
+    for (const auto *list : {&assets_, &fragments_})
+        for (const Asset &a : *list)
+            if (a.file == file)
+                return &a;
+    return nullptr;
+}
+
+void Assets::set_data(const std::string &file, Value data)
+{
+    Asset *a = const_cast<Asset *>(by_file(file));
+    if (!a)
+        throw AssetError(file + ": not an asset file of " + dir_.string());
+    const Value *kv = data.get("kind");
+    if (!kv || !kv->is_string() || kv->s != a->kind())
+        throw AssetError(file + ": kind " + (kv ? value_text(*kv) : "(none)") + ": the file's kind is '" + a->kind() +
+                         "' (an edit can't change it)");
+    a->data = std::move(data);
 }
 
 std::vector<fs::path> Assets::files() const
@@ -312,9 +333,9 @@ const Asset &Assets::fragment(const std::string &path_in, const std::string &kin
     std::string path = strip_toml(path_in);
     const Asset *f = find_fragment(path);
     if (!f)
-        throw AssetError(at + ": include " + py::repr(std::string_view(path)) + ": no fragment " + path + ".toml");
+        throw AssetError(at + ": include " + toml_string(path) + ": no fragment " + path + ".toml");
     if (fragment_target(f->kind()) != kind)
-        throw AssetError(at + ": include " + py::repr(std::string_view(path)) + ": a " + f->kind() + ", not a " + kind + "_fragment");
+        throw AssetError(at + ": include " + toml_string(path) + ": a " + f->kind() + ", not a " + kind + "_fragment");
     return *f;
 }
 
@@ -408,7 +429,7 @@ std::vector<std::pair<std::string, double>> variants(const Asset &a)
                 name += suffix[i];
                 i += 2;
             } else if (suffix[i] == '{' || suffix[i] == '}') {
-                throw AssetError(a.file + ": variants.suffix " + py::repr(std::string_view(suffix)) + ": only {n} is replaced");
+                throw AssetError(a.file + ": variants.suffix " + toml_string(suffix) + ": only {n} is replaced");
             } else {
                 name += suffix[i++];
             }
@@ -487,7 +508,7 @@ Bytes material(const std::string &key, const Value &e_in, const std::optional<fs
         WadReader w((*game_data / wad_name).string());
         auto data = w.find_file(hash_value(*from));
         if (!data)
-            throw AssetError("no Model " + (from->is_string() ? from->s : py_repr(*from)) + " in " + w.path());
+            throw AssetError("no Model " + (from->is_string() ? from->s : value_text(*from)) + " in " + w.path());
         Model m = Model::read(*data);
         std::uint32_t want = hash_value(*cs);
         for (Material &x : m.materials)
@@ -495,8 +516,8 @@ Bytes material(const std::string &key, const Value &e_in, const std::optional<fs
                 x.name = hash_of(key);
                 return x.pack();
             }
-        throw AssetError("material " + key + ": model " + (from->is_string() ? from->s : py_repr(*from)) + " has no material " +
-                         (cs->is_string() ? cs->s : py_repr(*cs)));
+        throw AssetError("material " + key + ": model " + (from->is_string() ? from->s : value_text(*from)) + " has no material " +
+                         (cs->is_string() ? cs->s : value_text(*cs)));
     }
     if (e.has("name"))
         throw AssetError("material " + key + ": no `name` field: the key is the engine name");
@@ -585,7 +606,7 @@ std::vector<RigidModelSpec> rigid_model(const Asset &a, const fs::path &glb_dir,
     std::set<std::string> keys;
     for (const auto &m : used) {
         if (!m || !by_blender.count(*m))
-            missing.push_back(m ? py::repr(std::string_view(*m)) : "None");
+            missing.push_back(m ? toml_string(*m) : "(none)");
         else
             keys.insert(by_blender[*m]);
     }

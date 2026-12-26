@@ -14,12 +14,11 @@ namespace mc2vr::assets {
 
 using Bytes = std::vector<std::uint8_t>;
 
-// Errors. The Python reference raises AssertionError for malformed data (FormatError here) and a
-// ValueError subclass per module for bad assets; one hierarchy here, the message carries the context.
+// Errors: one hierarchy, the message carries the context (file, key path).
 struct Error : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
-struct FormatError : Error {   // malformed engine data (an assertion of the reference)
+struct FormatError : Error {   // malformed engine data
     using Error::Error;
 };
 struct ValueError : Error {    // a value of the wrong shape (flags, a field's value)
@@ -98,7 +97,7 @@ public:
             out.push_back(std::uint8_t(v >> (8 * i)));
     }
     void i32(std::int32_t v) { u32(std::uint32_t(v)); }
-    // A double packed as float32, as Python's struct "<f" (a plain conversion).
+    // A double packed as float32 (one rounding, to nearest).
     void f32(double v)
     {
         float f = float(v);
@@ -116,23 +115,34 @@ public:
     void zeros(std::size_t n) { out.insert(out.end(), n, 0); }
 };
 
+// ---- floats -----------------------------------------------------------------------------------
+
+// IEEE binary16 (the vertex streams' and AREA's half floats) from a double, rounded once to nearest,
+// ties to even (not through float32: no double rounding); -0.0 keeps its sign. ValueError if the
+// value is not finite or rounds beyond the largest half (65504).
+std::uint16_t half_from_double(double x);
+double half_to_double(std::uint16_t h);
+inline double half_round(double x) { return half_to_double(half_from_double(x)); }
+
+// A float32 value (the engine's) as the shortest decimal that reads back as the same float32, held
+// as a double: how the asset files and dumps show stock float32 fields.
+double f32_decimal(double x);
+
 // ---- names -----------------------------------------------------------------------------------
 
 // The engine's Lti_LazyNameHash: fold-case FNV-1a with a final mix (tools/tdb_dump.py name_hash).
 std::uint32_t name_hash(std::string_view bytes);
-// A name hash from a name, or from 8 hex digits (a hash whose name is unknown): formats.hash_of.
+// A name hash from a name, or from 8 hex digits (a hash whose name is unknown).
 std::uint32_t hash_of(std::string_view name);
 bool is_hex8(std::string_view s);
 // "%08X".
 std::string hex8(std::uint32_t v);
-// Latin-1 bytes as UTF-8 (the reference decodes engine strings as latin-1 and hashes str.encode()).
+// Latin-1 bytes (engine strings) as UTF-8, for display and the UTF-8 asset files.
 std::string latin1_to_utf8(std::string_view s);
-// Python's str.lower() for latin-1 text (ASCII and U+00C0..U+00DE but U+00D7), on latin-1 bytes.
-std::string latin1_lower(std::string_view s);
-// ASCII lower case (asset names are ASCII in practice; the reference's str.lower()).
+// ASCII lower case (asset names are ASCII).
 std::string ascii_lower(std::string_view s);
 
-// The UCFX trailer checksum: CRC-32 (reflected 0xEDB88320), init 0, no final xor (formats.ucfx_csum).
+// The UCFX trailer checksum: CRC-32 (reflected 0xEDB88320), init 0, no final xor.
 std::uint32_t ucfx_csum(const std::uint8_t *data, std::size_t size);
 inline std::uint32_t ucfx_csum(const Bytes &b) { return ucfx_csum(b.data(), b.size()); }
 
