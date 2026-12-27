@@ -600,8 +600,6 @@ void on_pose(uint32_t handle, bc::PoseView &v)
             rp.pelvis = pelvis;
             rp.eyes = (l + r) * 0.5f;
             rp.upright = (ref_l + ref_r) * 0.5f - ref_pelvis;
-            for (int s = 0; s < 2; s++) model_of(v, bn.palm[s], &q, &rp.palm[s]);
-            model_of(v, bn.chest, &q, &rp.chest);
             seat_view::on_rider_pose(handle, rp);
         }
         // Seated in a first-person seat: the upper body follows the trackers

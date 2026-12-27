@@ -1,5 +1,5 @@
 // The asset files (docs/mod_assets.md "Asset files", the schema): discovery of
-// assets/{models,rigs,templates,scripts}/*.toml, fragments, package.toml, the rigid_model kind
+// assets/{models,rigs,templates,scripts}/**/*.toml, fragments, package.toml, the rigid_model kind
 // (materials, variants, the .glb) and the reverse lookups an editor needs.
 #pragma once
 
@@ -22,7 +22,7 @@ namespace fs = std::filesystem;
 
 // One asset file: an asset (an engine name) or a fragment ("rigs/player_gear").
 struct Asset {
-    std::string name;   // the file's stem (an asset's engine name) / "<category>/<stem>" (a fragment)
+    std::string name;   // the file's stem (an asset's engine name) / its path without .toml (a fragment)
     std::string file;   // relative to the assets directory, '/'-separated: "models/pmc_hum_jen.toml"
     fs::path dir;       // the file's directory (sources are relative to it)
     Value data;         // the file's TOML table, keys sorted
@@ -30,7 +30,8 @@ struct Asset {
     const Value *get(std::string_view key) const { return data.get(key); }
 };
 
-// The category directories in build order, and the kinds each holds (fragments in any of them).
+// The category directories in build order, and the kinds each holds (fragments in any of them);
+// a category's subfolders hold the same kinds (organisation only).
 struct Category {
     const char *dir;
     std::vector<std::string> kinds;
@@ -82,9 +83,9 @@ public:
     // Replaces the in-memory TOML of the asset or fragment read from `file`: an editor's unsaved
     // layer, which resolving and building then see. Its kind can't change (AssetError).
     void set_data(const std::string &file, Value data);
-    // A new asset file not on disk yet ("templates/My Thing.toml", an editor's new layer), checked
-    // as discovery checks a file (category, kind, fields, a free name); AssetError if it isn't
-    // valid or the file exists. Saving it (Layer::save) writes the file.
+    // A new asset file not on disk yet ("templates/My Thing.toml", also in a category's subfolder;
+    // an editor's new layer), checked as discovery checks a file (category, kind, fields, a free
+    // name); AssetError if it isn't valid or the file exists. Saving it (Layer::save) writes the file.
     const Asset &add(const std::string &file, Value data);
     // Forgets the asset or fragment read from `file` (a new layer dropped unsaved); the file on
     // disk is untouched. False if none.
@@ -102,7 +103,7 @@ public:
     std::vector<std::string> model_names() const;
     std::vector<const Asset *> overrides() const;   // kind = "model"
     std::vector<const Asset *> templates() const;   // kind = "template"
-    // Our asset of that engine name and kind, or null.
+    // Our asset of that engine name and kind (`same_name`), or null.
     const Asset *find(const std::string &name, const std::string &kind) const;
     // The fragment an `include` entry names, for an asset of `kind` (AssetError if wrong).
     const Asset &fragment(const std::string &path, const std::string &kind, const std::string &at) const;
@@ -110,8 +111,9 @@ public:
     std::vector<const Asset *> included_by(const std::string &path) const;
     // Every fragment validated on its own against its target kind's schema.
     void check_fragments(const std::optional<fs::path> &game_data) const;
-    // An overridden stock model's (or the world's) own block path, next to the package's block.
-    std::string override_block(const std::string &name) const;
+    // An overridden stock model's (or the world's) own block path for quality `q`, next to the
+    // package's block: <dir>\<name>_P00<3-q>_Q<q>.block, as the stock blocks are named.
+    std::string override_block(const std::string &name, int q = 3) const;
 
 private:
     // Checks one asset file's data (`rel` in `cat`) and adds it.
@@ -122,6 +124,10 @@ private:
     std::vector<Asset> fragments_;
 };
 
+// Whether two engine names of an asset of `kind` name the same asset: a template by its Name
+// (8 hex digits there are a template id, not a hash), any other kind by `hash_of` (a name and the
+// 8 hex digits of its hash are one asset).
+bool same_name(const std::string &kind, const std::string &a, const std::string &b);
 // [(engine model name, uniform scale)] of a rigid_model (`variants` or `scale`).
 std::vector<std::pair<std::string, double>> variants(const Asset &a);
 // The serialized PgMaterial of a rigid_model's [materials.<key>] (named <key>).

@@ -40,7 +40,7 @@ BuildOutput build_package(const Assets &man, const BuildOptions &opt)
     for (const RigidModelSpec &spec : man.models(opt.glb_dir, opt.game_data)) {
         Model m = build_model(spec.name, spec.mesh, spec.material);
         Bytes data = m.serialize();
-        std::uint32_t h = name_hash(spec.name);
+        std::uint32_t h = hash_of(spec.name);
         out.files.emplace_back(spec.name + ".model", data);
         files.push_back({h, TYPE_MODEL, std::move(data)});
         wassets.push_back({h, {0xFFFF, 0xFFFF, 0xFFFF, 0}, ASSET_CLASS_MODEL});
@@ -50,7 +50,7 @@ BuildOutput build_package(const Assets &man, const BuildOptions &opt)
         fs::path chunk = opt.script_dir / (name + ".luac");
         if (!fs::is_regular_file(chunk))
             throw AssetError(chunk.string() + " missing: compile the script first (cmake --build build/win32 --target mc2vr_wad)");
-        std::uint32_t h = name_hash(name);
+        std::uint32_t h = name_hash(name);   // the module name, hashed as the engine hashes an import (hex digits too)
         files.push_back({h, TYPE_SCRIPT, script_file(name, read_file(chunk))});
         wassets.push_back({h, {0xFFFF, 0xFFFF, 0xFFFF, 0}, ASSET_CLASS_SCRIPT});
     }
@@ -68,11 +68,19 @@ BuildOutput build_package(const Assets &man, const BuildOptions &opt)
     }
     ModelSchema schema(opt.game_data);
     for (const Asset *o : overrides) {
-        auto [stock, data] = build_override(*o, schema, man);
-        out.files.emplace_back(o->name + ".model", data);
-        std::uint32_t h = name_hash(o->name);
-        wassets.push_back({h, {0xFFFF, 0xFFFF, 0xFFFF, std::uint16_t(blocks.size())}, ASSET_CLASS_MODEL});
-        blocks.push_back({man.override_block(o->name), 0, {{h, TYPE_MODEL, std::move(data)}}});
+        ModelOverride built = build_override(*o, schema, man);
+        out.files.emplace_back(o->name + ".model", built.data);
+        std::uint32_t h = hash_of(o->name);   // a stock model named by its hash (8 hex digits) is that hash
+        WadAsset entry{h, {0xFFFF, 0xFFFF, 0xFFFF, std::uint16_t(blocks.size())}, ASSET_CLASS_MODEL};
+        blocks.push_back({man.override_block(o->name), 0, {{h, TYPE_MODEL, std::move(built.data)}}});
+        // a split model: a block of ours per higher-quality slot the stock model fills, holding a copy
+        // of the stock file of that quality (docs/reverse_engineering/model_hier.md)
+        for (int q = 2; q >= 0; q--)
+            if (auto &f = built.split[std::size_t(q)]) {
+                entry.q[std::size_t(q)] = std::uint16_t(blocks.size());
+                blocks.push_back({man.override_block(o->name, q), std::uint32_t(3 - q), {{h, TYPE_MODEL, std::move(*f)}}});
+            }
+        wassets.push_back(entry);
     }
     out.overrides = int(overrides.size());
     // The template database: the stock `world` with the template assets written, overriding the
@@ -85,14 +93,9 @@ BuildOutput build_package(const Assets &man, const BuildOptions &opt)
         out.world = true;
     }
     std::set<std::pair<std::uint32_t, std::uint32_t>> keys;
-    std::size_t n = 0;
-    for (const WadBlock &b : blocks)
-        for (const BlockFile &f : b.files) {
-            keys.insert({f.name, f.type});
-            n++;
-        }
-    if (keys.size() != n)
-        throw AssetError("two assets of one type share a name hash");
+    for (const WadAsset &a : wassets)
+        if (!keys.insert({a.name, a.cls}).second)
+            throw AssetError("two assets of one type share a name hash (" + hex8(a.name) + ")");
     out.wad = wad_write(blocks, wassets);
     return out;
 }
@@ -178,14 +181,17 @@ std::vector<std::string> verify_wad(const std::string &path, const std::map<std:
     }
     if (w.chunk("CSUM").b < max_files)
         throw FormatError("CSUM count < the most files in one block");
-    for (const WadAsset &a : w.assets()) {
-        auto it = blocks.find(a.q[3]);
-        bool ok = it != blocks.end() &&
-                  std::any_of(it->second.begin(), it->second.end(), [&](const BlockFile &f) { return f.name == a.name; });
-        if (!ok)
-            throw FormatError("ASET " + hex8(a.name) + " not in block " + std::to_string(a.q[3]));
-    }
-    out.push_back("  ASET " + std::to_string(w.assets().size()) + " entries, all resolve to their Q3 block");
+    for (const WadAsset &a : w.assets())
+        for (std::size_t q = 0; q < 4; q++) {
+            if (q < 3 && a.q[q] == 0xFFFF)
+                continue;
+            auto it = blocks.find(a.q[q]);
+            bool ok = it != blocks.end() &&
+                      std::any_of(it->second.begin(), it->second.end(), [&](const BlockFile &f) { return f.name == a.name; });
+            if (!ok)
+                throw FormatError("ASET " + hex8(a.name) + " Q" + std::to_string(q) + " not in block " + std::to_string(a.q[q]));
+        }
+    out.push_back("  ASET " + std::to_string(w.assets().size()) + " entries, every filled slot resolves to its block");
     return out;
 }
 

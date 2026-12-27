@@ -1,0 +1,12 @@
+kind = "model"
+inherits = "pmc_veh_truck_esv"
+
+[nodes.HP_VR_SeatHips_D721FC8C]
+offset = [-0.0039, 0.9432, -0.1563]
+parent = "D721FC8C"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SteeringWheel]
+offset = [0.4494, 1.194, 1.2653]
+parent = "255EAB53"
+rotation = [-25.0, 179.76, -1.24]

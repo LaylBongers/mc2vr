@@ -249,10 +249,6 @@ static void load_conf()
             if (!steering_wheel::set_lock(value)) {
                 MC2VR_LOG("conf: wheel_lock_deg=%s not recognized (degrees, 20..540)", value);
             }
-        } else if (strcmp(key, "wheel_tilt_deg") == 0) {
-            if (!steering_wheel::set_tilt(value)) {
-                MC2VR_LOG("conf: wheel_tilt_deg=%s not recognized (degrees, -10..80)", value);
-            }
         } else if (strcmp(key, "gun_panel_back") == 0) {
             // The held guns' panels, from the muzzle (vr/gun_panels.hpp).
             if (!gun_panels::set_back(value)) {

@@ -1,0 +1,14 @@
+kind = "template"
+inherits = "Panhard (Assault)"
+
+[[PhysicalLink]]
+Hardpoint = "B1486EF3"
+NAME = "B983FE4D"
+child = "8000A023"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r19"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

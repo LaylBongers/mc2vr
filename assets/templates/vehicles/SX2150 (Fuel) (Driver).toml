@@ -1,0 +1,8 @@
+kind = "template"
+inherits = "SX2150 (Fuel) (Driver)"
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

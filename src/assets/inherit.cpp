@@ -300,13 +300,14 @@ Value content(const Asset &a, const Schema *schema)
 Table resolve(const Asset &a, const Schema &schema, const Assets &assets, std::vector<std::string> stack)
 {
     const std::string &at = a.file;
-    if (std::find(stack.begin(), stack.end(), a.name) != stack.end())
+    const std::string &kind = schema.kind();
+    if (std::any_of(stack.begin(), stack.end(), [&](const std::string &n) { return same_name(kind, n, a.name); }))
         throw InheritError(at + ": inherits itself through " + join(stack, " -> "));
     const Value *parent = a.data.get("inherits");
     if (!parent || !parent->is_string() || parent->s.empty())
         throw InheritError(at + ": `inherits` missing: the stock " + schema.kind() +
                            " it overrides (its own name) or derives from");
-    const Asset *ours = parent->s != a.name ? assets.find(parent->s, schema.kind()) : nullptr;
+    const Asset *ours = !same_name(kind, parent->s, a.name) ? assets.find(parent->s, kind) : nullptr;
     Table t;
     try {
         if (ours) {

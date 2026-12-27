@@ -8,7 +8,7 @@
 # (and the renderer) are skipped and everything else still builds. win64: a MinGW GTK4 from the
 # system / MSYS2 (docs/editor.md "Build").
 
-add_library(mc2vr_editor_model STATIC model/project.cpp model/attachments.cpp model/domain.cpp model/fields.cpp model/references.cpp model/outline.cpp model/browser.cpp model/camera.cpp model/pick.cpp
+add_library(mc2vr_editor_model STATIC model/project.cpp model/structure.cpp model/animation.cpp model/attachments.cpp model/domain.cpp model/fields.cpp model/references.cpp model/outline.cpp model/browser.cpp model/camera.cpp model/pick.cpp
             model/gizmo.cpp)
 target_include_directories(mc2vr_editor_model PUBLIC ${MC2VR_ASSETS_ROOT}/src)
 target_link_libraries(mc2vr_editor_model PUBLIC mc2vr_assets)
@@ -35,7 +35,7 @@ if(NOT MC2VR_GTK4_FOUND)
 endif()
 
 add_executable(mc2vr_editor app/main.cpp app/window.cpp app/asset_browser.cpp app/browser_item.cpp app/asset_editor.cpp
-               app/editors.cpp app/new_asset_dialog.cpp app/component.cpp app/viewport.cpp app/raw_view.cpp
+               app/editors.cpp app/new_asset_dialog.cpp app/component.cpp app/viewport.cpp app/animation_panel.cpp app/raw_view.cpp
                app/property_item.cpp app/outline.cpp app/outline_item.cpp app/field_list.cpp app/field_inspector.cpp
                app/node_inspector.cpp app/host_picker.cpp app/value_editor.cpp app/reference_field.cpp app/reference_list.cpp app/asset_picker.cpp app/node_picker.cpp app/list_picker.cpp app/pick_button.cpp app/badge.cpp app/modal.cpp)
 target_link_libraries(mc2vr_editor PRIVATE mc2vr_editor_render PkgConfig::MC2VR_GTK4)

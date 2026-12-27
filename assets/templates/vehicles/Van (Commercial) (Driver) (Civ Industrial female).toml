@@ -1,0 +1,8 @@
+kind = "template"
+inherits = "Van (Commercial) (Driver) (Civ Industrial female)"
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r19"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

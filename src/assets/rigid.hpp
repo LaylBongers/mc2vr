@@ -34,7 +34,7 @@ struct RigidMesh {
 };
 
 // A Model laid out as the stock one-node props without collision; `material` a serialized
-// PgMaterial. Returns the model (its name hash: name_hash(name)).
+// PgMaterial. Returns the model (its name hash: hash_of(name)).
 Model build_model(const std::string &name, const RigidMesh &mesh, const Bytes &material);
 
 // Sanity of one of our models: index range, strip winding vs the vertex normals, AREA, bbox.

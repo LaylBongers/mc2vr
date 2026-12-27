@@ -25,6 +25,8 @@
 #include "assets/preview.hpp"
 
 namespace mc2vr::assets {
+class Animation;
+struct AnimationTable;
 class ModelSchema;
 class TemplateSchema;
 class WadReader;
@@ -149,7 +151,7 @@ Value clear_value(const PropertyRow &f);
 // The rows shown for a filter (case-insensitive substring of the dotted key path or the value):
 // the matching rows and their ancestors, in order; all rows for an empty filter.
 std::vector<PropertyRow> filter_properties(const std::vector<PropertyRow> &rows, const std::string &filter);
-// "nodes.HP_BeltSecondary.offset"
+// "nodes.HP_VR_BeltSecondary.offset"
 std::string join_path(const KeyPath &path);
 // An asset file's top-level keys that aren't content: kind, inherits, id, include, remove, wad.
 const std::vector<std::string> &meta_keys();
@@ -207,10 +209,11 @@ struct ModelMaterial {
 };
 
 // A template component: single-row (fields) or multi-row (rows, each with its fields; rows are
-// set whole in a file, so their fields aren't editable here).
+// set whole in a file: a row field's edit restates every row into the layer, Document::set_rows).
 struct TemplateRow {
     std::string name;   // "[0]"
-    KeyPath path;
+    KeyPath path;       // {component, "<index>"}
+    std::size_t index = 0;
     Origin origin = Origin::Stock;
     std::string source;
     std::vector<Field> fields;
@@ -222,6 +225,7 @@ struct TemplateComponent {
     std::string source;
     bool overridden = false;   // holds a value set above stock
     bool multi_row = false;
+    bool editable = false;     // settable in the layer (its rows added, removed, reordered)
     std::vector<Field> fields;
     std::vector<TemplateRow> rows;
 };
@@ -255,7 +259,8 @@ struct Attachment {
 struct ViewAttachment {
     std::string key;                               // Attachment::key
     std::string hardpoint;                         // the host node's name (node_names)
-    int node = -1;                                 // the host node it follows (a preview moves it)
+    int node = -1;                                 // the host node it follows (a preview moves it); -1:
+                                                   // none, placed by `local` alone (the seat preview's vehicle)
     std::array<double, 16> local{};                // inverse of the item's local hardpoint rest
     std::shared_ptr<const assets::Preview> mesh;   // the item's model (never null)
 };
@@ -267,7 +272,10 @@ struct View {
     std::string label;                    // "pmc_hum_chris (preview of rigs/player_gear.toml)"
     std::string error;                    // why there is nothing to draw (no game data, a build error)
     std::shared_ptr<const assets::Preview> mesh;   // the built model (never null; empty on error)
-    std::vector<assets::PreviewNode> nodes;        // the skeleton drawn: the built rest, or a preview's
+    std::vector<assets::PreviewNode> nodes;        // the skeleton drawn: the built rest, or a preview's / a pose's
+    // `nodes` are a pose (an animation's): the mesh is skinned by them (its binds: Preview::binds),
+    // else drawn as built
+    bool posed = false;
     std::vector<std::string> node_names;  // per node: its name, else 8 hex digits
     std::vector<int> hardpoints;             // node indices of the layer's hardpoints
     std::vector<std::string> hardpoint_names;   // their names (parallel to hardpoints)
@@ -280,15 +288,38 @@ struct View {
     int node_named(const std::string &name) const;
 };
 
-// A stock asset of the game data, shown read-only: a Model of vz.wad (by name, or 8 hex digits
-// where the name is unknown) or a template of the `world` database (by its Name). Its document id
-// is "stock:<kind>/<name>".
+// A stock asset of the game data, shown read-only: a Model or an Animation of vz.wad (by name, or 8
+// hex digits where the name is unknown) or a template of the `world` database (by its Name). Its
+// document id is "stock:<kind>/<name>".
 struct StockRef {
-    std::string kind;   // "model" / "template"
+    std::string kind;   // "model" / "template" / "animation"
     std::string name;
     std::string id() const { return "stock:" + kind + "/" + name; }
+    // A kind we override (model, template; not an animation).
+    bool overridable() const { return kind == "model" || kind == "template"; }
     // The ref of a stock document id; nullopt for anything else (an asset file).
     static std::optional<StockRef> parse(const std::string &id);
+};
+
+// A vehicle seat an animation is previewed in (Document::set_seat; docs/editor.md "Animation
+// editor"): the vehicle template's Name and the seat's SeatLink row.
+struct SeatRef {
+    std::string vehicle;
+    std::size_t seat = 0;
+    bool operator==(const SeatRef &) const = default;
+};
+
+// A seat of a vehicle template as the seat preview reads it (Project::vehicle_seats): its SeatLink
+// row, the clips its rider plays (the AnimationTables' best match), the vehicle's model.
+struct VehicleSeat {
+    std::string name;                 // SeatLink.NAME ("seat_driver"), else 8 hex digits
+    std::uint32_t name_hash = 0;
+    std::uint32_t hardpoint = 0;      // SeatLink.Hardpoint: the vehicle model's node the rider sits on
+    std::uint32_t model = 0;          // the vehicle's ModelName.Model
+    std::uint32_t vehicle_class = 0, vehicle_name = 0;   // the vehicle's VehicleAnimationSet
+    // The rider's clips: idle and the car steer actions (steer L2, L1, R1, R2), the analog steer (a
+    // bike's scrubbed clip); {label, clip hash}; a clip the tables don't resolve is left out.
+    std::vector<std::pair<std::string, std::uint32_t>> clips;
 };
 
 class Project;
@@ -335,11 +366,38 @@ public:
     const Resolved<std::vector<TemplateComponent>> &template_components() const;
 
     // Sets a leaf of the layer. The edit is checked by resolving (and building the view of a
-    // model); if that fails the layer is left unchanged and the error thrown.
+    // model); if that fails the layer is left unchanged and the error thrown. A row field
+    // ({component, index, field} of a multi-row component) restates the rows (set_rows).
     void set_value(const KeyPath &path, const Value &value);
+
+    // Structure edits: each one layer edit (one undo step), checked as set_value.
+    // A new hardpoint `[nodes.<name>]` under the node `parent`, at zero offset / rotation; selected.
+    // Refused for a name the model already has.
+    void add_hardpoint(const std::string &name, const std::string &parent);
+    // Deletes one of the layer's hardpoints (refused while a hardpoint below names it as parent).
+    void remove_hardpoint(const std::string &name);
+    // A multi-row component's resolved rows as row tables (field name -> value), the inherited
+    // ones restated: what the layer must hold to change any of them (rows are set whole).
+    std::vector<Value> rows(const std::string &component) const;
+    // Sets a multi-row component's whole row list in the layer.
+    void set_rows(const std::string &component, std::vector<Value> rows);
+    // A new row of a multi-row component: every field at zero (a pose at identity).
+    Value new_row(const std::string &component) const;
+    // Row edits on set_rows: a new row appended, one removed, one moved to `to` (order is data).
+    void add_row(const std::string &component);
+    void remove_row(const std::string &component, std::size_t index);
+    void move_row(const std::string &component, std::size_t index, std::size_t to);
+    // The components a template doesn't have yet (the world's, and its fieldless types), and one
+    // added: a multi-row one with one new row, a single-row one as an empty table (the reader's
+    // defaults).
+    std::vector<std::string> addable_components() const;
+    void add_component(const std::string &component);
+    // Whether `component` is a multi-row one (rows) of the template database.
+    bool multi_row(const std::string &component) const;
     // set_value from inline TOML text (`[0.1, 0, 0]`, `"Bone_Hips"`, `1.5`): the Raw view's edits.
     void set_property(const KeyPath &path, const std::string &toml_text);
-    // Removes the layer's key (falls back to what the layers below give).
+    // Removes the layer's key (falls back to what the layers below give). A row field
+    // ({component, index, field}): the field left out of the restated row (its zero).
     void reset_property(const KeyPath &path);
     // A Name field's new value from typed text: a name (hashed by the build) or 8 hex digits;
     // throws if empty.
@@ -416,6 +474,32 @@ public:
     // created if there is none (Project::create_override); its file.
     std::string override_file() const;
     std::string create_override();
+    // A stock document of a kind we override (StockRef::overridable).
+    bool overridable() const { return stock_ && stock_->overridable(); }
+
+    // ---- An animation document (a stock clip; model/animation.cpp, docs/editor.md "Animation
+    // editor"): its view is a model posed by the clip at the document's time.
+    // The clip (Project::animation); AssetError if it doesn't decode.
+    std::shared_ptr<const assets::Animation> animation() const;
+    // The model the clip is shown on, by name (default pmc_hum_mattias): ours as built from the
+    // current layers, else the stock one. Announced as a View change (rebuilt).
+    const std::string &skeleton() const { return skeleton_; }
+    void set_skeleton(const std::string &model);
+    // The time shown (s, clamped to the clip). Poses the view without a rebuild (a new View sharing
+    // the mesh), announced as a Preview change.
+    double time() const { return time_; }
+    void set_time(double t);
+    // Whether the root-motion track (Animation::root_track) moves the model; off (the default): in
+    // place, the track's translation held at frame 0 (the engine moves the object by it instead).
+    // Re-poses as set_time.
+    bool root_motion() const { return root_motion_; }
+    void set_root_motion(bool on);
+    // The seat preview: the rider sits on the seat's hardpoint (rider space = the hardpoint's rest,
+    // the clip moving the body through Bone_Root), the vehicle model shown around it; nullopt =
+    // none (the model alone). Announced as a View change; the Project keeps it as the seat new
+    // animation documents start with.
+    const std::optional<SeatRef> &seat() const { return seat_; }
+    void set_seat(const std::optional<SeatRef> &seat);
 
 private:
     friend class Project;
@@ -423,6 +507,9 @@ private:
     // "pmc_hum_chris (preview of rigs/player_gear.toml)", "pmc_hum_jen (stock)"
     std::string view_label(const assets::Asset &target) const;
     void require_editable() const;
+    // Replaces the layer's data as one edit: checked (resolving, building a model), rolled back
+    // with the error if that fails, else announced (one undo step).
+    void apply(Value next);
     // A leaf row's display (hashes named) and link (the asset its value references).
     void annotate(PropertyRow &r, const Value &v) const;
     // A domain field's type from the schema of its asset kind (docs/editor.md "Field types").
@@ -450,6 +537,8 @@ private:
     std::shared_ptr<View> build_view() const;
     // The view of a built model (the node names, the hardpoints found).
     std::shared_ptr<View> view_of(const assets::Model &model, const std::vector<assets::Model> &split = {}) const;
+    // A model file with its split files ([q]: the GEOM-only Q<q> file: ModelOverride::split).
+    std::shared_ptr<View> view_of(const assets::Bytes &data, const std::array<std::optional<assets::Bytes>, 3> &split) const;
     void invalidate();
     // The shown attachments placed into `v` (its nodes), with every texture `v` draws.
     void attach(View &v) const;
@@ -479,6 +568,15 @@ private:
     mutable std::optional<Resolved<std::vector<Attachment>>> attachments_;
     mutable std::optional<std::set<std::string>> shown_;   // unset: the default (attachment_shown)
     std::shared_ptr<const View> view_;
+    // an animation document
+    std::string skeleton_ = "pmc_hum_mattias";
+    double time_ = 0;
+    bool root_motion_ = false;
+    std::optional<SeatRef> seat_;
+    mutable std::optional<std::array<double, 16>> seat_rest_;   // the seat hardpoint's rest (the built view's)
+    std::shared_ptr<View> build_animation_view() const;
+    // `v`'s nodes posed at time_ (its mesh's rest nodes, the clip, the seat placement).
+    void pose(View &v) const;
 };
 
 // A change announced to the observers.
@@ -525,6 +623,20 @@ public:
     std::string template_category_of(const assets::Asset &a) const;
     // vz.wad's Models by hash (with game data).
     const std::set<std::uint32_t> &stock_models() const { return stock_models_; }
+    // vz.wad's Animations (ASET class 16, skeletal and material) by hash: the block holding each
+    // (the stock root's folder).
+    const std::map<std::uint32_t, std::string> &stock_animations() const { return stock_animations_; }
+    // A stock clip by name hash, decoded once and shared; AssetError if vz.wad has none or it isn't
+    // a skeletal clip.
+    std::shared_ptr<const assets::Animation> animation(std::uint32_t hash) const;
+    // A vehicle template's seats (its SeatLink rows) with their rider clips, from the stock world
+    // and vz.wad's AnimationTables (the action table and the vehicle animation table); empty for a
+    // template without seats. AssetError without game data or for a Name no stock template has.
+    std::vector<VehicleSeat> vehicle_seats(const std::string &vehicle) const;
+    // The vehicle's driver seat (`seat_driver`), else its first (vehicle_seats' errors).
+    SeatRef driver_seat(const std::string &vehicle) const;
+    // The seat a new animation document starts with (the last one set on any).
+    const std::optional<SeatRef> &last_seat() const { return last_seat_; }
     // The game data's .wad files by name, sorted (listed once; empty without game data).
     const std::vector<std::string> &wads() const;
     // The stock root's listing (StockSource; model/browser.cpp): vz.wad's models and the world's
@@ -555,12 +667,17 @@ public:
     // file. Checked first as discovery checks a file (AssetError: a taken name, a kind the
     // category doesn't hold, ...) and, with game data, as the build would: a model by resolving
     // it (an unknown parent), a template by writing it into the stock world. A derived template
-    // (`inherits` set, a name that isn't a stock Name) gets the first free `id` from 8000F000.
+    // (`inherits` set, a name that isn't a stock Name) gets the first free `id` from 8000F010 (below it: fit-seats' wheel templates).
     // Not opened.
     std::string create(const NewAsset &a);
 
+    // The stock ref of a `kind` asset named `name`, as the stock root lists it: a model's or an
+    // animation's name or 8 hex digits as its hash's name-table name, else its hash's 8 hex digits
+    // (one document per stock asset however it's named); a template's Name as is.
+    StockRef stock_ref(const std::string &kind, const std::string &name) const;
     // Our in-place override of a stock asset (a `model` / `template` file of its name, `inherits`
-    // = its name), or "" if there is none.
+    // = its name; a model's name or the 8 hex digits of its hash alike: assets::same_name), or ""
+    // if there is none.
     std::string override_of(const StockRef &stock) const;
     // That override, created first (create: models/<name>.toml or templates/<name>.toml) if there
     // is none; its file.
@@ -627,6 +744,12 @@ private:
     std::unique_ptr<assets::Assets> assets_;
     assets::NameTable names_;
     std::set<std::uint32_t> stock_models_;
+    std::map<std::uint32_t, std::string> stock_animations_;
+    mutable std::map<std::uint32_t, std::shared_ptr<const assets::Animation>> animations_;
+    mutable std::map<std::uint32_t, std::shared_ptr<const assets::AnimationTable>> animation_tables_;
+    std::optional<SeatRef> last_seat_;
+    // A stock AnimationTable by name hash (read once); AssetError if vz.wad has none.
+    const assets::AnimationTable &animation_table(std::uint32_t hash) const;
     mutable std::optional<std::vector<std::string>> wads_;
     mutable std::shared_ptr<const std::vector<BrowserEntry>> stock_entries_;
     mutable std::map<std::uint32_t, std::string> template_names_;   // id -> Name (filled on first use)

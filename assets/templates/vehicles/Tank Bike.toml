@@ -1,0 +1,20 @@
+kind = "template"
+inherits = "Tank Bike"
+
+[[PhysicalLink]]
+Hardpoint = "D74AE95C"
+NAME = "C204E757"
+child = "800085E3"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "B1486EF3"
+NAME = "D8074890"
+child = "800085E2"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r25"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

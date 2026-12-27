@@ -1,25 +1,24 @@
-// The visible steering wheel (docs/vehicle_first_person.md "Wheel"): a real
-// engine object that shows the fitted wheel (vr/steering_wheel) while the
-// player drives from a first-person seat. The car's own wheel is static body
-// mesh, so this is the wheel the player sees turn.
+// The visible steering wheel (docs/vehicle_first_person.md "Wheel"): the
+// engine-spawned wheel of the car's template, driven while the player drives
+// from a first-person seat. The car's own wheel is static body mesh, so this
+// is the wheel the player sees turn.
 //
-//   - Spawned the engine's own way, as Lua's Junk.SpawnWithModel does: a
-//     static, non-physical template (World_SpawnObject), flagged dynamic, its
-//     model relation set to the mod package's wheel model of the nearest rim
-//     radius (mc2vr_steering_wheel_r14 .. _r26, docs/mod_assets.md). The
-//     engine requests and streams the model itself and draws the object like
-//     any prop (lit, shadowed, culled).
-//   - Attached to the vehicle as Lua's Object.Attach does: a RuntimePhysicalLink
-//     record, parent hardpoint = the rider's seat hardpoint, local pose = the
-//     rider link's local pose ∘ the wheel's pose in seat space (model +X/+Y/+Z
-//     -> the fit's right / up / normal, turned about the normal by the wheel
-//     angle). Rewritten every frame with Relation_Set, so the engine's link
-//     listener queues the vehicle for this frame's attach pass.
-//   - Removed (detached, then Object_DestroyPickup = Object.Remove's path)
-//     when the seat is left, the wheel is invalid or the vehicle changes. An
-//     object the engine removed itself (world teardown, a load, its parent's
-//     removal) is noticed by its handle no longer naming our model, and only
-//     forgotten.
+//   - Spawned by the engine, not by us: every car template's PhysicalLink row
+//     (generated, docs/vehicle_first_person.md "Generated placements") spawns
+//     a "MC2VR Steering Wheel r<n>" object (template 8000F000 + (n - 14)) at
+//     vehicle spawn and links it on the car model's HP_VR_SteeringWheel
+//     (F67213DF) with an identity local pose.
+//   - Found once per vehicle: its RuntimePhysicalLink child of a wheel
+//     template on HP_VR_SteeringWheel. A car without one has no VR wheel (logged
+//     once per vehicle).
+//   - Its geometry for vr/steering_wheel (every frame, seat space): the
+//     hardpoint's world frame in the seat frame (both Object_GetHardpointWorld-
+//     Matrix on the vehicle, the same instant), radius n / 100 m.
+//   - Turned: its link record's local rotation is rewritten every frame with
+//     Relation_Set to the wheel's angle about the hardpoint's +Z (the column,
+//     toward the driver), the rest of the record as the engine wrote it; the
+//     update fires the engine's link listener, so this frame's attach pass
+//     composes it. Set back to identity when the driver leaves it.
 #pragma once
 
 namespace mc2vr::steering_wheel_object {

@@ -14,7 +14,8 @@ namespace mc2vr::assets {
 
 namespace {
 
-constexpr int USAGE_POSITION = 0, USAGE_NORMAL = 3, USAGE_TEXCOORD = 5;
+constexpr int USAGE_POSITION = 0, USAGE_BLENDWEIGHT = 1, USAGE_BLENDINDICES = 2, USAGE_NORMAL = 3, USAGE_TEXCOORD = 5;
+constexpr int TYPE_UBYTE4 = 5, TYPE_UBYTE4N = 8;
 constexpr int TYPE_FLOAT2 = 1, TYPE_FLOAT3 = 2, TYPE_FLOAT4 = 3, TYPE_FLOAT16_2 = 15, TYPE_FLOAT16_4 = 16;
 
 using Mat = std::array<double, 16>;
@@ -58,20 +59,86 @@ bool read_vec2(const std::uint8_t *e, int type, float out[2])
     return false;
 }
 
+// Inverse of an affine row-vector matrix (rotation / scale rows 0-2, translation row 3).
+Mat inverse_affine(const Mat &m)
+{
+    double a[3][3], inv[3][3];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            a[i][j] = m[std::size_t(4 * i + j)];
+    double det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
+                 a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+    if (det == 0)
+        return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) {
+            int i1 = (j + 1) % 3, i2 = (j + 2) % 3, j1 = (i + 1) % 3, j2 = (i + 2) % 3;
+            inv[i][j] = (a[i1][j1] * a[i2][j2] - a[i1][j2] * a[i2][j1]) / det;
+        }
+    Mat r{};
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            r[std::size_t(4 * i + j)] = inv[i][j];
+    for (int j = 0; j < 3; j++)
+        r[std::size_t(12 + j)] = -(m[12] * inv[0][j] + m[13] * inv[1][j] + m[14] * inv[2][j]);
+    r[15] = 1;
+    return r;
+}
+
+// The preview's binds, one per (node, kind): a SKIN palette bone or a rigid mesh's node.
+class Binder {
+public:
+    explicit Binder(Preview &out) : out_(out) {}
+    std::uint16_t none() { return get(-1, false); }
+    std::uint16_t skin(int node) { return get(node, true); }
+    std::uint16_t rigid(int node) { return get(node, false); }
+
+private:
+    std::uint16_t get(int node, bool skin)
+    {
+        if (node < 0 || std::size_t(node) >= out_.nodes.size())
+            node = -1, skin = false;
+        auto [it, added] = at_.emplace(std::pair{node, skin}, std::uint16_t(out_.binds.size()));
+        if (added) {
+            PreviewBind b;
+            b.node = node;
+            if (node >= 0)
+                b.bind = skin ? out_.nodes[std::size_t(node)].inv_bind : inverse_affine(out_.nodes[std::size_t(node)].rest);
+            out_.binds.push_back(b);
+        }
+        return it->second;
+    }
+    Preview &out_;
+    std::map<std::pair<int, bool>, std::uint16_t> at_;
+};
+
 // One PRMG (rigid MESH or SKIN / TINY, all serialized alike): its first range_count draw ranges'
 // strip triangles, appended to `out` placed by `place` (null: model space), a PreviewRange each
-// (of `slot` at `node`).
-bool add_prmg(const Chunk &p, const Mat *place, int slot, int node, Preview &out)
+// (of `slot` at `node`). Vertices bind to the node a placed mesh rides, else (`skinned`: a SKIN
+// PRMG, INFO 0x38 with its palette runs) to their palette bones by the blend indices and weights.
+bool add_prmg(const Chunk &p, const Mat *place, bool skinned, int slot, int node, Binder &binder, Preview &out)
 {
     Reader ri(p.kid("INFO").data);
     std::uint32_t n_ranges = ri.u32();
+    // the palette: {first node, count} runs expanded in order
+    std::vector<int> palette;
+    if (skinned && ri.size() >= 0x18) {
+        ri.seek(0x14);
+        std::uint32_t runs = std::min<std::uint32_t>(ri.u32(), 8);
+        for (std::uint32_t k = 0; k < runs && ri.pos() + 4 <= ri.size(); k++) {
+            int first = ri.u16(), n = ri.u16();
+            for (int j = 0; j < n; j++)
+                palette.push_back(first + j);
+        }
+    }
     const Chunk *strm = nullptr;
     int pos_off = -1, pos_type = 0, nrm_off = -1, nrm_type = 0, uv_off = -1, uv_type = 0;
+    int bi_off = -1, bw_off = -1;
     for (const Chunk &s : p.kids) {
         if (s.tag != "STRM")
             continue;
         const Bytes &decl = s.kid("decl").data;
-        int po = -1, pt = 0, no = -1, nt = 0, uo = -1, ut = 0;
+        int po = -1, pt = 0, no = -1, nt = 0, uo = -1, ut = 0, io = -1, wo = -1;
         for (std::size_t i = 0; i + 8 <= decl.size(); i += 8) {
             const std::uint8_t *e = &decl[i];
             int st = rd_u16(e), o = rd_u16(e + 2), t = e[4], u = e[6], ui = e[7];
@@ -85,10 +152,15 @@ bool add_prmg(const Chunk &p, const Mat *place, int slot, int node, Preview &out
                 no = o, nt = t;
             else if (u == USAGE_TEXCOORD)
                 uo = o, ut = t;
+            else if (u == USAGE_BLENDINDICES && t == TYPE_UBYTE4)
+                io = o;
+            else if (u == USAGE_BLENDWEIGHT && t == TYPE_UBYTE4N)
+                wo = o;
         }
         if (po >= 0) {
             strm = &s;
             pos_off = po, pos_type = pt, nrm_off = no, nrm_type = nt, uv_off = uo, uv_type = ut;
+            bi_off = io, bw_off = wo;
             break;
         }
     }
@@ -122,6 +194,29 @@ bool add_prmg(const Chunk &p, const Mat *place, int slot, int node, Preview &out
         if (uv_off >= 0)
             read_vec2(vx + uv_off, uv_type, uv);
         out.uvs.insert(out.uvs.end(), {uv[0], uv[1]});
+        // what the vertex follows
+        std::uint16_t j[4];
+        float w[4] = {1, 0, 0, 0};
+        if (place) {
+            j[0] = j[1] = j[2] = j[3] = binder.rigid(node);
+        } else if (!palette.empty() && bi_off >= 0 && bw_off >= 0) {
+            float sum = 0;
+            for (int k = 0; k < 4; k++) {
+                std::uint8_t pi = vx[bi_off + k];
+                j[k] = pi < palette.size() ? binder.skin(palette[pi]) : binder.none();
+                w[k] = float(vx[bw_off + k]) / 255.f;
+                sum += w[k];
+            }
+            if (sum > 0)
+                for (float &x : w)
+                    x /= sum;
+            else
+                j[0] = j[1] = j[2] = j[3] = binder.none(), w[0] = 1;
+        } else {
+            j[0] = j[1] = j[2] = j[3] = binder.none();
+        }
+        out.joints.insert(out.joints.end(), j, j + 4);
+        out.weights.insert(out.weights.end(), w, w + 4);
         double n3[3] = {0, 0, 0};
         if (have_normals && read_vec3(vx + nrm_off, nrm_type, n3)) {
             if (place) {
@@ -190,11 +285,9 @@ bool add_prmg(const Chunk &p, const Mat *place, int slot, int node, Preview &out
 
 }  // namespace
 
-Preview preview(const Model &m, std::uint8_t lod_mask, const std::vector<Model> &split)
+std::vector<PreviewNode> preview_nodes(const Model &m)
 {
-    Preview out;
-    for (const Material &mt : m.materials)
-        out.materials.push_back({mt.name, mt.textures.empty() ? 0u : mt.textures.front(), mt.flags});
+    std::vector<PreviewNode> out;
     std::vector<rigs::Mat> world = rigs::rest_world(m.nodes);
     for (std::size_t i = 0; i < m.nodes.size(); i++) {
         PreviewNode n;
@@ -202,8 +295,20 @@ Preview preview(const Model &m, std::uint8_t lod_mask, const std::vector<Model> 
         n.parent = m.nodes[i].parent;
         for (std::size_t k = 0; k < 16; k++)
             n.rest[k] = world[i][k];
-        out.nodes.push_back(n);
+        n.local = m.nodes[i].local;
+        n.inv_bind = m.nodes[i].inv_bind;
+        out.push_back(n);
     }
+    return out;
+}
+
+Preview preview(const Model &m, std::uint8_t lod_mask, const std::vector<Model> &split)
+{
+    Preview out;
+    for (const Material &mt : m.materials)
+        out.materials.push_back({mt.name, mt.textures.empty() ? 0u : mt.textures.front(), mt.flags});
+    out.nodes = preview_nodes(m);
+    Binder binder(out);
     // slot -> its mesh, from the base file and the split files' GEOMs (each GEOM's INDX names
     // its slots)
     std::map<int, const Model::GeomItem *> mesh_of;
@@ -231,16 +336,18 @@ Preview preview(const Model &m, std::uint8_t lod_mask, const std::vector<Model> 
             if (p.tag == "PRMG") {
                 any = true;
                 std::size_t np = out.positions.size(), nn = out.normals.size(), nu = out.uvs.size(),
-                            ni = out.indices.size(), nr = out.ranges.size();
+                            nj = out.joints.size(), nw = out.weights.size(), ni = out.indices.size(), nr = out.ranges.size();
                 bool ok = false;
                 try {
-                    ok = add_prmg(p, place, slot, node, out);
+                    ok = add_prmg(p, place, g.tag == "SKIN", slot, node, binder, out);
                 } catch (const Error &) {
                 }
                 if (!ok) {   // leave nothing half-added
                     out.positions.resize(np);
                     out.normals.resize(nn);
                     out.uvs.resize(nu);
+                    out.joints.resize(nj);
+                    out.weights.resize(nw);
                     out.indices.resize(ni);
                     out.ranges.resize(nr);
                     bad = true;

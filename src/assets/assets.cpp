@@ -162,6 +162,36 @@ std::uint32_t hash_value(const Value &v)
 
 // ---- Assets ----------------------------------------------------------------------------------
 
+namespace {
+
+// The .toml files under root/rel, '/'-separated relative to root: a directory's own files by name,
+// then its subdirectories by name, each the same way (hidden ones skipped).
+void collect(const fs::path &root, const std::string &rel, std::vector<std::string> &out)
+{
+    std::vector<std::string> files, dirs;
+    std::error_code ec;
+    fs::path dir = root / rel;
+    if (!fs::is_directory(dir, ec))
+        return;
+    for (const auto &e : fs::directory_iterator(dir, ec)) {
+        std::string fn = e.path().filename().string();
+        if (fn.empty() || fn[0] == '.')
+            continue;
+        if (e.is_directory(ec))
+            dirs.push_back(fn);
+        else if (fn.size() > 5 && fn.compare(fn.size() - 5, 5, ".toml") == 0)
+            files.push_back(fn);
+    }
+    std::sort(files.begin(), files.end());
+    std::sort(dirs.begin(), dirs.end());
+    for (const std::string &f : files)
+        out.push_back(rel + "/" + f);
+    for (const std::string &d : dirs)
+        collect(root, rel + "/" + d, out);
+}
+
+}  // namespace
+
 Assets::Assets(const fs::path &root) : dir_(root)
 {
     fs::path package = dir_ / "package.toml";
@@ -179,19 +209,10 @@ Assets::Assets(const fs::path &root) : dir_(root)
     block_ = b ? (b->is_string() ? b->s : throw AssetError(package.string() + ": block: a string")) : DEFAULT_BLOCK;
 
     for (const Category &cat : CATEGORIES) {
-        std::vector<fs::path> files;
-        std::error_code ec;
-        fs::path cdir = dir_ / cat.dir;
-        if (fs::is_directory(cdir, ec))
-            for (const auto &e : fs::directory_iterator(cdir, ec)) {
-                std::string fn = e.path().filename().string();
-                if (fn.size() > 5 && fn.compare(fn.size() - 5, 5, ".toml") == 0)
-                    files.push_back(e.path());
-            }
-        std::sort(files.begin(), files.end(),
-                  [](const fs::path &x, const fs::path &y) { return x.filename().string() < y.filename().string(); });
-        for (const fs::path &f : files)
-            insert(cat, std::string(cat.dir) + "/" + f.filename().string(), load_toml(f));
+        std::vector<std::string> files;
+        collect(dir_, cat.dir, files);
+        for (const std::string &rel : files)
+            insert(cat, rel, load_toml(dir_ / rel));
     }
 }
 
@@ -233,7 +254,7 @@ const Asset &Assets::insert(const Category &cat, const std::string &rel, Value d
                 bad.push_back(k);
         if (!bad.empty())
             throw AssetError(rel + ": a fragment has no " + join_quoted(bad, ", ", "`") + " (its includer's)");
-        a.name = std::string(cat.dir) + "/" + stem;
+        a.name = strip_toml(rel);
         if (const Asset *old = find_fragment(a.name))
             return const_cast<Asset &>(*old) = std::move(a);
         fragments_.push_back(std::move(a));
@@ -248,7 +269,7 @@ const Asset &Assets::insert(const Category &cat, const std::string &rel, Value d
             throw AssetError(rel + ": " + kind + " doesn't inherit (no " + join_quoted(bad, ", ", "`") + ")");
     }
     for (const Asset &o : assets_)
-        if (o.name == stem)
+        if (o.name == stem || (kind != "template" && o.kind() != "template" && hash_of(o.name) == hash_of(stem)))
             throw AssetError(rel + ": the name " + stem + " is taken by " + o.file + " (one engine name, one asset)");
     a.name = stem;
     assets_.push_back(std::move(a));
@@ -263,18 +284,19 @@ const Asset &Assets::add(const std::string &file, Value data)
     for (const Category &c : CATEGORIES)
         if (dir == c.dir)
             cat = &c;
-    std::string stem = slash == std::string::npos ? file : file.substr(slash + 1);
+    std::string stem = fs::path(file).filename().string();
     bool toml = stem.size() > 5 && stem.compare(stem.size() - 5, 5, ".toml") == 0;
     stem = toml ? stem.substr(0, stem.size() - 5) : stem;
-    if (!cat || !toml || stem.empty() || stem.find('/') != std::string::npos)
-        throw AssetError(file + ": an asset file is <category>/<name>.toml, the category one of models, rigs, "
-                                "templates, scripts");
+    bool clean = file.find("//") == std::string::npos && file.find("/.") == std::string::npos;
+    if (!cat || !toml || stem.empty() || !clean)
+        throw AssetError(file + ": an asset file is <category>/[<folder>/...]<name>.toml, the category one of "
+                                "models, rigs, templates, scripts");
     std::error_code ec;
     if (by_file(file) || fs::exists(dir_ / file, ec))
         throw AssetError(file + " exists already");
     if (!fragment_target(data.get("kind") && data.get("kind")->is_string() ? data.get("kind")->s : "").empty() &&
-        find_fragment(dir + "/" + stem))
-        throw AssetError(file + ": the fragment " + dir + "/" + stem + " exists already");
+        find_fragment(strip_toml(file)))
+        throw AssetError(file + ": the fragment " + strip_toml(file) + " exists already");
     return insert(*cat, file, std::move(data));
 }
 
@@ -383,9 +405,14 @@ std::vector<const Asset *> Assets::templates() const
 const Asset *Assets::find(const std::string &name, const std::string &kind) const
 {
     for (const Asset &a : assets_)
-        if (a.name == name && a.kind() == kind)
+        if (a.kind() == kind && same_name(kind, a.name, name))
             return &a;
     return nullptr;
+}
+
+bool same_name(const std::string &kind, const std::string &a, const std::string &b)
+{
+    return kind == "template" ? a == b : hash_of(a) == hash_of(b);
 }
 
 const Asset &Assets::fragment(const std::string &path_in, const std::string &kind, const std::string &at) const
@@ -451,11 +478,11 @@ void Assets::check_fragments(const std::optional<fs::path> &game_data) const
     }
 }
 
-std::string Assets::override_block(const std::string &name) const
+std::string Assets::override_block(const std::string &name, int q) const
 {
     auto pos = block_.rfind('\\');
     std::string dir = pos == std::string::npos ? block_ : block_.substr(0, pos);
-    return dir + "\\" + name + "_P000_Q3.block";
+    return dir + "\\" + name + "_P00" + std::to_string(3 - q) + "_Q" + std::to_string(q) + ".block";
 }
 
 // ---- rigid models ----------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 // The domain views of a Document (docs/editor.md "Domain views"): a model's node hierarchy and
 // materials, a template's components, built on the resolved asset (provenance per value).
 #include <algorithm>
+#include <optional>
 #include <set>
 
 #include "assets/model.hpp"
@@ -53,7 +54,7 @@ void order_fields(std::vector<Field> &fields, const Comp *c)
     if (!c)
         return;
     auto rank = [&](const Field &f) -> std::uint64_t {
-        const Comp::Field *cf = c->field(hash_of(f.path.back()));
+        const Comp::Field *cf = c->field(c->field_hash(f.path.back()));
         return cf ? cf->order() : ~0ull;
     };
     std::stable_sort(fields.begin(), fields.end(), [&](const Field &a, const Field &b) { return rank(a) < rank(b); });
@@ -272,20 +273,42 @@ Resolved<std::vector<TemplateComponent>> Document::make_template_components() co
         c.source = ct.source ? ct.source->label : std::string();
         c.overridden = ct.touched();
         c.multi_row = ct.rows;
+        c.editable = editable() && comp && !comp->opaque;
         if (ct.rows) {
+            std::optional<Value> fresh;   // every field at zero: the ones a row doesn't write
+            if (c.editable)
+                fresh = new_row(e.name);
             for (const Entry &re : ct.items) {
                 TemplateRow row;
                 row.name = "[" + re.key.text() + "]";
                 row.path = {e.name, re.key.text()};
+                row.index = c.rows.size();
                 if (re.is_table()) {
                     row.origin = origin_of(re.table->source);
                     row.source = re.table->source ? re.table->source->label : std::string();
-                    // rows are set whole in a file: their fields aren't editable one by one
-                    fields_of(*re.table, row.path, false, row.fields);
+                    // a row field's edit restates the rows (Document::set_value)
+                    fields_of(*re.table, row.path, c.editable, row.fields);
+                    if (fresh)   // an authored row leaves out fields: zero in the row written
+                        for (const auto &[name, v] : fresh->table) {
+                            std::uint32_t h = comp->field_hash(name);
+                            if (re.table->contains(Key::of_hash(h)))
+                                continue;
+                            Field f;
+                            f.name = name;
+                            f.path = {e.name, re.key.text(), name};
+                            f.data = v;
+                            f.value = toml_inline(v);
+                            annotate(f, v);
+                            f.origin = row.origin;
+                            f.source = row.source;
+                            f.editable = true;
+                            type_field(f);
+                            row.fields.push_back(std::move(f));
+                        }
                 } else {
                     row.fields.push_back(field_of(re, row.path, false));
                 }
-                lock(row.fields, "Rows are set whole in the file");
+                lock(row.fields, "Not editable here");
                 order_fields(row.fields, comp);
                 c.rows.push_back(std::move(row));
             }

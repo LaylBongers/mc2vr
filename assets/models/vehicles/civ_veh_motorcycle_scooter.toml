@@ -1,0 +1,12 @@
+kind = "model"
+inherits = "civ_veh_motorcycle_scooter"
+
+[nodes.HP_VR_SeatHips_5124FB31]
+offset = [0.0, 0.9534, -0.4138]
+parent = "5124FB31"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SteeringWheel]
+offset = [-0.0091, 1.1316, 0.1979]
+parent = "255EAB53"
+rotation = [-25.0, -178.74, -0.12]

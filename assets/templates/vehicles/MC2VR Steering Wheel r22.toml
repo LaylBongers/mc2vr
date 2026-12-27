@@ -1,0 +1,6 @@
+kind = "template"
+id = "8000F008"
+inherits = "Action Hijack Prop (Pistol)"
+
+[ModelName]
+Model = "mc2vr_steering_wheel_r22"

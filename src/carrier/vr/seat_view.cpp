@@ -3,8 +3,10 @@
 #include "vr/seat_view.hpp"
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
+#include "game/animation.hpp"
 #include "game/player.hpp"
 #include "game/vehicle.hpp"
 #include "game/weapons.hpp"
@@ -37,7 +39,9 @@ constexpr int kBlackHold = 3;
 constexpr float kBlackTimeoutS = 5.0f;
 // The eye sample must be this recent at the cut (frames).
 constexpr uint64_t kEyeMaxAge = 10;
-// The seat is taken from the settled seated pose: the get-in action finishes
+// A seat with a generated hips hardpoint (HP_VR_SeatHips_<seat hardpoint>, the
+// seat animation's pelvis baked offline) is taken at once. Otherwise the seat
+// is taken from the settled seated pose: the get-in action finishes
 // (the seat moment) while the body is still on its way in (live 2026-12-23:
 // the head 22 cm toward the door at 0.2 s, settled by 2 s). Settled = the
 // pelvis moved less than kEyeStillM per frame for kEyeStillFrames frames; the
@@ -52,6 +56,9 @@ constexpr Vec3 kFallbackEye = {0.0f, 0.8f, 0.05f};
 constexpr int kChestJoint = 9;  // SMPL spine3 (docs/egoposer.md "Outputs")
 
 enum class Phase { OnFoot, Entering, ToSeat, Seated, Exiting };
+
+// Where the seat eye's pelvis came from.
+enum class PelvisSource { None, Hips, Animation, Fallback };
 const char *phase_name(Phase p)
 {
     switch (p) {
@@ -131,6 +138,13 @@ struct State {
     float prev_base_y = 0.0f;         // the base height one fill earlier (the freeze log)
     // The seat taken at the cut.
     Vec3 eye_model = kFallbackEye;
+    PelvisSource pelvis_source = PelvisSource::None;
+    bool pelvis_resolved = false;     // the source checked against the vehicle's hardpoints (logged once per seat)
+    Vec3 pelvis;                      // the seat eye's pelvis (seat space)
+    uint32_t hips_hash = 0;           // its hardpoint when from one
+    uint32_t cur_human = 0;           // this poll's player human
+    uint32_t cam_vehicle = 0;         // the vehicle of the last CamCar update for the player's human
+    uint64_t cam_vehicle_frame = 0;
     Baseline baseline;
     // The rider's pose, last sample (model space).
     Vec3 anim_pelvis, anim_eye, upright;  // upright: the reference pelvis -> eyes
@@ -188,6 +202,100 @@ bool record_baseline(Baseline *out)
     return true;
 }
 
+// The axis a hardpoint row points along, unit (its matrix may carry scale).
+Vec3 unit_row(const float *row)
+{
+    Vec3 out = math::load3(row);
+    math::normalize(out, &out);
+    return out;
+}
+
+// The seat's generated hips hardpoint (seat_fit: "HP_VR_SeatHips_" + the seat
+// hardpoint's hash, 8 upper-case hex digits; the asset tool's name hash, the
+// engine's Lti_LazyNameHash) on vehicle, the rider linked to that seat: its
+// origin in seat space (the rider link's hardpoint after the link's local
+// pose, as seat_camera composes the seat frame), i.e. the seat animation's
+// settled pelvis. Its axes are the seat's (unused). False: no link, or the
+// model has no such hardpoint.
+bool hips_pelvis(uint32_t vehicle, uint32_t rider, Vec3 *pelvis, uint32_t *hips_hash)
+{
+    if (vehicle == 0 || rider == 0) return false;
+    const auto *link = static_cast<const game::PhysicalLinkRecord *>(game::Relation_FindRecord(
+        reinterpret_cast<const void *>(game::g_Rel_RuntimePhysicalLink), rider, vehicle));
+    if (link == nullptr) return false;
+    char name[32];
+    std::snprintf(name, sizeof name, "HP_VR_SeatHips_%08X", link->parent_hash);
+    const uint32_t hash = game::bone_name_hash(name);
+    alignas(16) float hp[16], sp[16];
+    if (game::Object_GetHardpointWorldMatrix(vehicle, hash, hp) < 1 ||
+        game::Object_GetHardpointWorldMatrix(vehicle, link->parent_hash, sp) < 1)
+        return false;
+    const Vec3 s0 = unit_row(&sp[0]), s1 = unit_row(&sp[4]), s2 = unit_row(&sp[8]);
+    const auto to_world = [&](Vec3 v) { return s0 * v.x + s1 * v.y + s2 * v.z; };
+    const Quat lq = math::normalized({link->local.quat[0], link->local.quat[1], link->local.quat[2], link->local.quat[3]});
+    const Vec3 so = math::load3(&sp[12]) + to_world(math::load3(link->local.pos));
+    const Vec3 l0 = to_world(rotate(lq, Vec3{1, 0, 0})), l1 = to_world(rotate(lq, Vec3{0, 1, 0})),
+               l2 = to_world(rotate(lq, Vec3{0, 0, 1}));
+    const Vec3 d = math::load3(&hp[12]) - so;
+    *pelvis = {math::dot(d, l0), math::dot(d, l1), math::dot(d, l2)};
+    *hips_hash = hash;
+    return true;
+}
+
+// The seat eye's pelvis, one source per seat: the seat's generated hips
+// hardpoint when the vehicle (0 = not known yet) has one, else derived from
+// the animation (the settled pose's effective pelvis, the last sample), else
+// the fallback eye. Eye = pelvis + the reference pose's upright torso.
+// Logged once per seat, when the vehicle is known.
+void choose_pelvis(uint32_t vehicle, uint32_t rider)
+{
+    const uint64_t now = hooks::frame_count();
+    const bool sample = g.anim_eye_character == rider && now - g.anim_eye_frame <= kEyeMaxAge;
+    Vec3 hips;
+    uint32_t hash = 0;
+    // the upright offset is the reference pose's: any sample of this rider has it
+    if (g.anim_eye_character == rider && hips_pelvis(vehicle, rider, &hips, &hash)) {
+        g.pelvis_source = PelvisSource::Hips;
+        g.pelvis = hips;
+        g.hips_hash = hash;
+        g.eye_model = hips + g.upright;
+    } else if (sample) {
+        g.pelvis_source = PelvisSource::Animation;
+        g.pelvis = g.anim_pelvis;
+        g.eye_model = g.anim_pelvis + g.upright;  // the seated hips, an upright torso
+    } else {
+        if (g.pelvis_source != PelvisSource::Fallback) {
+            w.fallback_eyes++;
+            MC2VR_LOG("seat: ERROR no animated eye sample for %08X at the seat moment (last %08X frame %llu) — "
+                      "fallback eye (%.2f, %.2f, %.2f)",
+                      rider, g.anim_eye_character, (unsigned long long)g.anim_eye_frame, kFallbackEye.x,
+                      kFallbackEye.y, kFallbackEye.z);
+        }
+        g.pelvis_source = PelvisSource::Fallback;
+        g.pelvis = g.anim_pelvis;
+        g.eye_model = kFallbackEye;
+    }
+    if (vehicle == 0) return;
+    g.pelvis_resolved = true;
+    if (g.pelvis_source == PelvisSource::Hips) {
+        const Vec3 d = (g.anim_pelvis - hips) * 100.0f;
+        MC2VR_LOG("seat: seat %08X pelvis: hips from HP_VR_SeatHips (%08X) (%.3f, %.3f, %.3f) seat space | animated pelvis "
+                  "now %s(%.3f, %.3f, %.3f), - the hips (%.1f, %.1f, %.1f) cm",
+                  g.seat, hash, hips.x, hips.y, hips.z, sample ? "" : "(stale) ", g.anim_pelvis.x, g.anim_pelvis.y,
+                  g.anim_pelvis.z, d.x, d.y, d.z);
+    } else {
+        MC2VR_LOG("seat: seat %08X pelvis: %s (%.3f, %.3f, %.3f) seat space (no HP_VR_SeatHips on vehicle %08X)", g.seat,
+                  g.pelvis_source == PelvisSource::Animation ? "derived from the animation" : "fallback eye",
+                  g.pelvis.x, g.pelvis.y, g.pelvis.z, vehicle);
+    }
+}
+
+// The vehicle of this frame's (or the last frame's) CamCar update for the player's human, 0 = none.
+uint32_t cam_vehicle(uint32_t human)
+{
+    return human != 0 && g.cur_human == human && hooks::frame_count() - g.cam_vehicle_frame <= 2 ? g.cam_vehicle : 0;
+}
+
 void take_seat(const Situation &s)
 {
     g.seat_mode = s.base;
@@ -196,29 +304,28 @@ void take_seat(const Situation &s)
     const game::SeatParameters *sp = s.seat != 0 ? game::SeatParameters_Find(s.seat) : nullptr;
     g.invisible = sp != nullptr && (sp->flags & game::kSeatRiderInvisible) != 0;
     g.driver = sp != nullptr && (sp->flags & game::kSeatDriver) != 0;
-    const uint64_t now = hooks::frame_count();
-    if (g.anim_eye_character == s.human && now - g.anim_eye_frame <= kEyeMaxAge) {
-        g.eye_model = g.anim_pelvis + g.upright;  // the seated hips, an upright torso
-    } else {
-        g.eye_model = kFallbackEye;
-        w.fallback_eyes++;
-        MC2VR_LOG("seat: ERROR no animated eye sample for %08X at the seat moment (last %08X frame %llu) — "
-                  "fallback eye (%.2f, %.2f, %.2f)",
-                  s.human, g.anim_eye_character, (unsigned long long)g.anim_eye_frame, kFallbackEye.x,
-                  kFallbackEye.y, kFallbackEye.z);
-    }
+    // The source: resolved now when the vehicle is known, else provisional
+    // (from the animation) until the first seat_camera, still in black.
+    g.pelvis_resolved = false;
+    g.pelvis_source = PelvisSource::None;
+    choose_pelvis(cam_vehicle(s.human), s.human);
     if (!record_baseline(&g.baseline)) w.no_baseline++;
     w.cuts++;
-    // The steering wheel: fitted from the driver's hands once they settle in
-    // the steer pose (vr/steering_wheel.hpp).
-    steering_wheel::on_seat_taken(g.driver && !g.invisible, s.base);
-    MC2VR_LOG("seat: taken seat %08X flags %08X (%s) eye model (%.3f, %.3f, %.3f) = pelvis (%.3f, %.3f, %.3f) + upright "
+    // The steering wheel's hands and angle start afresh (vr/steering_wheel.hpp).
+    steering_wheel::on_seat_taken();
+    MC2VR_LOG("seat: taken seat %08X flags %08X (%s) eye model (%.3f, %.3f, %.3f) = pelvis (%.3f, %.3f, %.3f) [%s] + upright "
               "(%.3f, %.3f, %.3f) [animated eyes (%.3f, %.3f, %.3f)] after %.2f s in black (%s) | baseline %s standing "
               "(%.2f, %.2f, %.2f) head now y %.2f (%+.2f m from standing) forward (%.2f, %.2f) from %s",
               s.seat, sp != nullptr ? sp->flags : 0u, g.invisible ? "rider invisible: stock camera" : "first person",
-              g.eye_model.x, g.eye_model.y, g.eye_model.z, g.anim_pelvis.x, g.anim_pelvis.y, g.anim_pelvis.z,
+              g.eye_model.x, g.eye_model.y, g.eye_model.z, g.pelvis.x, g.pelvis.y, g.pelvis.z,
+              !g.pelvis_resolved                              ? "pending the vehicle"
+              : g.pelvis_source == PelvisSource::Hips      ? "HP_VR_SeatHips"
+              : g.pelvis_source == PelvisSource::Animation ? "animation"
+                                                           : "fallback",
               g.upright.x, g.upright.y, g.upright.z, g.anim_eye.x, g.anim_eye.y, g.anim_eye.z, g.black_s,
-              g.anim_eye_still >= kEyeStillFrames ? "settled" : "NOT settled", g.baseline.valid ? "valid" : "none",
+              g.pelvis_source == PelvisSource::Hips ? "hips: no wait"
+              : g.anim_eye_still >= kEyeStillFrames ? "settled"
+                                                    : "NOT settled", g.baseline.valid ? "valid" : "none",
               g.baseline.standing.x, g.baseline.standing.y, g.baseline.standing.z, g.baseline.head_y,
               g.baseline.head_y - g.baseline.standing.y, g.baseline.forward.x,
               g.baseline.forward.z, g.baseline.from_torso ? "torso" : "head");
@@ -243,14 +350,6 @@ void step_fade(float dt)
 // Black long enough for the cut.
 bool black_ready() { return g.black_polls >= kBlackHold; }
 
-// The axis a hardpoint row points along, unit (its matrix may carry scale).
-Vec3 unit_row(const float *row)
-{
-    Vec3 out = math::load3(row);
-    math::normalize(out, &out);
-    return out;
-}
-
 bool timed_out(const Situation &s, const char *what)
 {
     if (g.black_s < kBlackTimeoutS) return false;
@@ -258,6 +357,15 @@ bool timed_out(const Situation &s, const char *what)
     MC2VR_LOG("seat: ERROR %s still pending after %.1f s in black (base %08X, seat %08X) — ending the transition",
               what, g.black_s, (unsigned)s.base_vtbl, s.seat);
     return true;
+}
+
+// Whether the seat being taken has a generated hips hardpoint (the vehicle
+// known from this frame's CamCar update).
+bool seat_has_hips(const Situation &s)
+{
+    Vec3 p;
+    uint32_t h;
+    return hips_pelvis(cam_vehicle(s.human), s.human, &p, &h);
 }
 
 void advance(const Situation &s)
@@ -303,8 +411,9 @@ void advance(const Situation &s)
             set_phase(Phase::Exiting, s, "left before the cut");
             break;
         }
-        // Black, and the seated pose settled (or waited long enough for it).
-        if ((black_ready() && (g.anim_eye_still >= kEyeStillFrames || g.black_s >= kSettleMaxS)) ||
+        // Black, and the seat's hips hardpoint known (no wait), or the
+        // seated pose settled (or waited long enough for it).
+        if ((black_ready() && (seat_has_hips(s) || g.anim_eye_still >= kEyeStillFrames || g.black_s >= kSettleMaxS)) ||
             timed_out(s, "the seat cut")) {
             take_seat(s);
             g.frozen = false;
@@ -427,6 +536,7 @@ void poll()
     if (dt > 0.1f) dt = 0.1f;  // a hitch doesn't skip a fade
 
     const Situation s = read_situation();
+    g.cur_human = s.human;
     advance(s);
     step_fade(dt);
 }
@@ -449,6 +559,10 @@ void on_entry_base(float *rows, uintptr_t camera_vtbl)
 bool active_for(const game::CamCar *camera)
 {
     poll();
+    if (camera->character != 0 && camera->character == g.cur_human) {
+        g.cam_vehicle = camera->cam.target_handle;
+        g.cam_vehicle_frame = hooks::frame_count();
+    }
     return g.phase == Phase::Seated && !g.invisible && !full_body::preview() && camera->character == g.human &&
            g.human != 0;
 }
@@ -509,6 +623,9 @@ bool seat_camera(uint32_t vehicle, uint32_t rider, float *mtx)
         origin = math::load3(rp.pos);
         w.rider_root_frames++;
     }
+    // The pelvis source, once per seat, now that the vehicle is known (the
+    // cut's first frames are still black).
+    if (!g.pelvis_resolved) choose_pelvis(vehicle, rider);
     const Vec3 eye_world = origin + s0 * g.eye_model.x + s1 * g.eye_model.y + s2 * g.eye_model.z;
     check_frame(rider, origin, s0, s1, s2, eye_world);
     g.frame_s[0] = s0;
@@ -572,8 +689,6 @@ void on_rider_pose(uint32_t character, const RiderPose &pose)
     g.anim_eye = pose.eyes;
     g.upright = pose.upright;
     g.anim_pose = pose;
-    // The steering wheel fits once the driver's hands settle (vr/steering_wheel.hpp).
-    if (g.phase == Phase::Seated && character == g.human) steering_wheel::on_rider_pose(pose.palm, pose.chest);
     g.anim_eye_character = character;
     g.anim_eye_frame = hooks::frame_count();
 }

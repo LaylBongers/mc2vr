@@ -1,0 +1,14 @@
+kind = "template"
+inherits = "Veyron (Assault) (Driver)"
+
+[[PhysicalLink]]
+Hardpoint = "B1486EF3"
+NAME = "9F4C15E9"
+child = "8000AF71"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r19"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

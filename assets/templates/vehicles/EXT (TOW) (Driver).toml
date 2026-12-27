@@ -1,0 +1,14 @@
+kind = "template"
+inherits = "EXT (TOW) (Driver)"
+
+[[PhysicalLink]]
+Hardpoint = "F7D3FF6E"
+NAME = "4E2D1534"
+child = "8000AF72"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r19"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

@@ -1,0 +1,20 @@
+kind = "template"
+inherits = "DSV Scout Vehicle"
+
+[[PhysicalLink]]
+Hardpoint = "59DB5579"
+NAME = "59DB5579"
+child = "80002336"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "F7D3FF6E"
+NAME = "F7D3FF6E"
+child = "80004632"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

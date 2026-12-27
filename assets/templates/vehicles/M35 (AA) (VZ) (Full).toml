@@ -1,0 +1,32 @@
+kind = "template"
+inherits = "M35 (AA) (VZ) (Full)"
+
+[[PhysicalLink]]
+Hardpoint = "D74AE95C"
+NAME = "1E70EEAD"
+child = "80009B23"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "D14D1E81"
+NAME = "F46E6DF8"
+child = "80009B24"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "B1486EF3"
+NAME = "9C696642"
+child = "80009B22"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "374FFDAA"
+NAME = "F661A52B"
+child = "80009B25"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

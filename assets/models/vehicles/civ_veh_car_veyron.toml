@@ -1,0 +1,12 @@
+kind = "model"
+inherits = "civ_veh_car_veyron"
+
+[nodes.HP_VR_SeatHips_D721FC8C]
+offset = [0.013, 0.3406, -0.1855]
+parent = "D721FC8C"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SteeringWheel]
+offset = [0.3682, 0.7609, 0.5441]
+parent = "255EAB53"
+rotation = [-24.99, 179.88, -1.93]

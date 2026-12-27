@@ -1,6 +1,7 @@
 // mc2vr_editor: the GTK4 asset editor (docs/editor.md).
 //   mc2vr_editor [--assets <dir>] [--game-data <GAME_DIR>/data] [--glb-dir <dir>]
-//                [--open <file>]... [--host <file>] [--screenshot <out.png>]
+//                [--open <file>]... [--host <file>] [--time <s>] [--seat <vehicle>[#<seat>]]
+//                [--screenshot <out.png>]
 // Each --open opens a tab (the last one shown); --screenshot writes the shown tab's viewport frame
 // and <out.png>.window.png, then quits.
 // Defaults: the repo's assets/, the game data from $MC2VR_GAME_DATA else launch.conf's GAME_DIR,
@@ -74,7 +75,8 @@ int usage()
 {
     std::fprintf(stderr,
                  "usage: mc2vr_editor [--assets <dir>] [--game-data <GAME_DIR>/data] [--glb-dir <dir>]\n"
-                 "                    [--open <file>]... [--host <file>] [--screenshot <out.png>]\n");
+                 "                    [--open <file>]... [--host <file>] [--time <s>] [--seat <vehicle>[#<seat>]]\n"
+                 "                    [--screenshot <out.png>]\n");
     return 2;
 }
 
@@ -100,7 +102,14 @@ int main(int argc, char **argv)
             s.opt.open_files.push_back(v);
         else if (a == "--host")
             s.opt.host = v;
-        else if (a == "--screenshot")
+        else if (a == "--time")
+            s.opt.time = std::atof(v.c_str());
+        else if (a == "--seat") {
+            std::size_t hash = v.rfind('#');
+            s.opt.seat = v.substr(0, hash);
+            if (hash != std::string::npos)
+                s.opt.seat_index = std::size_t(std::atoi(v.c_str() + hash + 1));
+        } else if (a == "--screenshot")
             s.opt.screenshot = v;
         else
             return usage();

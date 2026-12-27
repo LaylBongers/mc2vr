@@ -138,10 +138,19 @@ const ModelSchema::Stock &ModelSchema::stock_model(const std::string &name, cons
     auto &w = wads_[key.first];
     if (!w)
         w = std::make_shared<WadReader>((*game_data_ / key.first).string());
-    auto data = w->find_file(name);
-    if (!data)
+    std::uint32_t h = hash_of(name);
+    auto tiers = w->find_tiers(h, TYPE_MODEL);
+    if (!tiers[3])
         throw InheritError("no model " + name + " in " + key.first);
-    return cache_[key] = Stock{w, std::move(*data)};
+    Stock st{w, std::move(*tiers[3]), {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF}, {}};
+    for (std::size_t q = 0; q < 3; q++)
+        st.split[q] = std::move(tiers[q]);
+    for (const WadAsset &e : w->assets())
+        if (e.name == h && e.cls == ASSET_CLASS_MODEL) {
+            st.slots = e.q;
+            break;
+        }
+    return cache_[key] = std::move(st);
 }
 
 Table ModelSchema::stock(const std::string &name, const Asset &asset) const
@@ -211,11 +220,11 @@ std::string q_list(const std::vector<std::array<std::uint16_t, 4>> &entries)
 
 }  // namespace
 
-std::pair<Bytes, Bytes> build_override(const Asset &a, const ModelSchema &schema, const Assets &assets)
+ModelOverride build_override(const Asset &a, const ModelSchema &schema, const Assets &assets)
 {
     const std::string &at = a.file, &name = a.name;
     const Value *inh = a.get("inherits");
-    if (!inh || !inh->is_string() || inh->s != name) {
+    if (!inh || !inh->is_string() || !same_name("model", inh->s, name)) {   // its name or the 8 hex digits of its hash
         if (!inh)
             throw ModelError(at + ": `inherits` missing: the stock model it overrides (its own name)");
         throw ModelError(at + ": inherits " + value_text(*inh) +
@@ -238,8 +247,16 @@ std::pair<Bytes, Bytes> build_override(const Asset &a, const ModelSchema &schema
     for (const WadAsset &e : st->wad->assets())
         if (e.name == h && e.cls == ASSET_CLASS_MODEL)
             entries.push_back(e.q);
-    if (entries.size() != 1 || entries[0][0] != 0xFFFF || entries[0][1] != 0xFFFF || entries[0][2] != 0xFFFF)
-        throw ModelError(at + ": stock ASET " + q_list(entries) + ": only a Q3-only stock model can be overridden for now");
+    // One entry filling a run of slots ending at Q3 (every stock model), each slot's block holding the
+    // file: ours mirrors it, the higher-quality files copied (model_hier.md "Overriding a split model").
+    bool run = entries.size() == 1 && entries[0][3] != 0xFFFF;
+    for (std::size_t q = 0; run && q < 3; q++) {
+        bool filled = entries[0][q] != 0xFFFF;
+        run = filled == bool(st->split[q]) && (!filled || entries[0][q + 1] != 0xFFFF);
+    }
+    if (!run)
+        throw ModelError(at + ": stock ASET " + q_list(entries) +
+                         ": an override needs one entry filling a run of slots ending at Q3, each block holding the model");
     if (m.serialize() != stock)
         throw ModelError(at + ": the stock model doesn't round-trip");
 
@@ -373,7 +390,7 @@ std::pair<Bytes, Bytes> build_override(const Asset &a, const ModelSchema &schema
             throw ModelError(p.where + ": " + err.what());
         }
     }
-    return {stock, m.serialize()};
+    return {stock, m.serialize(), st->split};
 }
 
 std::vector<StockModel> stock_models(const WadReader &wad)

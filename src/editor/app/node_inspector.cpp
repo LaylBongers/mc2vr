@@ -10,11 +10,13 @@
 #include "editor/app/field_list.hpp"
 #include "editor/app/badge.hpp"
 #include "editor/app/gobject_util.hpp"
+#include "editor/app/modal.hpp"
 #include "editor/app/pick_button.hpp"
 #include "editor/model/outline.hpp"
 
 using namespace mc2vr::editor;
 namespace g = mc2vr::editor::gobj;
+namespace modal = mc2vr::editor::modal;
 
 namespace {
 
@@ -22,6 +24,8 @@ struct NodeInspectorImpl {
     Document *doc = nullptr;
     ModelNodes nodes;   // as of the last content refresh
     GtkWidget *title = nullptr, *badge = nullptr, *kind = nullptr, *fields = nullptr, *scroll = nullptr;
+    GtkWidget *tools = nullptr, *add = nullptr, *remove = nullptr;   // Add hardpoint… / Remove hardpoint
+    GtkWidget *dialog = nullptr;                                     // an open Add hardpoint dialog (weak)
     GtkWidget *attachments = nullptr, *items = nullptr;   // the lower pane (its scroll), its rows (a box)
     std::vector<NodeAttachment> listed;                   // the rows' items
     bool syncing = false;                                 // setting the checks: not the user's
@@ -116,12 +120,58 @@ void show_attachments(Mc2vrNodeInspector *self, std::vector<NodeAttachment> item
     d.syncing = false;
 }
 
+// "Add hardpoint": a name for a new hardpoint under the selected node (Document::add_hardpoint,
+// which selects it); a refusal is shown in the dialog.
+void add_hardpoint_dialog(Mc2vrNodeInspector *self)
+{
+    NodeInspectorImpl &d = *self->d;
+    if (d.dialog)
+        gtk_window_destroy(GTK_WINDOW(d.dialog));
+    std::string parent = d.doc->selected_node();
+    GtkWidget *win = gtk_window_new();
+    gtk_window_set_resizable(GTK_WINDOW(win), FALSE);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    int pi = d.nodes.find(parent);
+    gtk_box_append(GTK_BOX(box), g::label(("Under " + (pi >= 0 ? d.nodes.nodes[std::size_t(pi)].label : parent)).c_str(), "dim-label"));
+    GtkWidget *entry = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "HP_Name");
+    gtk_editable_set_width_chars(GTK_EDITABLE(entry), 32);
+    gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
+    gtk_box_append(GTK_BOX(box), entry);
+    GtkWidget *error = g::label("", "error");
+    gtk_label_set_wrap(GTK_LABEL(error), TRUE);
+    gtk_widget_set_visible(error, FALSE);
+    gtk_box_append(GTK_BOX(box), error);
+    g_object_set_data(G_OBJECT(win), "entry", entry);
+    g_object_set_data(G_OBJECT(win), "error", error);
+    g_object_set_data(G_OBJECT(win), "inspector", self);
+    g_object_set_data_full(G_OBJECT(win), "parent", g_strdup(parent.c_str()), g_free);
+    modal::setup(GTK_WINDOW(win), "Add hardpoint", box, "Add", [](GtkWindow *win) {
+        auto *self = static_cast<Mc2vrNodeInspector *>(g_object_get_data(G_OBJECT(win), "inspector"));
+        GtkWidget *entry = GTK_WIDGET(g_object_get_data(G_OBJECT(win), "entry"));
+        GtkWidget *error = GTK_WIDGET(g_object_get_data(G_OBJECT(win), "error"));
+        const char *parent = static_cast<const char *>(g_object_get_data(G_OBJECT(win), "parent"));
+        try {
+            self->d->doc->add_hardpoint(gtk_editable_get_text(GTK_EDITABLE(entry)), parent);
+            gtk_window_destroy(win);
+        } catch (const std::exception &e) {
+            gtk_label_set_text(GTK_LABEL(error), e.what());
+            gtk_widget_set_visible(error, TRUE);
+        }
+    });
+    modal::present(GTK_WINDOW(win), GTK_WIDGET(self));
+    d.dialog = win;
+    g_object_add_weak_pointer(G_OBJECT(win), reinterpret_cast<gpointer *>(&d.dialog));
+}
+
 // The selected node's header and fields; a hardpoint under a transform preview (a gizmo drag)
 // shows the previewed offset / rotation.
 void show_node(Mc2vrNodeInspector *self)
 {
     NodeInspectorImpl &d = *self->d;
     int i = d.nodes.find(d.doc->selected_node());
+    gtk_widget_set_visible(d.tools, d.doc->editable() && i >= 0);
+    gtk_widget_set_visible(d.remove, i >= 0 && d.nodes.nodes[std::size_t(i)].editable);
     if (i < 0) {
         gtk_label_set_text(GTK_LABEL(d.title), d.nodes.nodes.empty() ? "No nodes" : "Select a node");
         gtk_widget_set_visible(d.badge, FALSE);
@@ -196,6 +246,30 @@ static void mc2vr_node_inspector_init(Mc2vrNodeInspector *self)
     gtk_label_set_wrap(GTK_LABEL(d.kind), TRUE);
     g::set_margins(d.kind, 8, 0, 0);
     gtk_box_append(GTK_BOX(box), d.kind);
+    // structure edits on the selected node (an editable document's)
+    d.tools = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    g::set_margins(d.tools, 8, 0, 0);
+    d.add = gtk_button_new_with_label("Add hardpoint…");
+    gtk_widget_set_tooltip_text(d.add, "A new hardpoint under this node, in this file");
+    g_signal_connect_object(d.add, "clicked", G_CALLBACK(+[](GtkButton *, Mc2vrNodeInspector *self) {
+        mc2vr_field_list_commit(MC2VR_FIELD_LIST(self->d->fields));
+        add_hardpoint_dialog(self);
+    }), self, G_CONNECT_DEFAULT);
+    gtk_box_append(GTK_BOX(d.tools), d.add);
+    d.remove = gtk_button_new_with_label("Remove hardpoint");
+    gtk_widget_set_tooltip_text(d.remove, "Delete this hardpoint from this file");
+    g_signal_connect_object(d.remove, "clicked", G_CALLBACK(+[](GtkButton *, Mc2vrNodeInspector *self) {
+        NodeInspectorImpl &d = *self->d;
+        mc2vr_field_list_commit(MC2VR_FIELD_LIST(d.fields));
+        try {
+            d.doc->remove_hardpoint(d.doc->selected_node());
+        } catch (const std::exception &e) {
+            mc2vr_component_message(MC2VR_COMPONENT(self), e.what());
+        }
+    }), self, G_CONNECT_DEFAULT);
+    gtk_box_append(GTK_BOX(d.tools), d.remove);
+    gtk_widget_set_visible(d.tools, FALSE);
+    gtk_box_append(GTK_BOX(box), d.tools);
     // fields above, attachments below, a divider between (the attachments pane hidden when there
     // are none); first placed at 60 % once the attachments show at a known height, then it stays
     // where the user puts it across nodes. The paned spans the inspector edge to edge (the
@@ -234,6 +308,8 @@ static void mc2vr_node_inspector_init(Mc2vrNodeInspector *self)
 
 static void mc2vr_node_inspector_dispose(GObject *obj)
 {
+    if (GtkWidget *w = MC2VR_NODE_INSPECTOR(obj)->d->dialog)
+        gtk_window_destroy(GTK_WINDOW(w));
     g::clear_children(GTK_WIDGET(obj));
     G_OBJECT_CLASS(mc2vr_node_inspector_parent_class)->dispose(obj);
 }

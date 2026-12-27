@@ -1,5 +1,6 @@
 // The viewport's OpenGL 3.3 core renderer (docs/editor.md): the model and its shown attachments
-// with their materials' diffuse textures (else grey; headlight shading), the skeleton as lines,
+// with their materials' diffuse textures (else grey; headlight shading), a posed view's model
+// skinned by its pose (View::posed: linear blend skinning on the GPU), the skeleton as lines,
 // hardpoints as axes markers, a ground grid. Draws into whatever framebuffer is bound (the
 // GtkGLArea's). Needs a current context with libepoxy; no GTK.
 #pragma once

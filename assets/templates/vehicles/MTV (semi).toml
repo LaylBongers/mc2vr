@@ -1,0 +1,14 @@
+kind = "template"
+inherits = "MTV (semi)"
+
+[[PhysicalLink]]
+Hardpoint = "59DB5579"
+NAME = "4E2D1534"
+child = "80002336"
+position = [0.0, 0.0, 0.2, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

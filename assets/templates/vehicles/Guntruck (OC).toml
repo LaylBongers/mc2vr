@@ -1,0 +1,20 @@
+kind = "template"
+inherits = "Guntruck (OC)"
+
+[[PhysicalLink]]
+Hardpoint = "0337A96D"
+NAME = "0337A96D"
+child = "8000ACD0"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "DF0C7B6A"
+NAME = "DF0C7B6A"
+child = "8000ACD0"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

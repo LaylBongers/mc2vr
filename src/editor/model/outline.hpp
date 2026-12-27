@@ -53,6 +53,14 @@ std::vector<OutlineEntry> filter_outline(const std::vector<OutlineEntry> &entrie
 // The keys from a root to the entry (its ancestors, then itself); empty if absent.
 std::vector<std::string> outline_path(const std::vector<OutlineEntry> &entries, const std::string &key);
 
+// A structure edit an inspector offers on its item (a multi-row component's rows): the widget
+// shows it as a button and runs it (run_action).
+struct InspectAction {
+    enum class Kind { AddRow, RemoveRow, MoveUp, MoveDown } kind;
+    std::string component;
+    std::size_t row = 0;    // RemoveRow / MoveUp / MoveDown: the row
+    bool enabled = true;
+};
 // What an inspector shows of a selected item.
 struct Inspected {
     bool found = false;
@@ -61,7 +69,16 @@ struct Inspected {
     Origin origin = Origin::Stock;
     std::string source;
     std::vector<Field> fields;
+    std::vector<InspectAction> actions;
 };
+// The label, icon and tooltip of an action.
+struct ActionLook {
+    const char *label, *icon, *tooltip;
+};
+ActionLook action_look(InspectAction::Kind k);
+// Runs the action on the document; returns the key of the item to inspect next (the moved row, the
+// new row, the component of a removed row).
+std::string run_action(Document &doc, const InspectAction &a);
 Inspected inspect(const std::vector<ModelMaterial> &materials, const std::string &key);
 Inspected inspect(const std::vector<TemplateComponent> &components, const std::string &key);
 template <class T>

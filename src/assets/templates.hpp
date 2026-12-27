@@ -4,6 +4,7 @@
 // template assets to a copy of the stock world.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -23,6 +24,10 @@ struct TemplateError : Error {
 inline const std::uint32_t TYPE_TDB = 0x5647C35D;   // name_hash("TDB")
 inline const std::uint32_t WORLD = 0x50075B3B;      // name_hash("world")
 inline const std::uint32_t ASSET_CLASS_TDB = 17;    // the stock world's ASET class
+// A link component's child template (info flag bit 0: PhysicalLink, EquipmentLink, SeatLink, ...):
+// the type-6 field at row offset 0, its engine name unknown; the asset files call it `child`.
+inline const std::uint32_t LINK_CHILD = 0x54704554;
+inline const char *const LINK_CHILD_NAME = "child";
 
 // A COMP chunk: info {name, hash, schema version, row count, flags}, schm, data = row groups
 // {u32 n, n template ids, one row}; info's row count = the number of groups.
@@ -48,8 +53,15 @@ struct Comp {
     std::vector<Group> groups;
     bool dirty = false;
 
+    // A link component: each row carries a child template (LINK_CHILD).
+    bool link() const { return flags & 1; }
     // The schm field of a name hash, or null.
     const Field *field(std::uint32_t hash) const;
+    // The field hash of an authored field name: `child` in a link component, else the name's hash
+    // (or 8 hex digits).
+    std::uint32_t field_hash(std::string_view key) const;
+    // The field's name in asset files and dumps: `child`, else `names`' name of the hash, else 8 hex digits.
+    std::string field_name(std::uint32_t hash, const std::map<std::uint32_t, std::string> &names) const;
     std::vector<Bytes> rows(std::uint32_t tid) const;
     // The template's rows replaced: its id leaves every group (an emptied group is dropped), then
     // one single-id group per row is appended.
@@ -129,8 +141,14 @@ private:
     std::map<std::uint32_t, std::string> field_names_;
 };
 
+// A template reference as authored (a link row's `child`): 8 hex digits (the id) or a template's
+// Name (our derived template of that name, else the one stock template of it) -> the template id;
+// ValueError for a Name no template (or several) has.
+std::uint32_t template_ref(const World &stock, const Assets &assets, const std::string &text);
+using TemplateRef = std::function<std::uint32_t(const std::string &)>;
 // [row bytes] of a resolved component table (null: the template doesn't have it).
-std::vector<Bytes> encode_rows(const Comp &c, const Table *ct, bool multi, const std::string *new_name);
+std::vector<Bytes> encode_rows(const Comp &c, const Table *ct, bool multi, const std::string *new_name,
+                               const TemplateRef &template_ref);
 
 // What build_world did per template asset.
 struct TemplateReport {

@@ -1,0 +1,38 @@
+kind = "template"
+inherits = "Buggy (Hellfire)"
+
+[[PhysicalLink]]
+Hardpoint = "F7D3FF6E"
+NAME = "F7D3FF6E"
+child = "80006EB5"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "2CE41850"
+NAME = "CDEB6D9C"
+child = "8000AF7A"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "0CD4DB66"
+NAME = "2DF081EA"
+child = "8000AF7C"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "16E63445"
+NAME = "C7EDA2C1"
+child = "8000AF7B"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "16E1B717"
+NAME = "A7E8F333"
+child = "8000AF78"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

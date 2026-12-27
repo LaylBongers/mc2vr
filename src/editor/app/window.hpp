@@ -21,6 +21,9 @@ namespace mc2vr::editor {
 struct EditorOptions {
     std::vector<std::string> open_files;   // layers to open at start ("rigs/player_gear.toml"); the last is shown
     std::string host;                      // the preview host of the fragments opened at start
+    std::optional<double> time;            // the time the animations opened at start show (s)
+    std::string seat;                      // the vehicle the animations opened at start are seated in
+    std::optional<std::size_t> seat_index; // its seat (default: the driver's)
     std::string screenshot;                // write the shown tab's viewport frame (and the window) as PNG, then quit
 };
 

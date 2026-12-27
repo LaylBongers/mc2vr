@@ -1,0 +1,62 @@
+kind = "template"
+inherits = "HMMWV (Avenger) (DriverGunner)"
+
+[[PhysicalLink]]
+Hardpoint = "C19AF72C"
+NAME = "20A828B8"
+child = "80008B6B"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "43A27F97"
+NAME = "C8A32102"
+child = "80008B6C"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "3995A3E6"
+NAME = "A2A0A699"
+child = "80008B69"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "59DB5579"
+NAME = "4E2D1534"
+child = "8000933B"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "399126B8"
+NAME = "4AAAA96D"
+child = "80008B68"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "43A6FCC5"
+NAME = "4099508E"
+child = "80008B66"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "BB9D2C51"
+NAME = "42AF1A03"
+child = "80008B6A"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "5B981803"
+NAME = "AAA5305F"
+child = "80008B67"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "E19FA6BA"
+NAME = "489DDA54"
+child = "80008B6D"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r19"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

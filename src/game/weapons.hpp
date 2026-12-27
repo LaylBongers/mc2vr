@@ -597,6 +597,18 @@ inline uint32_t RelationIter_Child(const RelationIter &it)
     const uint32_t row = reinterpret_cast<const uint32_t *const *>(it.index_list + 0x14)[0][it.index];
     return reinterpret_cast<const uint32_t *const *>(it.rel + 0x60)[0][row];
 }
+// The current record's key: rel +0x6c key table indexed by the row. A record
+// is identified by (parent, key): Relation_Set on a relation with flag bit 0
+// (rel +0x08) walks the parent's records and updates the one whose key
+// matches, else inserts. Our own links use key = child; the template spawn
+// (Object_InstantiateTemplate, Relation_Set at 0x006732de) uses the template
+// link record's +4 (static 2026-12-27; Relation_FindRecord(child, parent)
+// doesn't find those: live 2026-12-27).
+inline uint32_t RelationIter_Key(const RelationIter &it)
+{
+    const uint32_t row = reinterpret_cast<const uint32_t *const *>(it.index_list + 0x14)[0][it.index];
+    return reinterpret_cast<const uint32_t *const *>(it.rel + 0x6c)[0][row];
+}
 // The current record (the original's inline paged-storage lookup): row <
 // rel +0x18 (count) -> page rel +0x70[row >> rel +0x26] + (row & (rel +0x20
 // - 1)) * (s16) rel +0x24; null past the count.

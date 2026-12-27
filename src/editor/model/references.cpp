@@ -51,7 +51,7 @@ const std::vector<ReferenceRule> &reference_rules()
         template_id("*Template"),
         template_id("*Guid"),
         template_id("*TemplateId"),
-        template_id("54704554"),   // a link component's child template (an unnamed field)
+        template_id("child"),   // a link component's child template (assets::LINK_CHILD_NAME)
         template_node("*Remote*Hardpoint*", Nodes::Hardpoints, Hosts::Wearer),   // on the wearer: ours first
         template_node("*Remote*HardPoint*", Nodes::Hardpoints, Hosts::Wearer),
         template_node("*Hardpoint*", Nodes::Hardpoints, Hosts::Own),

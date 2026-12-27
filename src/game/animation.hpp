@@ -78,7 +78,7 @@ inline constexpr uintptr_t kDefault = 0x24;   // int32
 // runtime-patched seed slot 0x024db084 holds it statically), then one more
 // round with 0x2a; "" -> 0. g_BodyBoneHashes / g_BoneHash_Head are this hash
 // of "Bone_*" strings (static init 0x00a74e80).
-inline uint32_t bone_name_hash(const char *s)
+constexpr uint32_t bone_name_hash(const char *s)
 {
     if (s == nullptr || *s == '\0') return 0;
     uint32_t h = 0x811c9dc5u;

@@ -56,6 +56,9 @@ add_library(mc2vr_assets STATIC
     toml_writer.cpp
     layer.cpp
     preview.cpp
+    animation.cpp
+    animation_table.cpp
+    seat_fit.cpp
     texture.cpp
     names.cpp
 )

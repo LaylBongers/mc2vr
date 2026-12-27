@@ -10,7 +10,8 @@ namespace mc2vr::assets {
 
 void NameTable::add(std::string_view name)
 {
-    if (!name.empty())
+    // 8 hex digits stand for a hash whose name is unknown (`hash_of`): no name to add
+    if (!name.empty() && !is_hex8(name))
         names_.emplace(name_hash(name), std::string(name));
 }
 

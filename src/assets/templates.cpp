@@ -201,6 +201,19 @@ const Comp::Field *Comp::field(std::uint32_t h) const
     return nullptr;
 }
 
+std::uint32_t Comp::field_hash(std::string_view key) const
+{
+    return link() && key == LINK_CHILD_NAME ? LINK_CHILD : hash_of(key);
+}
+
+std::string Comp::field_name(std::uint32_t h, const std::map<std::uint32_t, std::string> &names) const
+{
+    if (link() && h == LINK_CHILD)
+        return LINK_CHILD_NAME;
+    auto it = names.find(h);
+    return it != names.end() ? it->second : hex8(h);
+}
+
 void Comp::put(Bytes &row, std::uint32_t h, const Value &vin) const
 {
     const Field *fd = field(h);
@@ -546,12 +559,15 @@ Bytes stock_world(const fs::path &game_data)
 std::pair<Key, std::string> TemplateSchema::field(const std::string &comp, const std::string &key, const Value *value) const
 {
     const Comp &c = *w_.comp(comp);
-    std::uint32_t h = hash_of(key);
+    std::uint32_t h = c.field_hash(key);
     if (!c.field(h))
         throw InheritError(comp + " has no field " + toml_string(key));
     if (value && value->is_table())
         throw InheritError(comp + "." + key + ": a field, not a table");
-    if (value) {
+    if (value && c.link() && h == LINK_CHILD) {
+        if (!value->is_string() || value->s.empty())
+            throw InheritError(comp + "." + key + ": a template: its Name or id (8 hex digits)");
+    } else if (value) {
         try {
             Bytes row(c.row_size, 0);
             c.put(row, h, *value);
@@ -616,10 +632,8 @@ Table TemplateSchema::row_table(const Comp &c, const std::optional<Bytes> &row, 
 {
     Table rt(src, row);
     if (row && !c.opaque)
-        for (auto &[h, v] : c.decode(*row)) {
-            auto it = field_names_.find(h);
-            rt.set_leaf(Key::of_hash(h), it != field_names_.end() ? it->second : hex8(h), v, src);
-        }
+        for (auto &[h, v] : c.decode(*row))
+            rt.set_leaf(Key::of_hash(h), c.field_name(h, field_names_), v, src);
     return rt;
 }
 
@@ -663,7 +677,8 @@ std::optional<std::string> TemplateSchema::describe(const std::vector<std::strin
 
 // ---- writing ---------------------------------------------------------------------------------
 
-std::vector<Bytes> encode_rows(const Comp &c, const Table *ct, bool multi, const std::string *new_name)
+std::vector<Bytes> encode_rows(const Comp &c, const Table *ct, bool multi, const std::string *new_name,
+                               const TemplateRef &template_ref)
 {
     if (!ct)
         return {};
@@ -695,7 +710,10 @@ std::vector<Bytes> encode_rows(const Comp &c, const Table *ct, bool multi, const
             if (e.is_table() || (e.source && e.source->stock))
                 continue;
             row = ljust(std::move(row), c.row_size);
-            c.put(row, e.key.hash, e.value);
+            if (c.link() && e.key.hash == LINK_CHILD && e.value.is_string())
+                c.put(row, e.key.hash, Value::integer(template_ref(e.value.s)));
+            else
+                c.put(row, e.key.hash, e.value);
         }
         out.push_back(std::move(row));
     }
@@ -724,6 +742,26 @@ std::uint32_t template_id(const Asset &a)
     return std::uint32_t(*id);
 }
 
+}  // namespace
+
+std::uint32_t template_ref(const World &sw, const Assets &assets, const std::string &s)
+{
+    if (is_hex8(s))
+        return hash_of(s);
+    auto it = sw.names.find(s);
+    if (it == sw.names.end()) {
+        if (const Asset *d = assets.find(s, "template"))
+            return template_id(*d);   // a derived template (TemplateError without a valid id)
+        throw ValueError("no template named " + toml_string(s));
+    }
+    if (it->second.size() != 1)
+        throw ValueError(std::to_string(it->second.size()) + " templates are named " + toml_string(s) +
+                         ": name it by id (8 hex digits)");
+    return it->second[0];
+}
+
+namespace {
+
 TemplateReport write_template(World &out, const World &sw, const TemplateSchema &schema, const Asset &a, const Assets &assets)
 {
     const std::string &at = a.file;
@@ -746,10 +784,11 @@ TemplateReport write_template(World &out, const World &sw, const TemplateSchema 
         new_name = a.name;
     }
     TemplateReport rep{&a, tid, {}, 0};
+    TemplateRef ref = [&](const std::string &s) { return template_ref(sw, assets, s); };
     for (Comp &c : out.comps) {
         std::vector<Bytes> rows;
         try {
-            rows = encode_rows(c, t.table(Key::of(c.name)), sw.multi.count(c.name) > 0, new_name ? &*new_name : nullptr);
+            rows = encode_rows(c, t.table(Key::of(c.name)), sw.multi.count(c.name) > 0, new_name ? &*new_name : nullptr, ref);
         } catch (const ValueError &err) {
             throw TemplateError(at + ": [" + c.name + "]: " + err.what());
         }

@@ -1,0 +1,12 @@
+kind = "model"
+inherits = "al_veh_truck_mtv_semi"
+
+[nodes.HP_VR_SeatHips_D721FC8C]
+offset = [0.002, 1.7698, -0.2434]
+parent = "D721FC8C"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SteeringWheel]
+offset = [0.6128, 1.6559, 1.7089]
+parent = "255EAB53"
+rotation = [-25.03, -176.37, -0.85]

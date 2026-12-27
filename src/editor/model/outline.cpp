@@ -196,20 +196,63 @@ Inspected inspect(const std::vector<TemplateComponent> &components, const std::s
             out.origin = c.origin;
             out.source = c.source;
             out.fields = c.fields;
+            if (c.multi_row && c.editable)
+                out.actions.push_back({InspectAction::Kind::AddRow, c.name});
             return out;
         }
         for (const TemplateRow &r : c.rows)
             if (join_path(r.path) == key) {
                 out.found = true;
                 out.title = c.name + " " + r.name;
-                out.subtitle = "row";
+                out.subtitle = "row " + std::to_string(r.index + 1) + " of " + std::to_string(c.rows.size()) +
+                               (c.editable ? " (an edit restates every row in this file)" : "");
                 out.origin = r.origin;
                 out.source = r.source;
                 out.fields = r.fields;
+                if (c.editable) {
+                    using K = InspectAction::Kind;
+                    out.actions.push_back({K::MoveUp, c.name, r.index, r.index > 0});
+                    out.actions.push_back({K::MoveDown, c.name, r.index, r.index + 1 < c.rows.size()});
+                    out.actions.push_back({K::RemoveRow, c.name, r.index});
+                    out.actions.push_back({K::AddRow, c.name});
+                }
                 return out;
             }
     }
     return out;
+}
+
+ActionLook action_look(InspectAction::Kind k)
+{
+    switch (k) {
+    case InspectAction::Kind::AddRow: return {"Add row", "list-add-symbolic", "Append a row (every field zero)"};
+    case InspectAction::Kind::RemoveRow: return {"Remove row", "list-remove-symbolic", "Remove this row"};
+    case InspectAction::Kind::MoveUp: return {"Move up", "go-up-symbolic", "Move this row up (row order is data)"};
+    case InspectAction::Kind::MoveDown: return {"Move down", "go-down-symbolic", "Move this row down (row order is data)"};
+    }
+    return {"", "", ""};
+}
+
+std::string run_action(Document &doc, const InspectAction &a)
+{
+    auto row_key = [&](std::size_t i) { return join_path({a.component, std::to_string(i)}); };
+    switch (a.kind) {
+    case InspectAction::Kind::AddRow: {
+        std::size_t n = doc.rows(a.component).size();
+        doc.add_row(a.component);
+        return row_key(n);
+    }
+    case InspectAction::Kind::RemoveRow:
+        doc.remove_row(a.component, a.row);
+        return join_path({a.component});
+    case InspectAction::Kind::MoveUp:
+        doc.move_row(a.component, a.row, a.row - 1);
+        return row_key(a.row - 1);
+    case InspectAction::Kind::MoveDown:
+        doc.move_row(a.component, a.row, a.row + 1);
+        return row_key(a.row + 1);
+    }
+    return {};
 }
 
 Outline outline_of_file(const Document &doc)

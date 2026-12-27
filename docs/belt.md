@@ -4,8 +4,8 @@ The VR player's secondaries (grenade, C4, the C4 detonator) on the belt: the sel
 
 ## Assets
 
-- `assets/rigs/player_gear.toml` (`kind = "model_fragment"`, [mod_assets.md](mod_assets.md#inheritance)), included by all 16 player model files: **one hardpoint, `HP_BeltSecondary`**, under `Bone_Hips`, offset (0.13, −0.02, 0.12) m in model axes (front left of the belt; a first guess).
-- `assets/templates/Grenade.toml`, `C4.toml`, `C4 Detonator.toml` (`kind = "template"`, overrides): one `EquipmentDock` row each (`[[EquipmentDock]]`: the stock templates have none), RemoteHardpoint `HP_BeltSecondary`, priority 1, no stow/equip actions (the attach is instant).
+- `assets/rigs/player_gear.toml` (`kind = "model_fragment"`, [mod_assets.md](mod_assets.md#inheritance)), included by all 16 player model files: **one hardpoint, `HP_VR_BeltSecondary`**, under `Bone_Hips`, offset (0.13, −0.02, 0.12) m in model axes (front left of the belt; a first guess).
+- `assets/templates/Grenade.toml`, `C4.toml`, `C4 Detonator.toml` (`kind = "template"`, overrides): one `EquipmentDock` row each (`[[EquipmentDock]]`: the stock templates have none), RemoteHardpoint `HP_VR_BeltSecondary`, priority 1, no stow/equip actions (the attach is instant).
 - **One shared hardpoint** works because only one secondary is ever docked (the dock rule below): a dock is free only while no physical link child of the human uses it as parent (`Inventory_FindFreeHolsterSlot`), and the old selection always leaves it before the new one takes it.
 - All need game data (`-DMC2VR_GAME_DATA`). `mc2vr_packager resolve "C4 Detonator" --game-data <GAME_DIR>/data` shows a resolved template.
 

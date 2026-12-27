@@ -5,7 +5,7 @@ Static + from the data, 2026-12-26 (all 4,261 Animation files of vz.wad). Plates
 ## The file
 
 - Type `animation` (`18166555`), resource vtable `0x00bcd2f8` (Load at `+0x18`, as the Model's). UCFX, chunks read **by position**, not by tag:
-  - skeletal (4,232): `info` (2 bytes), `data` (a Havok packfile: `hkaSkeletalAnimation`, wavelet / delta / interleaved), `trnm`, optional `evnt`;
+  - skeletal (4,232): `info` (2 bytes), `data` (a Havok 5.5 packfile: wavelet 4,103 / interleaved 73 / delta 56; layout and decoder: [animation_format.md](animation_format.md)), `trnm`, optional `evnt`;
   - material (29): `MANM`, `MINF`/`TRCK` ([asset_names.md](asset_names.md)).
 - **`trnm`** = `{u16 track count, i16 root-motion track (−1 none), u32 (skipped by the loader), u32 bone-name hash per track}` → resource `+0x18`. The hashes are the skeleton bone names (`Bone_Hips` `24C5009C`, the palm helper `FA761573`, the holster bones `DF2D0826` / `3846CB35` …). A character clip lists 62 tracks for a 116-bone skeleton: clips cover a subset. The skipped word is not checked against the model (no skeleton signature).
 - The root-motion track's first-to-last displacement is precomputed (`+0x2c`); `evnt` holds named events (`+0x24` count, `+0x28` 12-byte entries).
@@ -13,7 +13,7 @@ Static + from the data, 2026-12-26 (all 4,261 Animation files of vz.wad). Plates
 ## Binding
 
 - `AnimControl_BindAndPlay` (Object.PlayAnimation's worker) maps **each track's hash through the object's skeleton name map** (pose record `+0` → hash table) to a u16 bone index per track, once when the clip starts; a hash the skeleton lacks gets the map's default.
-- The human anim graph's clip nodes weren't traced, but its clips are shared by the 16 player skeletons, whose bone indices differ ([player_models.md](player_models.md#skeletons-differ-per-outfit)): that only works with name binding (from the data).
+- Which clip plays is chosen by name through best-match AnimationTables (action → handle → clip): [vehicle_seat_animations.md](vehicle_seat_animations.md#animationtable-files). The human anim graph's clip nodes weren't traced, but its clips are shared by the 16 player skeletons, whose bone indices differ ([player_models.md](player_models.md#skeletons-differ-per-outfit)): that only works with name binding (from the data).
 - `AnimPoseController` copies the source's whole local pose over the stack pose, which starts at the reference pose: a bone no track drives keeps its reference local, so it follows its parent rigidly.
 
 ## Adding a bone

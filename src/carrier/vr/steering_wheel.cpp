@@ -28,29 +28,13 @@ constexpr uint32_t kRimId = 1;
 constexpr uint32_t kHeldId = 2;
 // A palm within this of the rim (m) can take hold.
 constexpr float kReach = 0.10f;
-// The fit's sanity range for the radius (m).
-constexpr float kMinRadius = 0.10f, kMaxRadius = 0.30f;
 // With no hand on it the wheel returns to centre with this time constant (s).
 constexpr float kReturnTau = 0.15f;
-// The fit waits for the hands to settle in the steer pose: both palms within
-// kStillM per frame for kStillFrames frames (live 2026-12-24: at the seat cut
-// the left hand was still on the door, 78 cm out); it gives up after
-// kFitTimeoutS (logged).
-constexpr float kStillM = 0.0015f;
-constexpr int kStillFrames = 12;
-constexpr float kFitTimeoutS = 4.0f;
 
 float g_lock = 90.0f * kPi / 180.0f;  // conf wheel_lock_deg
-float g_tilt = 25.0f * kPi / 180.0f;  // conf wheel_tilt_deg: the column above horizontal
 
 struct State {
-    bool pending = false;  // a driver seat waiting for the hands to settle
-    int64_t pending_t = 0;
-    Vec3 last_palm[2];
-    uint64_t last_palm_frame = 0;
-    int still = 0;
     bool valid = false;  // the seat has a wheel
-    const void *seat_mode = nullptr;
     Geometry geo;
     float angle = 0.0f;        // radians, + = left
     float angle_ref = 0.0f;    // the angle at the last rebase
@@ -66,7 +50,7 @@ struct State {
 struct Window {
     uint64_t held_frames = 0;
     float angle_min = 0.0f, angle_max = 0.0f;
-    uint32_t grabs = 0, releases = 0, fits = 0, bad_fits = 0;
+    uint32_t grabs = 0, releases = 0;
     uint64_t posted = 0, direct_steps = 0;
 } w;
 
@@ -244,15 +228,6 @@ WheelProvider g_provider;
 
 } // namespace
 
-bool set_tilt(const char *value)
-{
-    char *end = nullptr;
-    const double v = strtod(value, &end);
-    if (end == value || *end != 0 || !(v >= -10.0 && v <= 80.0)) return false;
-    g_tilt = (float)(v * kPi / 180.0);
-    return true;
-}
-
 bool set_lock(const char *value)
 {
     char *end = nullptr;
@@ -262,68 +237,7 @@ bool set_lock(const char *value)
     return true;
 }
 
-// The fit from the settled palms (see on_rider_pose).
-void fit(const void *seat_mode, const Vec3 palm[2], Vec3 chest, float waited_s)
-{
-    // The palms on the rim in the centre steer pose. palm[0] is the left hand:
-    // model +X is the character's left, so left -> right runs to the driver's right.
-    const Vec3 across = palm[1] - palm[0];
-    const float span = math::length(across);
-    Geometry geo;
-    geo.centre = (palm[0] + palm[1]) * 0.5f;
-    geo.radius = 0.5f * span;
-    bool ok = geo.radius >= kMinRadius && geo.radius <= kMaxRadius && math::normalize(across, &geo.right);
-    // The column: from the wheel back toward the driver (seat -Z), raised by
-    // the column tilt, square to the line between the palms. (Aimed at the
-    // chest it pitched the wrong way: the chest bone sits below the wheel's
-    // centre in the seat poses, live 2026-12-24.)
-    (void)chest;
-    const Vec3 column = {0.0f, std::sin(g_tilt), -std::cos(g_tilt)};
-    ok = ok && math::normalize(math::reject(column, geo.right), &geo.normal);
-    if (ok) geo.up = math::cross(geo.normal, geo.right);
-    if (!ok) {
-        w.bad_fits++;
-        MC2VR_LOG("wheel: ERROR no wheel fitted: palms (%.3f, %.3f, %.3f) / (%.3f, %.3f, %.3f), radius %.3f "
-                  "outside %.2f..%.2f m or degenerate",
-                  palm[0].x, palm[0].y, palm[0].z, palm[1].x, palm[1].y, palm[1].z, geo.radius, kMinRadius, kMaxRadius);
-        return;
-    }
-    g.valid = true;
-    g.seat_mode = seat_mode;
-    g.geo = geo;
-    w.fits++;
-    MC2VR_LOG("wheel: fitted after %.2f s (%s) centre (%.3f, %.3f, %.3f) radius %.3f normal (%.2f, %.2f, %.2f) up "
-              "(%.2f, %.2f, %.2f) (seat space; palms L (%.3f, %.3f, %.3f) R (%.3f, %.3f, %.3f))",
-              waited_s, g.still >= kStillFrames ? "settled" : "NOT settled",
-              geo.centre.x, geo.centre.y, geo.centre.z, geo.radius, geo.normal.x, geo.normal.y, geo.normal.z, geo.up.x,
-              geo.up.y, geo.up.z, palm[0].x, palm[0].y, palm[0].z, palm[1].x, palm[1].y, palm[1].z);
-}
-
-void on_seat_taken(bool driver, const void *seat_mode)
-{
-    g = State{};
-    g.pending = driver;
-    g.seat_mode = seat_mode;
-    g.pending_t = qpc::now();
-}
-
-void on_rider_pose(const Vec3 palm[2], Vec3 chest)
-{
-    if (!g.pending) return;
-    const uint64_t now = hooks::frame_count();
-    const bool same = g.last_palm_frame != 0 && now - g.last_palm_frame <= 2;
-    const bool still = same && math::distance(palm[0], g.last_palm[0]) < kStillM &&
-                       math::distance(palm[1], g.last_palm[1]) < kStillM;
-    g.still = still ? g.still + 1 : 0;
-    g.last_palm[0] = palm[0];
-    g.last_palm[1] = palm[1];
-    g.last_palm_frame = now;
-    const float waited = (float)((double)(qpc::now() - g.pending_t) / (double)qpc::freq());
-    if (g.still < kStillFrames && waited < kFitTimeoutS) return;
-    g.pending = false;
-    const void *const mode = g.seat_mode;
-    fit(mode, palm, chest, waited);
-}
+void on_seat_taken() { g = State{}; }
 
 void on_seat_left()
 {
@@ -331,11 +245,15 @@ void on_seat_left()
     g = State{};
 }
 
-bool geometry(Geometry *out)
+void set_geometry(const Geometry *geo)
 {
-    if (!g.valid) return false;
-    *out = g.geo;
-    return true;
+    if (geo == nullptr) {
+        if (g.valid) release_all();  // the provider's next pass returns the angle to centre
+        g.valid = false;
+        return;
+    }
+    g.valid = true;
+    g.geo = *geo;
 }
 
 float angle() { return g.angle; }
@@ -379,12 +297,12 @@ void report_window()
 {
     const Window win = w;
     w = Window{};
-    if (!g.valid && win.fits == 0 && win.bad_fits == 0) return;
+    if (!g.valid && win.grabs == 0 && win.releases == 0 && win.held_frames == 0) return;
     MC2VR_LOG("wheel: window held frames %llu | steer posted %llu, direct physics steps %llu | angle %.0f..%.0f deg "
-              "(lock %.0f) | grabs %u releases %u | fits %u failed %u | now %.0f deg, hands %c%c",
+              "(lock %.0f) | grabs %u releases %u | now %.0f deg, hands %c%c",
               (unsigned long long)win.held_frames, (unsigned long long)win.posted,
               (unsigned long long)win.direct_steps, win.angle_min * 180.0f / kPi, win.angle_max * 180.0f / kPi,
-              g_lock * 180.0f / kPi, win.grabs, win.releases, win.fits, win.bad_fits, g.angle * 180.0f / kPi,
+              g_lock * 180.0f / kPi, win.grabs, win.releases, g.angle * 180.0f / kPi,
               g.held[0] ? 'L' : '-', g.held[1] ? 'R' : '-');
 }
 

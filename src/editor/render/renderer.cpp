@@ -16,19 +16,34 @@ namespace mc2vr::editor {
 
 namespace {
 
-// `model`: the mesh's placement in the host model's space (an attachment's; else identity, rigid)
+// `model`: the mesh's placement in the host model's space (an attachment's; else identity, rigid).
+// `skinned`: linear blend skinning by the vertex's binds (Preview::joints / weights), each bind's
+// matrix (bind x posed node, row-vector) as 4 texel rows of the `skin` buffer texture.
 const char *MESH_VS = R"(#version 330 core
 layout(location = 0) in vec3 pos;
 layout(location = 1) in vec3 nrm;
 layout(location = 2) in vec2 uv;
+layout(location = 3) in uvec4 joints;
+layout(location = 4) in vec4 weights;
 uniform mat4 vp;
 uniform mat4 model;
+uniform bool skinned;
+uniform samplerBuffer skin;
 out vec3 v_nrm;
 out vec3 v_pos;
 out vec2 v_uv;
+mat4 bind_matrix(uint j) {
+    int b = int(j) * 4;
+    return mat4(texelFetch(skin, b), texelFetch(skin, b + 1), texelFetch(skin, b + 2), texelFetch(skin, b + 3));
+}
 void main() {
-    vec4 p = model * vec4(pos, 1.0);
-    v_nrm = mat3(model) * nrm;
+    mat4 s = mat4(1.0);
+    if (skinned)
+        s = weights.x * bind_matrix(joints.x) + weights.y * bind_matrix(joints.y) +
+            weights.z * bind_matrix(joints.z) + weights.w * bind_matrix(joints.w);
+    mat4 m = model * s;
+    vec4 p = m * vec4(pos, 1.0);
+    v_nrm = mat3(m) * nrm;
     v_pos = p.xyz;
     v_uv = uv;
     gl_Position = vp * p;
@@ -130,9 +145,9 @@ struct LineBuf {
     }
 };
 
-// A mesh on the GPU (positions, normals, uvs, indices), kept while a view draws it.
+// A mesh on the GPU (positions, normals, uvs, joints, weights, indices), kept while a view draws it.
 struct GpuMesh {
-    GLuint vao = 0, vbo[4] = {0, 0, 0, 0};
+    GLuint vao = 0, vbo[6] = {0, 0, 0, 0, 0, 0};
     std::shared_ptr<const assets::Preview> src;
 };
 
@@ -147,18 +162,23 @@ GpuMesh upload_mesh(std::shared_ptr<const assets::Preview> p)
     GpuMesh m;
     m.src = std::move(p);
     glGenVertexArrays(1, &m.vao);
-    glGenBuffers(4, m.vbo);
+    glGenBuffers(6, m.vbo);
     glBindVertexArray(m.vao);
     const assets::Preview &pv = *m.src;
-    const std::vector<float> *attr[3] = {&pv.positions, &pv.normals, &pv.uvs};
-    for (GLuint k = 0; k < 3; k++) {
-        glBindBuffer(GL_ARRAY_BUFFER, m.vbo[k]);
+    const std::vector<float> *attr[4] = {&pv.positions, &pv.normals, &pv.uvs, &pv.weights};
+    const GLuint loc[4] = {0, 1, 2, 4}, buf[4] = {0, 1, 2, 4};
+    const GLint size[4] = {3, 3, 2, 4};
+    for (int k = 0; k < 4; k++) {
+        glBindBuffer(GL_ARRAY_BUFFER, m.vbo[buf[k]]);
         glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(attr[k]->size() * 4), attr[k]->data(), GL_STATIC_DRAW);
-        GLint n = k == 2 ? 2 : 3;
-        glVertexAttribPointer(k, n, GL_FLOAT, GL_FALSE, n * 4, nullptr);
-        glEnableVertexAttribArray(k);
+        glVertexAttribPointer(loc[k], size[k], GL_FLOAT, GL_FALSE, size[k] * 4, nullptr);
+        glEnableVertexAttribArray(loc[k]);
     }
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.vbo[3]);
+    glBindBuffer(GL_ARRAY_BUFFER, m.vbo[3]);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(pv.joints.size() * 2), pv.joints.data(), GL_STATIC_DRAW);
+    glVertexAttribIPointer(3, 4, GL_UNSIGNED_SHORT, 8, nullptr);
+    glEnableVertexAttribArray(3);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.vbo[5]);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(pv.indices.size() * 4), pv.indices.data(), GL_STATIC_DRAW);
     glBindVertexArray(0);
     return m;
@@ -166,7 +186,7 @@ GpuMesh upload_mesh(std::shared_ptr<const assets::Preview> p)
 
 void free_mesh(GpuMesh &m)
 {
-    glDeleteBuffers(4, m.vbo);
+    glDeleteBuffers(6, m.vbo);
     glDeleteVertexArrays(1, &m.vao);
 }
 
@@ -227,6 +247,8 @@ struct Renderer::Gl {
     GLuint mesh_prog = 0, line_prog = 0, overlay_prog = 0;
     GLuint overlay_vao = 0, overlay_vbo = 0;
     GLuint bone_vao = 0, bone_vbo = 0, mark_vao = 0, mark_vbo = 0, grid_vao = 0, grid_vbo = 0;
+    GLuint skin_buf = 0, skin_tex = 0;   // the posed view's bind matrices (a buffer texture)
+    bool skinned = false;
     GLsizei bone_verts = 0, mark_verts = 0, grid_verts = 0;
     bool ready = false, s3tc = false;
     // what the view draws: its mesh at the model origin, each attachment at local x its node
@@ -260,6 +282,14 @@ void Renderer::init()
     glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 28, reinterpret_cast<void *>(12));
     glEnableVertexAttribArray(1);
     g.s3tc = epoxy_has_gl_extension("GL_EXT_texture_compression_s3tc");
+    glGenBuffers(1, &g.skin_buf);
+    glGenTextures(1, &g.skin_tex);
+    glBindBuffer(GL_TEXTURE_BUFFER, g.skin_buf);
+    glBufferData(GL_TEXTURE_BUFFER, 64, nullptr, GL_DYNAMIC_DRAW);
+    glBindTexture(GL_TEXTURE_BUFFER, g.skin_tex);
+    glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, g.skin_buf);
+    glBindTexture(GL_TEXTURE_BUFFER, 0);
+    glBindBuffer(GL_TEXTURE_BUFFER, 0);
     for (auto [vao, vbo] : {std::pair{&g.bone_vao, &g.bone_vbo}, {&g.mark_vao, &g.mark_vbo}, {&g.grid_vao, &g.grid_vbo}}) {
         glGenVertexArrays(1, vao);
         glGenBuffers(1, vbo);
@@ -294,8 +324,9 @@ void Renderer::shutdown()
         free_mesh(m);
     for (auto &[p, t] : g.textures)
         glDeleteTextures(1, &t.id);
-    GLuint bufs[] = {g.bone_vbo, g.mark_vbo, g.grid_vbo, g.overlay_vbo};
-    glDeleteBuffers(4, bufs);
+    GLuint bufs[] = {g.bone_vbo, g.mark_vbo, g.grid_vbo, g.overlay_vbo, g.skin_buf};
+    glDeleteBuffers(5, bufs);
+    glDeleteTextures(1, &g.skin_tex);
     GLuint vaos[] = {g.bone_vao, g.mark_vao, g.grid_vao, g.overlay_vao};
     glDeleteVertexArrays(4, vaos);
     glDeleteProgram(g.mesh_prog);
@@ -353,6 +384,22 @@ void Renderer::set_view(const View &view)
         }
     g.mesh = view.mesh;
     g.attachments = view.attachments;
+    // a pose: each bind's matrix, bind x the posed node (row-vector, 4 rows of RGBA32F)
+    g.skinned = view.posed && view.mesh && !view.mesh->binds.empty();
+    if (g.skinned) {
+        std::vector<float> rows;
+        rows.reserve(view.mesh->binds.size() * 16);
+        const Mat16 identity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        for (const assets::PreviewBind &b : view.mesh->binds) {
+            bool posed = b.node >= 0 && std::size_t(b.node) < view.nodes.size();
+            Mat16 m = posed ? mul(b.bind, view.nodes[std::size_t(b.node)].rest) : identity;
+            for (double x : m)
+                rows.push_back(float(x));
+        }
+        glBindBuffer(GL_TEXTURE_BUFFER, g.skin_buf);
+        glBufferData(GL_TEXTURE_BUFFER, GLsizeiptr(rows.size() * 4), rows.data(), GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_TEXTURE_BUFFER, 0);
+    }
 
     // bones: parent -> child; hardpoints' links in their own colour. Not from a parent at the model
     // origin (a root / grouping node: a vehicle's parts all hang on one, the lines would only
@@ -450,13 +497,18 @@ void Renderer::draw(int width, int height, const OrbitCamera &camera, int select
     glUniform1i(glGetUniformLocation(g.mesh_prog, "tex"), 0);
     glActiveTexture(GL_TEXTURE0);
     GLint u_model = glGetUniformLocation(g.mesh_prog, "model"), u_textured = glGetUniformLocation(g.mesh_prog, "textured"),
-          u_alpha = glGetUniformLocation(g.mesh_prog, "alpha_test");
+          u_alpha = glGetUniformLocation(g.mesh_prog, "alpha_test"), u_skinned = glGetUniformLocation(g.mesh_prog, "skinned");
+    glUniform1i(glGetUniformLocation(g.mesh_prog, "skin"), 1);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_BUFFER, g.skin_tex);
+    glActiveTexture(GL_TEXTURE0);
     // a mesh placed by `place` (row vectors: GL's column-major upload of it is the transpose the
     // shader's column vectors need), range by range with its material's texture
-    auto draw_mesh = [&](const assets::Preview *p, const Mat16 &place) {
+    auto draw_mesh = [&](const assets::Preview *p, const Mat16 &place, bool skinned) {
         auto it = g.meshes.find(p);
         if (!p || it == g.meshes.end())
             return;
+        glUniform1i(u_skinned, skinned);
         float m[16];
         for (int k = 0; k < 16; k++)
             m[k] = float(place[std::size_t(k)]);
@@ -479,11 +531,16 @@ void Renderer::draw(int width, int height, const OrbitCamera &camera, int select
         }
     };
     const Mat16 identity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-    draw_mesh(g.mesh.get(), identity);
+    draw_mesh(g.mesh.get(), identity, g.skinned);
     for (const ViewAttachment &a : g.attachments)
-        if (a.node >= 0 && std::size_t(a.node) < g.nodes.size())
-            draw_mesh(a.mesh.get(), mul(a.local, g.nodes[std::size_t(a.node)].rest));
+        if (a.node < 0)
+            draw_mesh(a.mesh.get(), a.local, false);
+        else if (std::size_t(a.node) < g.nodes.size())
+            draw_mesh(a.mesh.get(), mul(a.local, g.nodes[std::size_t(a.node)].rest), false);
     glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_BUFFER, 0);
+    glActiveTexture(GL_TEXTURE0);
     // skeleton and markers over the mesh (x-ray): they're inside it
     glDisable(GL_DEPTH_TEST);
     glUseProgram(g.line_prog);

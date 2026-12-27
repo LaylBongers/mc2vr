@@ -65,7 +65,7 @@ void update_state(Mc2vrAssetEditor *self)
     gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.revert", dirty);
     gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.undo", d.doc && d.doc->can_undo());
     gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.redo", d.doc && d.doc->can_redo());
-    if (!d.editable && d.doc) {
+    if (d.doc && d.doc->overridable()) {
         const char *label = d.doc->override_file().empty() ? "Create override" : "Open override";
         if (g_strcmp0(gtk_button_get_label(GTK_BUTTON(d.override_button)), label) != 0)
             gtk_button_set_label(GTK_BUTTON(d.override_button), label);
@@ -230,7 +230,8 @@ static void mc2vr_asset_editor_constructed(GObject *obj)
     d.name = d.doc->title();
     d.title = title_of(d);
     gtk_widget_set_visible(d.stock_box, !d.editable);
-    gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.override", !d.editable);
+    gtk_widget_set_visible(d.override_button, d.doc->overridable());
+    gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.override", d.doc->overridable());
     if (auto build = MC2VR_ASSET_EDITOR_GET_CLASS(self)->build)
         build(self);
     // a fragment's preview host: what the main page and the Raw view resolve on

@@ -1,11 +1,13 @@
 #include "editor/app/asset_browser.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "editor/app/browser_item.hpp"
 #include "editor/app/gobject_util.hpp"
+#include "editor/model/project.hpp"
 
 using namespace mc2vr::editor;
 namespace g = mc2vr::editor::gobj;
@@ -303,7 +305,8 @@ void on_context_click(GtkGestureClick *gesture, int, double x, double y, Mc2vrAs
     if (d.ctx_root >= d.browser->root_count())
         return;
     const BrowserSource &src = d.browser->source(d.ctx_root);
-    bool stock_asset = src.read_only() && !d.ctx_id.empty();
+    std::optional<StockRef> stock = StockRef::parse(d.ctx_id);
+    bool stock_asset = src.read_only() && stock && stock->overridable();
     gtk_widget_action_set_enabled(GTK_WIDGET(self), "browser.new-asset", !src.read_only());
     gtk_widget_action_set_enabled(GTK_WIDGET(self), "browser.create-override", stock_asset && over.empty());
     gtk_widget_action_set_enabled(GTK_WIDGET(self), "browser.open-override", stock_asset && !over.empty());

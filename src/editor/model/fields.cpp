@@ -257,8 +257,10 @@ NameParts name_parts(const Field &f)
     NameParts out = item_parts(f, f.data);
     if (!out.none && !out.hash.empty() && !f.display.empty()) {   // "name (HASH)", annotated
         auto [name, hex] = split_label(f.display);
-        if (!hex.empty())
+        if (!hex.empty()) {
             out.name = name;
+            out.hash = hex8(hash_of(hex));   // the annotation's (a template written as its Name: the id)
+        }
     }
     return out;
 }
@@ -395,7 +397,7 @@ std::string Document::link_of(const Field &f, const Value &v) const
             return ours->file;
         bool stock = kind == "model" ? project_->stock_models_.count(hash_of(v.s)) > 0
                                      : (project_->world() && project_->world()->names.count(v.s));
-        return stock ? StockRef{kind, v.s}.id() : std::string();
+        return stock ? project_->stock_ref(kind, v.s).id() : std::string();
     }
     case Storage::FragmentPath: {
         const Asset *a = project_->assets_->find_fragment(v.s);
@@ -411,12 +413,12 @@ void Document::show_node(const Field &f, const std::string &node) const
     std::string model = f.type.model;
     const Asset *t = target();
     Document *d = nullptr;
-    if (t && t->name == model)
+    if (t && same_name("model", t->name, model))
         d = project_->find(file());   // this document (a fragment: shown on its host)
     else if (const Asset *a = project_->assets_->find(model, "model"))
         d = project_->find(a->file);
     else
-        d = project_->find(StockRef{"model", model}.id());
+        d = project_->find(project_->stock_ref("model", model).id());
     if (d)
         d->select_node(node);
 }
@@ -482,7 +484,7 @@ void Document::type_field(Field &f) const
         return;
     const World *w = project_->world();
     const Comp *c = w ? w->comp(f.path[0]) : nullptr;
-    std::uint32_t h = hash_of(f.path.back());
+    std::uint32_t h = c ? c->field_hash(f.path.back()) : 0;
     const Comp::Field *cf = c ? c->field(h) : nullptr;
     if (!cf)
         return;

@@ -10,6 +10,7 @@
 //   materials <wad> <model>
 //   suggest-head <wad> <model>...
 //   check-scripts --game-data <dir> --luac <mc2vr_luac.exe>
+//   fit-seats --game-data <dir> [--tilt DEG] [--exe EXE] [--write]
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -34,6 +35,7 @@
 #include "assets/templates.hpp"
 #include "assets/toml_writer.hpp"
 #include "assets/wad.hpp"
+#include "assets/seat_fit.hpp"
 
 using namespace mc2vr::assets;
 
@@ -49,7 +51,9 @@ const char *USAGE =
     "  materials <wad> <model>\n"
     "  suggest-head <wad> <model>...\n"
     "  check-scripts --game-data DIR --luac MC2VR_LUAC_EXE\n"
-    "  format [--check]                 asset files in the canonical form (docs/editor.md)\n";
+    "  format [--check]                 asset files in the canonical form (docs/editor.md)\n"
+    "  fit-seats --game-data DIR [--tilt DEG] [--exe EXE] [--write]\n"
+    "                                   the driver seats' steering wheels and hips -> assets/{models,templates}/vehicles/ (docs/vehicle_first_person.md)\n";
 
 struct UsageError : std::runtime_error {
     using std::runtime_error::runtime_error;
@@ -227,7 +231,7 @@ int cmd_list(const fs::path &assets_dir)
 {
     Assets man(assets_dir);
     for (const std::string &n : man.model_names())
-        std::cout << hex8(name_hash(n)) << " " << n << "\n";
+        std::cout << hex8(hash_of(n)) << " " << n << "\n";
     for (const Asset *o : man.overrides()) {
         std::string inc;
         if (const Value *v = o->get("include"); v && v->is_array() && !v->arr.empty()) {
@@ -236,7 +240,7 @@ int cmd_list(const fs::path &assets_dir)
                 inc += (i ? ", " : "") + (v->arr[i].is_string() ? v->arr[i].s : value_text(v->arr[i]));
         }
         const Value *inh = o->get("inherits");
-        std::cout << hex8(name_hash(o->name)) << " " << o->name << " (model, inherits "
+        std::cout << hex8(hash_of(o->name)) << " " << o->name << " (model, inherits "
                   << (inh ? (inh->is_string() ? inh->s : value_text(*inh)) : "(none)") << inc << ")\n";
     }
     for (const Asset *t : man.templates()) {
@@ -258,7 +262,7 @@ int cmd_verify(const fs::path &assets_dir, const Args &a)
     std::map<std::uint32_t, std::string> names;
     if (fs::is_regular_file(assets_dir / "package.toml"))
         for (const std::string &n : Assets(assets_dir).model_names())
-            names[name_hash(n)] = n;
+            names[hash_of(n)] = n;
     for (const std::string &l : verify_wad(a.pos[0], names, a.get("quiet").has_value()))
         std::cout << l << "\n";
     return 0;
@@ -498,6 +502,38 @@ int cmd_check_scripts(const fs::path &assets_dir, const Args &a)
     return failed ? 1 : 0;
 }
 
+// The steering wheels and seat hips from every car's driver animation (docs/vehicle_first_person.md
+// "Generated placements"): the report; --write replaces the generated folders' files.
+int cmd_fit_seats(const fs::path &assets_dir, const Args &a)
+{
+    auto game_data = opt_path(a, "game-data");
+    if (!game_data)
+        throw UsageError("fit-seats: --game-data <GAME_DIR>/data");
+    seat_fit::Options opt;
+    opt.game_data = *game_data;
+    if (auto t = a.get("tilt")) {
+        char *end = nullptr;
+        opt.tilt_deg = std::strtod(t->c_str(), &end);
+        if (end == t->c_str() || *end)
+            throw UsageError("fit-seats: --tilt: degrees");
+    }
+    fs::path exe = a.get("exe") ? fs::path(*a.get("exe")) : game_data->parent_path() / "Mercenaries2.exe";
+    if (fs::is_regular_file(exe))
+        opt.field_names = exe_names(exe);
+    opt.names.read(REPO / "docs/reverse_engineering/data/names.txt");   // docs/reverse_engineering/asset_names.md
+    Assets man(assets_dir);
+    seat_fit::Result r = seat_fit::fit_seats(man, opt);
+    std::cout << seat_fit::report(r);
+    if (a.get("write")) {
+        for (const std::string &l : seat_fit::write(assets_dir, r))
+            std::cout << l << "\n";
+    } else {
+        std::cout << r.files.size() << " files would be written to " << seat_fit::MODEL_DIR << "/ and " << seat_fit::TEMPLATE_DIR
+                  << "/ (--write)\n";
+    }
+    return 0;
+}
+
 int run(std::vector<std::string> argv)
 {
     fs::path assets_dir = REPO / "assets";
@@ -571,6 +607,10 @@ int run(std::vector<std::string> argv)
         return cmd_format(assets_dir, parse(rest, {{"--check", "check"}}, {"check"}));
     if (cmd == "check-scripts")
         return cmd_check_scripts(assets_dir, parse(rest, {{"--game-data", "game-data"}, {"--luac", "luac"}}, {}));
+    if (cmd == "fit-seats")
+        return cmd_fit_seats(assets_dir, parse(rest, {{"--game-data", "game-data"}, {"--tilt", "tilt"}, {"--exe", "exe"},
+                                                       {"--write", "write"}},
+                                                {"write"}));
     throw UsageError("unknown command " + cmd);
 }
 

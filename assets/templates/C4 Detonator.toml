@@ -2,5 +2,5 @@ kind = "template"
 inherits = "C4 Detonator"
 
 [[EquipmentDock]]
-RemoteHardpoint = "HP_BeltSecondary"
+RemoteHardpoint = "HP_VR_BeltSecondary"
 priority = 1.0

@@ -236,6 +236,20 @@ Mc2vrAssetEditor *open_asset(Window *w, const std::string &file, const std::stri
             status += "; not previewed on the host: " + std::string(e.what());
         }
     }
+    if (doc->kind() == "animation") {
+        if (w->opt.time)
+            doc->set_time(*w->opt.time);
+        if (!w->opt.seat.empty()) {
+            try {
+                SeatRef seat = w->project->driver_seat(w->opt.seat);
+                if (w->opt.seat_index)
+                    seat.seat = *w->opt.seat_index;
+                doc->set_seat(seat);
+            } catch (const std::exception &e) {
+                status += "; not seated: " + std::string(e.what());
+            }
+        }
+    }
     GtkWidget *ed = mc2vr_asset_editor_new(editor_type(doc->kind()), doc);
     w->editors[file] = ed;
     g_signal_connect(ed, "message", G_CALLBACK(+[](GtkWidget *, const char *text, gpointer d) {
@@ -534,6 +548,8 @@ void setup(Window *w, Project &project, const EditorOptions &opt)
     set_status(w, "Game data: " + (project.paths().game_data ? project.paths().game_data->string() : std::string("(none)")));
     for (const std::string &f : opt.open_files)
         open_asset(w, f, opt.host);
+    w->opt.time.reset();   // only the animations opened at start
+    w->opt.seat.clear();
     if (!opt.open_files.empty())
         reveal(w, opt.open_files.back());
     refresh_title(w);

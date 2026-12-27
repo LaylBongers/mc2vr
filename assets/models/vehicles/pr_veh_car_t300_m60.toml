@@ -1,0 +1,12 @@
+kind = "model"
+inherits = "pr_veh_car_t300_m60"
+
+[nodes.HP_VR_SeatHips_D721FC8C]
+offset = [0.0157, 1.1749, -0.2732]
+parent = "D721FC8C"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SteeringWheel]
+offset = [0.5521, 1.4952, 1.0509]
+parent = "255EAB53"
+rotation = [-24.94, -177.58, -3.91]

@@ -2,14 +2,12 @@
 
 #include "vr/steering_wheel_object.hpp"
 
-#include <windows.h>
-
 #include <cmath>
 #include <cstdint>
 
+#include "common/steering_wheel_fit.hpp"
+#include "game/animation.hpp"
 #include "game/objects.hpp"
-#include "game/render_shell.hpp"
-#include "game/texture.hpp"
 #include "game/weapons.hpp"
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
@@ -22,145 +20,153 @@ namespace mc2vr::steering_wheel_object {
 
 namespace {
 
-using math::Quat;
 using math::Vec3;
 
 constexpr float kPi = 3.14159265f;
-// "Action Hijack Prop (Pistol)": a template with only ModelName and Name (no
-// physics, AI or effects), made to be spawned and attached to a hand
-// hardpoint by the hijack animations. Its own model is replaced at once.
-constexpr uint32_t kTemplate = 0x800075e3u;
-// The wheel models, rim radius 14..26 cm (assets/models/mc2vr_steering_wheel.toml, docs/mod_assets.md).
-constexpr int kMinCm = 14, kMaxCm = 26;
-constexpr uint32_t kModelHash[kMaxCm - kMinCm + 1] = {
-    0x7d58eea1u, 0x0355effcu, 0xdd537593u, 0xfb516636u, 0xe54f04fdu, 0x7b4c1f88u, 0xd0e81f84u,
-    0xeaea8709u, 0x48e2cc3eu, 0x6ae5405bu, 0x68f20928u, 0x52f4251du, 0xd0ec9cb2u,
-};
-// After the engine removed a wanted wheel, wait this many frames before spawning again.
-constexpr uint64_t kRespawnFrames = 90;
+constexpr uint32_t kWheelHardpoint = game::bone_name_hash("HP_VR_SteeringWheel");  // F67213DF
+// The generated wheel templates "MC2VR Steering Wheel r<n>": 8000F000 + (n - 14) (src/assets/seat_fit.hpp).
+constexpr uint32_t kWheelTemplateFirst = 0x8000f000u;
+constexpr int kMinCm = wheel_fit::kMinCm, kMaxCm = wheel_fit::kMaxCm;
+// A vehicle found without a wheel is searched again this often (frames).
+constexpr uint64_t kSearchFrames = 60;
 
 struct State {
-    uint32_t handle = 0;
-    uint32_t vehicle = 0;
-    uint32_t hardpoint = 0;
-    uint32_t model = 0;
+    uint32_t vehicle = 0;  // the vehicle searched
+    uint32_t wheel = 0;    // its wheel, 0 = none
     int radius_cm = 0;
+    uint64_t searched = 0;  // the frame of the last search
+    bool logged = false;    // the vehicle's wheel (or its absence) has been logged
+    bool turned = false;    // the wheel's link carries our rotation
+    bool unaddressed = false;  // logged: the relation can't update the record in place
     uint32_t serial = 0;
-    int registry_state = -2;  // the model's registry entry state (-1 = no entry), as last logged
-    uint64_t lost_frame = 0;  // the frame the engine's removal was noticed
 };
 State g;
 
 struct Window {
-    uint64_t attached = 0;
+    uint64_t turned = 0, no_wheel = 0, no_frame = 0, unaddressed = 0;
     float angle_min = 0.0f, angle_max = 0.0f;
-    uint32_t spawns = 0, removes = 0, lost = 0, failed = 0, no_link = 0;
+    uint32_t lost = 0;
 };
 WindowReport<Window> g_window;
 
-// The model's resource registry entry state, -1 = none (no reference taken:
-// the engine's own request owns it).
-int registry_state(uint32_t model)
+const void *link_relation() { return reinterpret_cast<const void *>(game::g_Rel_RuntimePhysicalLink); }
+
+uint32_t template_of(uint32_t handle)
 {
     using namespace game;
-    const uint64_t key = ((uint64_t)kResourceTypeModel << 32) | model;
-    void *const table = g_TextureRegistry::get();
-    if (table == nullptr) return -1;
-    EnterCriticalSection(texture_registry_lock());
-    const TextureRegistryEntry *const entry = HashTable_FindByHash64(table, &key);
-    const int state = entry != nullptr ? (int)entry->kind : -1;
-    LeaveCriticalSection(texture_registry_lock());
-    return state;
+    const uint8_t *so = ComponentStore_FindData(reinterpret_cast<const void *>(g_Store_SceneObject), handle);
+    return so != nullptr ? *reinterpret_cast<const uint32_t *>(so + scene_object::kTemplate) : 0u;
 }
 
-// Our object still exists: its SceneObject record, and its model is ours
-// (handles come from a counter, but a new world may count again).
-bool alive()
+// The wheel variant of a template (rim radius, cm), 0 = not a wheel template.
+int wheel_cm(uint32_t tmpl)
 {
-    using namespace game;
-    return g.handle != 0 && ComponentStore_FindData(reinterpret_cast<const void *>(g_Store_SceneObject), g.handle) &&
-           Object_GetModelHash(g.handle) == g.model;
+    return tmpl >= kWheelTemplateFirst && tmpl <= kWheelTemplateFirst + (uint32_t)(kMaxCm - kMinCm)
+               ? kMinCm + (int)(tmpl - kWheelTemplateFirst)
+               : 0;
 }
 
-void remove(const char *why)
+// The vehicle's RuntimePhysicalLink records on HP_VR_SteeringWheel whose child is
+// of a wheel template (want = 0: any such child; else only that one). With
+// include_template the walk also visits the vehicle's template ancestors'
+// records. Records are read from the iteration itself: the template spawn keys
+// its links by the template record's +4, not by the child, so
+// Relation_FindRecord(child, vehicle) doesn't find them (live 2026-12-27: a
+// crash on the first seated frame; RelationIter_Key).
+struct Found {
+    uint32_t child = 0;
+    int cm = 0;
+    const game::PhysicalLinkRecord *rec = nullptr;
+    uint32_t key = 0;  // the record's key: (vehicle, key) is what Relation_Set rewrites
+};
+bool find_link(uint32_t vehicle, uint32_t want, bool include_template, Found *out, int *children)
 {
     using namespace game;
-    if (alive()) {
-        PhysicalLink_DetachChild(g.handle);
-        Object_DestroyPickup(g.handle);
-        g_window.w.removes++;
-        MC2VR_LOG("wheel object: removed %08X (%s)", g.handle, why);
+    *out = Found{};
+    int n = 0;
+    RelationIter it{};
+    RelationIter_Begin(vehicle, &it, link_relation(), include_template ? 1u : 0u, 1);
+    while (it.index >= 0) {
+        n++;
+        const uint32_t child = RelationIter_Child(it);
+        const auto *rec = reinterpret_cast<const PhysicalLinkRecord *>(RelationIter_Record(it));
+        if (out->child == 0 && rec != nullptr && rec->parent_hash == kWheelHardpoint && (want == 0 || child == want)) {
+            const int cm = wheel_cm(template_of(child));
+            if (cm != 0) *out = Found{child, cm, rec, RelationIter_Key(it)};
+        }
+        RelationIter_Next(&it);
     }
-    const uint64_t lost = g.lost_frame;
-    g = State{};
-    g.lost_frame = lost;
+    RelationIter_End(it);
+    if (children != nullptr) *children = n;
+    return out->child != 0;
 }
 
-// The wheel's pose in the vehicle hardpoint's frame: the rider link's local
-// pose (seat space -> hardpoint) after the wheel's pose in seat space.
-game::Pose link_pose(const game::PhysicalLinkRecord &rider, const steering_wheel::Geometry &geo, float angle)
+// A vehicle hardpoint's world frame: origin and unit axes (rows; the matrix may carry scale).
+bool hardpoint_frame(uint32_t vehicle, uint32_t hash, Vec3 *o, Vec3 s[3])
 {
-    const Quat basis = math::quat_from_basis(geo.right, geo.up, geo.normal);
-    const Quat turn = {0.0f, 0.0f, std::sin(0.5f * angle), std::cos(0.5f * angle)};
-    const Quat wheel = basis * turn;  // the turn about model +Z, then model -> seat axes
-    const Quat lq = math::normalized({rider.local.quat[0], rider.local.quat[1], rider.local.quat[2],
-                                      rider.local.quat[3]});
-    const Vec3 pos = math::load3(rider.local.pos) + math::rotate(lq, geo.centre);
-    const Quat q = math::normalized(lq * wheel);
-    game::Pose p{};
-    math::store3(p.pos, pos);
-    p.serial = ++g.serial;
-    p.quat[0] = q.x;
-    p.quat[1] = q.y;
-    p.quat[2] = q.z;
-    p.quat[3] = q.w;
-    return p;
-}
-
-// Junk.SpawnWithModel's recipe (LuaJunk_SpawnWithModel's plate).
-bool spawn(uint32_t vehicle, uint32_t hardpoint, int radius_cm, const steering_wheel::Geometry &geo)
-{
-    using namespace game;
-    void *const world = g_World::get();
-    if (world == nullptr) return false;
-    Pose pose{};
-    Pose_SetIdentity(&pose, 0);
-    Vec3 at;
-    if (seat_view::seat_to_world(geo.centre, &at)) math::store3(pose.pos, at);
-    pose.serial++;
-    const uint32_t handle = World_SpawnObject(world, kTemplate, &pose, 0);
-    if (handle == 0) {
-        g_window.w.failed++;
-        MC2VR_LOG("wheel object: ERROR spawn of template %08X failed", kTemplate);
-        return false;
-    }
-    uint8_t *const so = ComponentStore_FindData(reinterpret_cast<const void *>(g_Store_SceneObject), handle);
-    if (so != nullptr) so[kSceneObjectFlags] |= kSceneObjectDynamic;
-    const uint32_t model = kModelHash[radius_cm - kMinCm];
-    Relation_Set(reinterpret_cast<const void *>(g_Rel_ObjectModel), handle, 0, 0, &model);
-    g.handle = handle;
-    g.vehicle = vehicle;
-    g.hardpoint = hardpoint;
-    g.model = model;
-    g.radius_cm = radius_cm;
-    g.registry_state = registry_state(model);
-    g_window.w.spawns++;
-    MC2VR_LOG("wheel object: spawned %08X template %08X model mc2vr_steering_wheel_r%d (%08X, registry %d) on "
-              "vehicle %08X hardpoint %08X (fit radius %.3f m)%s",
-              handle, kTemplate, radius_cm, model, g.registry_state, vehicle, hardpoint, geo.radius,
-              so != nullptr ? "" : " (no SceneObject record)");
+    alignas(16) float m[16];
+    if (game::Object_GetHardpointWorldMatrix(vehicle, hash, m) < 1) return false;
+    for (int i = 0; i < 3; i++) math::normalize(math::load3(&m[4 * i]), &s[i]);
+    *o = math::load3(&m[12]);
     return true;
+}
+
+// The wheel in seat space: HP_VR_SteeringWheel's frame in the seat frame (the
+// rider link's hardpoint after the link's local pose, as seat_view composes it).
+bool geometry(uint32_t vehicle, uint32_t rider, steering_wheel::Geometry *geo)
+{
+    using namespace game;
+    const auto *link = static_cast<const PhysicalLinkRecord *>(Relation_FindRecord(link_relation(), rider, vehicle));
+    Vec3 so, s[3], wo, w[3];
+    if (link == nullptr || !hardpoint_frame(vehicle, link->parent_hash, &so, s) ||
+        !hardpoint_frame(vehicle, kWheelHardpoint, &wo, w))
+        return false;
+    const auto to_world = [&](Vec3 v) { return s[0] * v.x + s[1] * v.y + s[2] * v.z; };
+    const math::Quat lq =
+        math::normalized({link->local.quat[0], link->local.quat[1], link->local.quat[2], link->local.quat[3]});
+    so = so + to_world(math::load3(link->local.pos));
+    const Vec3 l0 = to_world(math::rotate(lq, {1, 0, 0})), l1 = to_world(math::rotate(lq, {0, 1, 0})),
+               l2 = to_world(math::rotate(lq, {0, 0, 1}));
+    const auto to_seat = [&](Vec3 v) { return Vec3{math::dot(v, l0), math::dot(v, l1), math::dot(v, l2)}; };
+    geo->centre = to_seat(wo - so);
+    geo->right = to_seat(w[0]);
+    geo->up = to_seat(w[1]);
+    geo->normal = to_seat(w[2]);
+    geo->radius = (float)g.radius_cm / 100.0f;
+    return true;
+}
+
+// The wheel's link with its local rotation the turn about +Z (the column).
+void turn(uint32_t vehicle, uint32_t wheel, uint32_t key, const game::PhysicalLinkRecord &link, float angle)
+{
+    game::PhysicalLinkRecord rec = link;
+    rec.local.quat[0] = 0.0f;
+    rec.local.quat[1] = 0.0f;
+    rec.local.quat[2] = std::sin(0.5f * angle);
+    rec.local.quat[3] = std::cos(0.5f * angle);
+    rec.local.serial = ++g.serial;
+    game::Relation_Set(link_relation(), vehicle, wheel, key, &rec);
+}
+
+// Leaves the current vehicle's wheel: back to its authored (identity) local.
+void leave()
+{
+    Found f;
+    if (g.turned && g.wheel != 0 && find_link(g.vehicle, g.wheel, false, &f, nullptr))
+        turn(g.vehicle, g.wheel, f.key, *f.rec, 0.0f);
+    g.turned = false;
 }
 
 void report()
 {
     Window win;
     if (!g_window.take(&win)) return;
-    if (g.handle == 0 && win.spawns == 0 && win.removes == 0 && win.lost == 0 && win.failed == 0) return;
-    MC2VR_LOG("wheel object: window attached frames %llu | angle %.0f..%.0f deg | spawns %u removes %u lost %u "
-              "failed %u no rider link %u | now %08X r%d registry %d",
-              (unsigned long long)win.attached, win.angle_min * 180.0f / kPi, win.angle_max * 180.0f / kPi,
-              win.spawns, win.removes, win.lost, win.failed, win.no_link, g.handle, g.radius_cm, g.registry_state);
+    if (win.turned == 0 && win.no_wheel == 0 && win.no_frame == 0 && win.lost == 0 && win.unaddressed == 0) return;
+    MC2VR_LOG("wheel object: window turned frames %llu | angle %.0f..%.0f deg | no wheel frames %llu, no seat frame "
+              "%llu, not updatable %llu, lost %u | now vehicle %08X wheel %08X r%d",
+              (unsigned long long)win.turned, win.angle_min * 180.0f / kPi, win.angle_max * 180.0f / kPi,
+              (unsigned long long)win.no_wheel, (unsigned long long)win.no_frame, (unsigned long long)win.unaddressed, win.lost, g.vehicle, g.wheel,
+              g.radius_cm);
 }
 
 } // namespace
@@ -169,57 +175,91 @@ void on_frame()
 {
     using namespace game;
     report();
-    // An object the engine removed itself (teardown, a load, its parent's
-    // removal) is only forgotten.
-    if (g.handle != 0 && !alive()) {
-        g_window.w.lost++;
-        MC2VR_LOG("wheel object: %08X is gone (removed by the engine); forgotten", g.handle);
-        g = State{};
-        g.lost_frame = hooks::frame_count();
-    }
-
-    steering_wheel::Geometry geo;
     uint32_t vehicle = 0, rider = 0;
-    const bool want = steering_wheel::geometry(&geo) && seat_view::seat_objects(&vehicle, &rider);
-    if (!want) {
-        if (g.handle != 0) remove("no wheel");
+    if (!seat_view::seat_objects(&vehicle, &rider) || !seat_view::driver_seat()) {
+        leave();
+        steering_wheel::set_geometry(nullptr);
         return;
     }
-    // The rider's link to the vehicle: the seat hardpoint and seat space.
-    const auto *link = static_cast<const PhysicalLinkRecord *>(
-        Relation_FindRecord(reinterpret_cast<const void *>(g_Rel_RuntimePhysicalLink), rider, vehicle));
-    if (link == nullptr) {
-        g_window.w.no_link++;
-        if (g.handle != 0) remove("no rider link");
+    if (vehicle != g.vehicle) {
+        leave();
+        g = State{};
+        g.vehicle = vehicle;
+    }
+    // The wheel the engine spawned for the vehicle's template: its instance
+    // link record (vehicle -> wheel), looked up every frame.
+    Found inst;
+    if (g.wheel != 0 && !find_link(vehicle, g.wheel, false, &inst, nullptr)) {
+        g_window.w.lost++;
+        MC2VR_LOG("wheel object: wheel %08X is no longer linked on vehicle %08X's HP_VR_SteeringWheel", g.wheel, vehicle);
+        g.wheel = 0;
+        g.turned = false;
+    }
+    if (g.wheel == 0 && (g.searched == 0 || hooks::frame_count() - g.searched >= kSearchFrames)) {
+        g.searched = hooks::frame_count();
+        int children = 0;
+        if (find_link(vehicle, 0, false, &inst, &children)) {
+            g.wheel = inst.child;
+            g.radius_cm = inst.cm;
+            g.logged = false;
+            MC2VR_LOG("wheel object: vehicle %08X (template %08X, model %08X) wheel %08X template %08X r%d on "
+                      "HP_VR_SteeringWheel (record key %08X, +4 %08X), local pos (%.3f %.3f %.3f)",
+                      vehicle, template_of(vehicle), Object_GetModelHash(vehicle), inst.child,
+                      template_of(inst.child), inst.cm, inst.key, inst.rec->child, inst.rec->local.pos[0], inst.rec->local.pos[1],
+                      inst.rec->local.pos[2]);
+        } else if (!g.logged) {
+            g.logged = true;
+            // Diagnostic: a wheel record only among the template ancestors'.
+            Found tmpl;
+            int all = 0;
+            const bool in_template = find_link(vehicle, 0, true, &tmpl, &all);
+            MC2VR_LOG("wheel object: vehicle %08X (template %08X, model %08X) has no engine-spawned wheel (%d "
+                      "RuntimePhysicalLink records, %d with the template's): no VR wheel",
+                      vehicle, template_of(vehicle), Object_GetModelHash(vehicle), children, all);
+            if (in_template)
+                MC2VR_LOG("wheel object: a wheel record under the template walk: key %08X child %08X template %08X r%d",
+                          tmpl.key, tmpl.child, template_of(tmpl.child), tmpl.cm);
+        }
+    }
+    const PhysicalLinkRecord *const link = g.wheel != 0 ? inst.rec : nullptr;
+    steering_wheel::Geometry geo;
+    if (g.wheel == 0 || link == nullptr) {
+        g_window.w.no_wheel++;
+        steering_wheel::set_geometry(nullptr);
         return;
     }
-    int radius_cm = (int)std::lround(geo.radius * 100.0f);
-    radius_cm = radius_cm < kMinCm ? kMinCm : radius_cm > kMaxCm ? kMaxCm : radius_cm;
-    if (g.handle != 0 && (vehicle != g.vehicle || link->parent_hash != g.hardpoint || radius_cm != g.radius_cm)) {
-        remove("seat or fit changed");
+    if (!geometry(vehicle, rider, &geo)) {
+        g_window.w.no_frame++;
+        steering_wheel::set_geometry(nullptr);
+        return;
     }
-    if (g.handle == 0) {
-        if (g.lost_frame != 0 && hooks::frame_count() - g.lost_frame < kRespawnFrames) return;
-        if (!spawn(vehicle, link->parent_hash, radius_cm, geo)) return;
+    steering_wheel::set_geometry(&geo);
+    if (!g.logged) {
+        g.logged = true;
+        MC2VR_LOG("wheel object: wheel %08X in seat space centre (%.3f, %.3f, %.3f) normal (%.2f, %.2f, %.2f) up "
+                  "(%.2f, %.2f, %.2f) radius %.2f",
+                  g.wheel, geo.centre.x, geo.centre.y, geo.centre.z, geo.normal.x, geo.normal.y, geo.normal.z,
+                  geo.up.x, geo.up.y, geo.up.z, geo.radius);
     }
 
+    // Relation_Set updates the (vehicle, key) record in place only on a
+    // relation with several records per parent (flag bit 0); otherwise it
+    // would insert a second link.
+    if ((reinterpret_cast<const uint8_t *>(link_relation())[8] & 1) == 0) {
+        g_window.w.unaddressed++;
+        if (!g.unaddressed) {
+            g.unaddressed = true;
+            MC2VR_LOG("wheel object: ERROR RuntimePhysicalLink has no multi-record flag: wheel %08X not turned", g.wheel);
+        }
+        return;
+    }
     const float angle = steering_wheel::angle();
-    PhysicalLinkRecord rec{};
-    rec.parent_hash = g.hardpoint;
-    rec.child = g.handle;
-    rec.local = link_pose(*link, geo, angle);
-    Relation_Set(reinterpret_cast<const void *>(g_Rel_RuntimePhysicalLink), g.vehicle, g.handle, g.handle, &rec);
-
+    turn(vehicle, g.wheel, inst.key, *link, angle);
+    g.turned = true;
     Window &w = g_window.w;
-    if (w.attached == 0 || angle < w.angle_min) w.angle_min = angle;
-    if (w.attached == 0 || angle > w.angle_max) w.angle_max = angle;
-    w.attached++;
-    const int state = registry_state(g.model);
-    if (state != g.registry_state) {
-        MC2VR_LOG("wheel object: model mc2vr_steering_wheel_r%d registry state %d -> %d (frame %llu)", g.radius_cm,
-                  g.registry_state, state, (unsigned long long)hooks::frame_count());
-        g.registry_state = state;
-    }
+    if (w.turned == 0 || angle < w.angle_min) w.angle_min = angle;
+    if (w.turned == 0 || angle > w.angle_max) w.angle_max = angle;
+    w.turned++;
 }
 
 void report_window() { g_window.request(); }

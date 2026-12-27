@@ -211,12 +211,12 @@ std::shared_ptr<const Texture> Project::texture(std::uint32_t hash) const
 const Asset *Project::our_model(std::uint32_t hash) const
 {
     for (const Asset *a : assets_->overrides())
-        if (name_hash(a->name) == hash)
+        if (hash_of(a->name) == hash)
             return a;
     for (const Asset &a : assets_->assets())
         if (a.kind() == "rigid_model")
             for (const auto &[n, scale] : variants(a))
-                if (name_hash(n) == hash)
+                if (hash_of(n) == hash)
                     return &a;
     return nullptr;
 }
@@ -261,7 +261,7 @@ const Resolved<std::vector<Attachment>> &Document::attachments() const
             std::vector<std::uint32_t> hashes;
             for (const ModelNode &n : nodes.nodes)
                 hashes.push_back(n.hash);
-            r.value = project_->attachments(name_hash(target()->name), hashes);
+            r.value = project_->attachments(hash_of(target()->name), hashes);
             if (!project_->world_error().empty())
                 r.error = project_->world_error();
         } catch (const std::exception &e) {

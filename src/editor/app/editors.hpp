@@ -7,6 +7,7 @@
 //   Mc2vrModelEditor                    File / Nodes / Materials | viewport | inspector: model,
 //                                       model_fragment
 //   Mc2vrRigidModelEditor               File / Materials | viewport | inspector: rigid_model
+//   Mc2vrAnimationEditor                viewport | animation panel: animation (stock clips, read-only)
 #pragma once
 
 #include <gtk/gtk.h>
@@ -32,6 +33,9 @@ G_DECLARE_FINAL_TYPE(Mc2vrModelEditor, mc2vr_model_editor, MC2VR, MODEL_EDITOR, 
 
 #define MC2VR_TYPE_RIGID_MODEL_EDITOR (mc2vr_rigid_model_editor_get_type())
 G_DECLARE_FINAL_TYPE(Mc2vrRigidModelEditor, mc2vr_rigid_model_editor, MC2VR, RIGID_MODEL_EDITOR, Mc2vrAssetEditor)
+
+#define MC2VR_TYPE_ANIMATION_EDITOR (mc2vr_animation_editor_get_type())
+G_DECLARE_FINAL_TYPE(Mc2vrAnimationEditor, mc2vr_animation_editor, MC2VR, ANIMATION_EDITOR, Mc2vrAssetEditor)
 
 G_END_DECLS
 

@@ -1,0 +1,14 @@
+kind = "template"
+inherits = "M151 .50Cal (VZ) (DriverGunner)"
+
+[[PhysicalLink]]
+Hardpoint = "59DB5579"
+NAME = "4E2D1534"
+child = "8000ACCC"
+position = [0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r15"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

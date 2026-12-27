@@ -1,0 +1,14 @@
+kind = "template"
+inherits = "T300 (M60) (DriverGunner)"
+
+[[PhysicalLink]]
+Hardpoint = "59DB5579"
+NAME = "4E2D1534"
+child = "80004632"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r19"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

@@ -31,10 +31,11 @@ How a human gets into a seat, rides, and gets out, and what our code can poll fo
 - **Seat flags:** `SeatParameters` (`g_CompType_SeatParameters`, a 0x14-byte record per seat, `ComponentStore_Find`): `+0` flags (bit 0 driver, 1 gunner, 7 `bIsRiderInvisible`, 8 rider vulnerable, …), `+4` uStowSeat, `+8` TossSpeedChange, `+0xc` MinDitchSpeed, `+0x10` SeatDieAction. `bIsRiderInvisible` hides the rider's scene instance when seating completes (and on seat changes and new instances). It doesn't touch damage.
 - **Attachment:** the rider is a child of the vehicle in `g_Rel_RuntimePhysicalLink` (the weapons' link), parent hardpoint hash at record `+0`, local pose identity. So the rider's root is the seat hardpoint's world frame, and the seat animation moves bones only. The frame is `Object_GetHardpointWorldMatrix(vehicle, hash)`. The attach pass runs after the camera fill, so at camera time the rider's own root is last frame's: compose from the vehicle instead.
 - **Steering animation:** driven by steer events (`Rider_PostSteerAnim`): bikes and jetskis/boats get an analog steer (±45° → `RuntimeAnimationParams` `+4`), every other vehicle one of five discrete steer poses (thresholds ±0.1, ±0.8).
+- **Seat clips:** chosen per seat name and the vehicle's `VehicleAnimationSet` through the ActionTable and the vehicle AnimationTable; they place the body through `Bone_Root`'s translation: [vehicle_seat_animations.md](vehicle_seat_animations.md).
 
 ## OPEN
 
 - State 10's action-done path (a VM thunk), state 0xe, request 0xc, the component flag that skips VehicleEnter, exit kinds 1/4/5.
 - Whether "action finished" is the clip's end or a blend-out point.
-- Who posts the steer events. Whether seat clips carry a root offset.
+- Who posts the steer events.
 - That the link's hardpoint hash is SeatLink's `Hardpoint` (it comes through a VM thunk: read the link record).

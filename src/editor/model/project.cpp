@@ -7,6 +7,7 @@
 #include <fstream>
 #include <functional>
 
+#include "assets/animation.hpp"
 #include "assets/model.hpp"
 #include "assets/models.hpp"
 #include "assets/package.hpp"
@@ -15,6 +16,7 @@
 #include "assets/templates.hpp"
 #include "assets/texture.hpp"
 #include "assets/wad.hpp"
+#include "assets/seat_fit.hpp"
 #include "assets/toml_writer.hpp"
 #include "editor/model/references.hpp"
 
@@ -131,6 +133,8 @@ Project::Project(ProjectPaths paths) : paths_(std::move(paths))
                 stock_models_.insert(m.hash);
                 names_.add(m.hash, m.name);
             }
+            for (const assets::StockAnimation &a : assets::stock_animations(vz))
+                stock_animations_.emplace(a.hash, a.block);
         } catch (const std::exception &) {
             // no vz.wad: no stock models
         }
@@ -138,7 +142,7 @@ Project::Project(ProjectPaths paths) : paths_(std::move(paths))
     // our assets' engine names (not a fragment's path) and hardpoints
     for (const auto *list : {&assets_->assets(), &assets_->fragments()})
         for (const Asset &a : *list) {
-            if (fragment_target(a.kind()).empty() && !is_hex8(a.name))
+            if (fragment_target(a.kind()).empty())
                 names_.add(a.name);
             if (const Value *nodes = a.get("nodes"); nodes && nodes->is_table())
                 for (const auto &[n, v] : nodes->table)
@@ -181,7 +185,7 @@ std::unique_ptr<Document> Project::peek(const std::string &kind, const std::stri
 {
     if (const Asset *a = assets_->find(name, kind))
         return std::make_unique<Document>(*this, layer_for(a->file));
-    return std::make_unique<Document>(*this, StockRef{kind, name});
+    return std::make_unique<Document>(*this, stock_ref(kind, name));
 }
 
 Layer &Project::layer_for(const std::string &file)
@@ -221,6 +225,8 @@ Document &Project::open(const std::string &file)
         } else if (stock->kind == "template") {
             if (!world()->names.count(stock->name))
                 throw AssetError(file + ": no stock template of that Name");
+        } else if (stock->kind == "animation") {
+            animation(hash_of(stock->name));   // AssetError if there is none, or not a skeletal clip
         } else {
             throw AssetError(file + ": no stock assets of kind " + stock->kind);
         }
@@ -306,12 +312,13 @@ std::string Project::create(const NewAsset &na)
     if (templ) {
         schema_for("template");   // the stock world
         if (!na.inherits.empty() && !world_->names.count(na.name)) {
-            // a derived template (a new Name) needs a new id: the first free one of ours
+            // a derived template (a new Name) needs a new id: the first free one of ours, above
+            // the block reserved for fit-seats' wheel templates (src/assets/seat_fit.hpp)
             std::set<std::uint32_t> used;
             for (const Asset *t : assets_->templates())
                 if (const Value *id = t->get("id"); id && id->is_string())
                     used.insert(std::uint32_t(std::strtoul(id->s.c_str(), nullptr, 16)));
-            std::uint32_t id = 0x8000F000u;
+            std::uint32_t id = seat_fit::FIRST_FREE_ID;
             while (used.count(id))
                 id++;
             data.set("id", Value::string(hex8(id)));
@@ -335,20 +342,29 @@ std::string Project::create(const NewAsset &na)
     return file;
 }
 
+StockRef Project::stock_ref(const std::string &kind, const std::string &name) const
+{
+    if (kind != "model" && kind != "animation")
+        return {kind, name};
+    std::uint32_t h = hash_of(name);
+    const std::string *n = names_.find(h);
+    return {kind, n ? *n : hex8(h)};
+}
+
 std::string Project::override_of(const StockRef &stock) const
 {
     const Asset *a = assets_->find(stock.name, stock.kind);
     if (!a)
         return {};
     const Value *inh = a->get("inherits");
-    return inh && inh->is_string() && inh->s == stock.name ? a->file : std::string();
+    return inh && inh->is_string() && same_name(stock.kind, inh->s, stock.name) ? a->file : std::string();
 }
 
 std::string Project::create_override(const StockRef &stock)
 {
     if (std::string file = override_of(stock); !file.empty())
         return file;
-    if (stock.kind != "model" && stock.kind != "template")
+    if (!stock.overridable())
         throw AssetError("stock " + stock.kind + " assets can't be overridden");
     if (stock.name.find('/') != std::string::npos)
         throw AssetError("stock " + stock.name + ": a name with '/' can't be an asset file name");
@@ -495,6 +511,8 @@ Document::Document(Project &project, StockRef stock) : project_(&project), stock
     stock_asset_.file = stock_->id();
     stock_asset_.data = Value::make_table();
     stock_asset_.data.set("kind", Value::string(stock_->kind));
+    if (stock_->kind == "animation")
+        seat_ = project.last_seat();
 }
 
 Document::Document(Project &project, Layer &layer) : project_(&project), layer_(&layer)
@@ -558,10 +576,10 @@ std::string Document::title() const
                     return name + " (" + hex8(it->second.front()) + ")";
             return name;
         }
-        return is_hex8(a.name) ? name : name + " (" + hex8(hash_of(a.name)) + ")";
+        return is_hex8(a.name) ? project_->names_.label(a.name) : name + " (" + hex8(hash_of(a.name)) + ")";
     }
-    if (stock_->kind == "model")
-        return is_hex8(stock_->name) ? stock_->name : stock_->name + " (" + hex8(hash_of(stock_->name)) + ")";
+    if (stock_->kind == "model" || stock_->kind == "animation")
+        return is_hex8(stock_->name) ? project_->names_.label(stock_->name) : stock_->name + " (" + hex8(hash_of(stock_->name)) + ")";
     if (const World *w = project_->world())
         if (auto it = w->names.find(stock_->name); it != w->names.end() && it->second.size() == 1)
             return stock_->name + " (" + hex8(it->second.front()) + ")";
@@ -690,20 +708,20 @@ Resolved<std::vector<PropertyRow>> Document::properties() const
                 r.name = key;
                 r.path = path;
                 r.path.push_back(key);
-                r.origin = Origin::ThisLayer;
+                r.origin = layer_ ? Origin::ThisLayer : Origin::Stock;
                 r.source = file;
                 r.table = v.is_table();
-                r.overridden = true;
+                r.overridden = layer_ != nullptr;
                 if (!r.table) {
                     r.value = toml_inline(v);
-                    r.editable = true;
+                    r.editable = layer_ != nullptr;
                 }
                 out.push_back(r);
                 if (v.is_table())
                     walk(v, r.path, depth + 1);
             }
         };
-        walk(layer_->data(), {}, 0);
+        walk(asset().data, {}, 0);
         return result;
     }
     const Table *t = nullptr;
@@ -814,12 +832,29 @@ void Document::annotate(PropertyRow &r, const Value &v) const
     // a key that is a hash: its name (a material, a node)
     if (is_hex8(r.name))
         r.name = project_->names_.label(r.name);
-    if (!v.is_string() || !is_hex8(v.s))
+    if (!v.is_string())
         return;
-    std::uint32_t h = hash_of(v.s);
     std::string k = target() ? target()->kind() : kind();
+    const ReferenceRule *ref = reference_rule(k, r.path);
+    bool asset = ref && ref->target == FieldType::Target::Asset;
+    if (!is_hex8(v.s)) {
+        // a template reference written as a Name (a link row's child): its id and link
+        const World *w = project_->world();
+        if (!asset || ref->storage != FieldType::Storage::TemplateId || !w)
+            return;
+        try {
+            std::uint32_t id = template_ref(*w, *project_->assets_, v.s);
+            const Asset *ours = project_->assets_->find(v.s, "template");   // ours: derived or an override
+            r.link = ours ? ours->file : StockRef{"template", v.s}.id();
+            r.display = v.s + " (" + hex8(id) + ")";
+        } catch (const std::exception &) {
+            // no such template: shown as written (the build refuses it)
+        }
+        return;
+    }
+    std::uint32_t h = hash_of(v.s);
     // a hash / id naming an asset (the reference table): its name and link
-    if (const ReferenceRule *ref = reference_rule(k, r.path); ref && ref->target == FieldType::Target::Asset) {
+    if (asset) {
         std::string name, target_kind;
         bool model = std::find(ref->kinds.begin(), ref->kinds.end(), "model") != ref->kinds.end();
         if (ref->storage == FieldType::Storage::Hash && model && project_->stock_models_.count(h)) {
@@ -852,16 +887,35 @@ void Document::set_property(const KeyPath &path, const std::string &toml_text)
 void Document::set_value(const KeyPath &path, const Value &v)
 {
     require_editable();
+    if (path.size() >= 3 && multi_row(path[0])) {   // a row field: the rows restated
+        std::vector<Value> rs = rows(path[0]);
+        std::size_t i = std::stoul(path[1]);
+        if (i >= rs.size())
+            throw AssetError(path[0] + " has no row " + path[1]);
+        set_value_at(rs[i], KeyPath(path.begin() + 2, path.end()), v);
+        set_rows(path[0], std::move(rs));
+        return;
+    }
+    Value next = layer_->data();
+    set_value_at(next, path, v);
+    apply(std::move(next));
+}
+
+void Document::apply(Value next)
+{
+    require_editable();
     Value before = layer_->data();
-    layer_->set(path, v);
+    layer_->replace(std::move(next));
     forget();   // the check resolves the edited layer
     std::shared_ptr<const View> built;   // the model built to check the edit is the new view
     try {
         if (inherits(kind()) || fragment()) {
             resolve_target();
             const Asset *tg = target();
-            if (tg && tg->kind() == "model")
-                built = view_of(Model::read(build_override(*tg, *project_->model_schema_, *project_->assets_).second));
+            if (tg && tg->kind() == "model") {
+                ModelOverride o = build_override(*tg, *project_->model_schema_, *project_->assets_);
+                built = view_of(o.data, o.split);
+            }
         }
     } catch (...) {
         layer_->replace(before);
@@ -874,6 +928,13 @@ void Document::set_value(const KeyPath &path, const Value &v)
 void Document::reset_property(const KeyPath &path)
 {
     require_editable();
+    if (path.size() >= 3 && multi_row(path[0])) {
+        std::vector<Value> rs = rows(path[0]);
+        std::size_t i = std::stoul(path[1]);
+        if (i < rs.size() && erase_value_at(rs[i], KeyPath(path.begin() + 2, path.end())))
+            set_rows(path[0], std::move(rs));
+        return;
+    }
     Value before = layer_->data();
     if (layer_->erase(path))
         project_->edited(file(), std::move(before));
@@ -1018,6 +1079,8 @@ int View::node_named(const std::string &name) const
 
 std::shared_ptr<View> Document::build_view() const
 {
+    if (stock_ && stock_->kind == "animation")
+        return build_animation_view();
     auto v = std::make_shared<View>();
     v->mesh = std::make_shared<assets::Preview>();
     const Asset *t = target();
@@ -1027,20 +1090,16 @@ std::shared_ptr<View> Document::build_view() const
     const ProjectPaths &paths = project_->paths_;
     const Assets &as = *project_->assets_;
     std::optional<Model> model;
-    std::vector<Model> split;   // a stock split model's GEOM-only files
     try {
         if (t->kind() == "model") {
             if (!paths.game_data)
                 return v->error = "a stock model override needs the game data directory", v;
             if (stock_) {
                 const ModelSchema::Stock &st = project_->model_schema_->stock_model(stock_->name, *t);
-                model = Model::read(st.data);
-                std::vector<Bytes> files = st.wad->find_files(hash_of(stock_->name));
-                for (std::size_t k = 1; k < files.size(); k++)
-                    split.push_back(Model::read(files[k]));
-            } else {
-                model = Model::read(build_override(*t, *project_->model_schema_, as).second);
+                return view_of(st.data, st.split);
             }
+            ModelOverride built = build_override(*t, *project_->model_schema_, as);
+            return view_of(built.data, built.split);
         } else if (t->kind() == "rigid_model") {
             if (!paths.glb_dir)
                 return v->error = "a rigid model needs its exported .glb (the glb directory)", v;
@@ -1060,7 +1119,16 @@ std::shared_ptr<View> Document::build_view() const
     } catch (const std::exception &e) {
         return v->error = e.what(), v;
     }
-    return view_of(*model, split);
+    return view_of(*model);
+}
+
+std::shared_ptr<View> Document::view_of(const Bytes &data, const std::array<std::optional<Bytes>, 3> &split_files) const
+{
+    std::vector<Model> split;   // a split model's GEOM-only Q2..Q0 files
+    for (int q = 2; q >= 0; q--)
+        if (const auto &f = split_files[std::size_t(q)])
+            split.push_back(Model::read(*f));
+    return view_of(Model::read(data), split);
 }
 
 std::shared_ptr<View> Document::view_of(const Model &model, const std::vector<Model> &split) const

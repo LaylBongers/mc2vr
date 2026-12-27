@@ -3,6 +3,7 @@
 // come through byte-identical except the fields a layer above stock sets.
 #pragma once
 
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
@@ -40,9 +41,12 @@ public:
     static std::string wad(const Asset &asset);
     struct Stock {
         std::shared_ptr<WadReader> wad;
-        Bytes data;
+        Bytes data;                                  // the Q3 base file
+        std::array<std::uint16_t, 4> slots{};        // its ASET entry's Q0..Q3 block indices (0xFFFF: none)
+        std::array<std::optional<Bytes>, 3> split;   // [q]: the GEOM-only Q<q> file of a split model
     };
-    // The stock model `name`, read through ASET as the engine finds it (cached).
+    // The stock model `name`, read through ASET as the engine finds it, with the files of its
+    // higher-quality slots (cached).
     const Stock &stock_model(const std::string &name, const Asset &asset) const;
 
 private:
@@ -62,7 +66,13 @@ struct StockModel {
 // about a third of vz.wad's Models (docs/reverse_engineering/asset_names.md).
 std::vector<StockModel> stock_models(const WadReader &wad);
 
-// (stock bytes, edited bytes) of a model asset (an in-place override of the stock model of its name).
-std::pair<Bytes, Bytes> build_override(const Asset &a, const ModelSchema &schema, const Assets &assets);
+// A model asset built (an in-place override of the stock model of its name): the stock base file,
+// ours, and for each higher-quality slot the stock model fills, a byte copy of the stock file of that
+// quality (a split model: docs/reverse_engineering/model_hier.md "Overriding a split model").
+struct ModelOverride {
+    Bytes stock, data;
+    std::array<std::optional<Bytes>, 3> split;   // [q]: the Q<q> file, unset where the stock slot is empty
+};
+ModelOverride build_override(const Asset &a, const ModelSchema &schema, const Assets &assets);
 
 }  // namespace mc2vr::assets

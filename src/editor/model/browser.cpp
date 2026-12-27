@@ -1,6 +1,7 @@
 #include "editor/model/browser.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <cctype>
 #include <filesystem>
 #include <functional>
@@ -101,6 +102,30 @@ std::string model_folder(const std::string &name)
     return f;
 }
 
+// An animation's folder from the block holding it ("blocks\\VZ\\vehicleclassanimgroup_truckmid_P000_Q3.block"):
+// animations/characters/<name>, vehicles/<name>, vehicle_classes/<name> (the engine's anim groups),
+// hijack/<vehicle>, contracts/<contract>, resident (resident, resident2), cells/<cell>, else the
+// block's name
+std::string animation_folder(const std::string &block)
+{
+    std::string b = lower(block.substr(block.find_last_of("\\/") + 1));
+    if (std::size_t q = b.rfind("_p"); q != std::string::npos && b.find("_q", q) != std::string::npos)
+        b.resize(q);
+    static const std::pair<const char *, const char *> GROUPS[] = {
+        {"characternameanimgroup_", "characters/"}, {"vehiclenameanimgroup_", "vehicles/"},
+        {"vehicleclassanimgroup_", "vehicle_classes/"}, {"hijack_", "hijack/"}};
+    for (const auto &[prefix, folder] : GROUPS)
+        if (b.rfind(prefix, 0) == 0 && b.size() > std::strlen(prefix))
+            return "animations/" + std::string(folder) + b.substr(std::strlen(prefix));
+    if (b.size() > 9 && b.compare(b.size() - 9, 9, "_contract") == 0)
+        return "animations/contracts/" + b.substr(0, b.size() - 9);
+    if (b.rfind("resident", 0) == 0)
+        return "animations/resident";
+    if (b.size() > 1 && b[0] == 'c' && std::all_of(b.begin() + 1, b.end(), [](char c) { return c >= '0' && c <= '9'; }))
+        return "animations/cells/" + b;
+    return "animations/" + (b.empty() ? std::string("unknown") : b);
+}
+
 }  // namespace
 
 std::string template_category(const assets::World &w, std::uint32_t tid)
@@ -172,6 +197,15 @@ const std::vector<BrowserEntry> &Project::stock_entries() const
         e.name = name ? *name : assets::hex8(h);
         e.folder = name ? model_folder(*name) : "models/unnamed";
         e.id = StockRef{"model", e.name}.id();
+        out->push_back(std::move(e));
+    }
+    for (const auto &[h, block] : stock_animations_) {
+        const std::string *name = names_.find(h);
+        BrowserEntry e;
+        e.kind = "animation";
+        e.name = name ? *name : assets::hex8(h);
+        e.folder = animation_folder(block);
+        e.id = StockRef{"animation", e.name}.id();
         out->push_back(std::move(e));
     }
     try {

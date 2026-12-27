@@ -48,7 +48,7 @@ add_subdirectory(tools/test)
 
 # The mod's own wad (docs/mod_assets.md): assets/models/*.blend --(A: Blender's glTF exporter)-->
 # build/assets/<name>.glb --(B: the asset packager mc2vr_packager, with the asset files
-# assets/package.toml and assets/{models,rigs,templates,scripts}/<name>.toml)--> build/assets/<model>.model
+# assets/package.toml and assets/{models,rigs,templates,scripts}/**/<name>.toml)--> build/assets/<model>.model
 # + build/data/mc2vr.wad. Outputs under <repo>/build/ (shared by both configures; launch.sh deploys the
 # wad to <GAME_DIR>/mc2vr/data/). No game data needed, except for the overridden stock models (kind
 # "model": head flags, rig records) and the patched world (kind "template"): opt in with
@@ -107,9 +107,11 @@ set(MC2VR_ASSETS_OUT ${CMAKE_SOURCE_DIR}/build/assets)
 set(MC2VR_WAD ${CMAKE_SOURCE_DIR}/build/data/mc2vr.wad)
 # The asset files, one per asset: the glob re-configures when one is added or removed; they name the
 # sources, so each is re-read at configure time when it changes.
-file(GLOB MC2VR_ASSET_FILES CONFIGURE_DEPENDS
-    ${MC2VR_ASSETS_DIR}/*.toml ${MC2VR_ASSETS_DIR}/models/*.toml ${MC2VR_ASSETS_DIR}/rigs/*.toml
+file(GLOB MC2VR_ASSET_FILES CONFIGURE_DEPENDS ${MC2VR_ASSETS_DIR}/*.toml)
+file(GLOB_RECURSE _category_files CONFIGURE_DEPENDS
+    ${MC2VR_ASSETS_DIR}/models/*.toml ${MC2VR_ASSETS_DIR}/rigs/*.toml
     ${MC2VR_ASSETS_DIR}/templates/*.toml ${MC2VR_ASSETS_DIR}/scripts/*.toml)
+list(APPEND MC2VR_ASSET_FILES ${_category_files})
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MC2VR_ASSET_FILES})
 # The list itself, rewritten only when it changes: the wad DEPENDS on it, so a removed asset repacks.
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mc2vr_asset_files.txt CONTENT "${MC2VR_ASSET_FILES}")

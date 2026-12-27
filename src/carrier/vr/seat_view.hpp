@@ -26,8 +26,10 @@
 //   - the seat eye: the seated pose's pelvis (model space; the rider's root is
 //     the seat frame) plus the reference pose's pelvis -> eyes, i.e. the
 //     seated hips with an upright torso: the head and torso of the seat
-//     animations (steering, the get-in's lean) don't move it. Taken at the
-//     cut, once the pelvis has settled;
+//     animations (steering, the get-in's lean) don't move it. The pelvis: the
+//     seat's generated hips hardpoint (HP_VR_SeatHips_<seat hardpoint hash>,
+//     offline from the seat clip) when the vehicle's model has one, taken at
+//     once; else derived from the animation, at the cut once it has settled;
 //   - the baseline: at the cut, the player's horizontal STAGE position and
 //     torso yaw (EgoPoser's chest, else the HMD's heading); height = the
 //     calibrated standing eye height (player_eye_height). Rendered eye =
@@ -72,8 +74,6 @@ struct RiderPose {
     math::Vec3 pelvis;   // the effective pelvis (from Bone_Hips)
     math::Vec3 eyes;     // the eyes' midpoint
     math::Vec3 upright;  // the reference pose's pelvis -> eyes midpoint (the upright torso)
-    math::Vec3 palm[2];  // the palm helpers (left, right): the hands on the wheel in the steer poses
-    math::Vec3 chest;
 };
 void on_rider_pose(uint32_t character, const RiderPose &pose);
 

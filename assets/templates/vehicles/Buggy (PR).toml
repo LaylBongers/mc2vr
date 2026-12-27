@@ -1,0 +1,14 @@
+kind = "template"
+inherits = "Buggy (PR)"
+
+[[PhysicalLink]]
+Hardpoint = "F7D3FF6E"
+NAME = "F7D3FF6E"
+child = "8000AC5C"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

@@ -2,14 +2,18 @@
 
 #include <map>
 
+#include "editor/app/animation_panel.hpp"
 #include "editor/app/field_inspector.hpp"
 #include "editor/app/gobject_util.hpp"
+#include "editor/app/list_picker.hpp"
+#include "editor/app/modal.hpp"
 #include "editor/app/node_inspector.hpp"
 #include "editor/app/outline.hpp"
 #include "editor/app/viewport.hpp"
 
 using namespace mc2vr::editor;
 namespace g = mc2vr::editor::gobj;
+namespace modal = mc2vr::editor::modal;
 
 namespace {
 
@@ -50,13 +54,15 @@ GtkWidget *component(Mc2vrAssetEditor *self, GtkWidget *c)
 struct Page {
     const char *title;
     GtkWidget *outline, *inspector;
+    GtkWidget *footer = nullptr;   // under the outline (e.g. Add component…)
 };
 
 Page page(Mc2vrAssetEditor *self, const char *title, GtkWidget *outline, GtkWidget *inspector)
 {
     component(self, outline);
     component(self, inspector);
-    g_object_bind_property(outline, "selected", inspector, "key", G_BINDING_SYNC_CREATE);
+    // both ways: an inspector's action (a row added or moved) selects the item it leaves inspected
+    g_object_bind_property(outline, "selected", inspector, "key", GBindingFlags(G_BINDING_SYNC_CREATE | G_BINDING_BIDIRECTIONAL));
     return {title, outline, inspector};
 }
 
@@ -88,6 +94,8 @@ void tabbed_content(Mc2vrAssetEditor *self, std::initializer_list<Page> pages, i
         GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_widget_set_margin_top(box, 6);
         gtk_box_append(GTK_BOX(box), p.outline);
+        if (p.footer)
+            gtk_box_append(GTK_BOX(box), p.footer);
         gtk_stack_add_named(GTK_STACK(inspectors), p.inspector, p.title);
         g_object_set_data(G_OBJECT(box), "inspector", p.inspector);
         gtk_notebook_append_page(GTK_NOTEBOOK(tabs), box, gtk_label_new(p.title));
@@ -125,6 +133,48 @@ struct _Mc2vrTemplateEditor {
 
 G_DEFINE_FINAL_TYPE(Mc2vrTemplateEditor, mc2vr_template_editor, MC2VR_TYPE_ASSET_EDITOR)
 
+namespace {
+
+// "Add component…": a list picker of the components the template doesn't have
+// (Document::addable_components); the one picked is added (add_component) and selected.
+GtkWidget *add_component_button(Mc2vrAssetEditor *self, GtkWidget *outline)
+{
+    GtkWidget *b = gtk_button_new_with_label("Add component…");
+    gtk_widget_set_tooltip_text(b, "Give the template a component it doesn't have (a multi-row one with one row)");
+    gtk_widget_set_margin_top(b, 6);
+    g_object_set_data(G_OBJECT(b), "outline", outline);
+    g_signal_connect_object(b, "clicked", G_CALLBACK(+[](GtkButton *b, Mc2vrAssetEditor *self) {
+        Document *doc = mc2vr_asset_editor_get_document(self);
+        if (!doc)
+            return;
+        std::vector<std::string> can;
+        try {
+            can = doc->addable_components();
+        } catch (const std::exception &e) {
+            mc2vr_asset_editor_message(self, e.what());
+            return;
+        }
+        GtkWidget *picker = mc2vr_list_picker_new(can, "Add component");
+        g_object_set_data(G_OBJECT(picker), "outline", g_object_get_data(G_OBJECT(b), "outline"));
+        g_signal_connect_object(picker, "picked", G_CALLBACK(+[](GtkWidget *picker, const char *name, Mc2vrAssetEditor *self) {
+            Document *doc = mc2vr_asset_editor_get_document(self);
+            if (!doc)
+                return;
+            try {
+                doc->add_component(name);
+                auto *outline = MC2VR_OUTLINE(g_object_get_data(G_OBJECT(picker), "outline"));
+                mc2vr_outline_set_selected(outline, join_path({name}).c_str());
+            } catch (const std::exception &e) {
+                mc2vr_asset_editor_message(self, e.what());
+            }
+        }), self, G_CONNECT_DEFAULT);
+        modal::present(GTK_WINDOW(picker), GTK_WIDGET(self));
+    }), self, G_CONNECT_DEFAULT);
+    return b;
+}
+
+}  // namespace
+
 // File | Components tabs | the inspector
 static void template_build(Mc2vrAssetEditor *self)
 {
@@ -135,6 +185,8 @@ static void template_build(Mc2vrAssetEditor *self)
                            mc2vr_field_inspector_new(doc, [](const Document &d, const std::string &key) {
                                return inspect(d.template_components(), key);
                            }, "Select a component"));
+    if (doc->editable())
+        components.footer = add_component_button(self, components.outline);
     tabbed_content(self, {file_page(self, doc), components}, 1, nullptr, LEFT_WIDTH + 60);
 }
 
@@ -196,6 +248,32 @@ static void mc2vr_rigid_model_editor_class_init(Mc2vrRigidModelEditorClass *klas
     MC2VR_ASSET_EDITOR_CLASS(klass)->build = rigid_build;
 }
 
+// ==== Mc2vrAnimationEditor ======================================================================
+
+struct _Mc2vrAnimationEditor {
+    Mc2vrAssetEditor parent_instance;
+};
+
+G_DEFINE_FINAL_TYPE(Mc2vrAnimationEditor, mc2vr_animation_editor, MC2VR_TYPE_ASSET_EDITOR)
+
+// the viewport (the clip posing a model) | the animation panel
+static void animation_build(Mc2vrAssetEditor *self)
+{
+    Document *doc = mc2vr_asset_editor_get_document(self);
+    GtkWidget *viewport = mc2vr_viewport_new(doc);
+    mc2vr_asset_editor_set_viewport(self, viewport);
+    GtkWidget *right = column(RIGHT_WIDTH, false);   // the panel pads itself
+    gtk_box_append(GTK_BOX(right), component(self, mc2vr_animation_panel_new(doc)));
+    mc2vr_asset_editor_set_content(self, paned(viewport, right, true));
+}
+
+static void mc2vr_animation_editor_init(Mc2vrAnimationEditor *) {}
+
+static void mc2vr_animation_editor_class_init(Mc2vrAnimationEditorClass *klass)
+{
+    MC2VR_ASSET_EDITOR_CLASS(klass)->build = animation_build;
+}
+
 // ==== editor types ==============================================================================
 
 namespace mc2vr::editor {
@@ -208,6 +286,7 @@ GType editor_type(const std::string &kind)
         {"rigid_model", MC2VR_TYPE_RIGID_MODEL_EDITOR},
         {"template", MC2VR_TYPE_TEMPLATE_EDITOR},
         {"template_fragment", MC2VR_TYPE_TEMPLATE_EDITOR},
+        {"animation", MC2VR_TYPE_ANIMATION_EDITOR},
     };
     auto it = types.find(kind);
     return it != types.end() ? it->second : MC2VR_TYPE_GENERIC_EDITOR;

@@ -1,6 +1,7 @@
 #include "editor/app/field_inspector.hpp"
 
 #include <string>
+#include <vector>
 
 #include "editor/app/component.hpp"
 #include "editor/app/field_list.hpp"
@@ -17,6 +18,8 @@ struct InspectorImpl {
     InspectSource source;
     std::string key, none;
     GtkWidget *title = nullptr, *subtitle = nullptr, *badge = nullptr, *fields = nullptr, *scroll = nullptr;
+    GtkWidget *actions = nullptr;              // the item's structure edits (buttons)
+    std::vector<InspectAction> listed;         // the buttons' actions
 };
 
 enum { PROP_0, PROP_KEY, N_PROPS };
@@ -36,6 +39,52 @@ G_DEFINE_FINAL_TYPE_WITH_CODE(Mc2vrFieldInspector, mc2vr_field_inspector, GTK_TY
 
 namespace {
 
+void set_key(Mc2vrFieldInspector *self, const std::string &key);
+
+// The item's actions as buttons (rebuilt when they change); a click runs one and inspects the item
+// it leaves selected (the moved or new row).
+void show_actions(Mc2vrFieldInspector *self, std::vector<InspectAction> actions)
+{
+    InspectorImpl &d = *self->d;
+    bool same = actions.size() == d.listed.size();
+    for (std::size_t i = 0; same && i < actions.size(); i++)
+        same = actions[i].kind == d.listed[i].kind && actions[i].row == d.listed[i].row &&
+               actions[i].component == d.listed[i].component;
+    d.listed = std::move(actions);
+    if (!same) {
+        while (GtkWidget *c = gtk_widget_get_first_child(d.actions))
+            gtk_box_remove(GTK_BOX(d.actions), c);
+        for (std::size_t i = 0; i < d.listed.size(); i++) {
+            ActionLook look = action_look(d.listed[i].kind);
+            GtkWidget *b = gtk_button_new();
+            GtkWidget *content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+            gtk_box_append(GTK_BOX(content), gtk_image_new_from_icon_name(look.icon));
+            gtk_box_append(GTK_BOX(content), gtk_label_new(look.label));
+            gtk_button_set_child(GTK_BUTTON(b), content);
+            gtk_widget_set_tooltip_text(b, look.tooltip);
+            g_object_set_data(G_OBJECT(b), "index", GSIZE_TO_POINTER(i));
+            g_signal_connect_object(b, "clicked", G_CALLBACK(+[](GtkButton *b, Mc2vrFieldInspector *self) {
+                InspectorImpl &d = *self->d;
+                std::size_t i = GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(b), "index"));
+                if (i >= d.listed.size())
+                    return;
+                InspectAction a = d.listed[i];
+                mc2vr_field_list_commit(MC2VR_FIELD_LIST(d.fields));
+                try {
+                    set_key(self, run_action(*d.doc, a));
+                } catch (const std::exception &e) {
+                    mc2vr_component_message(MC2VR_COMPONENT(self), e.what());
+                }
+            }), self, G_CONNECT_DEFAULT);
+            gtk_box_append(GTK_BOX(d.actions), b);
+        }
+    }
+    std::size_t i = 0;
+    for (GtkWidget *b = gtk_widget_get_first_child(d.actions); b; b = gtk_widget_get_next_sibling(b), i++)
+        gtk_widget_set_sensitive(b, d.listed[i].enabled);
+    gtk_widget_set_visible(d.actions, !d.listed.empty());
+}
+
 void sync_inspector(Mc2vrFieldInspector *self)
 {
     InspectorImpl &d = *self->d;
@@ -49,6 +98,16 @@ void sync_inspector(Mc2vrFieldInspector *self)
     if (in.found)
         mc2vr_badge_set(d.badge, in.origin, in.source);
     mc2vr_field_list_set_fields(MC2VR_FIELD_LIST(d.fields), in.fields);
+    show_actions(self, std::move(in.actions));
+}
+
+void set_key(Mc2vrFieldInspector *self, const std::string &key)
+{
+    if (key == self->d->key)
+        return;
+    self->d->key = key;
+    g_object_notify_by_pspec(G_OBJECT(self), props[PROP_KEY]);
+    sync_inspector(self);
 }
 
 }  // namespace
@@ -71,6 +130,9 @@ static void mc2vr_field_inspector_init(Mc2vrFieldInspector *self)
     d.subtitle = g::label("", "dim-label");
     gtk_label_set_wrap(GTK_LABEL(d.subtitle), TRUE);
     gtk_box_append(GTK_BOX(box), d.subtitle);
+    d.actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_widget_set_visible(d.actions, FALSE);
+    gtk_box_append(GTK_BOX(box), d.actions);
     GtkWidget *scroll = d.scroll = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_widget_set_vexpand(scroll, TRUE);
@@ -98,12 +160,7 @@ static void mc2vr_field_inspector_set_property(GObject *obj, guint id, const GVa
         return;
     }
     const char *k = g_value_get_string(value);
-    std::string key = k ? k : "";
-    if (key == self->d->key)
-        return;
-    self->d->key = key;
-    g_object_notify_by_pspec(obj, props[PROP_KEY]);
-    sync_inspector(self);
+    set_key(self, k ? k : "");
 }
 
 static void mc2vr_field_inspector_get_property(GObject *obj, guint id, GValue *value, GParamSpec *spec)

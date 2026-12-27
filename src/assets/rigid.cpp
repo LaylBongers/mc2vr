@@ -175,7 +175,7 @@ RigidMesh RigidMesh::scaled(double s) const
 
 Model build_model(const std::string &name, const RigidMesh &mesh, const Bytes &material)
 {
-    std::uint32_t h = name_hash(name);
+    std::uint32_t h = hash_of(name);
     std::vector<long long> idx = triangles_to_strip(mesh.tris);
     const auto &verts = mesh.verts;
     if (verts.size() >= 0x10000)
