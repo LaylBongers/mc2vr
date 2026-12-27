@@ -1,13 +1,13 @@
 // The steering wheel fitted to a driver's palms (docs/vehicle_first_person.md "Generated
 // placements"): the asset library fits it offline from the seat's idle clip (mc2vr_packager
-// fit-seats); the carrier only shares the radius family's constants. Header-only, no project
+// fit-seats); the carrier only shares the constants. Header-only, no project
 // dependencies; templated on the scalar.
 //
 // Seat space = the rider's model space: +X the character's left, +Y up, +Z forward. From the two
 // palm helpers in the centre steer pose (the animators put both on the rim): centre = their
 // midpoint, radius = half their distance (sane in kMinRadius..kMaxRadius), the column axis back
 // toward the driver (seat -Z) raised by the tilt, square to the line between the palms. The wheel
-// model's +X / +Y / +Z map to right / up / normal (docs/mod_assets.md "Steering wheel family").
+// model's +X / +Y / +Z map to right / up / normal (docs/mod_assets.md "Steering wheels").
 #pragma once
 
 #include <cmath>
@@ -19,8 +19,6 @@ namespace mc2vr::wheel_fit {
 constexpr double kMinRadius = 0.10, kMaxRadius = 0.30;
 // The column's default angle above horizontal, toward the driver (fit-seats --tilt).
 constexpr double kDefaultTiltDeg = 25.0;
-// The wheel models mc2vr_steering_wheel_r<n>: rim radius n cm.
-constexpr int kMinCm = 14, kMaxCm = 26;
 
 template <class T>
 struct V3 {
@@ -33,14 +31,6 @@ struct Wheel {
     V3<T> right, up, normal;  // the wheel plane's axes; normal toward the driver
     T radius = 0;
 };
-
-// The model variant for a fitted radius: the nearest whole cm, clamped to the family.
-template <class T>
-int radius_cm(T radius)
-{
-    long n = std::lround(radius * T(100));
-    return n < kMinCm ? kMinCm : n > kMaxCm ? kMaxCm : int(n);
-}
 
 // palm[0] the left palm helper, palm[1] the right, seat space; tilt in radians. False (out
 // partly filled: centre and radius) for a radius outside the sanity range or a degenerate pose.

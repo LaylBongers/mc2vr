@@ -13,7 +13,7 @@ namespace {
 const char *MANAGED = "Name";
 const char *OPAQUE_NAME = "NetCategoryInfo";   // 2-byte rows its schm offsets don't describe
 constexpr std::size_t OPAQUE_ROW_SIZE = 2;
-constexpr std::uint64_t NEW_IDS[2] = {0x8000F000ull, 0x90000000ull};   // derived template ids
+constexpr std::uint64_t NEW_IDS[2] = {NEW_TEMPLATE_IDS[0], NEW_TEMPLATE_IDS[1]};
 
 bool is_opaque_name(const std::string &n) { return n == MANAGED || n == OPAQUE_NAME; }
 
@@ -737,7 +737,7 @@ std::uint32_t template_id(const Asset &a)
         id = std::uint64_t(v->i);
     }
     if (!id || !(NEW_IDS[0] <= *id && *id < NEW_IDS[1]))
-        throw TemplateError(a.file + ": a derived template needs `id` = 8 hex digits in " + hex8(std::uint32_t(NEW_IDS[0])) +
+        throw TemplateError(a.file + ": a new template (derived or from scratch) needs `id` = 8 hex digits in " + hex8(std::uint32_t(NEW_IDS[0])) +
                             ".." + hex8(std::uint32_t(NEW_IDS[1] - 1)) + " (negative ids, above every stock one)");
     return std::uint32_t(*id);
 }
@@ -751,7 +751,7 @@ std::uint32_t template_ref(const World &sw, const Assets &assets, const std::str
     auto it = sw.names.find(s);
     if (it == sw.names.end()) {
         if (const Asset *d = assets.find(s, "template"))
-            return template_id(*d);   // a derived template (TemplateError without a valid id)
+            return template_id(*d);   // our new template (TemplateError without a valid id)
         throw ValueError("no template named " + toml_string(s));
     }
     if (it->second.size() != 1)
@@ -761,6 +761,25 @@ std::uint32_t template_ref(const World &sw, const Assets &assets, const std::str
 }
 
 namespace {
+
+// A new template's Name row: the Name component's fields back to back in offset order, the string
+// = `name` (NUL-terminated), the others zero (the 1-byte field after it: 0 on every stock template
+// but the faction-like ones).
+Bytes name_row(const Comp &c, const std::string &name)
+{
+    std::vector<Comp::Field> ordered = c.fields;
+    std::stable_sort(ordered.begin(), ordered.end(), [](const Comp::Field &a, const Comp::Field &b) { return a.offset < b.offset; });
+    Bytes row;
+    for (const Comp::Field &f : ordered) {
+        if (f.type == 8) {
+            row.insert(row.end(), name.begin(), name.end());
+            row.push_back(0);
+        } else {
+            row.resize(row.size() + std::size_t(fmt_req(f.type).size), 0);
+        }
+    }
+    return row;
+}
 
 TemplateReport write_template(World &out, const World &sw, const TemplateSchema &schema, const Asset &a, const Assets &assets)
 {
@@ -775,7 +794,7 @@ TemplateReport write_template(World &out, const World &sw, const TemplateSchema 
         tid = sw.template_id(a.name);
     } else {
         if (sw.names.count(a.name))
-            throw TemplateError(at + ": " + a.name + " is a stock template: a derived template needs a new Name (to override it, inherits = \"" +
+            throw TemplateError(at + ": " + a.name + " is a stock template: a new template needs a new Name (to override it, inherits = \"" +
                                 a.name + "\")");
         tid = template_id(a);
         if (std::find(out.uniq.begin(), out.uniq.end(), tid) != out.uniq.end())
@@ -792,6 +811,8 @@ TemplateReport write_template(World &out, const World &sw, const TemplateSchema 
         } catch (const ValueError &err) {
             throw TemplateError(at + ": [" + c.name + "]: " + err.what());
         }
+        if (new_name && c.name == MANAGED && rows.empty())
+            rows = {name_row(c, *new_name)};   // from scratch (or derived from one): no inherited Name row to rename
         if (rows != c.rows(tid)) {
             c.set_rows(tid, rows);
             rep.comps.push_back(c.name);

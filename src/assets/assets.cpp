@@ -487,43 +487,17 @@ std::string Assets::override_block(const std::string &name, int q) const
 
 // ---- rigid models ----------------------------------------------------------------------------
 
-std::vector<std::pair<std::string, double>> variants(const Asset &a)
+double rigid_scale(const Asset &a)
 {
-    const Value *v = a.get("variants");
-    bool empty = !v || (v->is_table() && v->table.empty()) || (v->is_bool() && !v->b);
-    if (empty) {
-        const Value *s = a.get("scale");
-        double scale = s ? (s->is_number() || s->is_bool() ? s->number() : throw AssetError(a.file + ": scale: a number")) : 1.0;
-        return {{a.name, scale}};
-    }
-    const Value *range = v->get("range");
-    const Value *ref = v->get("reference");
-    if (!range || !range->is_array() || range->arr.size() != 2 || !range->arr[0].is_int() || !range->arr[1].is_int() || !ref ||
-        !ref->is_number())
-        throw AssetError(a.file + ": variants: { range = [lo, hi], reference = r, suffix = \"_r{n}\" }");
-    std::string suffix = "_r{n}";
-    if (const Value *s = v->get("suffix"))
-        suffix = s->is_string() ? s->s : throw AssetError(a.file + ": variants.suffix: a string");
-    std::vector<std::pair<std::string, double>> out;
-    for (long long n = range->arr[0].i; n <= range->arr[1].i; n++) {
-        // str.format(n=n): "{n}" -> n, "{{" / "}}" -> braces
-        std::string name = a.name;
-        for (std::size_t i = 0; i < suffix.size();) {
-            if (suffix.compare(i, 3, "{n}") == 0) {
-                name += std::to_string(n);
-                i += 3;
-            } else if (suffix.compare(i, 2, "{{") == 0 || suffix.compare(i, 2, "}}") == 0) {
-                name += suffix[i];
-                i += 2;
-            } else if (suffix[i] == '{' || suffix[i] == '}') {
-                throw AssetError(a.file + ": variants.suffix " + toml_string(suffix) + ": only {n} is replaced");
-            } else {
-                name += suffix[i++];
-            }
-        }
-        out.emplace_back(name, double(n) / ref->number());
-    }
-    return out;
+    for (const auto &[k, v] : a.data.table)
+        if (k != "kind" && k != "source" && k != "scale" && k != "materials" && k != "nodes")
+            throw AssetError(a.file + ": unknown key " + toml_string(k) + " (a rigid_model: source, scale, materials, nodes)");
+    const Value *s = a.get("scale");
+    if (!s)
+        return 1.0;
+    if (!s->is_number() || s->number() <= 0.0)
+        throw AssetError(a.file + ": scale: a positive number");
+    return s->number();
 }
 
 std::vector<std::string> Assets::model_names() const
@@ -531,8 +505,7 @@ std::vector<std::string> Assets::model_names() const
     std::vector<std::string> out;
     for (const Asset &a : assets_)
         if (a.kind() == "rigid_model")
-            for (auto &[n, s] : variants(a))
-                out.push_back(n);
+            out.push_back(a.name);
     return out;
 }
 
@@ -660,8 +633,9 @@ namespace {
 // glTF (+Y up) to engine model axes: engine = (x, -z, y), a rotation.
 std::array<double, 3> axes_gltf_to_engine(const std::array<double, 3> &p) { return {p[0], -p[2], p[1]}; }
 
-std::vector<RigidModelSpec> rigid_model(const Asset &a, const fs::path &glb_dir, const std::optional<fs::path> &game_data)
+RigidModelSpec rigid_model(const Asset &a, const fs::path &glb_dir, const std::optional<fs::path> &game_data)
 {
+    const double scale = rigid_scale(a);
     const std::string &source = source_of(a);
     fs::path glb = glb_dir / (fs::path(source).stem().string() + ".glb");
     if (!fs::is_regular_file(glb))
@@ -727,22 +701,90 @@ std::vector<RigidModelSpec> rigid_model(const Asset &a, const fs::path &glb_dir,
         for (long long i : t)
             if (i < 0 || i >= (long long)mesh.verts.size())
                 throw AssetError(glb.string() + ": a triangle index out of range");
-    std::vector<RigidModelSpec> out;
-    for (auto &[name, s] : variants(a))
-        out.push_back({name, mesh.scaled(s), material_bytes});
-    return out;
+    // [nodes.<name>]: new hardpoints, as a model override's (parent, offset, rotation), `parent` optional
+    // (omitted or the asset's name: the model's one node, named after the asset).
+    std::vector<rigs::Hardpoint> hardpoints;
+    if (const Value *nodes = a.get("nodes")) {
+        if (!nodes->is_table())
+            throw AssetError(where(a) + ": nodes: a table");
+        auto vec3 = [&](const Value &n, const char *key, const std::string &at) {
+            std::array<double, 3> v{0, 0, 0};
+            if (const Value *x = n.get(key)) {
+                if (!x->is_array() || x->arr.size() != 3)
+                    throw AssetError(at + ": `" + key + "`: 3 numbers");
+                for (std::size_t k = 0; k < 3; k++)
+                    v[k] = x->arr[k].is_number() ? x->arr[k].number() : throw AssetError(at + ": `" + key + "`: 3 numbers");
+            }
+            return v;
+        };
+        for (const auto &[key, n] : nodes->table) {
+            const std::string at = where(a, "nodes." + key);
+            if (!n.is_table())
+                throw AssetError(at + ": a table (parent, offset, rotation)");
+            for (const auto &[k, v] : n.table)
+                if (k != "parent" && k != "offset" && k != "rotation")
+                    throw AssetError(at + ": unknown key " + toml_string(k) + " (a hardpoint: parent, offset, rotation)");
+            rigs::Hardpoint hp;
+            hp.name = key;
+            if (const Value *p = n.get("parent"); p && !(p->is_string() && p->s == a.name))
+                hp.parent = p->is_string() ? p->s : throw AssetError(at + ": `parent`: a string");
+            hp.offset = vec3(n, "offset", at);
+            hp.rotation = vec3(n, "rotation", at);
+            hardpoints.push_back(std::move(hp));
+        }
+        // a hardpoint parented to another new one after it (by name otherwise)
+        std::vector<rigs::Hardpoint> ordered;
+        while (!hardpoints.empty()) {
+            std::size_t i = 0;
+            for (std::size_t k = 0; k < hardpoints.size(); k++) {
+                bool pending = std::any_of(hardpoints.begin(), hardpoints.end(),
+                                           [&](const rigs::Hardpoint &o) { return o.name == hardpoints[k].parent; });
+                if (!pending) {
+                    i = k;
+                    break;
+                }
+            }
+            ordered.push_back(std::move(hardpoints[i]));
+            hardpoints.erase(hardpoints.begin() + std::ptrdiff_t(i));
+        }
+        hardpoints = std::move(ordered);
+    }
+    for (rigs::Hardpoint &hp : hardpoints) {
+        if (hp.parent.empty())
+            hp.parent = a.name;
+        for (double &x : hp.offset)
+            x *= scale;   // the model's uniform scale: the point stays on the scaled mesh
+    }
+    return {a.name, mesh.scaled(scale), material_bytes, std::move(hardpoints)};
 }
 
 }  // namespace
+
+Model build_rigid(const RigidModelSpec &spec)
+{
+    Model m = build_model(spec.name, spec.mesh, spec.material);
+    try {
+        rigs::append_hardpoints(m, spec.hardpoints);
+    } catch (const rigs::RigError &err) {
+        throw AssetError(spec.name + ": " + err.what());
+    }
+    return m;
+}
 
 std::vector<RigidModelSpec> Assets::models(const fs::path &glb_dir, const std::optional<fs::path> &game_data) const
 {
     std::vector<RigidModelSpec> out;
     for (const Asset &a : assets_)
         if (a.kind() == "rigid_model")
-            for (auto &m : rigid_model(a, glb_dir, game_data))
-                out.push_back(std::move(m));
+            out.push_back(rigid_model(a, glb_dir, game_data));
     return out;
+}
+
+RigidModelSpec Assets::model(const Asset &a, const fs::path &glb_dir, const std::optional<fs::path> &game_data) const
+{
+    if (a.kind() != "rigid_model")
+        throw AssetError(a.file + ": not a rigid_model");
+    return rigid_model(a, glb_dir, game_data);
 }
 
 }  // namespace mc2vr::assets

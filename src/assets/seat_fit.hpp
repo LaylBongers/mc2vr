@@ -2,7 +2,7 @@
 // placements"): every car template's first-person driver seat, its seated clip posed on the player
 // skeleton. The palm helpers through the seat hardpoint into the car model's space, the carrier's
 // own fit (common/steering_wheel_fit.hpp) → a hardpoint HP_VR_SteeringWheel on the car model and a
-// PhysicalLink row spawning the wheel model of the fitted radius on it; the seated pelvis → a
+// PhysicalLink row spawning the wheel template of the nearest radius on it; the seated pelvis → a
 // hardpoint HP_VR_SeatHips_<seat hardpoint hash> under the seat hardpoint (the seat view's eye
 // anchor). The generated asset files live in assets/models/vehicles/ and
 // assets/templates/vehicles/ (docs/mod_assets.md "Generated files"). `mc2vr_packager fit-seats`.
@@ -22,7 +22,7 @@
 namespace mc2vr::assets::seat_fit {
 
 // The generated-only folders (every generated file lives in one, nothing else does): the car
-// model overrides, the car template overrides and the wheel templates.
+// model overrides and the car template overrides.
 inline const char *const MODEL_DIR = "models/vehicles";
 inline const char *const TEMPLATE_DIR = "templates/vehicles";
 // Whether an asset file ("models/vehicles/<name>.toml") is a generated one (directly in one of them).
@@ -32,17 +32,22 @@ inline const char *const LINK_NAME = "SteeringWheel";
 // The seated pelvis's hardpoint of the seat on hardpoint `seat`: "HP_VR_SeatHips_<8 hex digits, upper
 // case>" (the carrier hashes the same text from the rider link's hardpoint hash).
 std::string hips_hardpoint(std::uint32_t seat);
-// "Action Hijack Prop (Pistol)": ModelName + Name only, made to ride a hardpoint (the wheel
-// templates derive from it); the derived ids: WHEEL_ID_BASE + (radius cm - kMinCm).
-inline const char *const WHEEL_PARENT = "Action Hijack Prop (Pistol)";
-inline const std::uint32_t WHEEL_ID_BASE = 0x8000F000;
-// Derived ids from here up are free for hand-made templates (the editor's New asset starts here).
-inline const std::uint32_t FIRST_FREE_ID = 0x8000F010;
-std::string wheel_template(int cm);   // "MC2VR Steering Wheel r<cm>"
-std::string wheel_model(int cm);      // "mc2vr_steering_wheel_r<cm>"
+// The hand-made wheel base template (assets/templates/vehicle_interior/: a template from scratch,
+// Name + ModelName). The wheels to choose from are the hand-made templates inheriting it whose
+// ModelName is a rigid_model with an HP_VR_Rim (the size templates "MC2VR Steering Wheel r<n>").
+inline const char *const WHEEL_PARENT = "MC2VR Steering Wheel";
+inline const char *const RIM_HARDPOINT = "HP_VR_Rim";
+
+// A wheel to choose from: its template, its model, and the rim radius (m) = the built model's
+// HP_VR_Rim distance from its origin (what the carrier reads).
+struct WheelTemplate {
+    std::string name, model;
+    double radius = 0;
+};
 
 struct Options {
     fs::path game_data;
+    fs::path glb_dir;   // the exported .blend sources (the wheel models are built to read their HP_VR_Rim)
     double tilt_deg = wheel_fit::kDefaultTiltDeg;
     std::string skeleton = "pmc_hum_mattias";   // the player model the clips are posed on
     std::map<std::uint32_t, std::string> field_names;   // the exe's strings: restated rows' field names
@@ -75,7 +80,7 @@ struct Placement {
     std::uint32_t parent = 0;   // the seat hardpoint's parent node
     V3 offset{}, rotation{};    // the hardpoint as authored (m from the parent's rest origin; XYZ Euler deg)
     wheel_fit::Wheel<double> wheel{};
-    int cm = 0;
+    std::size_t choice = 0;   // into Result::wheels: the nearest radius
     std::uint32_t clip = 0;
     bool split = false;
     std::vector<std::size_t> seats;   // into Result::seats: the templates that use it
@@ -97,15 +102,16 @@ struct Hips {
 };
 
 struct Result {
+    std::vector<WheelTemplate> wheels;   // by radius
     std::vector<Seat> seats;
     std::vector<Placement> models;
     std::vector<Hips> hips;
-    std::map<std::string, Value> files;   // "models/vehicles/<name>.toml", "templates/vehicles/…" -> its content
+    std::map<std::string, Value> files;   // "models/vehicles/<name>.toml", "templates/vehicles/<Name>.toml" -> its content
     int bikes = 0;   // Motorcycle-class driver seats among the seats
 };
 
 Result fit_seats(const Assets &assets, const Options &opt);
-// The report: per model the clip, palms, fit, variant and its templates; the seat hips; the skipped and odd cases.
+// The report: per model the clip, palms, fit, wheel and its templates; the seat hips; the skipped and odd cases.
 std::string report(const Result &r);
 // Replaces the generated folders' .toml files with the result's files (a file already identical is left alone);
 // returns the lines "wrote …" / "removed …" / "unchanged: n".

@@ -426,6 +426,9 @@ public:
     // every pointer motion).
     const std::vector<Hardpoint> &hardpoints() const;
     std::optional<Hardpoint> hardpoint(const std::string &name) const;
+    // Model units per unit of a hardpoint's authored offset: a rigid_model's `scale` (its built
+    // model scales the offsets with the mesh), else 1.
+    double hardpoint_scale() const;
     // Writes a hardpoint's offset / rotation into the layer: only the components that changed (an
     // unchanged component keeps its authored value and type).
     void set_hardpoint(const std::string &name, const std::array<double, 3> &offset, const std::array<double, 3> &rotation);
@@ -436,7 +439,7 @@ public:
     void select_node(const std::string &name);
     const std::string &selected_node() const { return selected_; }
 
-    // The cheap path of a transform drag (a gizmo): moves the hardpoint's node, and the hardpoints
+    // The cheap path of a transform drag (a gizmo; `offset` as authored): moves the hardpoint's node, and the hardpoints
     // parented below it, in the cached view only: no layer change, no rebuild, announced as a
     // Preview change of this document. The drag's end commits with set_hardpoint (a full rebuild).
     // False (nothing moved) if no built view draws the hardpoint.
@@ -667,7 +670,8 @@ public:
     // file. Checked first as discovery checks a file (AssetError: a taken name, a kind the
     // category doesn't hold, ...) and, with game data, as the build would: a model by resolving
     // it (an unknown parent), a template by writing it into the stock world. A derived template
-    // (`inherits` set, a name that isn't a stock Name) gets the first free `id` from 8000F010 (below it: fit-seats' wheel templates).
+    // or one from scratch (a name that isn't a stock Name, `inherits` another name or none) gets the
+    // first free `id` of ours (NEW_TEMPLATE_IDS).
     // Not opened.
     std::string create(const NewAsset &a);
 

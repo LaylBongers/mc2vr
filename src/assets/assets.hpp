@@ -1,6 +1,6 @@
 // The asset files (docs/mod_assets.md "Asset files", the schema): discovery of
 // assets/{models,rigs,templates,scripts}/**/*.toml, fragments, package.toml, the rigid_model kind
-// (materials, variants, the .glb) and the reverse lookups an editor needs.
+// (materials, scale, the .glb) and the reverse lookups an editor needs.
 #pragma once
 
 #include <filesystem>
@@ -10,6 +10,7 @@
 
 #include "assets/common.hpp"
 #include "assets/rigid.hpp"
+#include "assets/rigs.hpp"
 #include "assets/value.hpp"
 
 namespace mc2vr::assets {
@@ -62,12 +63,16 @@ Value load_toml(const fs::path &path);
 // Parses TOML text (for tests and the editor).
 Value parse_toml(const std::string &text, const std::string &name = "<string>");
 
-// A rigid model ready to build: engine name, mesh, serialized material.
+// A rigid model ready to build: engine name, mesh, serialized material, and the asset's `[nodes.<name>]`
+// hardpoints (offsets scaled with the model's `scale`; `parent` the model's one node unless another of them).
 struct RigidModelSpec {
     std::string name;
     RigidMesh mesh;
     Bytes material;
+    std::vector<rigs::Hardpoint> hardpoints;
 };
+// build_model + the spec's hardpoints appended (AssetError on a bad parent).
+Model build_rigid(const RigidModelSpec &spec);
 
 class Assets {
 public:
@@ -97,9 +102,11 @@ public:
     std::vector<fs::path> sources() const;
     // (module name, source path) of the script assets; the name lowercase.
     std::vector<std::pair<std::string, fs::path>> scripts() const;
-    // Every rigid model (each variant) with its mesh from <glb_dir>/<source stem>.glb.
+    // Every rigid model with its mesh from <glb_dir>/<source stem>.glb.
     std::vector<RigidModelSpec> models(const fs::path &glb_dir, const std::optional<fs::path> &game_data) const;
-    // The engine names of the rigid models (each variant).
+    // One rigid_model asset's model, as models() builds it.
+    RigidModelSpec model(const Asset &a, const fs::path &glb_dir, const std::optional<fs::path> &game_data) const;
+    // The engine names of the rigid models (each asset's name).
     std::vector<std::string> model_names() const;
     std::vector<const Asset *> overrides() const;   // kind = "model"
     std::vector<const Asset *> templates() const;   // kind = "template"
@@ -128,8 +135,9 @@ private:
 // (8 hex digits there are a template id, not a hash), any other kind by `hash_of` (a name and the
 // 8 hex digits of its hash are one asset).
 bool same_name(const std::string &kind, const std::string &a, const std::string &b);
-// [(engine model name, uniform scale)] of a rigid_model (`variants` or `scale`).
-std::vector<std::pair<std::string, double>> variants(const Asset &a);
+// A rigid_model's uniform scale (`scale`, default 1; mesh and `[nodes.*]` offsets); AssetError on an
+// unknown top-level key.
+double rigid_scale(const Asset &a);
 // The serialized PgMaterial of a rigid_model's [materials.<key>] (named <key>).
 Bytes material(const std::string &key, const Value &e, const std::optional<fs::path> &game_data);
 // A name hash from a TOML value: a name / 8 hex digits (string) or an integer.

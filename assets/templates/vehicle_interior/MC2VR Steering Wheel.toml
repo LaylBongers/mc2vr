@@ -1,0 +1,5 @@
+kind = "template"
+id = "8000F00D"
+
+[ModelName]
+Model = "mc2vr_steering_wheel_r18"

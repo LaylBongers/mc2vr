@@ -6,7 +6,7 @@
 //   Mc2vrTemplateEditor                 File / Components | inspector: template, template_fragment
 //   Mc2vrModelEditor                    File / Nodes / Materials | viewport | inspector: model,
 //                                       model_fragment
-//   Mc2vrRigidModelEditor               File / Materials | viewport | inspector: rigid_model
+//   Mc2vrRigidModelEditor               File / Nodes / Materials | viewport | inspector: rigid_model
 //   Mc2vrAnimationEditor                viewport | animation panel: animation (stock clips, read-only)
 #pragma once
 

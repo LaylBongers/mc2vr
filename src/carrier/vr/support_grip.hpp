@@ -5,9 +5,9 @@
 // The rule, per gun:
 //   - a one-handed class (kOneHandedClasses: its EquipmentClass, Equipment
 //     +0x04, the hashed category word): no two-handed grip;
-//   - else an off-hand point (the gun's own second-hand hardpoint, found by
-//     vr/weapons.cpp): the support hand snaps to that fixed point, within
-//     kPointReach of the palm;
+//   - else an off-hand point (the gun template's OffhandEquipLocalHardpoint,
+//     weapons::offhand_point): the support hand snaps to that fixed point,
+//     within kPointReach of the palm;
 //   - else the barrel segment: the closest point of grip -> muzzle between
 //     kSegmentStart and kSegmentEnd of its length, within kSegmentReach.
 #pragma once
@@ -27,9 +27,11 @@ inline constexpr float kSegmentReach = 0.12f;
 // A fixed off-hand point: the palm's reach to it (m).
 inline constexpr float kPointReach = 0.15f;
 // Gun classes held one-handed only: the EquipmentClass words (hashed with
-// Lti_LazyNameHash, game::bone_name_hash). Live: AK "rifle", RPG "rocket";
-// the pistol and SMG words are guesses (docs/weapons.md OPEN).
-inline constexpr const char *kOneHandedClasses[] = {"pistol", "smg"};
+// Lti_LazyNameHash, game::bone_name_hash). The stock guns' classes (the world,
+// read offline 2026-12-27): "Pistol" (pistols, machine pistols incl. the Uzi
+// and TMP, the flare and laser designators), "Rifle" (rifles, shotguns, the
+// SMGs, MGs, the grenade launcher), "Rocket" (the RPG family, the Stinger).
+inline constexpr const char *kOneHandedClasses[] = {"pistol"};
 // A muzzle or off-hand point closer than this to the grip is no geometry.
 inline constexpr float kMinOffset = 0.05f;
 

@@ -16,7 +16,6 @@
 #include "assets/templates.hpp"
 #include "assets/texture.hpp"
 #include "assets/wad.hpp"
-#include "assets/seat_fit.hpp"
 #include "assets/toml_writer.hpp"
 #include "editor/model/references.hpp"
 
@@ -311,14 +310,13 @@ std::string Project::create(const NewAsset &na)
     bool templ = na.kind == "template" && paths_.game_data;
     if (templ) {
         schema_for("template");   // the stock world
-        if (!na.inherits.empty() && !world_->names.count(na.name)) {
-            // a derived template (a new Name) needs a new id: the first free one of ours, above
-            // the block reserved for fit-seats' wheel templates (src/assets/seat_fit.hpp)
+        if (na.inherits != na.name && !world_->names.count(na.name)) {
+            // a new template (a new Name: derived or from scratch) needs a new id: the first free one of ours
             std::set<std::uint32_t> used;
             for (const Asset *t : assets_->templates())
                 if (const Value *id = t->get("id"); id && id->is_string())
                     used.insert(std::uint32_t(std::strtoul(id->s.c_str(), nullptr, 16)));
-            std::uint32_t id = seat_fit::FIRST_FREE_ID;
+            std::uint32_t id = NEW_TEMPLATE_IDS[0];
             while (used.count(id))
                 id++;
             data.set("id", Value::string(hex8(id)));
@@ -951,7 +949,7 @@ std::vector<Hardpoint> Document::make_hardpoints() const
 {
     std::vector<Hardpoint> out;
     std::string k = kind();
-    if (!layer_ || (k != "model" && k != "model_fragment"))
+    if (!layer_ || (k != "model" && k != "model_fragment" && k != "rigid_model"))
         return out;
     const Value *nodes = layer_->get({"nodes"});
     if (!nodes || !nodes->is_table())
@@ -1015,6 +1013,18 @@ void Document::select_node(const std::string &name)
     project_->notify({Change::Type::Selection, file(), {file()}});
 }
 
+double Document::hardpoint_scale() const
+{
+    const Asset *t = target();
+    if (!t || t->kind() != "rigid_model")
+        return 1.0;
+    try {
+        return rigid_scale(*t);
+    } catch (const std::exception &) {
+        return 1.0;
+    }
+}
+
 bool Document::preview_hardpoint(const std::string &name, const std::array<double, 3> &offset,
                               const std::array<double, 3> &rotation)
 {
@@ -1027,7 +1037,8 @@ bool Document::preview_hardpoint(const std::string &name, const std::array<doubl
     int parent = nodes[std::size_t(i)].parent;
     if (parent < 0 || std::size_t(parent) >= nodes.size())
         return false;
-    rigs::Hardpoint r{name, hp->parent, offset, rotation};
+    const double scale = hardpoint_scale();
+    rigs::Hardpoint r{name, hp->parent, {offset[0] * scale, offset[1] * scale, offset[2] * scale}, rotation};
     std::array<double, 16> old = nodes[std::size_t(i)].rest;
     nodes[std::size_t(i)].rest = rigs::hardpoint_rest(nodes[std::size_t(parent)].rest, r);
     // hardpoints below it keep their offset from it and their model-axes rotation: they shift
@@ -1103,16 +1114,7 @@ std::shared_ptr<View> Document::build_view() const
         } else if (t->kind() == "rigid_model") {
             if (!paths.glb_dir)
                 return v->error = "a rigid model needs its exported .glb (the glb directory)", v;
-            auto vs = variants(*t);
-            std::string want = vs.front().first;
-            for (const auto &[n, scale] : vs)
-                if (scale == 1.0)
-                    want = n;
-            for (const RigidModelSpec &s : as.models(*paths.glb_dir, paths.game_data))
-                if (s.name == want)
-                    model = build_model(s.name, s.mesh, s.material);
-            if (!model)
-                return v->error = "rigid model " + want + " not built", v;
+            model = build_rigid(as.model(*t, *paths.glb_dir, paths.game_data));
         } else {
             return v->error = "no 3D view for a " + t->kind(), v;
         }

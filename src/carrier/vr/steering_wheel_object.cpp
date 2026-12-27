@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstdint>
 
-#include "common/steering_wheel_fit.hpp"
 #include "game/animation.hpp"
 #include "game/objects.hpp"
 #include "game/weapons.hpp"
@@ -24,18 +23,19 @@ using math::Vec3;
 
 constexpr float kPi = 3.14159265f;
 constexpr uint32_t kWheelHardpoint = game::bone_name_hash("HP_VR_SteeringWheel");  // F67213DF
-// The generated wheel templates "MC2VR Steering Wheel r<n>": 8000F000 + (n - 14) (src/assets/seat_fit.hpp).
-constexpr uint32_t kWheelTemplateFirst = 0x8000f000u;
-constexpr int kMinCm = wheel_fit::kMinCm, kMaxCm = wheel_fit::kMaxCm;
+// The wheel models' rim hardpoint (assets/models/vehicle_interior/): 3 o'clock on the rim's
+// centre line, so its distance from the wheel origin in the wheel plane (XY) is the rim radius.
+constexpr uint32_t kRimHardpoint = game::bone_name_hash("HP_VR_Rim");
 // A vehicle found without a wheel is searched again this often (frames).
 constexpr uint64_t kSearchFrames = 60;
 
 struct State {
     uint32_t vehicle = 0;  // the vehicle searched
     uint32_t wheel = 0;    // its wheel, 0 = none
-    int radius_cm = 0;
+    float radius = 0.0f;   // m, from the wheel's HP_VR_Rim
     uint64_t searched = 0;  // the frame of the last search
     bool logged = false;    // the vehicle's wheel (or its absence) has been logged
+    bool unloaded_logged = false;  // logged: a child on HP_VR_SteeringWheel without HP_VR_Rim (model not loaded)
     bool turned = false;    // the wheel's link carries our rotation
     bool unaddressed = false;  // logged: the relation can't update the record in place
     uint32_t serial = 0;
@@ -58,31 +58,39 @@ uint32_t template_of(uint32_t handle)
     return so != nullptr ? *reinterpret_cast<const uint32_t *>(so + scene_object::kTemplate) : 0u;
 }
 
-// The wheel variant of a template (rim radius, cm), 0 = not a wheel template.
-int wheel_cm(uint32_t tmpl)
+// A wheel's rim radius (m): its HP_VR_Rim's distance from its origin in the
+// wheel plane, in the wheel's own space. False while the child has no such
+// hardpoint (not a wheel, or its model not loaded yet: no pose record).
+bool rim_radius(uint32_t child, float *radius)
 {
-    return tmpl >= kWheelTemplateFirst && tmpl <= kWheelTemplateFirst + (uint32_t)(kMaxCm - kMinCm)
-               ? kMinCm + (int)(tmpl - kWheelTemplateFirst)
-               : 0;
+    alignas(16) float m[16];
+    // the pose record first: the lookup resolves hardpoints against it (docs/reverse_engineering/pose_records.md)
+    if (game::PoseStore_GetOwnerObject(child) == nullptr) return false;
+    if (game::Object_GetHardpointLocalMatrix(kRimHardpoint, child, m) == 0) return false;
+    *radius = std::sqrt(m[12] * m[12] + m[13] * m[13]);
+    return *radius > 0.0f;
 }
 
-// The vehicle's RuntimePhysicalLink records on HP_VR_SteeringWheel whose child is
-// of a wheel template (want = 0: any such child; else only that one). With
-// include_template the walk also visits the vehicle's template ancestors'
-// records. Records are read from the iteration itself: the template spawn keys
+// The vehicle's RuntimePhysicalLink records on HP_VR_SteeringWheel (want = 0:
+// the first whose child's model has HP_VR_Rim, the wheel; else only the child
+// want, the rim not looked up again). *pending: a child on the hardpoint whose
+// rim isn't found (yet). With include_template the walk also visits the
+// vehicle's template ancestors' records. Records are read from the iteration itself: the template spawn keys
 // its links by the template record's +4, not by the child, so
 // Relation_FindRecord(child, vehicle) doesn't find them (live 2026-12-27: a
 // crash on the first seated frame; RelationIter_Key).
 struct Found {
     uint32_t child = 0;
-    int cm = 0;
+    float radius = 0.0f;  // m (want = 0 only)
     const game::PhysicalLinkRecord *rec = nullptr;
     uint32_t key = 0;  // the record's key: (vehicle, key) is what Relation_Set rewrites
 };
-bool find_link(uint32_t vehicle, uint32_t want, bool include_template, Found *out, int *children)
+bool find_link(uint32_t vehicle, uint32_t want, bool include_template, Found *out, int *children,
+               bool *pending = nullptr)
 {
     using namespace game;
     *out = Found{};
+    if (pending != nullptr) *pending = false;
     int n = 0;
     RelationIter it{};
     RelationIter_Begin(vehicle, &it, link_relation(), include_template ? 1u : 0u, 1);
@@ -90,9 +98,12 @@ bool find_link(uint32_t vehicle, uint32_t want, bool include_template, Found *ou
         n++;
         const uint32_t child = RelationIter_Child(it);
         const auto *rec = reinterpret_cast<const PhysicalLinkRecord *>(RelationIter_Record(it));
-        if (out->child == 0 && rec != nullptr && rec->parent_hash == kWheelHardpoint && (want == 0 || child == want)) {
-            const int cm = wheel_cm(template_of(child));
-            if (cm != 0) *out = Found{child, cm, rec, RelationIter_Key(it)};
+        if (out->child == 0 && rec != nullptr && rec->parent_hash == kWheelHardpoint) {
+            float radius = 0.0f;
+            if (want != 0 ? child == want : rim_radius(child, &radius))
+                *out = Found{child, radius, rec, RelationIter_Key(it)};
+            else if (want == 0 && pending != nullptr)
+                *pending = true;
         }
         RelationIter_Next(&it);
     }
@@ -132,7 +143,7 @@ bool geometry(uint32_t vehicle, uint32_t rider, steering_wheel::Geometry *geo)
     geo->right = to_seat(w[0]);
     geo->up = to_seat(w[1]);
     geo->normal = to_seat(w[2]);
-    geo->radius = (float)g.radius_cm / 100.0f;
+    geo->radius = g.radius;
     return true;
 }
 
@@ -163,10 +174,10 @@ void report()
     if (!g_window.take(&win)) return;
     if (win.turned == 0 && win.no_wheel == 0 && win.no_frame == 0 && win.lost == 0 && win.unaddressed == 0) return;
     MC2VR_LOG("wheel object: window turned frames %llu | angle %.0f..%.0f deg | no wheel frames %llu, no seat frame "
-              "%llu, not updatable %llu, lost %u | now vehicle %08X wheel %08X r%d",
+              "%llu, not updatable %llu, lost %u | now vehicle %08X wheel %08X radius %.3f",
               (unsigned long long)win.turned, win.angle_min * 180.0f / kPi, win.angle_max * 180.0f / kPi,
               (unsigned long long)win.no_wheel, (unsigned long long)win.no_frame, (unsigned long long)win.unaddressed, win.lost, g.vehicle, g.wheel,
-              g.radius_cm);
+              g.radius);
 }
 
 } // namespace
@@ -198,15 +209,27 @@ void on_frame()
     if (g.wheel == 0 && (g.searched == 0 || hooks::frame_count() - g.searched >= kSearchFrames)) {
         g.searched = hooks::frame_count();
         int children = 0;
-        if (find_link(vehicle, 0, false, &inst, &children)) {
+        bool pending = false;
+        if (find_link(vehicle, 0, false, &inst, &children, &pending)) {
             g.wheel = inst.child;
-            g.radius_cm = inst.cm;
+            g.radius = inst.radius;
             g.logged = false;
-            MC2VR_LOG("wheel object: vehicle %08X (template %08X, model %08X) wheel %08X template %08X r%d on "
-                      "HP_VR_SteeringWheel (record key %08X, +4 %08X), local pos (%.3f %.3f %.3f)",
-                      vehicle, template_of(vehicle), Object_GetModelHash(vehicle), inst.child,
-                      template_of(inst.child), inst.cm, inst.key, inst.rec->child, inst.rec->local.pos[0], inst.rec->local.pos[1],
-                      inst.rec->local.pos[2]);
+            MC2VR_LOG("wheel object: vehicle %08X (template %08X, model %08X) wheel %08X (template %08X, model %08X) "
+                      "on HP_VR_SteeringWheel, radius %.3f m from its HP_VR_Rim (record key %08X, +4 %08X), local pos "
+                      "(%.3f %.3f %.3f)",
+                      vehicle, template_of(vehicle), Object_GetModelHash(vehicle), inst.child, template_of(inst.child),
+                      Object_GetModelHash(inst.child), inst.radius, inst.key, inst.rec->child, inst.rec->local.pos[0],
+                      inst.rec->local.pos[1], inst.rec->local.pos[2]);
+        } else if (pending) {
+            // A child on the hardpoint whose model has no HP_VR_Rim yet (not loaded:
+            // no pose record): no wheel this frame, looked up again next frame.
+            g.searched = 0;
+            if (!g.unloaded_logged) {
+                g.unloaded_logged = true;
+                MC2VR_LOG("wheel object: vehicle %08X has a child on HP_VR_SteeringWheel without HP_VR_Rim (model not "
+                          "loaded yet?): no wheel until it has one",
+                          vehicle);
+            }
         } else if (!g.logged) {
             g.logged = true;
             // Diagnostic: a wheel record only among the template ancestors'.
@@ -217,8 +240,9 @@ void on_frame()
                       "RuntimePhysicalLink records, %d with the template's): no VR wheel",
                       vehicle, template_of(vehicle), Object_GetModelHash(vehicle), children, all);
             if (in_template)
-                MC2VR_LOG("wheel object: a wheel record under the template walk: key %08X child %08X template %08X r%d",
-                          tmpl.key, tmpl.child, template_of(tmpl.child), tmpl.cm);
+                MC2VR_LOG("wheel object: a wheel record under the template walk: key %08X child %08X template %08X "
+                          "radius %.3f",
+                          tmpl.key, tmpl.child, template_of(tmpl.child), tmpl.radius);
         }
     }
     const PhysicalLinkRecord *const link = g.wheel != 0 ? inst.rec : nullptr;

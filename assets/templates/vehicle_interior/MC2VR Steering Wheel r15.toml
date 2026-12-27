@@ -1,6 +1,6 @@
 kind = "template"
 id = "8000F001"
-inherits = "Action Hijack Prop (Pistol)"
+inherits = "MC2VR Steering Wheel"
 
 [ModelName]
 Model = "mc2vr_steering_wheel_r15"

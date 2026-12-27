@@ -232,13 +232,16 @@ struct _Mc2vrRigidModelEditor {
 
 G_DEFINE_FINAL_TYPE(Mc2vrRigidModelEditor, mc2vr_rigid_model_editor, MC2VR_TYPE_ASSET_EDITOR)
 
-// File | Materials tabs | the viewport | the inspector (a rigid model's one node needs no tree)
+// File | Nodes | Materials tabs | the viewport | the inspector (Nodes: the model's one node and the
+// file's hardpoints under it)
 static void rigid_build(Mc2vrAssetEditor *self)
 {
     Document *doc = mc2vr_asset_editor_get_document(self);
     GtkWidget *viewport = mc2vr_viewport_new(doc);
     mc2vr_asset_editor_set_viewport(self, viewport);
-    tabbed_content(self, {file_page(self, doc), materials_page(self, doc)}, 1, viewport, LEFT_WIDTH);
+    GtkWidget *nodes = component(self, mc2vr_outline_new(doc, outline_of_nodes, "Filter nodes", TRUE));
+    Page node_page{"Nodes", nodes, component(self, mc2vr_node_inspector_new(doc))};
+    tabbed_content(self, {file_page(self, doc), node_page, materials_page(self, doc)}, 1, viewport, LEFT_WIDTH);
 }
 
 static void mc2vr_rigid_model_editor_init(Mc2vrRigidModelEditor *) {}

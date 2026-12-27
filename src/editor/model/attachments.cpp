@@ -214,10 +214,8 @@ const Asset *Project::our_model(std::uint32_t hash) const
         if (hash_of(a->name) == hash)
             return a;
     for (const Asset &a : assets_->assets())
-        if (a.kind() == "rigid_model")
-            for (const auto &[n, scale] : variants(a))
-                if (hash_of(n) == hash)
-                    return &a;
+        if (a.kind() == "rigid_model" && hash_of(a.name) == hash)
+            return &a;
     return nullptr;
 }
 

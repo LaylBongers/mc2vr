@@ -24,10 +24,11 @@ using math::Vec3;
 
 constexpr int kHands = 2;  // tracking's indices (weapons::kLeftHand, kRightHand)
 const char *const kHandName[kHands] = {"left", "right"};
-// "Action Hijack Prop (Pistol)": ModelName + Name only (no physics), made to
-// ride a hardpoint; its model is replaced at once (as the steering wheel's).
-constexpr uint32_t kTemplate = 0x800075e3u;
-// mc2vr_gun_panel_left / _right (assets/models/mc2vr_gun_panel_*.toml; keep the names).
+// Our templates "MC2VR Gun Panel Left" / "Right" (assets/templates/gun_panels/, from scratch:
+// Name + ModelName = the hand's panel model, no physics; keep the ids).
+constexpr uint32_t kTemplate[kHands] = {0x8000f000u, 0x8000f002u};
+// Their models mc2vr_gun_panel_left / _right (assets/models/mc2vr_gun_panel_*.toml; keep the
+// names): how a live panel is recognised.
 constexpr uint32_t kModelHash[kHands] = {0x16786d77u, 0x45baf8f6u};
 const char *const kModelName[kHands] = {"mc2vr_gun_panel_left", "mc2vr_gun_panel_right"};
 // After the engine removed a wanted panel, wait this many frames before spawning again.
@@ -129,7 +130,7 @@ game::Pose local_pose(const float muzzle[16], int hand)
     return p;
 }
 
-// Junk.SpawnWithModel's recipe (as steering_wheel_object), at the muzzle.
+// The hand's panel template spawned at the muzzle (World_SpawnObject; its ModelName gives the model).
 bool spawn(int hand, uint32_t gun)
 {
     using namespace game;
@@ -155,18 +156,19 @@ bool spawn(int hand, uint32_t gun)
     Pose_SetIdentity(&pose, 0);
     math::store3(pose.pos, math::load3(&world_m[12]));
     pose.serial++;
-    const uint32_t handle = World_SpawnObject(world, kTemplate, &pose, 0);
+    const uint32_t handle = World_SpawnObject(world, kTemplate[hand], &pose, 0);
     if (handle == 0) {
         g_window.w.failed++;
         p.lost_frame = hooks::frame_count();  // retry after kRespawnFrames
-        MC2VR_LOG("gun panels: ERROR spawn of template %08X failed (%s hand, gun %08X)", kTemplate,
-                  kHandName[hand], gun);
+        MC2VR_LOG("gun panels: ERROR spawn of template %08X failed (%s hand, gun %08X; mc2vr.wad stale?)",
+                  kTemplate[hand], kHandName[hand], gun);
         return false;
     }
     uint8_t *const so = ComponentStore_FindData(reinterpret_cast<const void *>(g_Store_SceneObject), handle);
     if (so != nullptr) so[kSceneObjectFlags] |= kSceneObjectDynamic;
-    const uint32_t model = kModelHash[hand];
-    Relation_Set(reinterpret_cast<const void *>(g_Rel_ObjectModel), handle, 0, 0, &model);
+    if (Object_GetModelHash(handle) != kModelHash[hand])
+        MC2VR_LOG("gun panels: ERROR template %08X spawned %08X with model %08X, not %s (%08X)", kTemplate[hand],
+                  handle, Object_GetModelHash(handle), kModelName[hand], kModelHash[hand]);
     p.handle = handle;
     p.gun = gun;
     p.muzzle = muzzle;

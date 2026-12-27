@@ -10,6 +10,7 @@
 #include "assets/animation_table.hpp"
 #include "assets/layer.hpp"
 #include "assets/model.hpp"
+#include "assets/preview.hpp"
 #include "assets/templates.hpp"
 #include "assets/toml_writer.hpp"
 #include "assets/wad.hpp"
@@ -72,8 +73,7 @@ double dist(const wheel_fit::V3<double> &a, const wheel_fit::V3<double> &b)
 }
 bool same(const W &a, const W &b)
 {
-    return dist(a.centre, b.centre) < SAME_M && dot(a.right, b.right) > SAME_DOT && dot(a.normal, b.normal) > SAME_DOT &&
-           wheel_fit::radius_cm(a.radius) == wheel_fit::radius_cm(b.radius);
+    return dist(a.centre, b.centre) < SAME_M && dot(a.right, b.right) > SAME_DOT && dot(a.normal, b.normal) > SAME_DOT;
 }
 
 // Rounded for the asset file (0.1 mm, 0.01 deg); no -0.
@@ -123,9 +123,6 @@ Value floats(std::initializer_list<double> xs)
 
 std::string hips_hardpoint(std::uint32_t seat) { return "HP_VR_SeatHips_" + hex8(seat); }
 
-std::string wheel_template(int cm) { return "MC2VR Steering Wheel r" + std::to_string(cm); }
-std::string wheel_model(int cm) { return "mc2vr_steering_wheel_r" + std::to_string(cm); }
-
 bool generated(const std::string &file)
 {
     std::size_t slash = file.rfind('/');
@@ -163,25 +160,47 @@ Result fit_seats(const Assets &assets, const Options &opt)
     // Our own hand-made assets own their names (a hand-made override is never replaced).
     const std::string models_dir = std::string(MODEL_DIR) + "/", templates_dir = std::string(TEMPLATE_DIR) + "/";
     std::set<std::string> taken_templates;
-    std::set<std::uint32_t> taken_models, taken_ids;
+    std::set<std::uint32_t> taken_models;
     for (const Asset &a : assets.assets()) {
         if (generated(a.file))
             continue;
         if (a.kind() == "template") {
             taken_templates.insert(a.name);
-            if (const Value *id = a.get("id"); id && id->is_string() && is_hex8(id->s))
-                taken_ids.insert(std::uint32_t(std::strtoul(id->s.c_str(), nullptr, 16)));
         } else if (a.kind() == "model" || a.kind() == "rigid_model") {
             taken_models.insert(hash_of(a.name));
         }
     }
-    for (int cm = wheel_fit::kMinCm; cm <= wheel_fit::kMaxCm; cm++) {
-        if (taken_ids.count(WHEEL_ID_BASE + std::uint32_t(cm - wheel_fit::kMinCm)))
-            throw AssetError("fit-seats: template id " + hex8(WHEEL_ID_BASE + std::uint32_t(cm - wheel_fit::kMinCm)) +
-                             " (" + wheel_template(cm) + ") is taken by a hand-made template");
-        if (taken_templates.count(wheel_template(cm)))
-            throw AssetError("fit-seats: " + wheel_template(cm) + " exists as a hand-made template");
+    if (!taken_templates.count(WHEEL_PARENT))
+        throw AssetError(std::string("fit-seats: the wheel base template ") + WHEEL_PARENT + " is missing");
+    // The wheels: our templates inheriting the base whose model is a rigid_model with HP_VR_Rim.
+    for (const Asset &a : assets.assets()) {
+        const Value *inh = a.get("inherits");
+        if (generated(a.file) || a.kind() != "template" || !inh || !inh->is_string() || inh->s != WHEEL_PARENT)
+            continue;
+        const Value *mn = a.get("ModelName");
+        const Value *mv = mn ? mn->get("Model") : nullptr;
+        const Asset *m = mv && mv->is_string() ? assets.find(mv->s, "rigid_model") : nullptr;
+        if (!m)
+            continue;
+        const std::vector<PreviewNode> nodes = preview_nodes(build_rigid(assets.model(*m, opt.glb_dir, opt.game_data)));
+        for (const PreviewNode &n : nodes)
+            if (n.hash == name_hash(RIM_HARDPOINT)) {
+                r.wheels.push_back({a.name, m->name, std::hypot(n.rest[12], n.rest[13], n.rest[14])});
+                break;
+            }
     }
+    if (r.wheels.empty())
+        throw AssetError(std::string("fit-seats: no wheel templates: none of our templates inheriting \"") + WHEEL_PARENT +
+                         "\" names a rigid_model with " + RIM_HARDPOINT + " in its ModelName");
+    std::stable_sort(r.wheels.begin(), r.wheels.end(), [](const auto &a, const auto &b) { return a.radius < b.radius; });
+    // The nearest radius (a tie: the larger).
+    auto choose = [&](double radius) {
+        std::size_t best = 0;
+        for (std::size_t i = 1; i < r.wheels.size(); i++)
+            if (std::abs(r.wheels[i].radius - radius) <= std::abs(r.wheels[best].radius - radius))
+                best = i;
+        return best;
+    };
 
     // The car models' nodes (model-space rest) and split state, read once.
     struct CarModel {
@@ -389,7 +408,7 @@ Result fit_seats(const Assets &assets, const Options &opt)
             const Seat &o = r.seats[variants[k].first];
             std::string what = "clip " + hex8(o.clip) + " seat " + hex8(o.hardpoint) + " (" + o.name + ", " +
                                std::to_string(variants[k].second) + " templates)";
-            if (!same(lead.wheel, o.wheel)) {
+            if (!same(lead.wheel, o.wheel) || choose(lead.wheel.radius) != choose(o.wheel.radius)) {
                 for (std::size_t i : p.seats) {
                     Seat &x = r.seats[i];
                     if (x.clip == o.clip && x.hardpoint == o.hardpoint && x.no_override.empty())
@@ -409,7 +428,7 @@ Result fit_seats(const Assets &assets, const Options &opt)
         p.split = cm.split;
         p.clip = lead.clip;
         p.wheel = lead.wheel;
-        p.cm = wheel_fit::radius_cm(lead.wheel.radius);
+        p.choice = choose(lead.wheel.radius);
         for (const PreviewNode &n : cm.nodes)
             if (n.hash == lead.hardpoint) {
                 const PreviewNode &parent = cm.nodes[std::size_t(n.parent >= 0 ? n.parent : 0)];
@@ -513,7 +532,6 @@ Result fit_seats(const Assets &assets, const Options &opt)
                                      Value::make_table({{"offset", floats({h.offset[0], h.offset[1], h.offset[2]})},
                                                         {"parent", Value::string(hex8(h.seat))},
                                                         {"rotation", floats({h.rotation[0], h.rotation[1], h.rotation[2]})}}));
-    std::set<int> used;
     for (const Placement &p : r.models) {
         if (!p.skip.empty())
             continue;
@@ -521,12 +539,10 @@ Result fit_seats(const Assets &assets, const Options &opt)
                                  Value::make_table({{"offset", floats({p.offset[0], p.offset[1], p.offset[2]})},
                                                     {"parent", Value::string(hex8(p.parent))},
                                                     {"rotation", floats({p.rotation[0], p.rotation[1], p.rotation[2]})}}));
-        bool any = false;
         for (std::size_t i : p.seats) {
             const Seat &s = r.seats[i];
             if (!s.no_override.empty())
                 continue;
-            any = true;
             std::vector<Value> rows;
             for (const Bytes &b : physical->rows(s.id)) {   // the stock rows, restated
                 Value row = Value::make_table();
@@ -536,14 +552,12 @@ Result fit_seats(const Assets &assets, const Options &opt)
             }
             rows.push_back(Value::make_table({{"Hardpoint", Value::string(HARDPOINT)},
                                               {"NAME", Value::string(LINK_NAME)},
-                                              {"child", Value::string(wheel_template(p.cm))},
+                                              {"child", Value::string(r.wheels[p.choice].name)},
                                               {"position", floats({0, 0, 0, 0, 0, 0, 0, 1})}}));
             r.files[templates_dir + s.name + ".toml"] = Value::make_table({{"PhysicalLink", Value::array(std::move(rows))},
                                                                     {"inherits", Value::string(s.name)},
                                                                     {"kind", Value::string("template")}});
         }
-        if (any)
-            used.insert(p.cm);
     }
     for (auto &[hash, nodes] : model_nodes) {
         // named when the name table knows the model (a file-name-safe name), else by its hash
@@ -552,12 +566,6 @@ Result fit_seats(const Assets &assets, const Options &opt)
         r.files[models_dir + model + ".toml"] = Value::make_table(
             {{"inherits", Value::string(model)}, {"kind", Value::string("model")}, {"nodes", sorted(nodes)}});
     }
-    for (int cm : used)
-        r.files[templates_dir + wheel_template(cm) + ".toml"] = Value::make_table(
-            {{"ModelName", Value::make_table({{"Model", Value::string(wheel_model(cm))}})},
-             {"id", Value::string(hex8(WHEEL_ID_BASE + std::uint32_t(cm - wheel_fit::kMinCm)))},
-             {"inherits", Value::string(WHEEL_PARENT)},
-             {"kind", Value::string("template")}});
     return r;
 }
 
@@ -567,18 +575,23 @@ std::string report(const Result &r)
     char b[512];
     int fitted = 0, templates = 0, overrides = 0, models = 0, conflicts = 0, splits = 0;
     int bike_fitted = 0, bike_overrides = 0, bike_models = 0;
-    std::map<int, int> per_cm;
-    out += "# Car models (model: clip; palms L / R in model space; fitted centre, radius -> variant; "
+    std::map<std::size_t, int> per_wheel;
+    out += "# Wheel templates (rim radius from the built model's HP_VR_Rim)\n";
+    for (const WheelTemplate &wt : r.wheels) {
+        std::snprintf(b, sizeof b, "%s: %s, radius %.3f\n", wt.name.c_str(), wt.model.c_str(), wt.radius);
+        out += b;
+    }
+    out += "\n# Car models (model: clip; palms L / R in model space; fitted centre, radius -> wheel template; "
            "HP_VR_SteeringWheel parent, offset, rotation; templates)\n";
     for (const Placement &p : r.models) {
         const Seat &lead = r.seats[p.seats.front()];
         double tilt = std::asin(std::clamp(p.wheel.normal.y, -1.0, 1.0)) * 180.0 / PI;
         std::snprintf(b, sizeof b,
-                      "%s%s%s: clip %s%s; palms %s / %s; centre %s radius %.3f -> r%d (tilt %.1f deg); parent %s offset %s "
+                      "%s%s%s: clip %s%s; palms %s / %s; centre %s radius %.3f -> %s (tilt %.1f deg); parent %s offset %s "
                       "rotation (%.2f, %.2f, %.2f)\n",
                       hex8(p.model).c_str(), p.split ? " (split)" : "", lead.bike ? " (bike)" : "", hex8(p.clip).c_str(),
                       lead.mid ? " (middle)" : "", vec_text(lead.palm[0]).c_str(),
-                      vec_text(lead.palm[1]).c_str(), vec_text(p.wheel.centre).c_str(), p.wheel.radius, p.cm, tilt,
+                      vec_text(lead.palm[1]).c_str(), vec_text(p.wheel.centre).c_str(), p.wheel.radius, r.wheels[p.choice].name.c_str(), tilt,
                       hex8(p.parent).c_str(), vec_text(p.offset).c_str(), p.rotation[0], p.rotation[1], p.rotation[2]);
         out += b;
         std::string users;
@@ -599,7 +612,7 @@ std::string report(const Result &r)
         }
         models++;
         splits += p.split;
-        per_cm[p.cm]++;
+        per_wheel[p.choice]++;
         bike_models += lead.bike;
         for (std::size_t i : p.seats) {
             bool fit = r.seats[i].no_override.rfind("its fit conflicts", 0) != 0, over = r.seats[i].no_override.empty();
@@ -655,12 +668,12 @@ std::string report(const Result &r)
         out += "\n";
     }
     std::string hist;
-    for (const auto &[cm, n] : per_cm)
-        hist += " r" + std::to_string(cm) + " x" + std::to_string(n);
+    for (const auto &[w, n] : per_wheel)
+        hist += " " + r.wheels[w].name + " x" + std::to_string(n) + ";";
     std::snprintf(b, sizeof b,
                   "\n# Summary: %d car templates with a first-person car driver seat (%d Motorcycle-class); %d fitted on "
                   "%d models (%d split), %d template overrides (bikes: %d fitted on %d models, %d overrides); %d "
-                  "conflicting models; variants:%s\n",
+                  "conflicting models; wheels:%s\n",
                   templates, r.bikes, fitted, models, splits, overrides, bike_fitted, bike_models, bike_overrides, conflicts,
                   hist.c_str());
     out += b;

@@ -242,10 +242,10 @@ bool two_hand_grip(TwoHandGrip *out);
 bool has_two_hand_grip(uint32_t gun);
 
 // The gun's off-hand point (its second-hand hardpoint; docs/weapons.md
-// "Two-handed grip"): the Equipment's Offhand Local (+0x14) if it resolves on
-// the gun, else the first known off-hand node name / hash that does. Returns
-// its hash (0 = none) and writes its weapon-space position and the source
-// (the field, or the node's name). Update thread (hardpoint getters).
+// "Two-handed grip"): its template's OffhandEquipLocalHardpoint (Equipment
+// +0x14, authored with a hardpoint on the gun model) if set and it resolves on
+// the gun. Returns its hash (0 = none) and writes its weapon-space position and
+// the source (the field). Update thread (hardpoint getters).
 uint32_t offhand_point(uint32_t gun, float out[3], const char **source);
 
 // Update thread, after the animation, before the attachment pass: queues the

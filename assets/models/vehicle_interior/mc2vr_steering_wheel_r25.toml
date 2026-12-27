@@ -1,4 +1,5 @@
 kind = "rigid_model"
+scale = 1.25
 source = "steering_wheel.blend"
 
 [materials.mc2vr_steering_wheel]
@@ -8,6 +9,6 @@ shader = "PgDiffFP"
 surface = "None"
 textures = ["global_veh_civilian_interior"]
 
-[variants]
-range = [14, 26]
-reference = 20
+[nodes.HP_VR_Rim]
+offset = [0.2, 0.0, 0.0]
+rotation = [0.0, 0.0, 0.0]

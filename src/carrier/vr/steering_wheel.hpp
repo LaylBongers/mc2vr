@@ -6,7 +6,7 @@
 // what the hands on it do.
 //
 //   - Where (seat space = the rider's model space): the vehicle's
-//     HP_VR_SteeringWheel, its radius the wheel template's variant, set every
+//     HP_VR_SteeringWheel, its radius the wheel model's HP_VR_Rim, set every
 //     frame by vr/steering_wheel_object while a first-person driver's car has
 //     one. Bikes have none (their handlebar is a node of its own: later).
 //   - The interaction provider (serves seats): the rim is one grab region;

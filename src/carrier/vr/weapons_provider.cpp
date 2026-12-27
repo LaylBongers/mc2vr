@@ -50,7 +50,7 @@ constexpr int kPrioritySupport = 30, kPrioritySlot = 20, kPriorityGround = 10;
 // for a one-handed class, else an off-hand point, else the barrel segment).
 //
 // The gun's class (Equipment +0x04): Lti_LazyNameHash of a category word.
-// support_grip::kOneHandedClasses hashed once; and the words known or guessed,
+// support_grip::kOneHandedClasses hashed once; and the stock guns' class words,
 // to name a class in the log (unknown ones are logged as hex).
 struct ClassHashes {
     uint32_t h[sizeof support_grip::kOneHandedClasses / sizeof support_grip::kOneHandedClasses[0]];
@@ -60,10 +60,7 @@ struct ClassHashes {
     }
 };
 const ClassHashes kOneHandedHashes;
-constexpr const char *kClassWords[] = {
-    "rifle", "rocket", "pistol", "smg", "shotgun", "sniper",
-    "machinegun", "mg", "grenadelauncher", "launcher", "submachinegun", "handgun",
-};
+constexpr const char *kClassWords[] = {"rifle", "rocket", "pistol"};  // the stock guns' classes
 
 bool one_handed_class(uint32_t cls)
 {
@@ -83,24 +80,6 @@ const char *class_name(uint32_t cls, char *buf, size_t n)
     return buf;
 }
 
-// The gun's off-hand point, by its hardpoint hash: the Equipment's Offhand
-// Local (+0x14; 0 on every gun seen so far), else the first of these node
-// names / hashes that resolves on the gun (Object_GetHardpointLocalMatrix).
-// No constant off-hand hash exists in the code (the stock left hand follows
-// its animated offset from the right hand, the "Hand Fixup" node,
-// docs/reverse_engineering/weapon_attachment.md), so these are candidates:
-// add the node debug_weapon_nodes reports at the foregrip as
-// {"<label>", 0x<hash>}.
-struct OffhandNode {
-    const char *name;
-    uint32_t hash;  // 0 = bone_name_hash(name)
-};
-constexpr OffhandNode kOffhandNodes[] = {
-    {"Offhand", 0},          {"Hardpoint_Offhand", 0}, {"HP_Offhand", 0},  {"OffhandGrip", 0},
-    {"Offhand_Grip", 0},     {"Foregrip", 0},          {"HP_Foregrip", 0}, {"Hardpoint_Foregrip", 0},
-    {"Bone_Foregrip", 0},    {"LeftHand", 0},          {"Left_Hand", 0},   {"HP_LeftHand", 0},
-    {"Hardpoint_LeftHand", 0}, {"SupportHand", 0},
-};
 // The support grip held: the support hand, the gun (in the other hand), the
 // grab point (weapon space; fixed along the segment while held).
 struct Support {
@@ -530,21 +509,11 @@ uint32_t offhand_point(uint32_t gun, float out[3], const char **source)
     Vec3 p{};
     const uint8_t *eq = find(g_Store_Equipment, gun);
     const uint32_t off = eq != nullptr ? u32(eq, equipment::kOffhandLocal) : 0;
-    uint32_t found = 0;
-    const char *src = nullptr;
-    if (hardpoint_local(gun, off, &p)) {
-        found = off;
-        src = "Equipment Offhand Local";
-    } else {
-        for (const OffhandNode &n : kOffhandNodes) {
-            const uint32_t h = n.hash != 0 ? n.hash : bone_name_hash(n.name);
-            if (!hardpoint_local(gun, h, &p)) continue;
-            found = h;
-            src = n.name;
-            break;
-        }
-    }
-    if (found == 0) return 0;
+    // The template's OffhandEquipLocalHardpoint (Equipment +0x14): the engine's own field for the
+    // weapon-side second-hand grip, authored per gun template (0 on every stock gun: none).
+    if (off == 0 || !hardpoint_local(gun, off, &p)) return 0;
+    const uint32_t found = off;
+    const char *src = "Equipment OffhandEquipLocalHardpoint";
     out[0] = p.x;
     out[1] = p.y;
     out[2] = p.z;

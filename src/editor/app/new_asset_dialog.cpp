@@ -59,7 +59,9 @@ void update_inherits(DialogImpl &d)
         d.parent.clear();
     auto *b = MC2VR_PICK_BUTTON(d.inherits);
     mc2vr_pick_button_set_value(b, d.parent.c_str(), "", d.parent.empty());
-    mc2vr_pick_button_set_choosable(b, inheriting, inheriting ? ("Choose a " + k).c_str() : nullptr);
+    // None for a template: a new template from scratch (its components listed in the file)
+    std::string tip = "Choose a " + k + (k == "template" ? " (None: a new template from scratch)" : "");
+    mc2vr_pick_button_set_choosable(b, inheriting, inheriting ? tip.c_str() : nullptr);
     mc2vr_pick_button_set_clear(b, inheriting && !d.parent.empty());
 }
 

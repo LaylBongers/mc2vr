@@ -72,3 +72,4 @@ The other hand carries on. Reasons:
 ## Body zones
 
 `vr/body_zones.{hpp,cpp}`: the head-relative test for interactions that live on the body. `read_view(frame, hand)` gives the hand's palm, and its controller relative to the HMD in the head's yaw frame (x right, y up, z back; STAGE, real metres, so the playspace scale doesn't enter). `shoulder(view)` is the shoulder zone (`kShoulderBelowEyes` 0.30, `kShoulderBehindEyes` 0, `kShoulderReach` 0.85; the side picks right or left). `describe` is the log text. The weapons provider maps right shoulder → slot 1, left → slot 2.
+- **Zones from the rig (proposal, not built):** the zones stay in the player's real metres from the HMD by design (comfort, no playspace scale). If slots become visible on the character ([weapons.md](weapons.md#open), slot hardpoints), a zone would be centred on the slot's rig hardpoint taken through the body solve into STAGE, so where the gun hangs and where the hand reaches agree.

@@ -5,15 +5,16 @@
 //
 //   - Spawned by the engine, not by us: every car template's PhysicalLink row
 //     (generated, docs/vehicle_first_person.md "Generated placements") spawns
-//     a "MC2VR Steering Wheel r<n>" object (template 8000F000 + (n - 14)) at
-//     vehicle spawn and links it on the car model's HP_VR_SteeringWheel
-//     (F67213DF) with an identity local pose.
-//   - Found once per vehicle: its RuntimePhysicalLink child of a wheel
-//     template on HP_VR_SteeringWheel. A car without one has no VR wheel (logged
-//     once per vehicle).
+//     a "MC2VR Steering Wheel r<n>" object at vehicle spawn and links it on
+//     the car model's HP_VR_SteeringWheel (F67213DF) with an identity local pose.
+//   - Found once per vehicle, by data: its RuntimePhysicalLink child on
+//     HP_VR_SteeringWheel whose model has HP_VR_Rim (until the child's model
+//     has loaded, no wheel). A car without one has no VR wheel (logged once
+//     per vehicle).
 //   - Its geometry for vr/steering_wheel (every frame, seat space): the
 //     hardpoint's world frame in the seat frame (both Object_GetHardpointWorld-
-//     Matrix on the vehicle, the same instant), radius n / 100 m.
+//     Matrix on the vehicle, the same instant); radius = the wheel's HP_VR_Rim
+//     distance from its origin in the wheel plane (read once when found).
 //   - Turned: its link record's local rotation is rewritten every frame with
 //     Relation_Set to the wheel's angle about the hardpoint's +Z (the column,
 //     toward the driver), the rest of the record as the engine wrote it; the

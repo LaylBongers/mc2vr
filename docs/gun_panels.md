@@ -4,7 +4,7 @@ One in-world panel per held gun, showing that hand's widget render layer (the am
 
 ## Mechanism
 
-- **Object:** spawned as Lua's `Junk.SpawnWithModel` does ([reverse_engineering/asset_pipeline.md](reverse_engineering/asset_pipeline.md#objects)): template `800075E3`, flagged dynamic, model relation = `mc2vr_gun_panel_left` `16786D77` / `mc2vr_gun_panel_right` `45BAF8F6`.
+- **Object:** our templates `MC2VR Gun Panel Left` `8000F000` / `MC2VR Gun Panel Right` `8000F002` (`assets/templates/gun_panels/`, from scratch: Name + ModelName = `mc2vr_gun_panel_left` `16786D77` / `mc2vr_gun_panel_right` `45BAF8F6`, as the wheel base: [mod_assets.md](mod_assets.md#steering-wheels)), spawned with `World_SpawnObject` at the muzzle and flagged dynamic; the model comes from the template (a spawned object whose model isn't the hand's is logged as an ERROR and treated as gone).
 - **Attach:** a `RuntimePhysicalLink` record on the gun, parent hardpoint = its muzzle (weapon component `+0x34`, the point bullets are traced from), rewritten every frame before the attachment pass. The local pose is computed once per spawn from the muzzle's weapon-space matrix (`Object_GetHardpointLocalMatrix`).
 - **Wanted** while the widget layers are active (`gui_layers::active()`: the HMD in use) and the VR player holds a visible VR slot gun in that hand (`weapons::gun_in_hand`, instance hidden bit clear). **Removed** (`PhysicalLink_DetachChild`, `Object_DestroyPickup`) when the gun leaves the hand (stow, drop, swap hands, a [scene](weapons.md#scenes)), another gun is in the hand, it's hidden (seats) or the layers go inactive. One the engine removed itself (world teardown, a load) is noticed by its handle no longer naming our model and only forgotten; a wanted panel comes back after 90 frames.
 - **Saves:** nothing of ours is saved: the save is the script's (the weapons list, `LuaHuman_GetAllWeapons`: [weapons.md](weapons.md)), and a load tears the world down (the panel is then forgotten). Inferred as for the wheel, not traced.
@@ -36,6 +36,8 @@ The engine's HUD publishers feed the counter for one gun (the stock current gun,
 
 ## OPEN
 
+- **Live: the panels from their own templates** (built 2026-12-27): the panel still spawns with its model (no `ERROR template … spawned … with model` line), shows and follows as before.
+- **Per-gun placement (proposal):** the panel's place is one rule for every gun (muzzle-relative, the three conf offsets). Where a gun needs its own, a hardpoint `HP_VR_Panel` authored on that gun's model (a model override's `[nodes.HP_VR_Panel]`, parent the muzzle node) would be the parent with an identity local, the rule the fallback for guns without one; the conf offsets would then only tune the fallback.
 - Live: the panel shows beside the barrel, readable, depth-tested (hidden behind cover, not on top), follows the gun without lag; the left panel invisible while its layer is empty; removal across stow, drop, hand swap, a scene, a load and a world change.
 - **Exposure:** the emissive output goes through auto-exposure and the tonemap, so its brightness varies with the scene's adaptation (dim in daylight, bright at night). Not handled in phase 1. Idea: scale the emissive colour by the inverse exposure from `vr/adaptation.cpp` (a per-frame material constant, or a dedicated panel shader).
 - The modern shading adds `lin()` to the emissive texel (premultiplied edges darken slightly), and the atmosphere's inscatter is added over the whole quad (negligible at arm's length).

@@ -110,6 +110,9 @@ public:
     virtual std::string kind() const = 0;
     // Top-level fields that aren't content (besides kind / inherits / include / remove).
     virtual std::vector<std::string> meta() const { return {}; }
+    // Whether an asset of this kind may have no `inherits`: a new asset from scratch, resolved from
+    // nothing (its includes and own keys only).
+    virtual bool from_scratch() const { return false; }
     // (canonical key, display name) of `key` under the canonical `path`; InheritError on an unknown
     // key or a value of the wrong shape. `value` null = no value to check.
     virtual std::pair<Key, std::string> canon(const Path &path, const std::string &key, const Value *value) const = 0;
@@ -137,7 +140,8 @@ void remove(Table &dst, const std::string &entry, const Schema &schema);
 // An asset's or fragment's content keys (its fields minus kind, inherits, include, remove and the
 // kind's meta fields). `schema` null: no meta fields.
 Value content(const Asset &a, const Schema *schema);
-// The resolved Table of an inheriting asset: parent, includes, remove, own keys.
+// The resolved Table of an inheriting asset: parent (none: from scratch, where the schema allows it),
+// includes, remove, own keys.
 Table resolve(const Asset &a, const Schema &schema, const Assets &assets, std::vector<std::string> stack = {});
 // The resolved table as TOML, each key's layer in a trailing comment; arrays of rows as `[[h]]`
 // tables (as inherit.dump).

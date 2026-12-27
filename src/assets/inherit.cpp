@@ -304,13 +304,16 @@ Table resolve(const Asset &a, const Schema &schema, const Assets &assets, std::v
     if (std::any_of(stack.begin(), stack.end(), [&](const std::string &n) { return same_name(kind, n, a.name); }))
         throw InheritError(at + ": inherits itself through " + join(stack, " -> "));
     const Value *parent = a.data.get("inherits");
-    if (!parent || !parent->is_string() || parent->s.empty())
+    const bool scratch = !parent && schema.from_scratch();
+    if (!scratch && (!parent || !parent->is_string() || parent->s.empty()))
         throw InheritError(at + ": `inherits` missing: the stock " + schema.kind() +
                            " it overrides (its own name) or derives from");
-    const Asset *ours = !same_name(kind, parent->s, a.name) ? assets.find(parent->s, kind) : nullptr;
+    const Asset *ours = !scratch && !same_name(kind, parent->s, a.name) ? assets.find(parent->s, kind) : nullptr;
     Table t;
     try {
-        if (ours) {
+        if (scratch) {
+            t = Table(make_source(at));
+        } else if (ours) {
             stack.push_back(a.name);
             t = resolve(*ours, schema, assets, stack);
         } else {
@@ -346,6 +349,8 @@ Table resolve(const Asset &a, const Schema &schema, const Assets &assets, std::v
             ok = ok && x.is_string();
     if (!ok)
         throw InheritError(at + ": `remove`: a list of key paths (\"Stimulus\")");
+    if (scratch && !rm->arr.empty())
+        throw InheritError(at + ": `remove`: nothing inherited to remove (a template from scratch lists its components)");
     try {
         for (const Value &e : rm->arr)
             remove(t, e.s, schema);

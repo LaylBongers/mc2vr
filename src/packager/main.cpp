@@ -10,7 +10,7 @@
 //   materials <wad> <model>
 //   suggest-head <wad> <model>...
 //   check-scripts --game-data <dir> --luac <mc2vr_luac.exe>
-//   fit-seats --game-data <dir> [--tilt DEG] [--exe EXE] [--write]
+//   fit-seats --game-data <dir> [--tilt DEG] [--exe EXE] [--glb-dir D] [--write]
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -52,7 +52,7 @@ const char *USAGE =
     "  suggest-head <wad> <model>...\n"
     "  check-scripts --game-data DIR --luac MC2VR_LUAC_EXE\n"
     "  format [--check]                 asset files in the canonical form (docs/editor.md)\n"
-    "  fit-seats --game-data DIR [--tilt DEG] [--exe EXE] [--write]\n"
+    "  fit-seats --game-data DIR [--tilt DEG] [--exe EXE] [--glb-dir DIR] [--write]\n"
     "                                   the driver seats' steering wheels and hips -> assets/{models,templates}/vehicles/ (docs/vehicle_first_person.md)\n";
 
 struct UsageError : std::runtime_error {
@@ -246,10 +246,10 @@ int cmd_list(const fs::path &assets_dir)
     for (const Asset *t : man.templates()) {
         const Value *inh = t->get("inherits");
         const Value *id = t->get("id");
-        std::string how = inh && inh->is_string() && inh->s == t->name
-                              ? "override"
-                              : "derived from " + (inh ? (inh->is_string() ? inh->s : value_text(*inh)) : "(none)") + ", id " +
-                                    (id ? (id->is_string() ? id->s : value_text(*id)) : "(none)");
+        std::string idt = ", id " + (id ? (id->is_string() ? id->s : value_text(*id)) : "(none)");
+        std::string how = !inh ? "from scratch" + idt
+                          : inh->is_string() && inh->s == t->name ? "override"
+                                                                   : "derived from " + (inh->is_string() ? inh->s : value_text(*inh)) + idt;
         std::cout << hex8(WORLD) << " world: template " << t->name << " (" << how << "; " << t->file << ")\n";
     }
     return 0;
@@ -511,6 +511,7 @@ int cmd_fit_seats(const fs::path &assets_dir, const Args &a)
         throw UsageError("fit-seats: --game-data <GAME_DIR>/data");
     seat_fit::Options opt;
     opt.game_data = *game_data;
+    opt.glb_dir = a.get("glb-dir").value_or((REPO / "build/assets").string());
     if (auto t = a.get("tilt")) {
         char *end = nullptr;
         opt.tilt_deg = std::strtod(t->c_str(), &end);
@@ -608,7 +609,7 @@ int run(std::vector<std::string> argv)
     if (cmd == "check-scripts")
         return cmd_check_scripts(assets_dir, parse(rest, {{"--game-data", "game-data"}, {"--luac", "luac"}}, {}));
     if (cmd == "fit-seats")
-        return cmd_fit_seats(assets_dir, parse(rest, {{"--game-data", "game-data"}, {"--tilt", "tilt"}, {"--exe", "exe"},
+        return cmd_fit_seats(assets_dir, parse(rest, {{"--game-data", "game-data"}, {"--tilt", "tilt"}, {"--exe", "exe"}, {"--glb-dir", "glb-dir"},
                                                        {"--write", "write"}},
                                                 {"write"}));
     throw UsageError("unknown command " + cmd);

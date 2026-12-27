@@ -114,6 +114,58 @@ Resolved<ModelNodes> Document::make_model_nodes() const
         result.error = file() + " is included by no asset: nothing to resolve it on";
         return result;
     }
+    if (t->kind() == "rigid_model") {
+        // the model's one node (named after the asset), then the file's [nodes.*] hardpoints
+        // (`parent` omitted: that node)
+        std::string root = t->name;
+        ModelNode rn;
+        rn.name = root;
+        rn.hash = hash_of(root);
+        rn.label = label_of(rn.name, rn.hash);
+        rn.origin = Origin::ThisLayer;
+        rn.source = file();
+        out.nodes.push_back(std::move(rn));
+        out.roots.push_back(0);
+        for (const Hardpoint &h : hardpoints()) {
+            ModelNode n;
+            n.name = h.name;
+            n.hash = hash_of(h.name);
+            n.label = label_of(n.name, n.hash);
+            n.kind = NodeKind::Hardpoint;
+            n.origin = Origin::ThisLayer;
+            n.source = file();
+            n.editable = editable();
+            n.offset = h.offset;
+            n.rotation = h.rotation;
+            for (const char *k : {"parent", "offset", "rotation"}) {
+                const Value *v = layer_ ? layer_->get({"nodes", h.name, k}) : nullptr;
+                if (!v && std::string(k) == "parent")
+                    continue;
+                Field f;
+                f.name = k;
+                f.path = {"nodes", h.name, k};
+                f.data = v ? *v : Value::array({Value::integer(0), Value::integer(0), Value::integer(0)});
+                f.value = toml_inline(f.data);
+                annotate(f, f.data);
+                f.origin = Origin::ThisLayer;
+                f.source = file();
+                f.editable = editable();
+                f.locked = !editable() ? STOCK_LOCKED : "";
+                type_field(f);
+                n.fields.push_back(std::move(f));
+            }
+            out.nodes.push_back(std::move(n));
+        }
+        for (std::size_t i = 1; i < out.nodes.size(); i++) {
+            const Hardpoint &h = hardpoints()[i - 1];
+            int p = h.parent.empty() || h.parent == t->name ? 0 : out.find(h.parent);
+            if (p == int(i) || p < 0)
+                p = 0;
+            out.nodes[i].parent = p;
+            out.nodes[std::size_t(p)].children.push_back(int(i));
+        }
+        return result;
+    }
     if (t->kind() != "model")
         return result;
     const Table *r = nullptr;

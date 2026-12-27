@@ -1,0 +1,5 @@
+kind = "template"
+id = "8000F002"
+
+[ModelName]
+Model = "mc2vr_gun_panel_right"

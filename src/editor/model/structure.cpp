@@ -24,7 +24,7 @@ void Document::add_hardpoint(const std::string &name, const std::string &parent)
 {
     require_editable();
     std::string k = kind();
-    if (k != "model" && k != "model_fragment")
+    if (k != "model" && k != "model_fragment" && k != "rigid_model")
         throw AssetError("hardpoints belong to models");
     if (name.empty())
         throw AssetError("a hardpoint needs a name");
@@ -38,8 +38,10 @@ void Document::add_hardpoint(const std::string &name, const std::string &parent)
     if (nodes.value.find(parent) < 0)
         throw AssetError("the model has no node " + parent);
     Value next = layer_->data();
-    set_value_at(next, {"nodes", name},
-                 Value::make_table({{"offset", zero_vec3()}, {"parent", Value::string(parent)}, {"rotation", zero_vec3()}}));
+    Value hp = Value::make_table({{"offset", zero_vec3()}, {"parent", Value::string(parent)}, {"rotation", zero_vec3()}});
+    if (k == "rigid_model" && nodes.value.find(parent) == 0)
+        hp = Value::make_table({{"offset", zero_vec3()}, {"rotation", zero_vec3()}});   // the model's one node: no parent
+    set_value_at(next, {"nodes", name}, std::move(hp));
     apply(std::move(next));
     select_node(name);
 }

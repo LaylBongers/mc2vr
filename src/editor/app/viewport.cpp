@@ -55,7 +55,9 @@ struct ViewportImpl {
     double press_x = 0, press_y = 0;
     float last_dx = 0, last_dy = 0;
     std::string drag_hardpoint;
-    Vec3d drag_offset{}, drag_rotation{};   // the values last previewed
+    Vec3d drag_offset{}, drag_rotation{};   // the values last previewed (the offset as authored)
+    Vec3d drag_offset0{};                   // the authored offset at the drag's start
+    double drag_scale = 1.0;                // model units per authored offset unit (Document::hardpoint_scale)
 };
 
 enum { PROP_0, PROP_GIZMO_MODE, PROP_GIZMO_SPACE, PROP_TEXTURED, N_PROPS };
@@ -247,7 +249,7 @@ void finish_gizmo(Mc2vrViewport *self, bool commit)
     d.drag = Drag::Cancelled;
     std::string name = std::move(d.drag_hardpoint);
     d.drag_hardpoint.clear();
-    Vec3d off0 = d.gizmo.start_offset(), rot0 = d.gizmo.start_rotation();
+    Vec3d off0 = d.drag_offset0, rot0 = d.gizmo.start_rotation();
     d.gizmo.end();
     bool moved = d.drag_offset != off0 || d.drag_rotation != rot0;
     if (!moved)
@@ -280,10 +282,18 @@ void on_drag_begin(GtkGestureDrag *gd, double x, double y, Mc2vrViewport *self)
         GizmoPart part = d.gizmo.hit(d.camera, logical_width(d), logical_height(d), float(x), float(y));
         const std::string &sel = d.doc->selected_node();
         std::optional<Hardpoint> hp = part != GizmoPart::None ? d.doc->hardpoint(sel) : std::nullopt;
-        if (hp && d.gizmo.begin(part, d.camera, logical_width(d), logical_height(d), float(x), float(y), hp->offset,
+        // the gizmo works in model units: a scaled rigid model's offsets scale with its mesh
+        const double scale = d.doc->hardpoint_scale();
+        Vec3d model_off{};
+        if (hp)
+            for (std::size_t k = 0; k < 3; k++)
+                model_off[k] = hp->offset[k] * scale;
+        if (hp && d.gizmo.begin(part, d.camera, logical_width(d), logical_height(d), float(x), float(y), model_off,
                                  hp->rotation)) {
             d.drag = Drag::Gizmo;
             d.drag_hardpoint = sel;
+            d.drag_scale = scale;
+            d.drag_offset0 = hp->offset;
             d.drag_offset = hp->offset;
             d.drag_rotation = hp->rotation;
             d.hover = part;
@@ -310,6 +320,9 @@ void on_drag_update(GtkGestureDrag *gd, double dx, double dy, Mc2vrViewport *sel
         Vec3d off, rot;
         d.gizmo.drag(d.camera, logical_width(d), logical_height(d), float(d.press_x + dx), float(d.press_y + dy),
                      mods & GDK_CONTROL_MASK, off, rot);
+        if (d.drag_scale != 1.0)   // back to authored units, 0.1 mm
+            for (double &x : off)
+                x = std::round(x / d.drag_scale * 1e4) / 1e4;
         if (off != d.drag_offset || rot != d.drag_rotation) {
             d.drag_offset = off;
             d.drag_rotation = rot;

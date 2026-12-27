@@ -28,6 +28,9 @@ inline const std::uint32_t ASSET_CLASS_TDB = 17;    // the stock world's ASET cl
 // the type-6 field at row offset 0, its engine name unknown; the asset files call it `child`.
 inline const std::uint32_t LINK_CHILD = 0x54704554;
 inline const char *const LINK_CHILD_NAME = "child";
+// Our new templates' ids (derived or from scratch): 8000F000..8FFFFFFF, negative and above every
+// stock one (the editor's New asset takes the first free one).
+inline constexpr std::uint32_t NEW_TEMPLATE_IDS[2] = {0x8000F000u, 0x90000000u};
 
 // A COMP chunk: info {name, hash, schema version, row count, flags}, schm, data = row groups
 // {u32 n, n template ids, one row}; info's row count = the number of groups.
@@ -127,6 +130,7 @@ public:
         : w_(world), field_names_(std::move(field_names)) {}
     std::string kind() const override { return "template"; }
     std::vector<std::string> meta() const override { return {"id"}; }
+    bool from_scratch() const override { return true; }
     std::pair<Key, std::string> canon(const Path &path, const std::string &key, const Value *value) const override;
     std::optional<std::string> removable(const Path &path) const override;
     bool rows(const Path &path) const override;
@@ -142,7 +146,7 @@ private:
 };
 
 // A template reference as authored (a link row's `child`): 8 hex digits (the id) or a template's
-// Name (our derived template of that name, else the one stock template of it) -> the template id;
+// Name (our new template (derived or from scratch) of that name, else the one stock template of it) -> the template id;
 // ValueError for a Name no template (or several) has.
 std::uint32_t template_ref(const World &stock, const Assets &assets, const std::string &text);
 using TemplateRef = std::function<std::uint32_t(const std::string &)>;
@@ -158,7 +162,7 @@ struct TemplateReport {
     int flags;                        // flag bits changed
 };
 
-// The stock world with every template asset written (overrides first, then derived ones, each in
+// The stock world with every template asset written (overrides first, then new ones, each in
 // file order); only components whose resolved rows differ are rewritten.
 Bytes build_world(const Bytes &stock, const std::vector<const Asset *> &templates, const Assets &assets,
                   std::vector<TemplateReport> *report = nullptr,

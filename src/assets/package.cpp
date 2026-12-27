@@ -38,7 +38,7 @@ BuildOutput build_package(const Assets &man, const BuildOptions &opt)
     std::vector<BlockFile> files;
     std::vector<WadAsset> wassets;
     for (const RigidModelSpec &spec : man.models(opt.glb_dir, opt.game_data)) {
-        Model m = build_model(spec.name, spec.mesh, spec.material);
+        Model m = build_rigid(spec);
         Bytes data = m.serialize();
         std::uint32_t h = hash_of(spec.name);
         out.files.emplace_back(spec.name + ".model", data);

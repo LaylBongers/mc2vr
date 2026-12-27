@@ -46,7 +46,7 @@ add_subdirectory(src/game)
 add_subdirectory(src/carrier)
 add_subdirectory(tools/test)
 
-# The mod's own wad (docs/mod_assets.md): assets/models/*.blend --(A: Blender's glTF exporter)-->
+# The mod's own wad (docs/mod_assets.md): assets/models/**/*.blend --(A: Blender's glTF exporter)-->
 # build/assets/<name>.glb --(B: the asset packager mc2vr_packager, with the asset files
 # assets/package.toml and assets/{models,rigs,templates,scripts}/**/<name>.toml)--> build/assets/<model>.model
 # + build/data/mc2vr.wad. Outputs under <repo>/build/ (shared by both configures; launch.sh deploys the
@@ -99,7 +99,7 @@ add_custom_target(mc2vr_packager_host
 find_program(BLENDER_EXECUTABLE blender)
 if(NOT BLENDER_EXECUTABLE)
     message(FATAL_ERROR
-        "Blender not found: it is a build dependency (it exports assets/models/*.blend for mc2vr.wad, "
+        "Blender not found: it is a build dependency (it exports assets/models/**/*.blend for mc2vr.wad, "
         "docs/mod_assets.md). Install it (e.g. `pacman -S blender`) or pass -DBLENDER_EXECUTABLE=<path>.")
 endif()
 set(MC2VR_ASSETS_DIR ${CMAKE_SOURCE_DIR}/assets)

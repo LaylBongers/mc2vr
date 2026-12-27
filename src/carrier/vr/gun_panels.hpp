@@ -4,11 +4,11 @@
 // scene mesh, depth-tested with the world (the translucent pass), not drawn
 // on top.
 //
-//   - Spawned as the visible steering wheel is (vr/steering_wheel_object.hpp,
-//     Junk.SpawnWithModel's recipe): template "Action Hijack Prop (Pistol)",
-//     flagged dynamic, model relation = mc2vr_gun_panel_left / _right
-//     (mc2vr.wad; an 8 x 4 cm quad facing model +Z, material PgDiffEmisFP
-//     with the layer texture, alpha_blend + premultiplied).
+//   - Spawned from our templates "MC2VR Gun Panel Left" / "Right"
+//     (World_SpawnObject; from scratch: Name + ModelName =
+//     mc2vr_gun_panel_left / _right, mc2vr.wad; an 8 x 4 cm quad facing model
+//     +Z, material PgDiffEmisFP with the layer texture, alpha_blend +
+//     premultiplied), flagged dynamic.
 //   - Attached to the gun as Object.Attach does: a RuntimePhysicalLink
 //     record, parent hardpoint = the gun's muzzle (weapon component +0x34,
 //     the point bullets are traced from), rewritten every frame before the
