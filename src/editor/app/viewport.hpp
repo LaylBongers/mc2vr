@@ -2,8 +2,8 @@
 // Document's view in 3D: a GtkGLArea with the Renderer and an orbit camera, a gizmo toolbar, a
 // status line. Refresh takes the document's view (built lazily: only while mapped); a selection or
 // a preview only redraws. A click selects the node under it (model/pick); the selected editable
-// record gets the transform gizmo (model/gizmo): its drag previews (Document::preview_record) and
-// commits once on release (Document::set_record).
+// hardpoint gets the transform gizmo (model/gizmo): its drag previews (Document::preview_hardpoint) and
+// commits once on release (Document::set_hardpoint).
 //   props  "gizmo-mode" (string: "translate" / "rotate"), "gizmo-space" (string: "model" / "local")
 //   actions viewport.gizmo-mode (W / E), viewport.gizmo-space, viewport.toggle-space (X),
 //          viewport.frame (F)

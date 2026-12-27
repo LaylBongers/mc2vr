@@ -18,7 +18,7 @@ float segment_distance(float px, float py, float ax, float ay, float bx, float b
 Pick pick_node(const View &view, const OrbitCamera &camera, float width, float height, float x, float y,
                float threshold)
 {
-    constexpr float MARKER = 0.06f;   // a record's axes marker (the renderer's unselected length)
+    constexpr float MARKER = 0.06f;   // a hardpoint's axes marker (the renderer's unselected length)
     Pick best;
     float best_d = std::numeric_limits<float>::max(), best_z = best_d;
     for (std::size_t i = 0; i < view.nodes.size(); i++) {
@@ -27,9 +27,9 @@ Pick pick_node(const View &view, const OrbitCamera &camera, float width, float h
         std::array<float, 3> so;
         if (!camera.project(o, width, height, so))
             continue;
-        bool rec = std::find(view.records.begin(), view.records.end(), int(i)) != view.records.end();
+        bool hardpoint = std::find(view.hardpoints.begin(), view.hardpoints.end(), int(i)) != view.hardpoints.end();
         float d = std::hypot(so[0] - x, so[1] - y);
-        if (rec)
+        if (hardpoint)
             for (std::size_t a = 0; a < 3; a++) {
                 Vec3 ax{float(m[4 * a]), float(m[4 * a + 1]), float(m[4 * a + 2])};
                 float l = std::sqrt(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]);
@@ -42,11 +42,11 @@ Pick pick_node(const View &view, const OrbitCamera &camera, float width, float h
             }
         if (d > threshold)
             continue;
-        // a record beats any other node; then nearer on screen (to a pixel), then nearer the eye
-        bool better = best.node < 0 || (rec && !best.record) ||
-                      (rec == best.record && (d < best_d - 1.f || (std::abs(d - best_d) <= 1.f && so[2] < best_z)));
+        // a hardpoint beats any other node; then nearer on screen (to a pixel), then nearer the eye
+        bool better = best.node < 0 || (hardpoint && !best.hardpoint) ||
+                      (hardpoint == best.hardpoint && (d < best_d - 1.f || (std::abs(d - best_d) <= 1.f && so[2] < best_z)));
         if (better) {
-            best = {int(i), rec};
+            best = {int(i), hardpoint};
             best_d = d;
             best_z = so[2];
         }

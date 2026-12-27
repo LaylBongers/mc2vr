@@ -1,7 +1,7 @@
 # Engine names recovered so far, one per line, hashed with the engine's case-folding name hash
 # (docs/reverse_engineering/asset_names.md "Name table"). A leading "!" marks a confirmed name (seen
-# as plaintext in the game's data or exe, or otherwise certain); the rest are derived by hash-breaking
-# (a dictionary / pattern guess that matches the hash). "#" starts a comment.
+# as plaintext in the game's data or exe, or otherwise certain); the rest are derived (they match the
+# hash but weren't seen as plaintext: a hash-breaking guess or a name inferred in the RE). "#" starts a comment.
 
 # Stock models, 2026-12-26: template-name tokens tried as <area|faction>_<type>_<token> (168 hits, the
 # 4 odd-looking dropped); confirmed = the exact name found as a token in the exe or a decompressed wad block.
@@ -169,3 +169,103 @@ vz_hum_hvt01
 vz_hum_hvt02
 vz_hum_hvt03
 vz_hum_hvt04
+
+# Names recorded in the RE notes, 2026-12-27 (each checked against its note's hash or, where the note gives
+# none, against the stock data). Names the exe already holds as a whole string are left out (they resolve
+# from the exe's strings): Bone_Head/Hips/Spine2/Chest/{L,R}{Thigh,Shin,Bicep,Forearm}, MagazineA, OpenDoor,
+# CloseDoor, show, hide, SetState, StartEmitter, StopEmitter, Enter, Exit, rifle, rocket, the type and
+# shader names.
+
+# Bones (skeleton.md); the fingers as Bone_{L,R}{Index,Middle,Pinky,Ring,Thumb}{1-3}.
+!Bone_LShoulder
+Bone_RShoulder
+Bone_Root
+Bone_Spine1
+Bone_Neck
+Bone_LHand
+Bone_RHand
+Bone_LIndex1
+Bone_LIndex2
+Bone_LIndex3
+Bone_LMiddle1
+Bone_LMiddle2
+Bone_LMiddle3
+Bone_LPinky1
+Bone_LPinky2
+Bone_LPinky3
+Bone_LRing1
+Bone_LRing2
+Bone_LRing3
+Bone_LThumb1
+Bone_LThumb2
+Bone_LThumb3
+Bone_RIndex1
+Bone_RIndex2
+Bone_RIndex3
+Bone_RMiddle1
+Bone_RMiddle2
+Bone_RMiddle3
+Bone_RPinky1
+Bone_RPinky2
+Bone_RPinky3
+Bone_RRing1
+Bone_RRing2
+Bone_RRing3
+Bone_RThumb1
+Bone_RThumb2
+Bone_RThumb3
+# the player model's LOD mesh carriers under bone 0
+Bone_Hair1
+Bone_Hair2
+Bone_Head2
+Bone_Head3
+Bone_Head4
+# FaceFX
+!bone_cheek_left
+!bone_cheek_right
+!bone_eyeball_left
+!bone_eyeball_right
+!bone_eyebrow_left
+!bone_eyebrow_right
+!bone_jaw
+!bone_nose_left
+!bone_nose_right
+
+# Weapon hardpoints (weapon_attachment.md)
+HP_ReloadGun
+HP_ShellEject
+
+# Animation events and action states (explosives.md)
+!createexplosiveprop
+!releasegrenade
+!TriggerDetonator
+!GrabGrenade
+!HoldGrenade
+!ThrowGrenadeIdle
+!ThrowGrenadeRun
+!AIGrabGrenade
+!AIHoldGrenade
+!AIThrowGrenade
+
+# Node state machine commands and states (node_state_machine.md)
+CreateObject
+EnableConstraint
+DisableConstraint
+StartAnim
+StopAnim
+!StartTimer
+!StopTimer
+InitState
+PristineState
+DanglingState
+DetachState
+GoneState
+
+# TDB fields (explosives.md)
+bLeftHanded
+
+# GUI scripts (mod_scripts.md)
+!MrxGuiHudReticle
+
+# Textures (mod_assets.md)
+!global_veh_civilian_interior

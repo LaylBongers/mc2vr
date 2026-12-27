@@ -1,7 +1,7 @@
 // Mc2vrComponent (docs/editor.md "Widgets"): the GInterface every editor component implements (a
-// GtkWidget over one Document: viewport, properties panel, record list, host picker). The editor
+// GtkWidget over one Document: viewport, outlines, inspectors, the Raw view, host picker). The editor
 // registers its components (mc2vr_asset_editor_add_component) and its default refresh hands each
-// the change, coalesced: a component skips what doesn't concern it (the properties panel ignores
+// the change, coalesced: a component skips what doesn't concern it (the Raw view ignores
 // a selection or a transform preview).
 //   vfuncs  refresh (Mc2vrChange: what changed since the last refresh, flags), commit (optional:
 //           finish an edit in progress into the document, e.g. a previewed value; the editor
@@ -18,8 +18,8 @@ G_BEGIN_DECLS
 typedef enum {
     MC2VR_CHANGE_CONTENT = 1 << 0,     // the layer or what it resolves from (an edit here or in another
                                        // tab, undo, save, revert, the preview host): the resolved view
-    MC2VR_CHANGE_SELECTION = 1 << 1,   // the selected record (no rebuild)
-    MC2VR_CHANGE_PREVIEW = 1 << 2,     // a transform preview moved a record in the view (the layer unchanged)
+    MC2VR_CHANGE_SELECTION = 1 << 1,   // the selected node (no rebuild)
+    MC2VR_CHANGE_PREVIEW = 1 << 2,     // a transform preview moved a hardpoint in the view (the layer unchanged)
 } Mc2vrChange;
 #define MC2VR_CHANGE_ALL (Mc2vrChange(MC2VR_CHANGE_CONTENT | MC2VR_CHANGE_SELECTION | MC2VR_CHANGE_PREVIEW))
 

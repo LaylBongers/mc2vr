@@ -1,4 +1,4 @@
-#include "editor/app/properties_panel.hpp"
+#include "editor/app/raw_view.hpp"
 
 #include <map>
 #include <set>
@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "editor/app/component.hpp"
+#include "editor/app/badge.hpp"
 #include "editor/app/gobject_util.hpp"
 #include "editor/app/property_item.hpp"
 
@@ -14,7 +15,7 @@ namespace g = mc2vr::editor::gobj;
 
 namespace {
 
-struct PropertiesImpl {
+struct RawViewImpl {
     Document *doc = nullptr;
     GtkWidget *search = nullptr, *error = nullptr, *view = nullptr;
     GListStore *roots = nullptr;        // the top-level items (owned by the tree model)
@@ -23,32 +24,22 @@ struct PropertiesImpl {
     bool filtering = false;             // a filter shows every match expanded
     bool applying = false;              // setting the expansion: not the user's choice
     guint expand_idle = 0;
+    bool owed = false;                  // a content change not shown yet (hidden)
 };
 
 }  // namespace
 
-struct _Mc2vrPropertiesPanel {
+struct _Mc2vrRawView {
     GtkWidget parent_instance;
-    PropertiesImpl *d;
+    RawViewImpl *d;
 };
 
-static void properties_component_init(Mc2vrComponentInterface *iface);
+static void raw_view_component_init(Mc2vrComponentInterface *iface);
 
-G_DEFINE_FINAL_TYPE_WITH_CODE(Mc2vrPropertiesPanel, mc2vr_properties_panel, GTK_TYPE_WIDGET,
-                              G_IMPLEMENT_INTERFACE(MC2VR_TYPE_COMPONENT, properties_component_init))
+G_DEFINE_FINAL_TYPE_WITH_CODE(Mc2vrRawView, mc2vr_raw_view, GTK_TYPE_WIDGET,
+                              G_IMPLEMENT_INTERFACE(MC2VR_TYPE_COMPONENT, raw_view_component_init))
 
 namespace {
-
-const char *origin_class(Origin o)
-{
-    switch (o) {
-    case Origin::Stock: return "origin-stock";
-    case Origin::Parent: return "origin-parent";
-    case Origin::Fragment: return "origin-fragment";
-    case Origin::ThisLayer: return "origin-this";
-    }
-    return "origin-stock";
-}
 
 // The resolved rows as a tree (from the depth-first flat rows).
 struct Node {
@@ -155,9 +146,9 @@ void reconcile(GListStore *store, const std::vector<Node> &nodes)
 
 // The expansion: the user's choice per table, else expanded iff it holds an edit; a filter
 // expands everything. Rows appear as their parents expand (the count grows during the walk).
-void apply_expansion(Mc2vrPropertiesPanel *self)
+void apply_expansion(Mc2vrRawView *self)
 {
-    PropertiesImpl &d = *self->d;
+    RawViewImpl &d = *self->d;
     d.applying = true;
     for (guint i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(d.tree)); i++) {
         GtkTreeListRow *row = gtk_tree_list_model_get_row(d.tree, i);
@@ -180,12 +171,12 @@ void apply_expansion(Mc2vrPropertiesPanel *self)
     d.applying = false;
 }
 
-void queue_expansion(Mc2vrPropertiesPanel *self)
+void queue_expansion(Mc2vrRawView *self)
 {
     if (self->d->expand_idle)
         return;
     self->d->expand_idle = g_idle_add(+[](gpointer p) -> gboolean {
-        auto *self = MC2VR_PROPERTIES_PANEL(p);
+        auto *self = MC2VR_RAW_VIEW(p);
         self->d->expand_idle = 0;
         apply_expansion(self);
         return G_SOURCE_REMOVE;
@@ -197,13 +188,13 @@ GListModel *children_of(gpointer item, gpointer user)
     GListStore *kids = mc2vr_property_item_get_children(MC2VR_PROPERTY_ITEM(item));
     if (!kids)
         return nullptr;
-    queue_expansion(MC2VR_PROPERTIES_PANEL(user));   // the new rows' own expansion
+    queue_expansion(MC2VR_RAW_VIEW(user));   // the new rows' own expansion
     return G_LIST_MODEL(g_object_ref(kids));
 }
 
-void sync_panel(Mc2vrPropertiesPanel *self)
+void sync_view(Mc2vrRawView *self)
 {
-    PropertiesImpl &d = *self->d;
+    RawViewImpl &d = *self->d;
     std::string filter = gtk_editable_get_text(GTK_EDITABLE(d.search));
     std::vector<PropertyRow> rows = filter_properties(d.doc->properties(), filter);
     const std::string &err = d.doc->error();
@@ -250,9 +241,9 @@ GtkListItem *owner(GtkWidget *w)
     return GTK_LIST_ITEM(g_object_get_data(G_OBJECT(w), "list-item"));
 }
 
-Mc2vrPropertiesPanel *panel_of(GtkWidget *w)
+Mc2vrRawView *view_of(GtkWidget *w)
 {
-    return MC2VR_PROPERTIES_PANEL(gtk_widget_get_ancestor(w, MC2VR_TYPE_PROPERTIES_PANEL));
+    return MC2VR_RAW_VIEW(gtk_widget_get_ancestor(w, MC2VR_TYPE_RAW_VIEW));
 }
 
 bool entry_edited(GtkWidget *entry)
@@ -273,8 +264,7 @@ void sync_row(GtkListItem *li)
         return;
     const PropertyRow &r = mc2vr_property_item_get_row(it);
     RowWidgets w = row_widgets(li);
-    const char *oc = origin_class(r.origin);
-    const char *name_classes[] = {"prop-name", oc, nullptr};
+    const char *name_classes[] = {"monospace", mc2vr_origin_class(r.origin), nullptr};
     gtk_widget_set_css_classes(w.name, name_classes);
     gtk_label_set_text(GTK_LABEL(w.name), (r.name + (r.rows ? " [rows]" : "")).c_str());
     bool entry = !r.table && r.editable;
@@ -282,27 +272,16 @@ void sync_row(GtkListItem *li)
     gtk_widget_set_visible(w.entry, entry);
     gtk_label_set_text(GTK_LABEL(w.value), (r.display.empty() ? r.value : r.display).c_str());
     // an entry shows the TOML value; the named form goes to its tooltip
-    gtk_widget_set_tooltip_text(w.entry, ((r.display.empty() ? "" : r.display + "\n") +
-                                          "Enter: set in this file (a TOML value); leaving the field drops the typing").c_str());
+    gtk_widget_set_tooltip_text(w.entry, r.display.empty() ? "TOML value" : r.display.c_str());
     gtk_widget_set_visible(w.link, !r.link.empty());
-    gtk_widget_set_tooltip_text(w.link, ("Open " + r.link).c_str());
+    g::set_icon_button_name(w.link, ("Open " + r.link).c_str());
     if (entry && !entry_edited(w.entry)) {
         g_object_set_data(G_OBJECT(w.entry), "syncing", GINT_TO_POINTER(1));
         gtk_editable_set_text(GTK_EDITABLE(w.entry), r.value.c_str());
         g_object_set_data(G_OBJECT(w.entry), "syncing", nullptr);
     }
     gtk_widget_set_visible(w.reset, entry && r.origin == Origin::ThisLayer && r.path.size() > 1);
-    const char *source_classes[] = {"dim", oc, nullptr};
-    gtk_widget_set_css_classes(w.source, source_classes);
-    // short: "stock", "this file", a fragment's / parent's file stem; the full source in the tooltip
-    std::string src = r.origin == Origin::Stock || r.origin == Origin::ThisLayer ? origin_name(r.origin) : r.source;
-    if (r.origin == Origin::Fragment || r.origin == Origin::Parent) {
-        src = src.substr(src.rfind('/') + 1);
-        if (src.size() > 5 && src.compare(src.size() - 5, 5, ".toml") == 0)
-            src.resize(src.size() - 5);
-    }
-    gtk_label_set_text(GTK_LABEL(w.source), src.c_str());
-    gtk_widget_set_tooltip_text(w.source, (std::string(origin_name(r.origin)) + ": " + r.source).c_str());
+    mc2vr_badge_set(w.source, r.origin, r.source);
 }
 
 void on_entry_changed(GtkEditable *e, gpointer)
@@ -314,7 +293,7 @@ void on_entry_changed(GtkEditable *e, gpointer)
 void on_entry_activate(GtkEntry *e, gpointer)
 {
     Mc2vrPropertyItem *it = list_item_property(owner(GTK_WIDGET(e)));
-    Mc2vrPropertiesPanel *self = panel_of(GTK_WIDGET(e));
+    Mc2vrRawView *self = view_of(GTK_WIDGET(e));
     if (!it || !self || !self->d->doc)
         return;
     try {
@@ -339,7 +318,7 @@ void on_entry_leave(GtkEventControllerFocus *fc, gpointer)
 void on_reset_clicked(GtkButton *b, gpointer)
 {
     Mc2vrPropertyItem *it = list_item_property(owner(GTK_WIDGET(b)));
-    Mc2vrPropertiesPanel *self = panel_of(GTK_WIDGET(b));
+    Mc2vrRawView *self = view_of(GTK_WIDGET(b));
     if (it && self && self->d->doc)
         self->d->doc->reset_property(mc2vr_property_item_get_path(it));
 }
@@ -349,9 +328,9 @@ void row_setup(GtkSignalListItemFactory *, GtkListItem *li, gpointer)
     GtkWidget *exp = gtk_tree_expander_new();
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_widget_set_margin_end(box, 12);   // clear of the overlay scrollbar
-    GtkWidget *name = g::label("", "prop-name");
+    GtkWidget *name = g::label("", "monospace");
     gtk_box_append(GTK_BOX(box), name);
-    GtkWidget *value = g::label("", "prop-value");
+    GtkWidget *value = g::label("", "monospace");
     gtk_label_set_selectable(GTK_LABEL(value), TRUE);
     gtk_label_set_ellipsize(GTK_LABEL(value), PANGO_ELLIPSIZE_END);
     gtk_widget_set_hexpand(value, TRUE);
@@ -359,7 +338,7 @@ void row_setup(GtkSignalListItemFactory *, GtkListItem *li, gpointer)
     GtkWidget *entry = gtk_entry_new();
     gtk_editable_set_width_chars(GTK_EDITABLE(entry), 18);
     gtk_widget_set_hexpand(entry, TRUE);
-    gtk_widget_add_css_class(entry, "prop-value");
+    gtk_widget_add_css_class(entry, "monospace");
     g_signal_connect(entry, "changed", G_CALLBACK(on_entry_changed), nullptr);
     g_signal_connect(entry, "activate", G_CALLBACK(on_entry_activate), nullptr);
     GtkEventController *focus = gtk_event_controller_focus_new();
@@ -367,21 +346,20 @@ void row_setup(GtkSignalListItemFactory *, GtkListItem *li, gpointer)
     gtk_widget_add_controller(entry, focus);
     gtk_box_append(GTK_BOX(box), entry);
     // a value referencing another asset: open it (our override, else the stock one)
-    GtkWidget *link = gtk_button_new_from_icon_name("go-next-symbolic");
+    GtkWidget *link = g::icon_button("go-next-symbolic", "Open");
     gtk_button_set_has_frame(GTK_BUTTON(link), FALSE);
     g_signal_connect(link, "clicked", G_CALLBACK(+[](GtkButton *b, gpointer) {
         Mc2vrPropertyItem *it = list_item_property(owner(GTK_WIDGET(b)));
-        Mc2vrPropertiesPanel *self = panel_of(GTK_WIDGET(b));
+        Mc2vrRawView *self = view_of(GTK_WIDGET(b));
         if (it && self)
             mc2vr_component_open_asset(MC2VR_COMPONENT(self), mc2vr_property_item_get_row(it).link.c_str());
     }), nullptr);
     gtk_box_append(GTK_BOX(box), link);
-    GtkWidget *reset = gtk_button_new_from_icon_name("edit-undo-symbolic");
+    GtkWidget *reset = g::icon_button("edit-undo-symbolic", "Reset to inherited");
     gtk_button_set_has_frame(GTK_BUTTON(reset), FALSE);
-    gtk_widget_set_tooltip_text(reset, "Remove from this file (inherit it again)");
     g_signal_connect(reset, "clicked", G_CALLBACK(on_reset_clicked), nullptr);
     gtk_box_append(GTK_BOX(box), reset);
-    gtk_box_append(GTK_BOX(box), g::label("", "dim"));
+    gtk_box_append(GTK_BOX(box), mc2vr_badge_new());
     gtk_tree_expander_set_child(GTK_TREE_EXPANDER(exp), box);
     gtk_list_item_set_child(li, exp);
     gtk_list_item_set_activatable(li, FALSE);
@@ -391,7 +369,7 @@ void row_setup(GtkSignalListItemFactory *, GtkListItem *li, gpointer)
 
 void row_bind(GtkSignalListItemFactory *, GtkListItem *li, gpointer user)
 {
-    auto *self = MC2VR_PROPERTIES_PANEL(user);
+    auto *self = MC2VR_RAW_VIEW(user);
     auto *row = GTK_TREE_LIST_ROW(gtk_list_item_get_item(li));
     gtk_tree_expander_set_list_row(GTK_TREE_EXPANDER(gtk_list_item_get_child(li)), row);
     set_entry_edited(row_widgets(li).entry, false);
@@ -400,7 +378,7 @@ void row_bind(GtkSignalListItemFactory *, GtkListItem *li, gpointer user)
     // the user's expand / collapse is remembered per key path
     gulong row_handler = g_signal_connect(row, "notify::expanded", G_CALLBACK(+[](GtkTreeListRow *row, GParamSpec *,
                                                                                   gpointer p) {
-        auto *self = MC2VR_PROPERTIES_PANEL(p);
+        auto *self = MC2VR_RAW_VIEW(p);
         if (self->d->applying || self->d->filtering)
             return;
         auto *it = MC2VR_PROPERTY_ITEM(gtk_tree_list_row_get_item(row));
@@ -424,19 +402,19 @@ void row_unbind(GtkSignalListItemFactory *, GtkListItem *li, gpointer)
 
 }  // namespace
 
-static void mc2vr_properties_panel_init(Mc2vrPropertiesPanel *self)
+static void mc2vr_raw_view_init(Mc2vrRawView *self)
 {
-    self->d = new PropertiesImpl;
-    PropertiesImpl &d = *self->d;
+    self->d = new RawViewImpl;
+    RawViewImpl &d = *self->d;
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_box_append(GTK_BOX(box), g::label("Properties (resolved)", "heading"));
+    gtk_box_append(GTK_BOX(box), g::label("Raw keys", "heading"));
     GtkWidget *legend = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     for (Origin o : {Origin::ThisLayer, Origin::Fragment, Origin::Parent, Origin::Stock})
-        gtk_box_append(GTK_BOX(legend), g::label(origin_name(o), origin_class(o)));
+        gtk_box_append(GTK_BOX(legend), g::label(origin_name(o), mc2vr_origin_class(o)));
     gtk_box_append(GTK_BOX(box), legend);
     d.search = gtk_search_entry_new();
     gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(d.search), "Filter keys and values");
-    g_signal_connect_swapped(d.search, "search-changed", G_CALLBACK(sync_panel), self);
+    g_signal_connect_swapped(d.search, "search-changed", G_CALLBACK(sync_view), self);
     gtk_box_append(GTK_BOX(box), d.search);
     d.error = g::label("");
     gtk_label_set_wrap(GTK_LABEL(d.error), TRUE);
@@ -459,83 +437,63 @@ static void mc2vr_properties_panel_init(Mc2vrPropertiesPanel *self)
     g::set_child(GTK_WIDGET(self), box);
 }
 
-static void mc2vr_properties_panel_dispose(GObject *obj)
+static void mc2vr_raw_view_dispose(GObject *obj)
 {
-    PropertiesImpl &d = *MC2VR_PROPERTIES_PANEL(obj)->d;
+    RawViewImpl &d = *MC2VR_RAW_VIEW(obj)->d;
     if (d.expand_idle) {
         g_source_remove(d.expand_idle);
         d.expand_idle = 0;
     }
     g::clear_children(GTK_WIDGET(obj));
-    G_OBJECT_CLASS(mc2vr_properties_panel_parent_class)->dispose(obj);
+    G_OBJECT_CLASS(mc2vr_raw_view_parent_class)->dispose(obj);
 }
 
-static void mc2vr_properties_panel_finalize(GObject *obj)
+static void mc2vr_raw_view_finalize(GObject *obj)
 {
-    delete MC2VR_PROPERTIES_PANEL(obj)->d;
-    G_OBJECT_CLASS(mc2vr_properties_panel_parent_class)->finalize(obj);
+    delete MC2VR_RAW_VIEW(obj)->d;
+    G_OBJECT_CLASS(mc2vr_raw_view_parent_class)->finalize(obj);
 }
 
-static void mc2vr_properties_panel_class_init(Mc2vrPropertiesPanelClass *klass)
+static void mc2vr_raw_view_map(GtkWidget *widget)
 {
-    G_OBJECT_CLASS(klass)->dispose = mc2vr_properties_panel_dispose;
-    G_OBJECT_CLASS(klass)->finalize = mc2vr_properties_panel_finalize;
-    gtk_widget_class_set_layout_manager_type(GTK_WIDGET_CLASS(klass), GTK_TYPE_BIN_LAYOUT);
-    gtk_widget_class_set_css_name(GTK_WIDGET_CLASS(klass), "mc2vr-properties");
-}
-
-namespace {
-
-// The selected record's table (`nodes.<name>`) expanded and scrolled to, if it's shown.
-void reveal_selection(Mc2vrPropertiesPanel *self)
-{
-    PropertiesImpl &d = *self->d;
-    const std::string &sel = d.doc->selected_record();
-    if (sel.empty())
-        return;
-    KeyPath want = {"nodes", sel};
-    d.expanded[{"nodes"}] = true;
-    d.expanded[want] = true;
-    apply_expansion(self);
-    for (guint i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(d.tree)); i++) {
-        GtkTreeListRow *row = gtk_tree_list_model_get_row(d.tree, i);
-        if (!row)
-            continue;
-        auto *it = MC2VR_PROPERTY_ITEM(gtk_tree_list_row_get_item(row));
-        bool hit = mc2vr_property_item_get_path(it) == want;
-        g_object_unref(it);
-        g_object_unref(row);
-        if (hit) {
-#if GTK_CHECK_VERSION(4, 12, 0)
-            gtk_list_view_scroll_to(GTK_LIST_VIEW(d.view), i, GTK_LIST_SCROLL_NONE, nullptr);
-#endif
-            return;
-        }
+    GTK_WIDGET_CLASS(mc2vr_raw_view_parent_class)->map(widget);
+    auto *self = MC2VR_RAW_VIEW(widget);
+    if (self->d->owed && self->d->doc) {
+        self->d->owed = false;
+        sync_view(self);
     }
 }
 
-}  // namespace
-
-// content: the resolved keys; selection: the selected record's table revealed (a preview doesn't
-// change the resolved keys)
-static void properties_refresh(Mc2vrComponent *component, Mc2vrChange change)
+static void mc2vr_raw_view_class_init(Mc2vrRawViewClass *klass)
 {
-    auto *self = MC2VR_PROPERTIES_PANEL(component);
-    if (change & MC2VR_CHANGE_CONTENT)
-        sync_panel(self);
-    if (change & MC2VR_CHANGE_SELECTION)
-        reveal_selection(self);
+    GTK_WIDGET_CLASS(klass)->map = mc2vr_raw_view_map;
+    G_OBJECT_CLASS(klass)->dispose = mc2vr_raw_view_dispose;
+    G_OBJECT_CLASS(klass)->finalize = mc2vr_raw_view_finalize;
+    gtk_widget_class_set_layout_manager_type(GTK_WIDGET_CLASS(klass), GTK_TYPE_BIN_LAYOUT);
+    gtk_widget_class_set_css_name(GTK_WIDGET_CLASS(klass), "mc2vr-raw-view");
 }
 
-static void properties_component_init(Mc2vrComponentInterface *iface)
+// content: the resolved keys, only while shown (a hidden Raw view catches up when mapped)
+static void raw_view_refresh(Mc2vrComponent *component, Mc2vrChange change)
 {
-    iface->refresh = properties_refresh;
+    auto *self = MC2VR_RAW_VIEW(component);
+    if (!(change & MC2VR_CHANGE_CONTENT))
+        return;
+    if (gtk_widget_get_mapped(GTK_WIDGET(self)))
+        sync_view(self);
+    else
+        self->d->owed = true;
 }
 
-GtkWidget *mc2vr_properties_panel_new(Document *doc)
+static void raw_view_component_init(Mc2vrComponentInterface *iface)
 {
-    auto *self = MC2VR_PROPERTIES_PANEL(g_object_new(MC2VR_TYPE_PROPERTIES_PANEL, nullptr));
+    iface->refresh = raw_view_refresh;
+}
+
+GtkWidget *mc2vr_raw_view_new(Document *doc)
+{
+    auto *self = MC2VR_RAW_VIEW(g_object_new(MC2VR_TYPE_RAW_VIEW, nullptr));
     self->d->doc = doc;
-    sync_panel(self);
+    self->d->owed = true;   // filled when first shown
     return GTK_WIDGET(self);
 }

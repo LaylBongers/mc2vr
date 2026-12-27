@@ -319,6 +319,41 @@ World::World(const Bytes &data) : roots(ucfx_read(data))
         else
             comps.push_back(std::move(c));
     }
+    for (const Chunk &ch : roots) {
+        if (ch.tag != "enum")
+            continue;
+        // u32 count, then {name, u32 hash, u32 value count, {name, u32 hash, i32 value}...}
+        const Bytes &e = ch.data;
+        std::size_t p = 0;
+        auto cstr = [&]() {
+            auto z = std::find(e.begin() + std::ptrdiff_t(p), e.end(), 0);
+            if (z == e.end())
+                throw FormatError("enum: name");
+            std::string s(e.begin() + std::ptrdiff_t(p), z);
+            p = std::size_t(z - e.begin()) + 1;
+            return s;
+        };
+        auto u32 = [&]() {
+            if (p + 4 > e.size())
+                throw FormatError("enum: truncated");
+            std::uint32_t v = rd_u32(&e[p]);
+            p += 4;
+            return v;
+        };
+        for (std::uint32_t n = u32(), i = 0; i < n; i++) {
+            EnumType t;
+            t.name = cstr();
+            t.hash = u32();
+            for (std::uint32_t m = u32(), j = 0; j < m; j++) {
+                EnumType::Item it;
+                it.name = cstr();
+                it.hash = u32();
+                it.value = std::int32_t(u32());
+                t.values.push_back(std::move(it));
+            }
+            enums.push_back(std::move(t));
+        }
+    }
     const Bytes &flgt = root("flgt").data;
     Reader rf(flgt);
     std::uint32_t n = rf.u32();
@@ -408,6 +443,14 @@ std::uint32_t World::template_id(const std::string &name) const
     if (n != 1)
         throw InheritError(std::to_string(n) + " templates are named " + toml_string(name) + " (one wanted)");
     return it->second[0];
+}
+
+const EnumType *World::enum_type(std::string_view name) const
+{
+    for (const EnumType &t : enums)
+        if (t.name == name)
+            return &t;
+    return nullptr;
 }
 
 bool World::has_flag(std::uint32_t tid, const std::string &c) const

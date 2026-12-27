@@ -50,6 +50,7 @@ add_library(mc2vr_assets STATIC
     assets.cpp
     models.cpp
     templates.cpp
+    tdb_enums.cpp
     scripts.cpp
     package.cpp
     toml_writer.cpp

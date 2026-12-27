@@ -53,7 +53,7 @@ struct ViewportImpl {
     Drag drag = Drag::None;
     double press_x = 0, press_y = 0;
     float last_dx = 0, last_dy = 0;
-    std::string drag_record;
+    std::string drag_hardpoint;
     Vec3d drag_offset{}, drag_rotation{};   // the values last previewed
 };
 
@@ -121,35 +121,34 @@ void viewport_status(Mc2vrViewport *self)
     selection_status(self);
 }
 
-// The selected record editable here: placed on the gizmo (else the gizmo hidden).
+// The selected hardpoint editable here: placed on the gizmo (else the gizmo hidden).
 void update_gizmo(ViewportImpl &d)
 {
-    if (d.drag == Drag::Gizmo && d.view) {   // follows the dragged record's preview
-        if (int i = d.view->node_of(d.drag_record); i >= 0)
+    if (d.drag == Drag::Gizmo && d.view) {   // follows the dragged hardpoint's preview
+        if (int i = d.view->node_of(d.drag_hardpoint); i >= 0)
             d.gizmo.place(d.view->nodes[std::size_t(i)].rest);
         return;
     }
-    const std::string &sel = d.doc->selected_record();
-    int i = d.view && d.view->error.empty() && d.doc->editable() && d.doc->record(sel) ? d.view->node_of(sel) : -1;
+    const std::string &sel = d.doc->selected_node();
+    int i = d.view && d.view->error.empty() && d.doc->editable() && d.doc->hardpoint(sel) ? d.view->node_of(sel) : -1;
     if (i >= 0)
         d.gizmo.place(d.view->nodes[std::size_t(i)].rest);
     else
         d.gizmo.clear();
 }
 
-// "selected: HP_BeltSecondary (record) at x y z" / "... (node 12, read-only)"
+// "HP_BeltSecondary · x, y, z"
 void selection_status(Mc2vrViewport *self)
 {
     ViewportImpl &d = *self->d;
-    const std::string &sel = d.doc->selected_record();
+    const std::string &sel = d.doc->selected_node();
     int i = d.view ? d.view->node_named(sel) : -1;
     std::string text;
     if (i >= 0) {
         const auto &m = d.view->nodes[std::size_t(i)].rest;
         char pos[96];
-        std::snprintf(pos, sizeof pos, " at %.4f, %.4f, %.4f", m[12], m[13], m[14]);
-        bool editable = d.doc->editable() && d.doc->record(sel);
-        text = "selected: " + sel + (editable ? " (record)" : " (node " + std::to_string(i) + ", read-only)") + pos;
+        std::snprintf(pos, sizeof pos, " · %.4f, %.4f, %.4f", m[12], m[13], m[14]);
+        text = sel + pos;
     }
     gtk_label_set_text(GTK_LABEL(d.selection), text.c_str());
     gtk_widget_set_visible(d.selection, !text.empty());
@@ -209,7 +208,7 @@ gboolean on_render(GtkGLArea *, GdkGLContext *, Mc2vrViewport *self)
     update_gizmo(d);
     d.overlay.clear();
     d.gizmo.geometry(d.camera, logical_width(d), logical_height(d), d.hover, d.overlay);
-    d.renderer.draw(width, height, d.camera, d.view->node_named(d.doc->selected_record()), d.overlay);
+    d.renderer.draw(width, height, d.camera, d.view->node_named(d.doc->selected_node()), d.overlay);
     g_signal_emit(self, frame_signal, 0, width, height);
     return TRUE;
 }
@@ -225,11 +224,11 @@ void pick_at(Mc2vrViewport *self, double x, double y)
     if (p.node < 0)
         return;   // empty space keeps the selection
     std::string name = d.view->node_names[std::size_t(p.node)];
-    if (p.record)
-        for (std::size_t k = 0; k < d.view->records.size(); k++)
-            if (d.view->records[k] == p.node)
-                name = d.view->record_names[k];
-    d.doc->select_record(name);
+    if (p.hardpoint)
+        for (std::size_t k = 0; k < d.view->hardpoints.size(); k++)
+            if (d.view->hardpoints[k] == p.node)
+                name = d.view->hardpoint_names[k];
+    d.doc->select_node(name);
 }
 
 // Ends a gizmo drag: its last values into the layer (one edit, one undo step), or (cancel) the
@@ -240,21 +239,21 @@ void finish_gizmo(Mc2vrViewport *self, bool commit)
     if (d.drag != Drag::Gizmo)
         return;
     d.drag = Drag::Cancelled;
-    std::string name = std::move(d.drag_record);
-    d.drag_record.clear();
+    std::string name = std::move(d.drag_hardpoint);
+    d.drag_hardpoint.clear();
     Vec3d off0 = d.gizmo.start_offset(), rot0 = d.gizmo.start_rotation();
     d.gizmo.end();
     bool moved = d.drag_offset != off0 || d.drag_rotation != rot0;
     if (!moved)
         return redraw(d);
     if (!commit) {
-        d.doc->preview_record(name, off0, rot0);
+        d.doc->preview_hardpoint(name, off0, rot0);
         return;
     }
     try {
-        d.doc->set_record(name, d.drag_offset, d.drag_rotation);
+        d.doc->set_hardpoint(name, d.drag_offset, d.drag_rotation);
     } catch (const std::exception &e) {
-        d.doc->preview_record(name, off0, rot0);
+        d.doc->preview_hardpoint(name, off0, rot0);
         mc2vr_component_message(MC2VR_COMPONENT(self), e.what());
     }
 }
@@ -273,14 +272,14 @@ void on_drag_begin(GtkGestureDrag *gd, double x, double y, Mc2vrViewport *self)
     if (button == GDK_BUTTON_PRIMARY && !alt) {
         update_gizmo(d);
         GizmoPart part = d.gizmo.hit(d.camera, logical_width(d), logical_height(d), float(x), float(y));
-        const std::string &sel = d.doc->selected_record();
-        std::optional<Record> rec = part != GizmoPart::None ? d.doc->record(sel) : std::nullopt;
-        if (rec && d.gizmo.begin(part, d.camera, logical_width(d), logical_height(d), float(x), float(y), rec->offset,
-                                 rec->rotation)) {
+        const std::string &sel = d.doc->selected_node();
+        std::optional<Hardpoint> hp = part != GizmoPart::None ? d.doc->hardpoint(sel) : std::nullopt;
+        if (hp && d.gizmo.begin(part, d.camera, logical_width(d), logical_height(d), float(x), float(y), hp->offset,
+                                 hp->rotation)) {
             d.drag = Drag::Gizmo;
-            d.drag_record = sel;
-            d.drag_offset = rec->offset;
-            d.drag_rotation = rec->rotation;
+            d.drag_hardpoint = sel;
+            d.drag_offset = hp->offset;
+            d.drag_rotation = hp->rotation;
             d.hover = part;
             redraw(d);
             return;
@@ -308,7 +307,7 @@ void on_drag_update(GtkGestureDrag *gd, double dx, double dy, Mc2vrViewport *sel
         if (off != d.drag_offset || rot != d.drag_rotation) {
             d.drag_offset = off;
             d.drag_rotation = rot;
-            d.doc->preview_record(d.drag_record, off, rot);   // a Preview change redraws
+            d.doc->preview_hardpoint(d.drag_hardpoint, off, rot);   // a Preview change redraws
         }
         return;
     }
@@ -413,9 +412,7 @@ static void mc2vr_viewport_init(Mc2vrViewport *self)
     ViewportImpl &d = *self->d;
     d.gl = gtk_gl_area_new();
     gtk_gl_area_set_required_version(GTK_GL_AREA(d.gl), 3, 3);
-#if GTK_CHECK_VERSION(4, 12, 0)
     gtk_gl_area_set_allowed_apis(GTK_GL_AREA(d.gl), GDK_GL_API_GL);   // desktop GL: the shaders are 330 core
-#endif
     gtk_gl_area_set_has_depth_buffer(GTK_GL_AREA(d.gl), TRUE);
     gtk_widget_set_hexpand(d.gl, TRUE);
     gtk_widget_set_vexpand(d.gl, TRUE);
@@ -446,11 +443,15 @@ static void mc2vr_viewport_init(Mc2vrViewport *self)
 
     // the gizmo toolbar, over the GL area's top left corner
     GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_box_append(GTK_BOX(bar), linked({toggle("Move", "viewport.gizmo-mode::translate", "Move the selected record (W)"),
-                                         toggle("Rotate", "viewport.gizmo-mode::rotate", "Rotate the selected record (E)")}));
+    gtk_box_append(GTK_BOX(bar), linked({toggle("Move", "viewport.gizmo-mode::translate", "Move (W)"),
+                                         toggle("Rotate", "viewport.gizmo-mode::rotate", "Rotate (E)")}));
     gtk_box_append(GTK_BOX(bar),
-                   linked({toggle("Model", "viewport.gizmo-space::model", "Gizmo in model axes, as offsets and rotations are authored (X toggles)"),
-                           toggle("Local", "viewport.gizmo-space::local", "Gizmo in the record's own axes (X toggles)")}));
+                   linked({toggle("Model", "viewport.gizmo-space::model", "Model axes (X)"),
+                           toggle("Local", "viewport.gizmo-space::local", "Hardpoint axes (X)")}));
+    GtkWidget *frame = g::icon_button("zoom-fit-best-symbolic", "Frame (F)");
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(frame), "viewport.frame");
+    gtk_widget_set_focus_on_click(frame, FALSE);
+    gtk_box_append(GTK_BOX(bar), frame);
     gtk_widget_set_halign(bar, GTK_ALIGN_START);
     gtk_widget_set_valign(bar, GTK_ALIGN_START);
     gtk_widget_set_margin_start(bar, 6);
@@ -470,10 +471,9 @@ static void mc2vr_viewport_init(Mc2vrViewport *self)
     gtk_widget_set_visible(d.selection, FALSE);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
     gtk_box_append(GTK_BOX(box), overlay);
-    GtkWidget *hint = g::label("click: select · drag the gizmo (Ctrl: snap 1 cm / 5°, Esc: cancel) · W / E: move / rotate · "
-                               "X: model / local axes · F: frame selected · drag / middle drag: orbit · "
-                               "Shift+drag / right drag: pan · wheel: zoom",
-                               "dim");
+    GtkWidget *hint = g::label("Click: select · Drag: orbit · Shift / right drag: pan · Wheel: zoom · W / E: move / rotate · "
+                               "X: axes · F: frame · Ctrl: snap · Esc: cancel",
+                               "dim-label");
     gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
     gtk_widget_set_margin_start(hint, 6);
     gtk_box_append(GTK_BOX(box), hint);
@@ -601,7 +601,7 @@ void mc2vr_viewport_frame(Mc2vrViewport *self)
     if (!d.view || !d.view->error.empty())
         return redraw(d);
     const auto &b = d.view->mesh->bbox;
-    int i = d.view->node_named(d.doc->selected_record());
+    int i = d.view->node_named(d.doc->selected_node());
     if (i >= 0 && !d.framed_selection) {
         // a box around the selected node, a tenth of the model's size (10 cm .. 1 m)
         double diag = std::sqrt((b[3] - b[0]) * (b[3] - b[0]) + (b[4] - b[1]) * (b[4] - b[1]) + (b[5] - b[2]) * (b[5] - b[2]));

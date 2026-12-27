@@ -63,9 +63,11 @@ bool erase_value_at(Value &root, const KeyPath &path)
     return false;
 }
 
-void save_toml(const fs::path &path, const Value &root)
+namespace {
+
+// Writes `text` as the file, replacing it in one step.
+void replace_file(const fs::path &path, const std::string &text)
 {
-    std::string text = write_toml(root);
     fs::path tmp = path;
     tmp += ".tmp";
     {
@@ -90,6 +92,13 @@ void save_toml(const fs::path &path, const Value &root)
         fs::remove(tmp, ignored);
         throw Error(path.string() + ": can't replace: " + ec.message());
     }
+}
+
+}  // namespace
+
+void save_toml(const fs::path &path, const Value &root)
+{
+    replace_file(path, write_toml(root));
 }
 
 Layer::Layer(Assets &assets, std::string file) : assets_(&assets), file_(std::move(file))
@@ -137,11 +146,6 @@ void Layer::replace(Value data)
     commit(std::move(data));
 }
 
-std::string Layer::text() const
-{
-    return write_toml(data_);
-}
-
 void Layer::save()
 {
     std::string text = write_toml(data_);
@@ -150,7 +154,7 @@ void Layer::save()
         throw Error(file_ + ": the canonical text doesn't read back as the layer (writer bug); not saved");
     std::error_code ec;
     fs::create_directories(path().parent_path(), ec);
-    save_toml(path(), data_);
+    replace_file(path(), text);
     baseline_ = back;
     commit(std::move(back));
 }

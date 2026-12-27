@@ -43,7 +43,7 @@ cmake --build build/host
 ./launch_editor.sh            # or: cmake -S src/assets -B build/editor && cmake --build build/editor
 ```
 
-→ `build/editor/bin/mc2vr_editor` (`src/editor/`, [editor.md](editor.md)), in `src/assets`' standalone project. **GTK4 (≥ 4.10) and libepoxy are system dependencies found with pkg-config, never vendored**: without them the configure prints `mc2vr_editor: skipped (…)` and builds the rest; `launch_editor.sh` stops with a message. The win64 editor needs a MinGW GTK4 from the system / MSYS2 (OPEN).
+→ `build/editor/bin/mc2vr_editor` (`src/editor/`, [editor.md](editor.md)), in `src/assets`' standalone project. **GTK4 (≥ 4.12) and libepoxy are system dependencies found with pkg-config, never vendored**: without them the configure prints `mc2vr_editor: skipped (…)` and builds the rest; `launch_editor.sh` stops with a message. The win64 editor needs a MinGW GTK4 from the system / MSYS2 (OPEN).
 
 ## Editor / clangd
 

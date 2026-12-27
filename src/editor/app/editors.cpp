@@ -1,9 +1,11 @@
 #include "editor/app/editors.hpp"
 
+#include <map>
+
+#include "editor/app/field_inspector.hpp"
 #include "editor/app/gobject_util.hpp"
-#include "editor/app/host_picker.hpp"
-#include "editor/app/properties_panel.hpp"
-#include "editor/app/record_list.hpp"
+#include "editor/app/node_inspector.hpp"
+#include "editor/app/outline.hpp"
 #include "editor/app/viewport.hpp"
 
 using namespace mc2vr::editor;
@@ -11,102 +13,157 @@ namespace g = mc2vr::editor::gobj;
 
 namespace {
 
-// viewport | side column, the side not resized with the window
-GtkWidget *split(GtkWidget *viewport, GtkWidget *side)
+constexpr int LEFT_WIDTH = 300, RIGHT_WIDTH = 360;
+
+GtkWidget *column(int width)
 {
-    gtk_widget_set_margin_start(side, 8);
-    gtk_widget_set_margin_end(side, 8);
-    gtk_widget_set_margin_top(side, 6);
-    gtk_widget_set_size_request(side, 440, -1);
-    GtkWidget *paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
-    gtk_paned_set_start_child(GTK_PANED(paned), viewport);
-    gtk_paned_set_end_child(GTK_PANED(paned), side);
-    gtk_paned_set_resize_end_child(GTK_PANED(paned), FALSE);
-    gtk_paned_set_shrink_end_child(GTK_PANED(paned), FALSE);
-    return paned;
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_widget_set_margin_start(box, 8);
+    gtk_widget_set_margin_end(box, 8);
+    gtk_widget_set_margin_top(box, 6);
+    gtk_widget_set_margin_bottom(box, 6);
+    gtk_widget_set_size_request(box, width, -1);
+    return box;
 }
 
-GtkWidget *properties_for(Mc2vrAssetEditor *self)
+// a | b, the side that isn't `grow` keeping its width when the window resizes
+GtkWidget *paned(GtkWidget *a, GtkWidget *b, bool grow_start)
 {
-    GtkWidget *p = mc2vr_properties_panel_new(mc2vr_asset_editor_get_document(self));
-    gtk_widget_set_vexpand(p, TRUE);
-    mc2vr_asset_editor_add_component(self, p);
+    GtkWidget *p = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+    gtk_paned_set_start_child(GTK_PANED(p), a);
+    gtk_paned_set_end_child(GTK_PANED(p), b);
+    gtk_paned_set_resize_start_child(GTK_PANED(p), grow_start);
+    gtk_paned_set_resize_end_child(GTK_PANED(p), !grow_start);
+    gtk_paned_set_shrink_start_child(GTK_PANED(p), FALSE);
+    gtk_paned_set_shrink_end_child(GTK_PANED(p), FALSE);
     return p;
+}
+
+GtkWidget *component(Mc2vrAssetEditor *self, GtkWidget *c)
+{
+    gtk_widget_set_vexpand(c, TRUE);
+    mc2vr_asset_editor_add_component(self, c);
+    return c;
+}
+
+// An outline and its inspector (the inspected key bound to the selection).
+struct Page {
+    const char *title;
+    GtkWidget *outline, *inspector;
+};
+
+Page page(Mc2vrAssetEditor *self, const char *title, GtkWidget *outline, GtkWidget *inspector)
+{
+    component(self, outline);
+    component(self, inspector);
+    g_object_bind_property(outline, "selected", inspector, "key", G_BINDING_SYNC_CREATE);
+    return {title, outline, inspector};
+}
+
+Page materials_page(Mc2vrAssetEditor *self, Document *doc)
+{
+    return page(self, "Materials",
+                mc2vr_outline_new(doc, [](const Document &d) { return outline_of(d.model_materials()); }, "Filter materials", FALSE),
+                mc2vr_field_inspector_new(doc, [](const Document &d, const std::string &key) {
+                    return inspect(d.model_materials(), key);
+                }, "Select a material"));
+}
+
+// the file's own keys (Document::file_fields): the left-most tab of every editor with tabs
+Page file_page(Mc2vrAssetEditor *self, Document *doc)
+{
+    return page(self, "File", mc2vr_outline_new(doc, [](const Document &d) { return outline_of_file(d); }, "Filter", FALSE),
+                mc2vr_field_inspector_new(doc, inspect_file, "No file keys"));
+}
+
+// The editor's layout: left the pages' outlines as notebook tabs (parallel panes of one editor,
+// as the document tabs; `shown` selected), right a stack of their inspectors following the shown
+// tab, the viewport (if any) between them.
+void tabbed_content(Mc2vrAssetEditor *self, std::initializer_list<Page> pages, int shown, GtkWidget *viewport,
+                    int left_width)
+{
+    GtkWidget *tabs = gtk_notebook_new();
+    GtkWidget *inspectors = gtk_stack_new();
+    for (const Page &p : pages) {
+        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_widget_set_margin_top(box, 6);
+        gtk_box_append(GTK_BOX(box), p.outline);
+        gtk_stack_add_named(GTK_STACK(inspectors), p.inspector, p.title);
+        g_object_set_data(G_OBJECT(box), "inspector", p.inspector);
+        gtk_notebook_append_page(GTK_NOTEBOOK(tabs), box, gtk_label_new(p.title));
+    }
+    gtk_notebook_set_current_page(GTK_NOTEBOOK(tabs), shown);
+    gtk_stack_set_visible_child(GTK_STACK(inspectors), pages.begin()[shown].inspector);
+    g_signal_connect_object(tabs, "switch-page", G_CALLBACK(+[](GtkNotebook *, GtkWidget *box, guint, GtkStack *inspectors) {
+        gtk_stack_set_visible_child(inspectors, GTK_WIDGET(g_object_get_data(G_OBJECT(box), "inspector")));
+    }), inspectors, G_CONNECT_DEFAULT);
+    GtkWidget *left = column(left_width);
+    gtk_widget_set_vexpand(tabs, TRUE);
+    gtk_box_append(GTK_BOX(left), tabs);
+    GtkWidget *right = column(RIGHT_WIDTH);
+    gtk_widget_set_vexpand(inspectors, TRUE);
+    gtk_box_append(GTK_BOX(right), inspectors);
+    mc2vr_asset_editor_set_content(self, paned(left, viewport ? paned(viewport, right, true) : right, false));
 }
 
 }  // namespace
 
 // ==== Mc2vrGenericEditor ========================================================================
+// No content of its own: the base shows the Raw view alone.
 
 G_DEFINE_TYPE(Mc2vrGenericEditor, mc2vr_generic_editor, MC2VR_TYPE_ASSET_EDITOR)
 
-static void generic_build(Mc2vrAssetEditor *self)
-{
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_widget_set_margin_start(box, 10);
-    gtk_widget_set_margin_end(box, 10);
-    gtk_widget_set_margin_top(box, 8);
-    Document *doc = mc2vr_asset_editor_get_document(self);
-    gtk_box_append(GTK_BOX(box), g::label(doc->file() + " (" + doc->kind() + ")", "title-4"));
-    const char *note = MC2VR_GENERIC_EDITOR_GET_CLASS(self)->note;
-    if (note && doc->editable()) {   // a stock document's toolbar says it's read-only
-        GtkWidget *n = g::label(note, "dim");
-        gtk_label_set_wrap(GTK_LABEL(n), TRUE);
-        gtk_box_append(GTK_BOX(box), n);
-    }
-    gtk_box_append(GTK_BOX(box), properties_for(self));
-    mc2vr_asset_editor_set_content(self, box);
-}
-
 static void mc2vr_generic_editor_init(Mc2vrGenericEditor *) {}
 
-static void mc2vr_generic_editor_class_init(Mc2vrGenericEditorClass *klass)
-{
-    MC2VR_ASSET_EDITOR_CLASS(klass)->build = generic_build;
-}
+static void mc2vr_generic_editor_class_init(Mc2vrGenericEditorClass *) {}
 
 // ==== Mc2vrTemplateEditor =======================================================================
 
 struct _Mc2vrTemplateEditor {
-    Mc2vrGenericEditor parent_instance;
+    Mc2vrAssetEditor parent_instance;
 };
 
-G_DEFINE_FINAL_TYPE(Mc2vrTemplateEditor, mc2vr_template_editor, MC2VR_TYPE_GENERIC_EDITOR)
+G_DEFINE_FINAL_TYPE(Mc2vrTemplateEditor, mc2vr_template_editor, MC2VR_TYPE_ASSET_EDITOR)
+
+// File | Components tabs | the inspector
+static void template_build(Mc2vrAssetEditor *self)
+{
+    Document *doc = mc2vr_asset_editor_get_document(self);
+    Page components = page(self, "Components",
+                           mc2vr_outline_new(doc, [](const Document &d) { return outline_of(d.template_components()); },
+                                             "Filter components", FALSE),
+                           mc2vr_field_inspector_new(doc, [](const Document &d, const std::string &key) {
+                               return inspect(d.template_components(), key);
+                           }, "Select a component"));
+    tabbed_content(self, {file_page(self, doc), components}, 1, nullptr, LEFT_WIDTH + 60);
+}
 
 static void mc2vr_template_editor_init(Mc2vrTemplateEditor *) {}
 
 static void mc2vr_template_editor_class_init(Mc2vrTemplateEditorClass *klass)
 {
-    MC2VR_GENERIC_EDITOR_CLASS(klass)->note =
-        "Template components resolved over the stock template database. Row arrays are read-only here "
-        "(rows are set whole in the file); single fields are editable.";
+    MC2VR_ASSET_EDITOR_CLASS(klass)->build = template_build;
 }
 
 // ==== Mc2vrModelEditor ==========================================================================
 
-struct Mc2vrModelEditorPrivate {
-    GtkWidget *side;
+struct _Mc2vrModelEditor {
+    Mc2vrAssetEditor parent_instance;
 };
 
-G_DEFINE_TYPE_WITH_PRIVATE(Mc2vrModelEditor, mc2vr_model_editor, MC2VR_TYPE_ASSET_EDITOR)
+G_DEFINE_FINAL_TYPE(Mc2vrModelEditor, mc2vr_model_editor, MC2VR_TYPE_ASSET_EDITOR)
 
-static Mc2vrModelEditorPrivate *model_priv(Mc2vrAssetEditor *self)
-{
-    return static_cast<Mc2vrModelEditorPrivate *>(mc2vr_model_editor_get_instance_private(MC2VR_MODEL_EDITOR(self)));
-}
-
+// File | Nodes | Materials tabs | the viewport | the inspector (the node inspector follows the
+// document's selected node, as the node tree and the viewport)
 static void model_build(Mc2vrAssetEditor *self)
 {
-    Mc2vrModelEditorPrivate *p = model_priv(self);
     Document *doc = mc2vr_asset_editor_get_document(self);
     GtkWidget *viewport = mc2vr_viewport_new(doc);
     mc2vr_asset_editor_set_viewport(self, viewport);
-    p->side = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    GtkWidget *records = mc2vr_record_list_new(doc);
-    mc2vr_asset_editor_add_component(self, records);
-    gtk_box_append(GTK_BOX(p->side), records);
-    gtk_box_append(GTK_BOX(p->side), properties_for(self));
-    mc2vr_asset_editor_set_content(self, split(viewport, p->side));
+    GtkWidget *nodes = component(self, mc2vr_outline_new(doc, [](const Document &d) { return outline_of(d.model_nodes()); },
+                                                         "Filter nodes", TRUE));
+    Page node_page{"Nodes", nodes, component(self, mc2vr_node_inspector_new(doc))};
+    tabbed_content(self, {file_page(self, doc), node_page, materials_page(self, doc)}, 1, viewport, LEFT_WIDTH);
 }
 
 static void mc2vr_model_editor_init(Mc2vrModelEditor *) {}
@@ -114,34 +171,6 @@ static void mc2vr_model_editor_init(Mc2vrModelEditor *) {}
 static void mc2vr_model_editor_class_init(Mc2vrModelEditorClass *klass)
 {
     MC2VR_ASSET_EDITOR_CLASS(klass)->build = model_build;
-}
-
-GtkBox *mc2vr_model_editor_get_side(Mc2vrModelEditor *self)
-{
-    return GTK_BOX(model_priv(MC2VR_ASSET_EDITOR(self))->side);
-}
-
-// ==== Mc2vrModelFragmentEditor ==================================================================
-
-struct _Mc2vrModelFragmentEditor {
-    Mc2vrModelEditor parent_instance;
-};
-
-G_DEFINE_FINAL_TYPE(Mc2vrModelFragmentEditor, mc2vr_model_fragment_editor, MC2VR_TYPE_MODEL_EDITOR)
-
-static void fragment_build(Mc2vrAssetEditor *self)
-{
-    MC2VR_ASSET_EDITOR_CLASS(mc2vr_model_fragment_editor_parent_class)->build(self);
-    GtkWidget *host = mc2vr_host_picker_new(mc2vr_asset_editor_get_document(self));
-    mc2vr_asset_editor_add_component(self, host);
-    gtk_box_prepend(mc2vr_model_editor_get_side(MC2VR_MODEL_EDITOR(self)), host);
-}
-
-static void mc2vr_model_fragment_editor_init(Mc2vrModelFragmentEditor *) {}
-
-static void mc2vr_model_fragment_editor_class_init(Mc2vrModelFragmentEditorClass *klass)
-{
-    MC2VR_ASSET_EDITOR_CLASS(klass)->build = fragment_build;
 }
 
 // ==== Mc2vrRigidModelEditor =====================================================================
@@ -152,13 +181,13 @@ struct _Mc2vrRigidModelEditor {
 
 G_DEFINE_FINAL_TYPE(Mc2vrRigidModelEditor, mc2vr_rigid_model_editor, MC2VR_TYPE_ASSET_EDITOR)
 
+// File | Materials tabs | the viewport | the inspector (a rigid model's one node needs no tree)
 static void rigid_build(Mc2vrAssetEditor *self)
 {
-    GtkWidget *viewport = mc2vr_viewport_new(mc2vr_asset_editor_get_document(self));
+    Document *doc = mc2vr_asset_editor_get_document(self);
+    GtkWidget *viewport = mc2vr_viewport_new(doc);
     mc2vr_asset_editor_set_viewport(self, viewport);
-    GtkWidget *side = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_box_append(GTK_BOX(side), properties_for(self));
-    mc2vr_asset_editor_set_content(self, split(viewport, side));
+    tabbed_content(self, {file_page(self, doc), materials_page(self, doc)}, 1, viewport, LEFT_WIDTH);
 }
 
 static void mc2vr_rigid_model_editor_init(Mc2vrRigidModelEditor *) {}
@@ -168,23 +197,21 @@ static void mc2vr_rigid_model_editor_class_init(Mc2vrRigidModelEditorClass *klas
     MC2VR_ASSET_EDITOR_CLASS(klass)->build = rigid_build;
 }
 
-// ==== registry ==================================================================================
+// ==== editor types ==============================================================================
 
 namespace mc2vr::editor {
 
-const EditorRegistry<GType> &editor_registry()
+GType editor_type(const std::string &kind)
 {
-    static EditorRegistry<GType> r = [] {
-        EditorRegistry<GType> r;
-        r.set_fallback(MC2VR_TYPE_GENERIC_EDITOR);
-        r.add("model", MC2VR_TYPE_MODEL_EDITOR);
-        r.add("model_fragment", MC2VR_TYPE_MODEL_FRAGMENT_EDITOR);
-        r.add("rigid_model", MC2VR_TYPE_RIGID_MODEL_EDITOR);
-        r.add("template", MC2VR_TYPE_TEMPLATE_EDITOR);
-        r.add("template_fragment", MC2VR_TYPE_TEMPLATE_EDITOR);
-        return r;
-    }();
-    return r;
+    static const std::map<std::string, GType> types = {
+        {"model", MC2VR_TYPE_MODEL_EDITOR},
+        {"model_fragment", MC2VR_TYPE_MODEL_EDITOR},
+        {"rigid_model", MC2VR_TYPE_RIGID_MODEL_EDITOR},
+        {"template", MC2VR_TYPE_TEMPLATE_EDITOR},
+        {"template_fragment", MC2VR_TYPE_TEMPLATE_EDITOR},
+    };
+    auto it = types.find(kind);
+    return it != types.end() ? it->second : MC2VR_TYPE_GENERIC_EDITOR;
 }
 
 }  // namespace mc2vr::editor

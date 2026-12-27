@@ -40,6 +40,17 @@ std::optional<StockRef> StockRef::parse(const std::string &id)
     return StockRef{id.substr(6, slash - 6), id.substr(slash + 1)};
 }
 
+const std::vector<std::string> &meta_keys()
+{
+    static const std::vector<std::string> keys = {"kind", "inherits", "id", "include", "remove", "wad"};
+    return keys;
+}
+
+const char *node_kind_name(NodeKind k)
+{
+    return k == NodeKind::Bone ? "bone" : "hardpoint";
+}
+
 std::string join_path(const KeyPath &p)
 {
     std::string out;
@@ -83,7 +94,7 @@ namespace {
 
 constexpr std::size_t MAX_UNDO = 200;
 
-const std::vector<std::string> META = {"kind", "inherits", "id", "include", "remove", "wad"};
+const std::vector<std::string> &META = meta_keys();
 
 // Which values reference another asset (docs/editor.md "References"): a field of an asset kind
 // (component, field; "*" any) whose 8-hex value names an asset of `target`. A model is named by
@@ -143,7 +154,7 @@ Project::Project(ProjectPaths paths) : paths_(std::move(paths))
             // no vz.wad: no stock models
         }
     }
-    // our assets' engine names (not a fragment's path) and records
+    // our assets' engine names (not a fragment's path) and hardpoints
     for (const auto *list : {&assets_->assets(), &assets_->fragments()})
         for (const Asset &a : *list) {
             if (fragment_target(a.kind()).empty() && !is_hex8(a.name))
@@ -159,6 +170,21 @@ Project::Project(ProjectPaths paths) : paths_(std::move(paths))
 
 Project::~Project() = default;
 
+const std::vector<std::string> &Project::wads() const
+{
+    if (!wads_) {
+        wads_.emplace();
+        if (paths_.game_data) {
+            std::error_code ec;
+            for (const auto &e : fs::directory_iterator(*paths_.game_data, ec))
+                if (e.path().extension() == ".wad")
+                    wads_->push_back(e.path().filename().string());
+            std::sort(wads_->begin(), wads_->end());
+        }
+    }
+    return *wads_;
+}
+
 std::vector<std::string> Project::included_by(const std::string &file) const
 {
     std::vector<std::string> out;
@@ -168,6 +194,13 @@ std::vector<std::string> Project::included_by(const std::string &file) const
     for (const Asset *u : assets_->included_by(a->name))
         out.push_back(u->file);
     return out;
+}
+
+std::unique_ptr<Document> Project::peek(const std::string &kind, const std::string &name)
+{
+    if (const Asset *a = assets_->find(name, kind))
+        return std::make_unique<Document>(*this, layer_for(a->file));
+    return std::make_unique<Document>(*this, StockRef{kind, name});
 }
 
 Layer &Project::layer_for(const std::string &file)
@@ -254,23 +287,24 @@ void Project::focus(const std::string &file)
 
 void Project::close(const std::string &file, bool discard)
 {
-    auto it = std::find_if(docs_.begin(), docs_.end(), [&](const auto &d) { return d->file() == file; });
+    auto find = [&] { return std::find_if(docs_.begin(), docs_.end(), [&](const auto &d) { return d->file() == file; }); };
+    auto it = find();
     if (it == docs_.end())
         return;
+    bool drop = false;              // a new file never saved: it goes
+    std::set<Document *> resolving;  // the other documents resolving from it, before it goes
     if ((*it)->dirty()) {
         if (!discard)
             throw AssetError(file + " has unsaved changes");
         if (layers_.at(file)->on_disk()) {
             (*it)->revert();
+            it = find();
         } else {
-            // a new file never saved: it goes
-            assets_->remove(file);
-            layers_.erase(file);
+            drop = true;
             for (auto &d : docs_)
-                if (d->file() != file && d->depends_on().count(file))
-                    d->invalidate();
+                if (d.get() != it->get() && (d->depends_on().count(file) || (d->stock_ && override_of(*d->stock_) == file)))
+                    resolving.insert(d.get());
         }
-        it = std::find_if(docs_.begin(), docs_.end(), [&](const auto &d) { return d->file() == file; });
     }
     history_.erase(file);
     std::size_t idx = std::size_t(it - docs_.begin());
@@ -278,7 +312,13 @@ void Project::close(const std::string &file, bool discard)
     docs_.erase(it);
     if (was_current)
         current_ = docs_.empty() ? nullptr : docs_[std::min(idx, docs_.size() - 1)].get();
+    if (drop) {
+        assets_->remove(file);
+        layers_.erase(file);
+    }
     notify({Change::Type::Closed, file, {}});
+    if (drop)
+        layer_changed(file, Change::Type::Removed, nullptr, resolving);
 }
 
 bool Project::dirty() const
@@ -341,11 +381,7 @@ std::string Project::create(const NewAsset &na)
         assets_->remove(file);
         throw;
     }
-    Change c{Change::Type::Created, file, {}};
-    for (const auto &d : docs_)
-        if (d->stock_ && d->stock_->kind == na.kind && d->stock_->name == na.name)
-            c.affected.push_back(d->file());   // its override now exists
-    notify(c);
+    layer_changed(file, Change::Type::Created);
     return file;
 }
 
@@ -447,11 +483,15 @@ void Project::unsubscribe(int id)
     observers_.erase(id);
 }
 
-void Project::layer_changed(const std::string &file, Change::Type type, std::shared_ptr<const View> built)
+void Project::layer_changed(const std::string &file, Change::Type type, std::shared_ptr<const View> built,
+                            const std::set<Document *> &resolving)
 {
     Change c{type, file, {}};
     for (auto &d : docs_) {
-        bool hit = d->file() == file;
+        bool hit = d->file() == file || resolving.count(d.get());
+        // a stock document whose override this new file is
+        if (type == Change::Type::Created && d->stock_ && override_of(*d->stock_) == file)
+            hit = true;
         if (type != Change::Type::Saved) {
             // a fragment's includers can change with any asset's `include`
             if (d->fragment()) {
@@ -470,10 +510,10 @@ void Project::layer_changed(const std::string &file, Change::Type type, std::sha
                 if (d->file() == file) {
                     if (built)
                         d->view_ = built;
-                    // the selected record may be gone (undo, revert)
-                    if (!d->selected_node_ && !d->record(d->selected_)) {
-                        std::vector<Record> rs = d->records();
-                        d->selected_ = rs.empty() ? std::string() : rs.front().name;
+                    // the selected hardpoint may be gone (undo, revert)
+                    if (!d->selected_foreign_ && !d->hardpoint(d->selected_)) {
+                        const std::vector<Hardpoint> &hps = d->hardpoints();
+                        d->selected_ = hps.empty() ? std::string() : hps.front().name;
                     }
                 }
             }
@@ -506,9 +546,9 @@ Document::Document(Project &project, Layer &layer) : project_(&project), layer_(
 {
     hosts_ = included_by();
     host_ = hosts_.empty() ? std::string() : hosts_.front();
-    std::vector<Record> rs = records();
-    if (!rs.empty())
-        selected_ = rs.front().name;
+    const std::vector<Hardpoint> &hps = hardpoints();
+    if (!hps.empty())
+        selected_ = hps.front().name;
 }
 
 const std::string &Document::file() const
@@ -634,16 +674,34 @@ std::set<std::string> Document::depends_on() const
     return out;
 }
 
-Table Document::resolve_target() const
+const Table &Document::resolve_target() const
 {
-    const Asset *t = target();
-    if (!t)
-        throw AssetError(file() + " is included by no asset: nothing to resolve it on");
-    if (!project_->paths_.game_data)
-        throw AssetError("resolving needs the stock assets: set the game data directory");
-    if (stock_)
-        return project_->schema_for(t->kind())->stock(stock_->name, *t);
-    return resolve(*t, *project_->schema_for(t->kind()), *project_->assets_);
+    if (!resolved_.value && resolved_.error.empty()) {
+        try {
+            const Asset *t = target();
+            if (!t)
+                throw AssetError(file() + " is included by no asset: nothing to resolve it on");
+            if (!project_->paths_.game_data)
+                throw AssetError("resolving needs the stock assets: set the game data directory");
+            resolved_.value = stock_ ? project_->schema_for(t->kind())->stock(stock_->name, *t)
+                                     : resolve(*t, *project_->schema_for(t->kind()), *project_->assets_);
+        } catch (const std::exception &e) {
+            resolved_.error = e.what();
+        }
+    }
+    if (!resolved_.value)
+        throw AssetError(resolved_.error);
+    return *resolved_.value;
+}
+
+void Document::forget() const
+{
+    resolved_ = {};
+    nodes_ = {};
+    materials_ = {};
+    components_ = {};
+    file_fields_.reset();
+    hardpoints_.reset();
 }
 
 std::vector<PropertyRow> Document::properties() const
@@ -691,22 +749,14 @@ std::vector<PropertyRow> Document::properties() const
         walk(layer_->data(), {}, 0);
         return out;
     }
-    Table t;
+    const Table *t = nullptr;
     try {
-        t = resolve_target();
+        t = &resolve_target();
     } catch (const std::exception &e) {
         error_ = e.what();
         return out;
     }
-    const Assets &as = *project_->assets_;
-    auto origin = [&](const SourceRef &s) {
-        if (!s || s->stock)
-            return Origin::Stock;
-        if (s->label == file)
-            return Origin::ThisLayer;
-        const Asset *a = as.by_file(s->label);
-        return a && !fragment_target(a->kind()).empty() ? Origin::Fragment : Origin::Parent;
-    };
+    auto origin = [&](const SourceRef &s) { return origin_of(s); };
     std::function<bool(const Table &)> touched = [&](const Table &tb) {
         if (!tb.source_stock())
             return true;
@@ -737,14 +787,77 @@ std::vector<PropertyRow> Document::properties() const
                 annotate(r, e.value);
                 r.origin = origin(e.source);
                 r.source = e.source ? e.source->label : std::string();
-                // a row's field: rows are set as a whole array (OPEN: row editing in the panel)
+                // a row's field: rows are set as a whole array (OPEN: row editing)
                 r.editable = !in_rows && editable();
                 out.push_back(r);
             }
         }
     };
-    flatten(t, {}, 0, false);
+    flatten(*t, {}, 0, false);
     return out;
+}
+
+Origin Document::origin_of(const SourceRef &s) const
+{
+    if (!s || s->stock)
+        return Origin::Stock;
+    if (s->label == file())
+        return Origin::ThisLayer;
+    const Asset *a = project_->assets_->by_file(s->label);
+    return a && !fragment_target(a->kind()).empty() ? Origin::Fragment : Origin::Parent;
+}
+
+Field Document::field_of(const Entry &e, const KeyPath &path, bool editable) const
+{
+    Field f;
+    f.name = e.name;
+    f.path = path;
+    f.value = toml_inline(e.value);
+    f.data = e.value;
+    annotate(f, e.value);
+    f.origin = origin_of(e.source);
+    f.source = e.source ? e.source->label : std::string();
+    f.editable = editable && this->editable();
+    if (!this->editable())
+        f.locked = STOCK_LOCKED;
+    type_field(f);
+    return f;
+}
+
+void Document::fields_of(const Table &t, const KeyPath &path, bool editable, std::vector<Field> &out,
+                         const std::string &prefix) const
+{
+    for (const Entry &e : t.items) {
+        KeyPath p = path;
+        p.push_back(t.rows ? e.key.text() : e.name);
+        std::string name = prefix + (t.rows ? "[" + e.key.text() + "]" : e.name);
+        if (e.is_table()) {
+            fields_of(*e.table, p, editable && !e.table->rows, out, name + ".");
+            continue;
+        }
+        Field f = field_of(e, p, editable);
+        if (is_hex8(e.name))
+            f.name = prefix + f.name;   // annotate named the key
+        else
+            f.name = name;
+        out.push_back(std::move(f));
+    }
+}
+
+const std::map<std::uint32_t, bool> &Document::stock_bones(const Asset &target) const
+{
+    if (bones_of_ != target.name) {
+        stock_bones_.clear();
+        bones_of_ = target.name;
+        try {
+            Model m = Model::read(project_->model_schema_->stock_model(stock_ ? stock_->name : target.name, target).data);
+            for (const HierNode &n : m.nodes)
+                stock_bones_[n.hash] = (n.flag & 1) != 0;
+        } catch (const std::exception &) {
+            // no stock model: every node is ours (hardpoints)
+        }
+    }
+    return stock_bones_;
 }
 
 void Document::annotate(PropertyRow &r, const Value &v) const
@@ -786,16 +899,18 @@ void Document::set_property(const KeyPath &path, const std::string &toml_text)
     Value v = *parsed.get("v");
     Value before = layer_->data();
     layer_->set(path, v);
+    forget();   // the check resolves the edited layer
     std::shared_ptr<const View> built;   // the model built to check the edit is the new view
     try {
         if (inheriting(kind()) || fragment()) {
-            Table t = resolve_target();
+            resolve_target();
             const Asset *tg = target();
             if (tg && tg->kind() == "model")
                 built = view_of(Model::read(build_override(*tg, *project_->model_schema_, *project_->assets_).second));
         }
     } catch (...) {
         layer_->replace(before);
+        forget();
         throw;
     }
     project_->edited(file(), std::move(before), Change::Type::Edited, built);
@@ -809,9 +924,16 @@ void Document::reset_property(const KeyPath &path)
         project_->edited(file(), std::move(before));
 }
 
-std::vector<Record> Document::records() const
+const std::vector<Hardpoint> &Document::hardpoints() const
 {
-    std::vector<Record> out;
+    if (!hardpoints_)
+        hardpoints_ = make_hardpoints();
+    return *hardpoints_;
+}
+
+std::vector<Hardpoint> Document::make_hardpoints() const
+{
+    std::vector<Hardpoint> out;
     std::string k = kind();
     if (!layer_ || (k != "model" && k != "model_fragment"))
         return out;
@@ -819,7 +941,7 @@ std::vector<Record> Document::records() const
     if (!nodes || !nodes->is_table())
         return out;
     for (const auto &[name, n] : sorted(*nodes).table) {
-        Record r;
+        Hardpoint r;
         r.name = name;
         if (const Value *p = n.get("parent"); p && p->is_string())
             r.parent = p->s;
@@ -830,21 +952,21 @@ std::vector<Record> Document::records() const
     return out;
 }
 
-std::optional<Record> Document::record(const std::string &name) const
+std::optional<Hardpoint> Document::hardpoint(const std::string &name) const
 {
-    for (const Record &r : records())
+    for (const Hardpoint &r : hardpoints())
         if (r.name == name)
             return r;
     return std::nullopt;
 }
 
-void Document::set_record(const std::string &name, const std::array<double, 3> &offset,
+void Document::set_hardpoint(const std::string &name, const std::array<double, 3> &offset,
                           const std::array<double, 3> &rotation)
 {
     require_editable();
-    std::optional<Record> cur = record(name);
+    std::optional<Hardpoint> cur = hardpoint(name);
     if (!cur)
-        throw AssetError(file() + " has no record " + name);
+        throw AssetError(file() + " has no hardpoint " + name);
     Value next = layer_->data();
     auto write = [&](const char *field, const std::array<double, 3> &want, const std::array<double, 3> &have) {
         KeyPath path = {"nodes", name, field};
@@ -868,31 +990,31 @@ void Document::set_record(const std::string &name, const std::array<double, 3> &
     project_->edited(file(), std::move(before));
 }
 
-void Document::select_record(const std::string &name)
+void Document::select_node(const std::string &name)
 {
     if (selected_ == name)
         return;
     selected_ = name;
-    selected_node_ = !name.empty() && !record(name);
+    selected_foreign_ = !name.empty() && !hardpoint(name);
     project_->notify({Change::Type::Selection, file(), {file()}});
 }
 
-bool Document::preview_record(const std::string &name, const std::array<double, 3> &offset,
+bool Document::preview_hardpoint(const std::string &name, const std::array<double, 3> &offset,
                               const std::array<double, 3> &rotation)
 {
-    std::optional<Record> rec = record(name);
+    std::optional<Hardpoint> hp = hardpoint(name);
     int i = view_ ? view_->node_of(name) : -1;
-    if (!rec || i < 0)
+    if (!hp || i < 0)
         return false;
     auto v = std::make_shared<View>(*view_);   // shares the mesh
     std::vector<PreviewNode> &nodes = v->nodes;
     int parent = nodes[std::size_t(i)].parent;
     if (parent < 0 || std::size_t(parent) >= nodes.size())
         return false;
-    rigs::Record r{name, rec->parent, offset, rotation};
+    rigs::Hardpoint r{name, hp->parent, offset, rotation};
     std::array<double, 16> old = nodes[std::size_t(i)].rest;
-    nodes[std::size_t(i)].rest = rigs::record_rest(nodes[std::size_t(parent)].rest, r);
-    // records below it keep their offset from it and their model-axes rotation: they shift
+    nodes[std::size_t(i)].rest = rigs::hardpoint_rest(nodes[std::size_t(parent)].rest, r);
+    // hardpoints below it keep their offset from it and their model-axes rotation: they shift
     std::array<double, 3> delta;
     for (std::size_t k = 0; k < 3; k++)
         delta[k] = nodes[std::size_t(i)].rest[12 + k] - old[12 + k];
@@ -907,7 +1029,7 @@ bool Document::preview_record(const std::string &name, const std::array<double, 
         }
     }
     view_ = v;
-    previewed_ = Record{name, rec->parent, offset, rotation};
+    previewed_ = Hardpoint{name, hp->parent, offset, rotation};
     project_->notify({Change::Type::Preview, file(), {file()}});
     return true;
 }
@@ -919,11 +1041,11 @@ std::shared_ptr<const View> Document::view()
     return view_;
 }
 
-int View::node_of(const std::string &record) const
+int View::node_of(const std::string &hardpoint) const
 {
-    for (std::size_t i = 0; i < record_names.size(); i++)
-        if (record_names[i] == record)
-            return records[i];
+    for (std::size_t i = 0; i < hardpoint_names.size(); i++)
+        if (hardpoint_names[i] == hardpoint)
+            return hardpoints[i];
     return -1;
 }
 
@@ -994,7 +1116,7 @@ std::shared_ptr<View> Document::view_of(const Model &model, const std::vector<Mo
     auto mesh = std::make_shared<Preview>(preview(model, 1, split));
     v->nodes = mesh->nodes;
     v->mesh = mesh;
-    // node names: our records from every layer it resolves from (an includer shows a fragment's)
+    // node names: our hardpoints from every layer it resolves from (an includer shows a fragment's)
     const Assets &as = *project_->assets_;
     std::map<std::uint32_t, std::string> ours;
     for (const std::string &f : depends_on())
@@ -1007,12 +1129,12 @@ std::shared_ptr<View> Document::view_of(const Model &model, const std::vector<Mo
         const std::string *known = project_->names_.find(n.hash);
         v->node_names.push_back(it != ours.end() ? it->second : known ? *known : hex8(n.hash));
     }
-    for (const Record &r : records()) {
+    for (const Hardpoint &r : hardpoints()) {
         std::uint32_t h = hash_of(r.name);
         for (int i = int(v->nodes.size()) - 1; i >= 0; i--)
             if (v->nodes[std::size_t(i)].hash == h) {
-                v->records.push_back(i);
-                v->record_names.push_back(r.name);
+                v->hardpoints.push_back(i);
+                v->hardpoint_names.push_back(r.name);
                 break;
             }
     }
@@ -1021,6 +1143,7 @@ std::shared_ptr<View> Document::view_of(const Model &model, const std::vector<Mo
 
 void Document::invalidate()
 {
+    forget();
     view_.reset();
     previewed_.reset();
 }

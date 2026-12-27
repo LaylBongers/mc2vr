@@ -1,8 +1,9 @@
 // The editor's app model (docs/editor.md): everything the GTK front end shows and does, without
 // GTK: the GTK code stays thin. A Project is the asset directory (+ the game data for stock parents)
-// and the set of open documents (one per tab). A Document edits one layer (asset file); its
-// properties are the resolved asset with each key's provenance, its view the model the packager
-// would build from the current (unsaved) layers. A stock asset (a StockRef) opens as a read-only
+// and the set of open documents (one per tab). A Document edits one layer (asset file); it shows
+// the resolved asset as domain views (a model's nodes and materials, a template's components) and
+// raw properties, each value with its provenance, and its view is the model the packager would
+// build from the current (unsaved) layers. A stock asset (a StockRef) opens as a read-only
 // Document. Layer changes are announced to observers with
 // the open documents whose resolved view they change (cross-tab refresh).
 #pragma once
@@ -46,7 +47,47 @@ struct ProjectPaths {
 enum class Origin { Stock, Parent, Fragment, ThisLayer };
 const char *origin_name(Origin o);
 
-// One row of the properties panel: the resolved tree flattened depth-first.
+// What a value is, from the schema (docs/editor.md "Field types"): the widget that edits it.
+enum class ValueType {
+    Text,     // no known type: inline TOML text (the fallback)
+    Int,      // a bounded integer (min..max): TDB ints, bitfields, unmapped enum fields
+    Float,
+    Bool,     // a 1-bit bitfield, a BoolEnum field (written true / false)
+    String,   // plain text (written quoted)
+    Reference,   // a reference (FieldType::ref): an asset, a node of a model, a parent's component
+    References,  // a list of references (include, remove)
+    Name,        // a name hash that refers to nothing the editor knows (a shader, a sound, ...)
+    Choice,   // one of `options` (strings: a wad)
+    Enum,     // a TDB enum field: one of `choices` (written as the value)
+    Flags,    // a material's flag list (MATERIAL_FLAGS)
+    Vector,   // a fixed number of numbers (vec3, pose, colours, ...)
+    List,     // a list of strings (names, paths), edited comma-separated
+};
+
+struct FieldType {
+    ValueType type = ValueType::Text;
+    double min = 0, max = 0;            // Int, an integer Vector: the range
+    double step = 0;                    // a float spin button's step (0 = 0.01)
+    bool integer = false;               // Vector: integer components
+    std::vector<std::string> labels;    // Vector: one per component ("X", "Y", "Z")
+    int columns = 0;                    // Vector: components per line (0 = all on one line)
+    std::vector<std::string> rows;      // Vector: a label per line ("diffuse", ...), optional
+    std::string enum_name;              // Enum: the TDB enum type
+    std::vector<std::pair<std::string, std::int64_t>> choices;   // Enum: value name, value
+    std::vector<std::string> options;   // Choice: the strings
+    bool clearable = false;             // Reference, Name: may be None (0 / empty)
+    bool ordered = false;               // References: the order means something (include)
+    // Reference / References: what is referenced and how it is written (docs/editor.md "References").
+    enum class Target { Asset, Node, Component } ref = Target::Asset;
+    enum class Storage { Hash, TemplateId, AssetName, FragmentPath, ComponentName } storage = Storage::Hash;
+    std::vector<std::string> kinds;     // Asset: the asset kinds offered ("model", "rigid_model")
+    std::string model;                  // Node: the model whose nodes ("" = a host to choose)
+    enum class Nodes { All, Bones, Hardpoints } nodes = Nodes::All;   // Node: which the picker shows
+    bool names = false;                 // List: the items are names / hashes (shown resolved)
+};
+const char *value_type_name(ValueType t);
+
+// One row of the Raw view: the resolved tree flattened depth-first (and a domain view's Field).
 struct PropertyRow {
     int depth = 0;
     std::string name;        // the key as shown ("[0]" for a row)
@@ -59,18 +100,125 @@ struct PropertyRow {
                              // file, else the stock id); "" = none (docs/editor.md "References")
     Origin origin = Origin::Stock;
     std::string source;      // the layer label ("stock vz.wad:pmc_hum_jen", "rigs/player_gear.toml")
-    bool editable = false;   // can be set in the document's layer from the panel
+    bool editable = false;   // can be set in the document's layer
     bool overridden = false; // a table: holds a key set above stock (shown expanded)
+    // Domain view fields only (docs/editor.md "Field types"):
+    Value data;              // leaf: the resolved value
+    FieldType type;          // what it is (Text: unknown)
+    std::string locked;      // not editable: why, and where to edit it instead ("" = editable)
 };
+
+// ---- Typed field values (docs/editor.md "Field types"): a Field's value read as its type, and the
+// TOML text (Document::set_property) of a new value.
+// An Int / Enum / Bool field's value: a number, a bool or 8 hex digits (a TDB u32 field as written).
+std::int64_t field_int(const PropertyRow &f);
+// A Vector field's component k (0 if absent).
+double field_number(const PropertyRow &f, std::size_t k);
+std::string int_text(std::int64_t v);
+std::string float_text(double v);
+std::string bool_text(bool v);
+std::string string_text(const std::string &s);
+// A Vector field's value with the given components replaced (the others as they are).
+std::string vector_text(const PropertyRow &f, const std::vector<std::pair<std::size_t, double>> &set);
+// "a, b, c" as a list of strings (empty items dropped).
+std::string list_text(const std::string &comma_separated);
+// The items of a List field as edited ("a, b, c").
+std::string list_edit_text(const PropertyRow &f);
+// A Flags field: whether a named flag is set; the list with it set (others of its field cleared) or
+// cleared, as `materials` prints it (unnamed bits kept).
+bool flag_set(const PropertyRow &f, const std::string &flag);
+std::string flags_text(const PropertyRow &f, const std::string &flag, bool on);
+// A Reference / Name field's value (or a References item) as shown: the resolved name ("" =
+// unknown), the 8 hex digits (hash / id storage), and whether it is None (0 / empty, unbound).
+struct NameParts {
+    std::string name, hash;
+    bool none = false;
+};
+NameParts name_parts(const PropertyRow &f);
+NameParts item_parts(const PropertyRow &f, const Value &item);
+// A References field's items as strings.
+std::vector<std::string> list_items(const PropertyRow &f);
+// The TOML text of a list of strings.
+std::string strings_text(const std::vector<std::string> &items);
+// The TOML text of a Reference / Name field cleared to None (Clear): 0 for hash / id storage and
+// names, else the empty string.
+std::string clear_text(const PropertyRow &f);
 
 // The rows shown for a filter (case-insensitive substring of the dotted key path or the value):
 // the matching rows and their ancestors, in order; all rows for an empty filter.
 std::vector<PropertyRow> filter_properties(const std::vector<PropertyRow> &rows, const std::string &filter);
 // "nodes.HP_BeltSecondary.offset"
 std::string join_path(const KeyPath &path);
+// An asset file's top-level keys that aren't content: kind, inherits, id, include, remove, wad.
+const std::vector<std::string> &meta_keys();
 
-// A record (new HIER node) of the document's layer.
-struct Record {
+// ---- Domain views (docs/editor.md "Domain views") ------------------------------------------------
+// What the per-kind editors show, built on the resolver: the engine's structure (a model's node
+// hierarchy and materials, a template's components and rows), each value with its provenance.
+
+// One resolved value of a domain view: a leaf row (name, key path as written, value, display,
+// link, origin, source, editable, data, type, locked; depth / table / rows unused).
+using Field = PropertyRow;
+// Why a stock document's fields are locked.
+inline const char *const STOCK_LOCKED = "Create an override to edit";
+
+// A HIER node's kind: flag 1 = a skeleton bone, flag 0 = a hardpoint (PgHardpoints: not in the
+// skeleton, posed as parent x local; docs/reverse_engineering/hardpoints.md).
+enum class NodeKind { Bone, Hardpoint };
+const char *node_kind_name(NodeKind k);
+
+struct ModelNode {
+    std::string name;            // the key as written: our hardpoint's name, a stock node's name, else 8 hex digits
+    std::string label;           // "Bone_Hips (24C5009C)"; a name that is a hash: just it
+    std::uint32_t hash = 0;
+    NodeKind kind = NodeKind::Bone;
+    int parent = -1;             // index in ModelNodes::nodes, -1 = a root
+    std::vector<int> children;   // indices, in order
+    Origin origin = Origin::Stock;   // who created the node
+    std::string source;
+    bool editable = false;       // a hardpoint of the document's layer (set_hardpoint)
+    std::array<double, 3> offset{0, 0, 0};     // a hardpoint's authored values; a stock node's offset
+    std::array<double, 3> rotation{0, 0, 0};   // from its parent's rest origin (no rotation)
+    std::vector<Field> fields;   // as resolved: parent, offset, rotation, ...
+};
+
+struct ModelNodes {
+    std::vector<ModelNode> nodes;   // the stock HIER order, then the layers' hardpoints
+    std::vector<int> roots;
+    // The node of a name (by name hash: a name or 8 hex digits), -1 if none.
+    int find(const std::string &name) const;
+};
+
+struct ModelMaterial {
+    std::string name;    // the key as written (a name, else 8 hex digits)
+    std::string label;   // "DefaultLib.hair (1234ABCD)"
+    Origin origin = Origin::Stock;
+    std::string source;
+    std::vector<Field> fields;   // shader, surface, flags, textures, colours, ...
+};
+
+// A template component: single-row (fields) or multi-row (rows, each with its fields; rows are
+// set whole in a file, so their fields aren't editable here).
+struct TemplateRow {
+    std::string name;   // "[0]"
+    KeyPath path;
+    Origin origin = Origin::Stock;
+    std::string source;
+    std::vector<Field> fields;
+};
+struct TemplateComponent {
+    std::string name;
+    KeyPath path;
+    Origin origin = Origin::Stock;
+    std::string source;
+    bool overridden = false;   // holds a value set above stock
+    bool multi_row = false;
+    std::vector<Field> fields;
+    std::vector<TemplateRow> rows;
+};
+
+// A hardpoint (new HIER node) of the document's layer, as authored.
+struct Hardpoint {
     std::string name;
     std::string parent;
     std::array<double, 3> offset{0, 0, 0};
@@ -79,17 +227,17 @@ struct Record {
 
 // What a viewport draws. Immutable once published (shared with the viewports); a transform
 // preview publishes a new View sharing the mesh. The selection isn't part of it (the viewport
-// draws the document's selected record: View::node_of).
+// draws the document's selected node: View::node_of).
 struct View {
     std::string label;                    // "pmc_hum_chris (preview of rigs/player_gear.toml)"
     std::string error;                    // why there is nothing to draw (no game data, a build error)
     std::shared_ptr<const assets::Preview> mesh;   // the built model (never null; empty on error)
     std::vector<assets::PreviewNode> nodes;        // the skeleton drawn: the built rest, or a preview's
     std::vector<std::string> node_names;  // per node: its name, else 8 hex digits
-    std::vector<int> records;             // node indices of the layer's records
-    std::vector<std::string> record_names;   // their names (parallel to records)
-    int node_of(const std::string &record) const;   // the record's node index, -1 if not drawn
-    // The node a selection names: a record's, else the last node of that name (node_names); -1.
+    std::vector<int> hardpoints;             // node indices of the layer's hardpoints
+    std::vector<std::string> hardpoint_names;   // their names (parallel to hardpoints)
+    int node_of(const std::string &hardpoint) const;   // the hardpoint's node index, -1 if not drawn
+    // The node a selection names: a hardpoint's, else the last node of that name (node_names); -1.
     int node_named(const std::string &name) const;
 };
 
@@ -105,8 +253,9 @@ struct StockRef {
 };
 
 class Project;
+struct BrowserEntry;
 
-// One open asset file (a tab): its layer, the fragment's preview host, the selected record, the
+// One open asset file (a tab): its layer, the fragment's preview host, the selected node, the
 // cached view. Unsaved edits live in the layer (in memory, part of what resolves for every
 // document) until saved or reverted. A stock document has no layer: not editable (every edit,
 // save, revert, undo throws AssetError), its properties all stock, its view the stock model.
@@ -137,33 +286,66 @@ public:
     std::vector<PropertyRow> properties() const;
     const std::string &error() const { return error_; }
 
+    // The domain views (docs/editor.md "Domain views"); empty and error() set if the asset doesn't
+    // resolve. Memoized with the resolved asset they share until a change the document depends on
+    // (invalidate): the outline, the inspectors and the Raw view of one refresh resolve once.
+    // A model's node hierarchy (model, model_fragment: the host's; a stock model).
+    const ModelNodes &model_nodes() const;
+    // A model's materials (a rigid_model: its file's `materials`).
+    const std::vector<ModelMaterial> &model_materials() const;
+    // A template's components (template, template_fragment: the host's; a stock template).
+    const std::vector<TemplateComponent> &template_components() const;
+
     // Sets a leaf of the layer from inline TOML text (`[0.1, 0, 0]`, `"Bone_Hips"`, `1.5`). The
     // edit is checked by resolving (and building the view of a model); if that fails the layer is
     // left unchanged and the error thrown.
     void set_property(const KeyPath &path, const std::string &toml_text);
     // Removes the layer's key (falls back to what the layers below give).
     void reset_property(const KeyPath &path);
+    // A Name field's new value from typed text as TOML: a name (hashed by the build) or 8 hex
+    // digits; throws if empty.
+    std::string name_text(const std::string &typed) const;
+    // A Reference's value (raw, its storage form) for a picked asset: a model by its name, a
+    // template by its id, an inherited asset by its name, a fragment by its path; throws if it
+    // has none.
+    std::string reference_value(const Field &f, const BrowserEntry &picked) const;
+    // A Node reference: the models whose nodes may be meant (the field's model, else the
+    // template's own model then our models; the first is the default).
+    std::vector<std::string> node_hosts(const Field &f) const;
+    // A model's nodes (our asset of that name, resolved with its unsaved layers; else stock).
+    ModelNodes nodes_of(const std::string &model) const;
+    // A Component reference: the components the parent gives (what `remove` can name).
+    std::vector<std::string> parent_components() const;
+    // Where Open goes for a Reference value / References item: a document id ("" = nowhere).
+    std::string link_of(const Field &f, const Value &v) const;
+    // Open for a Node reference: selects the node in the open document of its model, if any.
+    void show_node(const Field &f, const std::string &node) const;
+    // The file's own meta keys (kind, inherits, id, include, remove, wad) as fields; include and
+    // remove (inheriting kinds) also where the file doesn't write them yet (empty lists). Memoized.
+    const std::vector<Field> &file_fields() const;
+    const Project &project() const { return *project_; }
 
-    // The records (`[nodes.<name>]`) the layer defines, by name.
-    std::vector<Record> records() const;
-    std::optional<Record> record(const std::string &name) const;
-    // Writes a record's offset / rotation into the layer: only the components that changed (an
+    // The hardpoints (`[nodes.<name>]`) the layer defines, by name (memoized: a gizmo drag asks on
+    // every pointer motion).
+    const std::vector<Hardpoint> &hardpoints() const;
+    std::optional<Hardpoint> hardpoint(const std::string &name) const;
+    // Writes a hardpoint's offset / rotation into the layer: only the components that changed (an
     // unchanged component keeps its authored value and type).
-    void set_record(const std::string &name, const std::array<double, 3> &offset, const std::array<double, 3> &rotation);
-    // The selection ("" = none): one of the layer's records, or any node of the view by name
-    // (View::node_named; picked in the viewport to inspect it, not editable). Announced as a
-    // Selection change (no rebuild). A selected record that an edit removes falls back to the first
-    // record; a selected node stays selected.
-    void select_record(const std::string &name);
-    const std::string &selected_record() const { return selected_; }
+    void set_hardpoint(const std::string &name, const std::array<double, 3> &offset, const std::array<double, 3> &rotation);
+    // The selected node ("" = none): one of the layer's hardpoints (editable), or any node by name
+    // (picked in the viewport or the node tree to inspect it: read-only). Announced as a Selection
+    // change (no rebuild). A selected hardpoint that an edit removes falls back to the first
+    // hardpoint; another selected node stays selected.
+    void select_node(const std::string &name);
+    const std::string &selected_node() const { return selected_; }
 
-    // The cheap path of a transform drag (a gizmo): moves the record's node, and the records
+    // The cheap path of a transform drag (a gizmo): moves the hardpoint's node, and the hardpoints
     // parented below it, in the cached view only: no layer change, no rebuild, announced as a
-    // Preview change of this document. The drag's end commits with set_record (a full rebuild).
-    // False (nothing moved) if no built view draws the record.
-    bool preview_record(const std::string &name, const std::array<double, 3> &offset, const std::array<double, 3> &rotation);
-    // The values of the last preview_record the view shows (nullopt once the view is rebuilt).
-    const std::optional<Record> &previewed() const { return previewed_; }
+    // Preview change of this document. The drag's end commits with set_hardpoint (a full rebuild).
+    // False (nothing moved) if no built view draws the hardpoint.
+    bool preview_hardpoint(const std::string &name, const std::array<double, 3> &offset, const std::array<double, 3> &rotation);
+    // The values of the last preview_hardpoint the view shows (nullopt once the view is rebuilt).
+    const std::optional<Hardpoint> &previewed() const { return previewed_; }
 
     // The model to draw, rebuilt (lazily) after a change of any layer it resolves from.
     std::shared_ptr<const View> view();
@@ -194,10 +376,30 @@ private:
     void require_editable() const;
     // A leaf row's display (hashes named) and link (the asset its value references).
     void annotate(PropertyRow &r, const Value &v) const;
+    // A domain field's type from the schema of its asset kind (docs/editor.md "Field types").
+    void type_field(Field &f) const;
+    // Where a resolved key comes from, relative to this layer.
+    Origin origin_of(const assets::SourceRef &s) const;
+    // A resolved leaf as a field (annotated; `editable`: settable in this layer).
+    Field field_of(const assets::Entry &e, const KeyPath &path, bool editable) const;
+    // A resolved table's leaves as fields (sub-tables flattened: "a.b").
+    void fields_of(const assets::Table &t, const KeyPath &path, bool editable, std::vector<Field> &out,
+                   const std::string &prefix = {}) const;
+    // The stock model's node kinds (by hash: bone or not), read once per stock model.
+    const std::map<std::uint32_t, bool> &stock_bones(const assets::Asset &target) const;
     const assets::Asset *target() const;   // the asset that resolves: the document's own or the host
-    assets::Table resolve_target() const;
+    // The target resolved (memoized; its error rethrown as AssetError).
+    const assets::Table &resolve_target() const;
+    // The domain views as built (error_ set when the asset doesn't resolve).
+    ModelNodes make_model_nodes() const;
+    std::vector<ModelMaterial> make_model_materials() const;
+    std::vector<TemplateComponent> make_template_components() const;
+    std::vector<Field> make_file_fields() const;
+    std::vector<Hardpoint> make_hardpoints() const;
+    // Drops the memoized resolution and views (what the layers resolve to changed).
+    void forget() const;
     std::shared_ptr<View> build_view() const;
-    // The view of a built model (the node names, the records found).
+    // The view of a built model (the node names, the hardpoints found).
     std::shared_ptr<View> view_of(const assets::Model &model, const std::vector<assets::Model> &split = {}) const;
     void invalidate();
 
@@ -208,22 +410,37 @@ private:
     std::string host_;
     std::vector<std::string> hosts_;       // included_by() when last checked
     std::string selected_;
-    bool selected_node_ = false;           // the selection is a node, not one of the layer's records
-    std::optional<Record> previewed_;
+    bool selected_foreign_ = false;           // the selection is a node, not one of the layer's hardpoints
+    std::optional<Hardpoint> previewed_;
     mutable std::string error_;
+    // Memoized (forget): a value and the error_ it was built with.
+    template <class T>
+    struct Memo {
+        std::optional<T> value;
+        std::string error;
+    };
+    mutable Memo<assets::Table> resolved_;
+    mutable Memo<ModelNodes> nodes_;
+    mutable Memo<std::vector<ModelMaterial>> materials_;
+    mutable Memo<std::vector<TemplateComponent>> components_;
+    mutable std::optional<std::vector<Field>> file_fields_;
+    mutable std::optional<std::vector<Hardpoint>> hardpoints_;
+    mutable std::string bones_of_;                  // the stock model stock_bones_ holds
+    mutable std::map<std::uint32_t, bool> stock_bones_;
     std::shared_ptr<const View> view_;
 };
 
 // A change announced to the observers.
 struct Change {
     enum class Type {
-        Edited,     // a layer's data changed (set, reset, record move, undo / redo)
+        Edited,     // a layer's data changed (set, reset, hardpoint move, undo / redo)
         Saved,      // a layer written (its data unchanged)
         Reverted,   // a layer back to the file on disk
         Created,    // a new asset file (Project::create): the asset set changed
+        Removed,    // a new file dropped unsaved (Project::close discarding it): the asset set changed
         View,       // one document's own view state changed (its preview host): rebuilt
-        Selection,  // one document's selected record (no rebuild)
-        Preview,    // one document's view moved by preview_record (no rebuild, the layer unchanged)
+        Selection,  // one document's selected node (no rebuild)
+        Preview,    // one document's view moved by preview_hardpoint (no rebuild, the layer unchanged)
         Opened,
         Closed,
         Focused,
@@ -257,6 +474,12 @@ public:
     std::string template_name(std::uint32_t id) const;
     // vz.wad's Models by hash (with game data).
     const std::set<std::uint32_t> &stock_models() const { return stock_models_; }
+    // The game data's .wad files by name, sorted (listed once; empty without game data).
+    const std::vector<std::string> &wads() const;
+    // The stock root's listing (StockSource; model/browser.cpp): vz.wad's models and the world's
+    // templates, read once and shared by every Browser (the window's, the asset pickers'); the
+    // entries' override_file unset.
+    const std::vector<BrowserEntry> &stock_entries() const;
 
     // The files of the assets including the fragment `file` (empty for an asset).
     std::vector<std::string> included_by(const std::string &file) const;
@@ -270,15 +493,18 @@ public:
     Document *current() const { return current_; }
     void focus(const std::string &file);
     // Closes a document. A dirty one: AssetError unless `discard` (then its layer is reverted,
-    // so what other documents resolve no longer sees the edits).
+    // so what other documents resolve no longer sees the edits; a new file never saved is
+    // dropped, announced as Removed to the documents that resolved from it).
     void close(const std::string &file, bool discard = false);
 
     bool dirty() const;                           // any layer with unsaved edits
     std::vector<std::string> dirty_files() const;
     void save_all();
 
-    // Creates the asset file `a` describes, in canonical form, and announces it (Created; the open
-    // stock document it overrides, if any, is affected); returns its file. Checked first as discovery checks a file (AssetError: a taken name, a kind the
+    // Creates the asset file `a` describes, in canonical form, and announces it (Created, affecting
+    // the open documents that now resolve from it, as a layer change does: an `inherits` or
+    // `include` naming it, a fragment it includes, the stock document it overrides); returns its
+    // file. Checked first as discovery checks a file (AssetError: a taken name, a kind the
     // category doesn't hold, ...) and, with game data, as the build would: a model by resolving
     // it (an unknown parent), a template by writing it into the stock world. A derived template
     // (`inherits` set, a name that isn't a stock Name) gets the first free `id` from 8000F000.
@@ -295,7 +521,7 @@ public:
     // The stock template database (loaded on first use); null without game data.
     const assets::World *world() const;
 
-    // Undo / redo per layer: a snapshot of the layer's data before each edit (set, reset, record
+    // Undo / redo per layer: a snapshot of the layer's data before each edit (set, reset, hardpoint
     // move, revert), up to 200; a new edit clears the redo steps. Announced as Edited, so every
     // document depending on the layer follows. The history is dropped when the file's document
     // closes.
@@ -312,13 +538,19 @@ private:
     friend class Document;
     assets::Layer &layer_for(const std::string &file);
     const assets::Schema *schema_for(const std::string &kind) const;
-    // A layer's data changed (or was saved): refresh the documents depending on it, notify.
-    // `built`: the view of the changed document, already built while checking the edit.
-    void layer_changed(const std::string &file, Change::Type type, std::shared_ptr<const View> built = nullptr);
+    // A layer's data changed (or was saved, created, removed): refresh the documents depending on
+    // it (resolving from it, a fragment whose includers changed; `resolving`: those that did
+    // before a file went away), notify. `built`: the view of the changed document, already built
+    // while checking the edit.
+    void layer_changed(const std::string &file, Change::Type type, std::shared_ptr<const View> built = nullptr,
+                       const std::set<Document *> &resolving = {});
     // A layer edited from `before` (an undo step), then layer_changed(Edited / Reverted).
     void edited(const std::string &file, Value before, Change::Type type = Change::Type::Edited,
                 std::shared_ptr<const View> built = nullptr);
     void notify(const Change &c);
+    // A document over our asset `name` of `kind`, else over the stock one, not opened (a look at
+    // another asset: its nodes, its components).
+    std::unique_ptr<Document> peek(const std::string &kind, const std::string &name);
 
     struct History {
         std::vector<Value> undo, redo;   // layer snapshots, the latest last
@@ -328,6 +560,8 @@ private:
     std::unique_ptr<assets::Assets> assets_;
     assets::NameTable names_;
     std::set<std::uint32_t> stock_models_;
+    mutable std::optional<std::vector<std::string>> wads_;
+    mutable std::shared_ptr<const std::vector<BrowserEntry>> stock_entries_;
     mutable std::map<std::uint32_t, std::string> template_names_;   // id -> Name (filled on first use)
     std::unique_ptr<assets::ModelSchema> model_schema_;
     mutable std::unique_ptr<assets::World> world_;

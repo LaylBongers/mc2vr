@@ -63,7 +63,8 @@ private:
 // The game's own assets (Project::open opens their ids, StockRef::id, read-only): vz.wad's
 // Models in models/<prefix>[/<type>] by name (`caracas_bld_x` -> models/caracas/bld), the unnamed
 // ones (8 hex digits) in models/unnamed; the `world` templates by Name in templates/<category>,
-// the category from the template's components. The listing is read once (overrides each time).
+// the category from the template's components. The listing is the Project's (read once,
+// Project::stock_entries); the overrides are looked up on each scan.
 class StockSource : public BrowserSource {
 public:
     explicit StockSource(const Project &project) : project_(&project) {}
@@ -73,9 +74,7 @@ public:
     std::vector<BrowserEntry> entries() const override;
 
 private:
-    std::vector<BrowserEntry> scan() const;
     const Project *project_;
-    mutable std::optional<std::vector<BrowserEntry>> entries_;
 };
 
 class Browser {

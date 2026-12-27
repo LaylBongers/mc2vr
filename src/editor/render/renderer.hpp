@@ -1,6 +1,6 @@
 // The viewport's OpenGL 3.3 core renderer (docs/editor.md): the model untextured (headlight
-// shading), the skeleton as lines, records as axes markers, a ground grid. Draws into whatever
-// framebuffer is bound (GtkGLArea's, or the headless test's FBO). Needs a current context with
+// shading), the skeleton as lines, hardpoints as axes markers, a ground grid. Draws into whatever
+// framebuffer is bound (the GtkGLArea's). Needs a current context with
 // libepoxy; no GTK.
 #pragma once
 
@@ -24,7 +24,7 @@ public:
     // preview or a selection keeps it), the skeleton and markers always (they're small).
     void set_view(const View &view);
     // Draws into a width x height framebuffer (device pixels); `selected` = the node index of the
-    // selection (larger axes; a node that isn't a record gets them too), -1 = none. A new
+    // selection (larger axes; a node that isn't a hardpoint gets them too), -1 = none. A new
     // selection rebuilds only the markers. `overlay`: triangles drawn last, over everything,
     // blended (per vertex xyz in model space, rgba: the gizmo, Gizmo::geometry).
     void draw(int width, int height, const OrbitCamera &camera, int selected = -1,

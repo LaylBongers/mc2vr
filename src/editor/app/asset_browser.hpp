@@ -16,9 +16,14 @@
 //            shown folder); new-asset off in a read-only root, open off where the root has no
 //            disk path (BrowserSource::disk_path)
 //   properties "folder" (string, read-only: the selected folder, "" = a root), "root" (uint)
+// Picker mode (_set_picker, the asset picker's): the same browser, only assets of the given kinds
+// listed, the search starting global.
 #pragma once
 
 #include <gtk/gtk.h>
+
+#include <string>
+#include <vector>
 
 #include "editor/model/browser.hpp"
 
@@ -34,5 +39,9 @@ GtkWidget *mc2vr_asset_browser_new(mc2vr::editor::Browser *browser);
 void mc2vr_asset_browser_reload(Mc2vrAssetBrowser *self);
 // Selects the folder holding `id` (expanding its ancestors) and the entry in the list.
 void mc2vr_asset_browser_reveal(Mc2vrAssetBrowser *self, guint root, const char *id);
+void mc2vr_asset_browser_set_picker(Mc2vrAssetBrowser *self, const std::vector<std::string> &kinds);
+// The asset selected in the list; false if none (or a folder).
+bool mc2vr_asset_browser_get_selected(Mc2vrAssetBrowser *self, guint *root, std::string *id);
+GtkWidget *mc2vr_asset_browser_get_search(Mc2vrAssetBrowser *self);
 
 G_END_DECLS

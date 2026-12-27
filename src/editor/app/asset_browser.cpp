@@ -1,5 +1,6 @@
 #include "editor/app/asset_browser.hpp"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -20,7 +21,7 @@ struct BrowserImpl {
     GtkSortListModel *sections = nullptr;    // items in sections by location (a global search's; owned here)
     GtkListItemFactory *header_factory = nullptr;   // the sections' headers (owned here)
     GtkSingleSelection *list_sel = nullptr;  // owned by the list view
-    GtkWidget *tree_view = nullptr, *list_view = nullptr, *search = nullptr, *scope = nullptr, *header = nullptr;
+    GtkWidget *tree_view = nullptr, *list_view = nullptr, *search = nullptr, *scope = nullptr;
     GtkWidget *menu = nullptr;               // the context menu (a GtkPopoverMenu child of the widget)
     std::size_t root = 0;
     std::string folder;
@@ -28,6 +29,7 @@ struct BrowserImpl {
     bool global = false;         // the search scope: every root and folder (else the shown folder's list)
     bool listed_global = false;  // the list holds global search hits
     bool keep_search = false;    // a reload re-selecting the folder: not the user opening one
+    std::vector<std::string> kinds;   // picker mode: only assets of these kinds (empty: a browser)
     // the context menu's target: a folder (id "") or an asset (id, its folder)
     std::size_t ctx_root = 0;
     std::string ctx_folder, ctx_id;
@@ -78,28 +80,6 @@ GListModel *children_of(gpointer item, gpointer user)
     return G_LIST_MODEL(store);
 }
 
-// the header: the folder and what the list shows
-void update_header(Mc2vrAssetBrowser *self)
-{
-    BrowserImpl &d = *self->d;
-    std::size_t folders = 0, assets = 0;
-    GListModel *m = G_LIST_MODEL(d.items);
-    for (guint i = 0; i < g_list_model_get_n_items(m); i++) {
-        auto *it = MC2VR_BROWSER_ITEM(g_list_model_get_item(m, i));
-        (mc2vr_browser_item_is_folder(it) ? folders : assets)++;
-        g_object_unref(it);
-    }
-    const FolderNode *n = d.browser->folder(d.root, d.folder);
-    std::string text = d.listed_global ? std::string("everywhere") : d.folder.empty() ? (n ? n->name : std::string()) : d.folder;
-    text += " — ";
-    if (!d.listed_filter.empty())
-        text += "found ";
-    if (folders)
-        text += std::to_string(folders) + (folders == 1 ? " folder, " : " folders, ");
-    text += std::to_string(assets) + (assets == 1 ? " asset" : " assets");
-    gtk_label_set_text(GTK_LABEL(d.header), text.c_str());
-}
-
 // The list: the selected folder's subfolders and assets, filtered by the search text (local
 // scope); a global search with a text: the matching folders and assets of every root.
 void refill_list(Mc2vrAssetBrowser *self)
@@ -108,6 +88,10 @@ void refill_list(Mc2vrAssetBrowser *self)
     std::vector<gpointer> items;
     std::string filter = gtk_editable_get_text(GTK_EDITABLE(d.search));
     d.listed_filter = filter;
+    bool picker = !d.kinds.empty();
+    auto wanted = [&](const BrowserEntry &e) {
+        return !picker || std::find(d.kinds.begin(), d.kinds.end(), e.kind) != d.kinds.end();
+    };
     d.listed_global = d.global && !filter.empty();
     if (d.listed_global) {
         for (std::size_t r = 0; r < d.browser->root_count(); r++)
@@ -115,24 +99,25 @@ void refill_list(Mc2vrAssetBrowser *self)
                 items.push_back(folder_item(self, r, *f));
         for (std::size_t r = 0; r < d.browser->root_count(); r++)
             for (const BrowserEntry &e : d.browser->list(r, {}, filter, Browser::Scope::Root))
-                items.push_back(mc2vr_browser_item_new_asset(guint(r), e, d.browser->source(r).read_only()));
+                if (wanted(e))
+                    items.push_back(mc2vr_browser_item_new_asset(guint(r), e, d.browser->source(r).read_only()));
     } else {
         bool read_only = d.root < d.browser->root_count() && d.browser->source(d.root).read_only();
         for (const FolderNode *f : d.browser->folders(d.root, d.folder, filter))
             items.push_back(folder_item(self, d.root, *f));
         for (const BrowserEntry &e : d.browser->list(d.root, d.folder, filter))
-            items.push_back(mc2vr_browser_item_new_asset(guint(d.root), e, read_only));
+            if (wanted(e))
+                items.push_back(mc2vr_browser_item_new_asset(guint(d.root), e, read_only));
     }
     g_list_store_splice(d.items, 0, g_list_model_get_n_items(G_LIST_MODEL(d.items)), items.data(), guint(items.size()));
     for (gpointer p : items)
         g_object_unref(p);
-    // a global search's hits in sections by where they are (the header names it), else the plain list
+    // a global search's hits in sections by where they are (the section header names it), else the plain list
     GListModel *shown = d.listed_global ? G_LIST_MODEL(d.sections) : G_LIST_MODEL(d.items);
     if (gtk_single_selection_get_model(d.list_sel) != shown) {
         gtk_list_view_set_header_factory(GTK_LIST_VIEW(d.list_view), d.listed_global ? d.header_factory : nullptr);
         gtk_single_selection_set_model(d.list_sel, shown);
     }
-    update_header(self);
 }
 
 // A search hit's section: its root and folder (a folder's: its parent), "<root>/<folder>".
@@ -216,7 +201,7 @@ void tree_setup(GtkSignalListItemFactory *, GtkListItem *item, gpointer)
     GtkWidget *name = g::label("");
     gtk_widget_set_hexpand(name, TRUE);
     gtk_box_append(GTK_BOX(box), name);
-    gtk_box_append(GTK_BOX(box), g::label("", "dim"));
+    gtk_box_append(GTK_BOX(box), g::label("", "dim-label"));
     gtk_tree_expander_set_child(GTK_TREE_EXPANDER(exp), box);
     gtk_list_item_set_child(item, exp);
     g_object_set_data(G_OBJECT(exp), "list-item", item);   // a right-click finds its row
@@ -255,7 +240,8 @@ void list_setup(GtkSignalListItemFactory *, GtkListItem *item, gpointer)
     gtk_widget_set_hexpand(name, TRUE);
     gtk_box_append(GTK_BOX(box), name);
     // the name has the room: the kind label shrinks first (ellipsized, a small natural width)
-    GtkWidget *kind = g::label("", "kind", 1);
+    GtkWidget *kind = g::label("", "caption", 1);
+    gtk_widget_add_css_class(kind, "dim-label");
     gtk_label_set_ellipsize(GTK_LABEL(kind), PANGO_ELLIPSIZE_END);
     gtk_label_set_max_width_chars(GTK_LABEL(kind), 18);
     gtk_box_append(GTK_BOX(box), kind);
@@ -279,10 +265,8 @@ void list_bind(GtkSignalListItemFactory *, GtkListItem *item, gpointer)
     if (!over.empty())
         k += " · overridden";
     gtk_label_set_text(GTK_LABEL(kind), k.c_str());
-    std::string tip = folder ? where + "\ndouble-click: open the folder"
-                             : std::string(mc2vr_browser_item_get_id(it)) +
-                                   (mc2vr_browser_item_get_read_only(it) ? "\nread-only; double-click: view" : "\ndouble-click: open") +
-                                   (over.empty() ? std::string() : "\noverridden by " + over);
+    std::string tip = folder ? where
+                             : std::string(mc2vr_browser_item_get_id(it)) + (over.empty() ? std::string() : "\noverridden by " + over);
     gtk_widget_set_tooltip_text(box, tip.c_str());
 }
 
@@ -418,8 +402,7 @@ void show_scope(Mc2vrAssetBrowser *self)
 {
     BrowserImpl &d = *self->d;
     gtk_button_set_icon_name(GTK_BUTTON(d.scope), d.global ? "folder-saved-search-symbolic" : "folder-open-symbolic");
-    gtk_widget_set_tooltip_text(d.scope, d.global ? "Searching everywhere: every root and folder (click: this folder only)"
-                                                  : "Filtering this folder's list (click: search everywhere)");
+    g::set_icon_button_name(d.scope, d.global ? "Search this folder only" : "Search everywhere");
     gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(d.search), d.global ? "Search everywhere" : "Filter this folder");
 }
 
@@ -530,7 +513,9 @@ static void mc2vr_asset_browser_init(Mc2vrAssetBrowser *self)
     show_scope(self);
     g_signal_connect(d.scope, "toggled", G_CALLBACK(+[](GtkToggleButton *b, gpointer p) {
         auto *self = MC2VR_ASSET_BROWSER(p);
-        self->d->global = global_search = gtk_toggle_button_get_active(b);
+        self->d->global = gtk_toggle_button_get_active(b);
+        if (self->d->kinds.empty())
+            global_search = self->d->global;   // a picker's scope isn't the browser's
         show_scope(self);
         refill_list(self);
     }), self);
@@ -539,11 +524,9 @@ static void mc2vr_asset_browser_init(Mc2vrAssetBrowser *self)
         if (self->d->listed_filter != gtk_editable_get_text(GTK_EDITABLE(e)))   // not listed already (reveal)
             refill_list(self);
     }), self);
-    d.header = g::label("", "heading");
-    gtk_label_set_ellipsize(GTK_LABEL(d.header), PANGO_ELLIPSIZE_START);
 
     GtkWidget *top = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-    GtkWidget *top_title = g::label("Folders", "dim");
+    GtkWidget *top_title = g::label("Folders", "dim-label");
     gtk_widget_set_margin_start(top_title, 8);
     gtk_widget_set_margin_top(top_title, 4);
     gtk_box_append(GTK_BOX(top), top_title);
@@ -552,7 +535,6 @@ static void mc2vr_asset_browser_init(Mc2vrAssetBrowser *self)
     gtk_widget_set_margin_start(bottom, 4);
     gtk_widget_set_margin_end(bottom, 4);
     gtk_widget_set_margin_top(bottom, 4);
-    gtk_box_append(GTK_BOX(bottom), d.header);
     GtkWidget *search_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
     gtk_box_append(GTK_BOX(search_row), d.search);
     gtk_box_append(GTK_BOX(search_row), d.scope);
@@ -686,10 +668,33 @@ void mc2vr_asset_browser_reveal(Mc2vrAssetBrowser *self, guint root, const char 
         g_object_unref(it);
         if (hit) {
             gtk_single_selection_set_selected(d.list_sel, i);
-#if GTK_CHECK_VERSION(4, 12, 0)
             gtk_list_view_scroll_to(GTK_LIST_VIEW(d.list_view), i, GTK_LIST_SCROLL_NONE, nullptr);
-#endif
             break;
         }
     }
+}
+
+void mc2vr_asset_browser_set_picker(Mc2vrAssetBrowser *self, const std::vector<std::string> &kinds)
+{
+    BrowserImpl &d = *self->d;
+    d.kinds = kinds;
+    d.global = true;
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(d.scope), TRUE);
+    show_scope(self);
+    refill_list(self);
+}
+
+bool mc2vr_asset_browser_get_selected(Mc2vrAssetBrowser *self, guint *root, std::string *id)
+{
+    auto *it = static_cast<Mc2vrBrowserItem *>(gtk_single_selection_get_selected_item(self->d->list_sel));
+    if (!it || mc2vr_browser_item_is_folder(it))
+        return false;
+    *root = mc2vr_browser_item_get_root(it);
+    *id = mc2vr_browser_item_get_id(it);
+    return true;
+}
+
+GtkWidget *mc2vr_asset_browser_get_search(Mc2vrAssetBrowser *self)
+{
+    return self->d->search;
 }

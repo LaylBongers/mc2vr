@@ -4,7 +4,10 @@
 #include <vector>
 
 #include "assets/assets.hpp"
+#include "editor/app/asset_picker.hpp"
 #include "editor/app/gobject_util.hpp"
+#include "editor/app/pick_button.hpp"
+#include "editor/model/browser.hpp"
 
 using namespace mc2vr::editor;
 namespace g = mc2vr::editor::gobj;
@@ -15,6 +18,8 @@ struct DialogImpl {
     Project *project = nullptr;
     GtkWidget *category = nullptr, *kind = nullptr, *name = nullptr, *inherits = nullptr, *error = nullptr;
     std::vector<std::string> kinds;   // the kind dropdown's
+    std::string parent;               // the chosen parent ("" = none)
+    GtkWidget *picker = nullptr;      // an open asset picker (weak)
 };
 
 guint created_signal;
@@ -43,11 +48,17 @@ std::string selected_kind(DialogImpl &d)
     return i < d.kinds.size() ? d.kinds[i] : std::string();
 }
 
-// `inherits` only for the inheriting kinds
+// `inherits` only for the inheriting kinds; a parent of another kind goes
 void update_inherits(DialogImpl &d)
 {
     std::string k = selected_kind(d);
-    gtk_widget_set_sensitive(d.inherits, k == "model" || k == "template");
+    bool inheriting = k == "model" || k == "template";
+    if (!inheriting)
+        d.parent.clear();
+    auto *b = MC2VR_PICK_BUTTON(d.inherits);
+    mc2vr_pick_button_set_value(b, d.parent.c_str(), "", d.parent.empty());
+    mc2vr_pick_button_set_choosable(b, inheriting, inheriting ? ("Choose a " + k).c_str() : nullptr);
+    mc2vr_pick_button_set_clear(b, inheriting && !d.parent.empty());
 }
 
 void fill_kinds(DialogImpl &d)
@@ -67,8 +78,7 @@ void on_create(Mc2vrNewAssetDialog *self)
     a.category = selected_category(d).dir;
     a.kind = selected_kind(d);
     a.name = gtk_editable_get_text(GTK_EDITABLE(d.name));
-    if (gtk_widget_get_sensitive(d.inherits))
-        a.inherits = gtk_editable_get_text(GTK_EDITABLE(d.inherits));
+    a.inherits = d.parent;
     std::string file;
     try {
         file = d.project->create(a);
@@ -105,10 +115,28 @@ static void mc2vr_new_asset_dialog_init(Mc2vrNewAssetDialog *self)
     d.category = gtk_drop_down_new(g::string_list(cats), nullptr);   // takes the model
     d.kind = gtk_drop_down_new(nullptr, nullptr);
     d.name = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(d.name), "the engine name (a fragment: any name)");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(d.name), "engine name");
     gtk_widget_set_hexpand(d.name, TRUE);
-    d.inherits = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(d.inherits), "optional: the parent's engine name");
+    d.inherits = mc2vr_pick_button_new();
+    g_signal_connect_swapped(d.inherits, "choose", G_CALLBACK(+[](Mc2vrNewAssetDialog *self) {
+        DialogImpl &d = *self->d;
+        if (d.picker)
+            gtk_window_destroy(GTK_WINDOW(d.picker));
+        std::string k = selected_kind(d);
+        d.picker = mc2vr_asset_picker_new(*d.project, {k}, ("Choose a " + k).c_str());
+        g_object_add_weak_pointer(G_OBJECT(d.picker), reinterpret_cast<gpointer *>(&d.picker));
+        g_signal_connect_object(d.picker, "picked", G_CALLBACK(+[](GtkWidget *, gpointer entry, gpointer p) {
+            DialogImpl &d = *MC2VR_NEW_ASSET_DIALOG(p)->d;
+            d.parent = static_cast<const BrowserEntry *>(entry)->name;
+            update_inherits(d);
+        }), self, G_CONNECT_DEFAULT);
+        gtk_window_set_transient_for(GTK_WINDOW(d.picker), GTK_WINDOW(self));
+        gtk_window_present(GTK_WINDOW(d.picker));
+    }), self);
+    g_signal_connect_swapped(d.inherits, "clear", G_CALLBACK(+[](Mc2vrNewAssetDialog *self) {
+        self->d->parent.clear();
+        update_inherits(*self->d);
+    }), self);
     d.error = g::label("");
     gtk_label_set_wrap(GTK_LABEL(d.error), TRUE);
     gtk_widget_add_css_class(d.error, "error");
@@ -120,7 +148,6 @@ static void mc2vr_new_asset_dialog_init(Mc2vrNewAssetDialog *self)
         update_inherits(*MC2VR_NEW_ASSET_DIALOG(p)->d);
     }), self);
     g_signal_connect_swapped(d.name, "activate", G_CALLBACK(on_create), self);
-    g_signal_connect_swapped(d.inherits, "activate", G_CALLBACK(on_create), self);
 
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 6);
@@ -131,7 +158,7 @@ static void mc2vr_new_asset_dialog_init(Mc2vrNewAssetDialog *self)
         gtk_grid_attach(GTK_GRID(grid), row_label(labels[i]), 0, i, 1, 1);
         gtk_grid_attach(GTK_GRID(grid), fields[i], 1, i, 1, 1);
     }
-    GtkWidget *note = g::label("Written at once in canonical form as <category>/<name>.toml.", "dim");
+    GtkWidget *note = g::label("Saved as <category>/<name>.toml", "dim-label");
     gtk_label_set_wrap(GTK_LABEL(note), TRUE);
 
     GtkWidget *cancel = gtk_button_new_with_label("Cancel");
@@ -157,6 +184,13 @@ static void mc2vr_new_asset_dialog_init(Mc2vrNewAssetDialog *self)
     fill_kinds(d);
 }
 
+static void mc2vr_new_asset_dialog_dispose(GObject *obj)
+{
+    if (GtkWidget *picker = MC2VR_NEW_ASSET_DIALOG(obj)->d->picker)
+        gtk_window_destroy(GTK_WINDOW(picker));
+    G_OBJECT_CLASS(mc2vr_new_asset_dialog_parent_class)->dispose(obj);
+}
+
 static void mc2vr_new_asset_dialog_finalize(GObject *obj)
 {
     delete MC2VR_NEW_ASSET_DIALOG(obj)->d;
@@ -165,6 +199,7 @@ static void mc2vr_new_asset_dialog_finalize(GObject *obj)
 
 static void mc2vr_new_asset_dialog_class_init(Mc2vrNewAssetDialogClass *klass)
 {
+    G_OBJECT_CLASS(klass)->dispose = mc2vr_new_asset_dialog_dispose;
     G_OBJECT_CLASS(klass)->finalize = mc2vr_new_asset_dialog_finalize;
     created_signal = g_signal_new("created", MC2VR_TYPE_NEW_ASSET_DIALOG, G_SIGNAL_RUN_LAST, 0, nullptr, nullptr,
                                   nullptr, G_TYPE_NONE, 1, G_TYPE_STRING);

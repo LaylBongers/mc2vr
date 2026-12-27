@@ -1,9 +1,8 @@
-// Mc2vrPropertyItem (docs/editor.md "Widgets"): one row of the properties panel's tree model, a
+// Mc2vrPropertyItem (docs/editor.md "Widgets"): one row of the Raw view's tree model, a
 // resolved key of a document: its key path (the identity: fixed), name, value (inline TOML),
 // provenance (origin, source), editability, and for a table its children (a GListStore of items,
 // the GtkTreeListModel's child model). Updated in place (mc2vr_property_item_update notifies the
 // properties that changed), so a refresh keeps the row widgets, their focus and the expansion.
-// General on purpose: the base of a future template-rows editor.
 //   properties (read-only) "key" (string: the dotted key path), "name", "value" (also notified
 //              for the shown form and the reference link), "origin"
 //              (int: mc2vr::editor::Origin), "source", "editable", "is-table", "is-rows",

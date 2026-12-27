@@ -4,6 +4,8 @@
 #include <vector>
 
 #include "editor/app/gobject_util.hpp"
+#include "editor/app/host_picker.hpp"
+#include "editor/app/raw_view.hpp"
 #include "editor/app/viewport.hpp"
 
 using namespace mc2vr::editor;
@@ -15,16 +17,18 @@ struct EditorImpl {
     Document *doc = nullptr;
     GtkWidget *viewport = nullptr;
     std::vector<GtkWidget *> components;   // in the content (owned by it)
-    GtkWidget *box = nullptr, *content = nullptr, *frame_button = nullptr;   // toolbar + content
+    GtkWidget *box = nullptr, *bar = nullptr, *content = nullptr;   // toolbar + content
     GtkWidget *stock_box = nullptr;   // the toolbar's read-only note + Create / Open override (a stock document)
     GtkWidget *override_button = nullptr;
+    GtkWidget *raw = nullptr, *raw_button = nullptr, *stack = nullptr;   // the Raw view; main | raw
+    bool show_raw = false;
     std::string file, kind, name, title;   // name: Document::title
     bool dirty = false, editable = true;
     guint idle = 0;
     guint owed = 0;   // Mc2vrChange flags not shown yet (unmapped, or the idle pending)
 };
 
-enum { PROP_0, PROP_DOCUMENT, PROP_FILE, PROP_KIND, PROP_TITLE, PROP_DIRTY, N_PROPS };
+enum { PROP_0, PROP_DOCUMENT, PROP_FILE, PROP_KIND, PROP_TITLE, PROP_DIRTY, PROP_SHOW_RAW, N_PROPS };
 GParamSpec *props[N_PROPS];
 guint message_signal, open_asset_signal;
 
@@ -119,7 +123,7 @@ void action_revert(GtkWidget *widget, const char *, GVariant *)
 {
     auto *self = MC2VR_ASSET_EDITOR(widget);
     GtkAlertDialog *dlg = gtk_alert_dialog_new("Revert %s?", impl(self).file.c_str());
-    gtk_alert_dialog_set_detail(dlg, "The unsaved edits of this file are lost; other open assets stop seeing them.");
+    gtk_alert_dialog_set_detail(dlg, "Unsaved edits are lost.");
     const char *buttons[] = {"Cancel", "Revert", nullptr};
     gtk_alert_dialog_set_buttons(dlg, buttons);
     gtk_alert_dialog_set_cancel_button(dlg, 0);
@@ -181,20 +185,19 @@ static void mc2vr_asset_editor_init(Mc2vrAssetEditor *self)
     auto *d = new EditorImpl;
     static_cast<Mc2vrAssetEditorPrivate *>(mc2vr_asset_editor_get_instance_private(self))->d = d;
     // the toolbar over the content (the subclass's, set in build)
-    GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    GtkWidget *bar = d->bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
     gtk_widget_add_css_class(bar, "toolbar");
-    gtk_box_append(GTK_BOX(bar), tool_button("Save", "editor.save", "Write this file in canonical form (Ctrl+S)"));
+    gtk_box_append(GTK_BOX(bar), tool_button("Save", "editor.save", "Save (Ctrl+S)"));
     gtk_box_append(GTK_BOX(bar), tool_button("Revert", "editor.revert", "Back to this file on disk"));
     gtk_box_append(GTK_BOX(bar), gtk_separator_new(GTK_ORIENTATION_VERTICAL));
-    gtk_box_append(GTK_BOX(bar), tool_button("Undo", "editor.undo", "Undo the last edit of this file (Ctrl+Z)"));
+    gtk_box_append(GTK_BOX(bar), tool_button("Undo", "editor.undo", "Undo (Ctrl+Z)"));
     gtk_box_append(GTK_BOX(bar), tool_button("Redo", "editor.redo", "Redo (Ctrl+Shift+Z, Ctrl+Y)"));
     d->stock_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_box_append(GTK_BOX(d->stock_box), gtk_separator_new(GTK_ORIENTATION_VERTICAL));
     gtk_box_append(GTK_BOX(d->stock_box), gtk_image_new_from_icon_name("changes-prevent-symbolic"));
-    gtk_box_append(GTK_BOX(d->stock_box), g::label("Stock asset (read-only)", "dim"));
     GtkWidget *over = d->override_button = gtk_button_new_with_label("Create override");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(over), "editor.override");
-    gtk_widget_set_tooltip_text(over, "Edit it: our in-place override of it in the asset directory (opened if it exists)");
+    gtk_widget_set_tooltip_text(over, "Create (or open) our override to edit");
     gtk_widget_add_css_class(over, "suggested-action");
     gtk_box_append(GTK_BOX(d->stock_box), over);
     gtk_widget_set_visible(d->stock_box, FALSE);
@@ -202,8 +205,12 @@ static void mc2vr_asset_editor_init(Mc2vrAssetEditor *self)
     GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_hexpand(spacer, TRUE);
     gtk_box_append(GTK_BOX(bar), spacer);
-    d->frame_button = tool_button("Frame", "editor.frame", "Frame the selection; again: the model (F in the viewport)");
-    gtk_box_append(GTK_BOX(bar), d->frame_button);
+    d->raw_button = gtk_toggle_button_new_with_label("Raw");
+    gtk_button_set_has_frame(GTK_BUTTON(d->raw_button), FALSE);
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(d->raw_button), "editor.show-raw");
+    gtk_widget_set_tooltip_text(d->raw_button, "Resolved keys with provenance");
+    gtk_widget_set_visible(d->raw_button, FALSE);
+    gtk_box_append(GTK_BOX(bar), d->raw_button);
     d->box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_append(GTK_BOX(d->box), bar);
     gtk_box_append(GTK_BOX(d->box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
@@ -226,8 +233,30 @@ static void mc2vr_asset_editor_constructed(GObject *obj)
     gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.override", !d.editable);
     if (auto build = MC2VR_ASSET_EDITOR_GET_CLASS(self)->build)
         build(self);
+    // a fragment's preview host: what the main page and the Raw view resolve on
+    if (d.doc->fragment()) {
+        GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_VERTICAL), *host = mc2vr_host_picker_new(d.doc);
+        gtk_box_insert_child_after(GTK_BOX(d.bar), sep, d.stock_box);
+        gtk_box_insert_child_after(GTK_BOX(d.bar), host, sep);
+        mc2vr_asset_editor_add_component(self, host);
+    }
+    // the Raw view: a page beside the editor's content (the toolbar's Raw), else the content
+    d.raw = mc2vr_raw_view_new(d.doc);
+    for (auto set : {gtk_widget_set_margin_start, gtk_widget_set_margin_end, gtk_widget_set_margin_top})
+        set(d.raw, 8);
+    gtk_widget_set_vexpand(d.raw, TRUE);
+    mc2vr_asset_editor_add_component(self, d.raw);
+    GtkWidget *content = d.raw;
+    if (d.content) {
+        content = d.stack = gtk_stack_new();
+        gtk_stack_add_named(GTK_STACK(d.stack), d.content, "main");
+        gtk_stack_add_named(GTK_STACK(d.stack), d.raw, "raw");
+        gtk_stack_set_visible_child_name(GTK_STACK(d.stack), d.show_raw ? "raw" : "main");
+        gtk_widget_set_visible(d.raw_button, TRUE);
+    }
+    gtk_widget_set_vexpand(content, TRUE);
+    gtk_box_append(GTK_BOX(d.box), content);
     gtk_widget_action_set_enabled(GTK_WIDGET(self), "editor.frame", d.viewport != nullptr);
-    gtk_widget_set_visible(d.frame_button, d.viewport != nullptr);
     update_state(self);
 }
 
@@ -238,7 +267,8 @@ static void mc2vr_asset_editor_dispose(GObject *obj)
         g_source_remove(d.idle);
         d.idle = 0;
     }
-    d.viewport = d.box = d.content = d.frame_button = d.stock_box = d.override_button = nullptr;
+    d.viewport = d.box = d.bar = d.content = d.stock_box = d.override_button = nullptr;
+    d.raw = d.raw_button = d.stack = nullptr;
     d.components.clear();
     g::clear_children(GTK_WIDGET(obj));
     G_OBJECT_CLASS(mc2vr_asset_editor_parent_class)->dispose(obj);
@@ -252,9 +282,18 @@ static void mc2vr_asset_editor_finalize(GObject *obj)
 
 static void mc2vr_asset_editor_set_property(GObject *obj, guint id, const GValue *value, GParamSpec *spec)
 {
-    if (id == PROP_DOCUMENT)
-        impl(MC2VR_ASSET_EDITOR(obj)).doc = static_cast<Document *>(g_value_get_pointer(value));
-    else
+    EditorImpl &d = impl(MC2VR_ASSET_EDITOR(obj));
+    if (id == PROP_DOCUMENT) {
+        d.doc = static_cast<Document *>(g_value_get_pointer(value));
+    } else if (id == PROP_SHOW_RAW) {
+        bool on = g_value_get_boolean(value);
+        if (on == d.show_raw)
+            return;
+        d.show_raw = on;
+        if (d.stack)
+            gtk_stack_set_visible_child_name(GTK_STACK(d.stack), on ? "raw" : "main");
+        g_object_notify_by_pspec(obj, props[PROP_SHOW_RAW]);
+    } else
         G_OBJECT_WARN_INVALID_PROPERTY_ID(obj, id, spec);
 }
 
@@ -267,6 +306,7 @@ static void mc2vr_asset_editor_get_property(GObject *obj, guint id, GValue *valu
     case PROP_KIND: g_value_set_string(value, d.kind.c_str()); break;
     case PROP_TITLE: g_value_set_string(value, d.title.c_str()); break;
     case PROP_DIRTY: g_value_set_boolean(value, d.dirty); break;
+    case PROP_SHOW_RAW: g_value_set_boolean(value, d.show_raw); break;
     default: G_OBJECT_WARN_INVALID_PROPERTY_ID(obj, id, spec);
     }
 }
@@ -334,7 +374,10 @@ static void mc2vr_asset_editor_class_init(Mc2vrAssetEditorClass *klass)
     props[PROP_KIND] = g_param_spec_string("kind", nullptr, "The asset kind", nullptr, ro);
     props[PROP_TITLE] = g_param_spec_string("title", nullptr, "The tab label (\"*\" when dirty, \" (stock)\" read-only)", nullptr, ro);
     props[PROP_DIRTY] = g_param_spec_boolean("dirty", nullptr, "Unsaved edits in the file's layer", FALSE, ro);
+    props[PROP_SHOW_RAW] = g_param_spec_boolean("show-raw", nullptr, "The Raw view shown instead of the editor's content", FALSE,
+                                                GParamFlags(G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY));
     g_object_class_install_properties(oc, N_PROPS, props);
+    gtk_widget_class_install_property_action(wc, "editor.show-raw", "show-raw");
     message_signal = g::add_message_signal(MC2VR_TYPE_ASSET_EDITOR);
     open_asset_signal = g_signal_new("open-asset", MC2VR_TYPE_ASSET_EDITOR, G_SIGNAL_RUN_LAST, 0, nullptr, nullptr,
                                      nullptr, G_TYPE_NONE, 1, G_TYPE_STRING);
@@ -356,11 +399,6 @@ Document *mc2vr_asset_editor_get_document(Mc2vrAssetEditor *self)
 const char *mc2vr_asset_editor_get_file(Mc2vrAssetEditor *self)
 {
     return impl(self).file.c_str();
-}
-
-const char *mc2vr_asset_editor_get_title(Mc2vrAssetEditor *self)
-{
-    return impl(self).title.c_str();
 }
 
 gboolean mc2vr_asset_editor_get_dirty(Mc2vrAssetEditor *self)
@@ -421,7 +459,8 @@ void mc2vr_asset_editor_close(Mc2vrAssetEditor *self)
     EditorImpl &d = impl(self);
     // the components (their timers / GL go with them) hold the document: drop them first (a
     // component may still commit on its way out: the refresh that schedules is cancelled after)
-    d.viewport = d.box = d.content = d.frame_button = nullptr;
+    d.viewport = d.box = d.bar = d.content = nullptr;
+    d.raw = d.raw_button = d.stack = nullptr;
     d.components.clear();
     g::clear_children(GTK_WIDGET(self));
     if (d.idle) {
@@ -436,12 +475,10 @@ void mc2vr_asset_editor_close(Mc2vrAssetEditor *self)
 
 void mc2vr_asset_editor_set_content(Mc2vrAssetEditor *self, GtkWidget *content)
 {
+    // placed after build, with the Raw view (constructed)
     EditorImpl &d = impl(self);
-    if (d.content)
-        gtk_box_remove(GTK_BOX(d.box), d.content);
+    g_return_if_fail(d.content == nullptr && d.raw == nullptr);
     d.content = content;
-    gtk_widget_set_vexpand(content, TRUE);
-    gtk_box_append(GTK_BOX(d.box), content);
 }
 
 void mc2vr_asset_editor_add_component(Mc2vrAssetEditor *self, GtkWidget *component)

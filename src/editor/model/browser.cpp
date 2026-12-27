@@ -125,42 +125,42 @@ std::string template_folder(const assets::World &w, std::uint32_t tid)
 
 }  // namespace
 
-std::vector<BrowserEntry> StockSource::scan() const
+const std::vector<BrowserEntry> &Project::stock_entries() const
 {
-    std::vector<BrowserEntry> out;
-    const std::optional<fs::path> &data = project_->paths().game_data;
-    if (!data)
-        return out;
-    for (std::uint32_t h : project_->stock_models()) {
-        const std::string *name = project_->names().find(h);
+    if (stock_entries_)
+        return *stock_entries_;
+    auto out = std::make_shared<std::vector<BrowserEntry>>();
+    stock_entries_ = out;
+    if (!paths_.game_data)
+        return *out;
+    for (std::uint32_t h : stock_models_) {
+        const std::string *name = names_.find(h);
         BrowserEntry e;
         e.kind = "model";
         e.name = name ? *name : assets::hex8(h);
         e.folder = name ? model_folder(*name) : "models/unnamed";
         e.id = StockRef{"model", e.name}.id();
-        out.push_back(std::move(e));
+        out->push_back(std::move(e));
     }
     try {
-        if (const assets::World *w = project_->world())
+        if (const assets::World *w = world())
             for (const auto &[name, ids] : w->names) {
                 BrowserEntry e;
                 e.kind = "template";
                 e.name = name;
                 e.folder = template_folder(*w, ids.front());
                 e.id = StockRef{"template", name}.id();
-                out.push_back(std::move(e));
+                out->push_back(std::move(e));
             }
     } catch (const std::exception &) {
         // no template database
     }
-    return out;
+    return *out;
 }
 
 std::vector<BrowserEntry> StockSource::entries() const
 {
-    if (!entries_)
-        entries_ = scan();
-    std::vector<BrowserEntry> out = *entries_;
+    std::vector<BrowserEntry> out = project_->stock_entries();
     for (BrowserEntry &e : out)
         e.override_file = project_->override_of({e.kind, e.name});
     return out;

@@ -9,11 +9,11 @@ namespace mc2vr::editor {
 
 struct Pick {
     int node = -1;         // index into View::nodes, -1 = nothing
-    bool record = false;   // one of the layer's records (editable)
+    bool hardpoint = false;   // one of the layer's hardpoints (editable)
 };
 
 // The node nearest the screen point (x, y) within `threshold` screen units, for a width x height
-// viewport (y down). The layer's records (their origin and axes marker) are preferred: any record
+// viewport (y down). The layer's hardpoints (their origin and axes marker) are preferred: any hardpoint
 // within the threshold wins over the other nodes (the skeleton's joints, read-only); among the
 // same kind the nearest on screen, then the nearest to the eye. Nodes behind the eye don't count.
 Pick pick_node(const View &view, const OrbitCamera &camera, float width, float height, float x, float y,

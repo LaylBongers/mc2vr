@@ -20,7 +20,7 @@ Modules:
 | `names` | `NameTable`: the name dictionary ([Names](#names)) |
 | `json`, `gltf` | a minimal JSON reader, the GLB reader |
 | `rigid` | strips, the rigid Model, `check_geometry` |
-| `rigs` | HIER record appends |
+| `rigs` | HIER hardpoint appends (`append_hardpoints`, `hardpoint_rest`) |
 | `heads` | head / seam / body classification |
 | `inherit` | `Key`, `Source`, resolved `Table` / `Entry`, `Schema`, `layer` / `merge` / `remove` / `resolve` / `dump` |
 | `assets` | `Assets` (discovery, fragments, `included_by`, `check_fragments`), rigid_model materials and variants, TOML loading |
@@ -81,7 +81,7 @@ The wad's bytes must not depend on the compiler or the platform, so the float ru
 - **float32** fields: one conversion from the double, to nearest. Stock float32 values shown in asset files and dumps (`f32_decimal`): the shortest decimal that reads back as the same float32 (`std::to_chars(float)`). Text is written with `toml_float` (shortest round-trip), also in messages and dumps.
 - Display-only rounding: a stock node's `offset` in a resolved model to 0.1 mm (`std::round(x * 1e4) / 1e4`).
 - deflate: the vendored zlib, level 9, raw window 15, memLevel 8, one `Z_NO_FLUSH`-then-`Z_FINISH` call sequence.
-- `sin` / `cos` come from the platform's libm (glibc natively, mingw-w64 on Windows): identical on the tested rotations; a different libm could differ in the last bit (only for non-zero record rotations).
+- `sin` / `cos` come from the platform's libm (glibc natively, mingw-w64 on Windows): identical on the tested rotations; a different libm could differ in the last bit (only for non-zero hardpoint rotations).
 - Engine names hash their bytes (`name_hash`, the engine's case folding); script DEPS and the module match go by that hash too.
 
 ## OPEN

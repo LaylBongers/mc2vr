@@ -60,7 +60,7 @@ Mat euler_xyz(const std::array<double, 3> &deg)
 
 }  // namespace
 
-Mat record_rest(const Mat &parent_rest, const Record &rec)
+Mat hardpoint_rest(const Mat &parent_rest, const Hardpoint &rec)
 {
     Mat m = euler_xyz(rec.rotation);
     for (int k = 0; k < 3; k++)
@@ -84,25 +84,25 @@ std::vector<Mat> rest_world(const std::vector<HierNode> &nodes)
     return out;
 }
 
-void append_records(Model &model, const std::vector<Record> &records)
+void append_hardpoints(Model &model, const std::vector<Hardpoint> &hardpoints)
 {
-    for (const Record &rec : records) {
+    for (const Hardpoint &rec : hardpoints) {
         std::uint32_t h = hash_of(rec.name);
         for (const HierNode &n : model.nodes)
             if (n.hash == h)
-                throw RigError("record " + rec.name + " (" + hex8(h) + "): the model already has a node of that hash");
+                throw RigError("hardpoint " + rec.name + " (" + hex8(h) + "): the model already has a node of that hash");
         std::uint32_t ph = hash_of(rec.parent);
         std::vector<std::size_t> parents;
         for (std::size_t i = 0; i < model.nodes.size(); i++)
             if (model.nodes[i].hash == ph)
                 parents.push_back(i);
         if (parents.size() != 1)
-            throw RigError("record " + rec.name + ": parent " + rec.parent + " (" + hex8(ph) + ") found " +
+            throw RigError("hardpoint " + rec.name + ": parent " + rec.parent + " (" + hex8(ph) + ") found " +
                            std::to_string(parents.size()) + " times");
         std::size_t p = parents[0];
         std::vector<Mat> world = rest_world(model.nodes);
         const Mat &pw = world[p];
-        Mat m = record_rest(pw, rec);
+        Mat m = hardpoint_rest(pw, rec);
         Mat local = mul(m, rigid_inverse(pw));
         Mat inv = rigid_inverse(m);
         std::size_t idx = model.nodes.size();

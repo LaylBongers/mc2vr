@@ -1,6 +1,6 @@
-// The viewport's transform gizmo for a record (docs/editor.md "Gizmo"): translate (3 axis arrows,
-// 3 plane handles) or rotate (3 axis rings), in model axes or the record's local axes, a constant
-// screen size. Hit testing, the drag math (a pointer position -> the record's offset / rotation)
+// The viewport's transform gizmo for a hardpoint (docs/editor.md "Gizmo"): translate (3 axis arrows,
+// 3 plane handles) or rotate (3 axis rings), in model axes or the hardpoint's local axes, a constant
+// screen size. Hit testing, the drag math (a pointer position -> the hardpoint's offset / rotation)
 // and the overlay geometry; no GL, no GTK. Screen coordinates are the widget's logical units, y down.
 #pragma once
 
@@ -18,7 +18,7 @@ enum class GizmoPart { None, X, Y, Z, PlaneYZ, PlaneZX, PlaneXY };
 
 using Vec3d = std::array<double, 3>;
 
-// The record's rotation (XYZ Euler degrees, model axes: rotate about model X, then Y, then Z) of a
+// The hardpoint's rotation (XYZ Euler degrees, model axes: rotate about model X, then Y, then Z) of a
 // rotation matrix (column vectors, R = Rz Ry Rx), the solution nearest `near` (each angle may wrap
 // by 360; the two Euler solutions compared). At the gimbal edge (Y = +-90) X keeps near's value.
 Vec3d euler_xyz_from(const std::array<Vec3d, 3> &rows, const Vec3d &near);
@@ -35,7 +35,7 @@ public:
     GizmoMode mode = GizmoMode::Translate;
     GizmoSpace space = GizmoSpace::Model;
 
-    // Shows the gizmo at a record node (its model-space rest, row-vector 4x4: rows 0-2 its axes,
+    // Shows the gizmo at a hardpoint node (its model-space rest, row-vector 4x4: rows 0-2 its axes,
     // row 3 its origin); clear() hides it.
     void place(const std::array<double, 16> &rest);
     void clear() { placed_ = false; }
@@ -47,13 +47,13 @@ public:
     // highlighted. While dragging only the dragged part is drawn.
     void geometry(const OrbitCamera &cam, float width, float height, GizmoPart hover, std::vector<float> &out) const;
 
-    // A drag of `part` from the screen point (x, y), the record's values at the start. False (no
+    // A drag of `part` from the screen point (x, y), the hardpoint's values at the start. False (no
     // drag) if the part can't be dragged from this view (an axis pointing at the eye).
     bool begin(GizmoPart part, const OrbitCamera &cam, float width, float height, float x, float y,
                const Vec3d &offset, const Vec3d &rotation);
     bool dragging() const { return active_ != GizmoPart::None; }
     GizmoPart active() const { return active_; }
-    // The record's values for the pointer at (x, y): offsets rounded to 0.1 mm, rotations to
+    // The hardpoint's values for the pointer at (x, y): offsets rounded to 0.1 mm, rotations to
     // 0.01 degrees; `snap`: translation to 1 cm (model axes: the values; local axes: the distance
     // moved), rotation by 5 degree steps.
     void drag(const OrbitCamera &cam, float width, float height, float x, float y, bool snap, Vec3d &offset,
@@ -67,7 +67,7 @@ private:
 
     bool placed_ = false;
     Vec3d pivot_{0, 0, 0};
-    std::array<Vec3d, 3> local_{};       // the record's axes (unit)
+    std::array<Vec3d, 3> local_{};       // the hardpoint's axes (unit)
     // the drag
     GizmoPart active_ = GizmoPart::None;
     Vec3d pivot0_{}, offset0_{}, rotation0_{}, last_offset_{}, last_rotation_{};

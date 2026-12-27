@@ -18,8 +18,8 @@ else
 fi
 
 # GTK4 and libepoxy are system dependencies, never vendored (docs/editor.md).
-if ! pkg-config --exists 'gtk4 >= 4.10' epoxy; then
-    echo "error: the editor needs GTK4 (>= 4.10) and libepoxy, found via pkg-config (gtk4, epoxy);" \
+if ! pkg-config --exists 'gtk4 >= 4.12' epoxy; then
+    echo "error: the editor needs GTK4 (>= 4.12) and libepoxy, found via pkg-config (gtk4, epoxy);" \
          "install them with your distribution's packages" >&2
     exit 1
 fi

@@ -54,6 +54,22 @@ inline GListModel *string_list(const std::vector<std::string> &items)
     return G_LIST_MODEL(l);
 }
 
+// An icon-only button named for tooltips and assistive technology (its accessible label).
+inline GtkWidget *icon_button(const char *icon, const char *name)
+{
+    GtkWidget *b = gtk_button_new_from_icon_name(icon);
+    gtk_widget_set_tooltip_text(b, name);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(b), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
+    return b;
+}
+
+// An icon button's name changed (tooltip and accessible label).
+inline void set_icon_button_name(GtkWidget *b, const char *name)
+{
+    gtk_widget_set_tooltip_text(b, name);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(b), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
+}
+
 inline GtkWidget *label(const std::string &text, const char *css_class = nullptr, float xalign = 0)
 {
     GtkWidget *l = gtk_label_new(text.c_str());

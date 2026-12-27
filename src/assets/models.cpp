@@ -317,10 +317,10 @@ std::pair<Bytes, Bytes> build_override(const Asset &a, const ModelSchema &schema
     if (!nodes)
         nodes = &empty;
     struct Pending {
-        rigs::Record rec;
+        rigs::Hardpoint rec;
         std::string where;
     };
-    std::vector<Pending> records;
+    std::vector<Pending> hardpoints;
     for (const Entry &ne : nodes->items) {
         std::string where = at + " [nodes." + ne.name + "]";
         const Table &nt = *ne.table;
@@ -332,8 +332,8 @@ std::pair<Bytes, Bytes> build_override(const Asset &a, const ModelSchema &schema
         }
         const Entry *p = nt.find(Key::of("parent"));
         if (!p || p->is_table())
-            throw ModelError(where + ": `parent` missing (a new record: parent, offset, rotation)");
-        rigs::Record rec;
+            throw ModelError(where + ": `parent` missing (a new hardpoint: parent, offset, rotation)");
+        rigs::Hardpoint rec;
         rec.name = ne.name;
         rec.parent = p->value.s;
         if (const Entry *o = nt.find(Key::of("offset")))
@@ -342,33 +342,33 @@ std::pair<Bytes, Bytes> build_override(const Asset &a, const ModelSchema &schema
         if (const Entry *r = nt.find(Key::of("rotation")))
             for (std::size_t k = 0; k < 3; k++)
                 rec.rotation[k] = r->value.arr[k].number();
-        records.push_back({rec, where});
+        hardpoints.push_back({rec, where});
     }
-    // The canonical append order (models.canonical_order): by name (bytes), except that a record
-    // parented to another new record comes after it: each step takes the first record by name whose
-    // parent is a stock node or an already placed record (a cycle: the first remaining one, whose
-    // parent append_records then doesn't find).
-    std::stable_sort(records.begin(), records.end(), [](const Pending &x, const Pending &y) { return x.rec.name < y.rec.name; });
+    // The canonical append order (models.canonical_order): by name (bytes), except that a hardpoint
+    // parented to another new hardpoint comes after it: each step takes the first hardpoint by name whose
+    // parent is a stock node or an already placed hardpoint (a cycle: the first remaining one, whose
+    // parent append_hardpoints then doesn't find).
+    std::stable_sort(hardpoints.begin(), hardpoints.end(), [](const Pending &x, const Pending &y) { return x.rec.name < y.rec.name; });
     std::set<std::uint32_t> fresh, placed;
-    for (const Pending &p : records)
+    for (const Pending &p : hardpoints)
         fresh.insert(hash_of(p.rec.name));
     std::vector<Pending> ordered;
-    while (!records.empty()) {
+    while (!hardpoints.empty()) {
         std::size_t i = 0;
-        for (std::size_t k = 0; k < records.size(); k++) {
-            std::uint32_t ph = hash_of(records[k].rec.parent);
+        for (std::size_t k = 0; k < hardpoints.size(); k++) {
+            std::uint32_t ph = hash_of(hardpoints[k].rec.parent);
             if (!fresh.count(ph) || placed.count(ph)) {
                 i = k;
                 break;
             }
         }
-        placed.insert(hash_of(records[i].rec.name));
-        ordered.push_back(std::move(records[i]));
-        records.erase(records.begin() + std::ptrdiff_t(i));
+        placed.insert(hash_of(hardpoints[i].rec.name));
+        ordered.push_back(std::move(hardpoints[i]));
+        hardpoints.erase(hardpoints.begin() + std::ptrdiff_t(i));
     }
     for (const Pending &p : ordered) {
         try {
-            rigs::append_records(m, {p.rec});
+            rigs::append_hardpoints(m, {p.rec});
         } catch (const rigs::RigError &err) {
             throw ModelError(p.where + ": " + err.what());
         }

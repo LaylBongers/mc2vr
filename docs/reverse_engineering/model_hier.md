@@ -1,6 +1,6 @@
 # Model node list (HIER): what references it, and the rules for editing it
 
-Everything in a Model that points at a HIER node, how (index or name hash), and what the engine does with it at load and per frame. The rule set for the asset toolset's node edits (append a record, add a bone, hide a mesh part). Static + verified from the data (all 3,007 Models of vz.wad + shell.wad), 2026-12-26. Node format and the bone/record split: [hardpoints.md](hardpoints.md#storage-the-hier-chunk-verified-from-data). Chunk formats: [asset_pipeline.md](asset_pipeline.md#model). Plates: `Model_ReadHierChunk`, `Model_ReadSegmChunk`, `Model_ReadPhy2Chunk`, `NodeStateMachine_ReadStam`, `NodeVisibility_Propagate`, `Hardpoint_FindForAttach`, `AnimControl_BindAndPlay`.
+Everything in a Model that points at a HIER node, how (index or name hash), and what the engine does with it at load and per frame. The rule set for the asset toolset's node edits (append a hardpoint, add a bone, hide a mesh part). Static + verified from the data (all 3,007 Models of vz.wad + shell.wad), 2026-12-26. Node format and the bone/hardpoint split: [hardpoints.md](hardpoints.md#storage-the-hier-chunk-verified-from-data). Chunk formats: [asset_pipeline.md](asset_pipeline.md#model). Plates: `Model_ReadHierChunk`, `Model_ReadSegmChunk`, `Model_ReadPhy2Chunk`, `NodeStateMachine_ReadStam`, `NodeVisibility_Propagate`, `Hardpoint_FindForAttach`, `AnimControl_BindAndPlay`.
 
 ## Load
 
@@ -13,9 +13,9 @@ Everything in a Model that points at a HIER node, how (index or name hash), and 
 
 ## Per frame
 
-- **Node matrices** (scene slot 9, `FUN_00474990`): bones from the pose record's published bones, then every further node **in index order** as HIER local × node[parent]. A record's parent must have a lower index (true in every stock model).
+- **Node matrices** (scene slot 9, `FUN_00474990`): bones from the pose record's published bones, then every further node **in index order** as HIER local × node[parent]. A hardpoint's parent must have a lower index (true in every stock model).
 - **Node visibility** (`NodeVisibility_Propagate`): walks the tree by `first_child` / `next_sibling`; a node draws only if its parent does. The child/sibling links are used at runtime, not just by the exporter. Bitsets of 33 dwords (≤ 1,056 nodes; the largest stock model has 265).
-- **Attachment** (`Hardpoint_FindForAttach`): records resolve through the Model even before the object has a pose record, but then only the record's own local is used ([hardpoints.md](hardpoints.md#runtime-lookup)).
+- **Attachment** (`Hardpoint_FindForAttach`): hardpoints resolve through the Model even before the object has a pose record, but then only the hardpoint's own local is used ([hardpoints.md](hardpoints.md#runtime-lookup)).
 
 ## Who references nodes
 
@@ -23,8 +23,8 @@ Everything in a Model that points at a HIER node, how (index or name hash), and 
 |---|---|---|
 | HIER parent / first_child / next_sibling | index | no |
 | Skeleton (hkaSkeleton, pose buffers) | first N nodes, built at load | count changes with a bone |
-| SEGM `{node, slot, LOD mask}` | index (records carry meshes too) | no |
-| SKIN PRMG palette runs `{first node, count}` | index (1 stock run reaches into records) | no |
+| SEGM `{node, slot, LOD mask}` | index (hardpoints carry meshes too) | no |
+| SKIN PRMG palette runs `{first node, count}` | index (1 stock run reaches into hardpoints) | no |
 | PHY2 part records | `{hash, index}` pair (39,415 pairs in stock data, the index always matching); parts, bodies and constraints point at each other by PHY2-relative offsets ([vehicle_doors.md](vehicle_doors.md#physics-phy2)) | rewrite the index (the fixup that consumes them, runtime `0x025075b0`, is unread) |
 | STAM NODE / SWIT / command arguments | hash | yes |
 | MIXR NAME (variant sets: NAME hashes, EXMX exclusion matrix, PROF profiles) | hash | yes |
@@ -37,9 +37,9 @@ Top-level TINY (`{count, u32 ids}`) and BSHP don't name nodes. The CSUM covers t
 
 ## Rules for the toolset
 
-**Append a record** (safe; no index moves): flag 0; unique hash; parent = an existing node (lower index by construction); local parent-relative; inverse bind = inverse of the model-space rest; bbox ±0.01; `first_child` −1, `next_sibling` −1; link it at the end of the parent's child chain (stock child order isn't sorted, so any position is accepted); INFO `node_count` + 1; CSUM. Nothing else changes. Any object with a model has a pose record once its instance exists ([pose_records.md](pose_records.md)), so record parent chains compose on props too.
+**Append a hardpoint** (safe; no index moves): flag 0; unique hash; parent = an existing node (lower index by construction); local parent-relative; inverse bind = inverse of the model-space rest; bbox ±0.01; `first_child` −1, `next_sibling` −1; link it at the end of the parent's child chain (stock child order isn't sorted, so any position is accepted); INFO `node_count` + 1; CSUM. Nothing else changes. Any object with a model has a pose record once its instance exists ([pose_records.md](pose_records.md)), so hardpoint parent chains compose on props too.
 
-**Add a bone:** it must go before the first record (the skeleton is the first N nodes), so every record index ≥ the insertion point shifts by one. Remap: HIER parent/child/sibling, SEGM nodes, SKIN palette runs, PHY2 node indices; INFO count. Hash references need nothing. Animations bind by hash and leave a bone without a track at its reference pose, so a bone appended after the existing bones (before the records) is safe for stock animations ([animation_binding.md](animation_binding.md#adding-a-bone)). Inserting a bone between existing bones additionally shifts bone indices: same remap; outside the Model nothing index-based targets a character skeleton (the ragdoll binds by hash: [animation_binding.md](animation_binding.md#ragdoll)), except one global animation cache sampled against the first character's skeleton (`FUN_00440590`, minor).
+**Add a bone:** it must go before the first hardpoint (the skeleton is the first N nodes), so every hardpoint index ≥ the insertion point shifts by one. Remap: HIER parent/child/sibling, SEGM nodes, SKIN palette runs, PHY2 node indices; INFO count. Hash references need nothing. Animations bind by hash and leave a bone without a track at its reference pose, so a bone appended after the existing bones (before the hardpoints) is safe for stock animations ([animation_binding.md](animation_binding.md#adding-a-bone)). Inserting a bone between existing bones additionally shifts bone indices: same remap; outside the Model nothing index-based targets a character skeleton (the ragdoll binds by hash: [animation_binding.md](animation_binding.md#ragdoll)), except one global animation cache sampled against the first character's skeleton (`FUN_00440590`, minor).
 
 **Hide a mesh part:**
 - The engine's native per-node visibility is STAM `show` / `hide`, but only for nodes in the STAM SWIT list, and it needs a state machine; it is the idiom for parts that change at runtime (damage variants).
@@ -49,4 +49,4 @@ Top-level TINY (`{count, u32 ids}`) and BSHP don't name nodes. The CSUM covers t
 ## OPEN
 
 - Whether the PHY2 fixup (`0x025075b0`) trusts the node index or re-resolves the hash (mutated native code, readable; not read).
-- Live: a patched car (Q3 edited, Q2 copied) loads and streams its LOD0; an appended record resolves (`Object_GetHardpointWorldMatrix`) on a car and on a player.
+- Live: a patched car (Q3 edited, Q2 copied) loads and streams its LOD0; an appended hardpoint resolves (`Object_GetHardpointWorldMatrix`) on a car and on a player.

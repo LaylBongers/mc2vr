@@ -355,7 +355,7 @@ void Gizmo::drag(const OrbitCamera &cam, float width, float height, float x, flo
         double theta = sign_ * double(accum_);
         if (snap)
             theta = round_to(theta, SNAP_DEG * DEG);
-        // R = Rot(axis, theta) R0: about a model axis, or the record's own (R0's column)
+        // R = Rot(axis, theta) R0: about a model axis, or the hardpoint's own (R0's column)
         double c = std::cos(theta), s = std::sin(theta), v = 1 - c;
         std::array<Vec3d, 3> rot = {{{c + a[0] * a[0] * v, a[0] * a[1] * v - a[2] * s, a[0] * a[2] * v + a[1] * s},
                                      {a[1] * a[0] * v + a[2] * s, c + a[1] * a[1] * v, a[1] * a[2] * v - a[0] * s},

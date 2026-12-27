@@ -6,7 +6,7 @@ A per-node state machine carried by the Model: damage variants of vehicle and pr
 
 - `INFO {?, SWIT count, NODE count}`, `SWIT` (u32 node hashes: the **switchable** nodes), then per state-machine node `NODE {node hash, state count}`, its states `STAT {name hash}`, each with handlers `CHDR {event Enter 9DA97065 | Exit DB41017D, length}` + `CEXE` byte code (1 = push u32, 2 = call command hash, 3 = end). Arguments are pushed first, the node usually last.
 - Every node reference is a **name hash**, resolved through the Model's sorted hash index: STAM survives HIER renumbering.
-- W8 (`9C318A56`): 38 switchable nodes (the panel/door/hood/trunk mesh bones and the light/damage mesh records), 18 machines (doors, hood, trunk, bumpers, lights, the body). States `InitState` → `PristineState` → `DanglingState` → `DetachState` → `GoneState` (names recovered).
+- W8 (`9C318A56`): 38 switchable nodes (the panel/door/hood/trunk mesh bones and the light/damage mesh hardpoints), 18 machines (doors, hood, trunk, bumpers, lights, the body). States `InitState` → `PristineState` → `DanglingState` → `DetachState` → `GoneState` (names recovered).
 
 ## Commands
 
@@ -22,7 +22,7 @@ A per-node state machine carried by the Model: damage variants of vehicle and pr
 | `2C210BFD` / `842AE03E` | EnableConstraint / DisableConstraint | node (the PHY2 constraint on that bone) |
 | others | StartAnim, StopAnim (no-op), SendMessage, SendDamage, StartTimer, StopTimer, Kill | |
 
-- **Emitter records:** the vehicles' unexplained records are effect points of their own STAM: `A40B15D4` (60 models, under the hood mesh-bone, front: the hood smoke `C6666A25`) and `C88A3631` (55 models, under the second root, low centre: the destroyed-state effects). No TDB field or code constant names them; only the Model's byte code does.
+- **Emitter hardpoints:** the vehicles' unexplained hardpoints are effect points of their own STAM: `A40B15D4` (60 models, under the hood mesh-bone, front: the hood smoke `C6666A25`) and `C88A3631` (55 models, under the second root, low centre: the destroyed-state effects). No TDB field or code constant names them; only the Model's byte code does.
 
 ## Visibility
 

@@ -16,7 +16,7 @@ Every `Equipment` row with TYPE 1 (`tools/tdb_dump.py … dump Equipment`):
 | Secondary Equipment `80005FD1` | none | — | — (a pickup stub) |
 
 - **No `EquipmentDock` rows on any of them**, and `EquipRemoteHardpoint` = 0. The give path (`Inventory_AttachToHardpoint`, first free) finds no slot: parent 0, hidden ([weapon_attachment.md](weapon_attachment.md#hardpoints)). Confirmed: hidden for lack of docks. (A hand attach would hide them too, but selection doesn't attach them: below.)
-- The models are small one-piece hand props (the grenade 7 cm wide), fit to show on a belt. The projectiles reuse them (the grenade projectile model has the grenade node plus records `CFCF6A33` / `5AC24712`, toggled at spawn and release: presumably pin / lever; C4 has them too).
+- The models are small one-piece hand props (the grenade 7 cm wide), fit to show on a belt. The projectiles reuse them (the grenade projectile model has the grenade node plus hardpoints `CFCF6A33` / `5AC24712`, toggled at spawn and release: presumably pin / lever; C4 has them too).
 - **Every WeaponThrown row has `bLeftHanded`** (field hash `0xd0b65ed6`, the name recovered by hash): the stock throw is off-handed.
 - **A stack is one object:** one weapon object per type in the inventory; the count is its reserve (RuntimeWeapon `+0x24`, max WeaponThrown MaxAmmoReserve; −1 or the InfiniteAmmo relation = infinite). Each throw spawns a projectile from AmmoTemplate and decrements the reserve. Pickups add to it (C4 crates: Pickup AmmoValue 6).
 - RuntimeWeapon class (`+0x26 & 3`): 0 gun, 1 thrown (WeaponThrown), 2 **trigger** (WeaponTrigger, the detonator; not "placed").

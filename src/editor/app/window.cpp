@@ -20,15 +20,15 @@ namespace {
 
 namespace g = gobj;
 
+// The origin colours (badges, Raw view key names: mc2vr_origin_class), from the theme's colours so
+// light and dark themes work; on a selected row the theme's colour (a selection background may be
+// one of them). Everything else is the theme's own style classes (dim-label, caption, monospace).
 const char *CSS = R"(
 .origin-stock { color: alpha(currentColor, 0.55); }
-.origin-parent { color: #d0a030; }
-.origin-fragment { color: #49a8d8; }
-.origin-this { color: #5fc85f; font-weight: bold; }
-.prop-name { font-family: monospace; }
-.prop-value { font-family: monospace; }
-.kind { opacity: 0.6; font-size: smaller; }
-.dim { opacity: 0.6; }
+.origin-parent { color: @warning_color; }
+.origin-fragment { color: @theme_selected_bg_color; }
+.origin-this { color: @success_color; font-weight: bold; }
+row:selected .origin-parent, row:selected .origin-fragment, row:selected .origin-this { color: inherit; }
 )";
 
 struct Window {
@@ -133,7 +133,6 @@ void close_tab(Window *w, Mc2vrAssetEditor *ed)
         return;
     }
     GtkAlertDialog *dlg = gtk_alert_dialog_new("Save changes to %s?", mc2vr_asset_editor_get_file(ed));
-    gtk_alert_dialog_set_detail(dlg, "Discarding reverts the file's layer: other open assets stop seeing the edits.");
     const char *buttons[] = {"Cancel", "Discard", "Save", nullptr};
     gtk_alert_dialog_set_buttons(dlg, buttons);
     gtk_alert_dialog_set_cancel_button(dlg, 0);
@@ -166,14 +165,13 @@ GtkWidget *tab_label(GtkWidget *ed)
     g_object_bind_property(ed, "title", l, "label", G_BINDING_SYNC_CREATE);
     gtk_widget_set_tooltip_text(box, mc2vr_asset_editor_get_file(MC2VR_ASSET_EDITOR(ed)));
     gtk_box_append(GTK_BOX(box), l);
-    GtkWidget *close = gtk_button_new_from_icon_name("window-close-symbolic");
+    GtkWidget *close = g::icon_button("window-close-symbolic", "Close (Ctrl+W)");
     // the theme's notebook close button: a flat circular icon button, styled by the theme in every
     // tab state (no CSS of ours); not focusable (a click doesn't take the focus from the editor)
     gtk_button_set_has_frame(GTK_BUTTON(close), FALSE);
     gtk_widget_add_css_class(close, "flat");
     gtk_widget_add_css_class(close, "circular");
     gtk_widget_set_focusable(close, FALSE);
-    gtk_widget_set_tooltip_text(close, "Close (Ctrl+W)");
     g_signal_connect_object(close, "clicked", G_CALLBACK(+[](GtkButton *b, gpointer ed) {
         if (Window *w = window_of_widget(GTK_WIDGET(b)))
             close_tab(w, MC2VR_ASSET_EDITOR(ed));
@@ -192,7 +190,7 @@ void reveal(Window *w, const std::string &id)
         }
 }
 
-Mc2vrAssetEditor *open_asset(Window *w, const std::string &file);
+Mc2vrAssetEditor *open_asset(Window *w, const std::string &file, const std::string &host = {});
 
 // A stock asset's override (created first if there is none), opened and shown in the browser.
 void open_override(Window *w, const std::string &stock_id)
@@ -206,14 +204,17 @@ void open_override(Window *w, const std::string &stock_id)
         if (open_asset(w, file)) {
             reveal(w, file);
             if (!exists)
-                set_status(w, "created " + file + " (overrides stock " + ref->name + ")");
+                set_status(w, "created " + file);
         }
     } catch (const std::exception &e) {
         set_status(w, std::string("no override: ") + e.what());
     }
 }
 
-Mc2vrAssetEditor *open_asset(Window *w, const std::string &file)
+// The file's tab (focused if open, else a new one). `host`: a fragment's preview host (--host, for
+// the files opened at start); one that doesn't include the fragment is reported, the tab opens.
+// Once Project::open succeeded the document always gets its tab.
+Mc2vrAssetEditor *open_asset(Window *w, const std::string &file, const std::string &host)
 {
     if (auto it = w->editors.find(file); it != w->editors.end()) {
         gtk_notebook_set_current_page(GTK_NOTEBOOK(w->notebook), gtk_notebook_page_num(GTK_NOTEBOOK(w->notebook), it->second));
@@ -222,14 +223,19 @@ Mc2vrAssetEditor *open_asset(Window *w, const std::string &file)
     Document *doc;
     try {
         doc = &w->project->open(file);
-        if (!w->opt.host.empty() && doc->fragment())
-            doc->set_preview_host(w->opt.host);
     } catch (const std::exception &e) {
         set_status(w, e.what());
         return nullptr;
     }
-    GType type = editor_registry().find(doc->kind());
-    GtkWidget *ed = mc2vr_asset_editor_new(type, doc);
+    std::string status = "opened " + file;
+    if (!host.empty() && doc->fragment()) {
+        try {
+            doc->set_preview_host(host);
+        } catch (const std::exception &e) {
+            status += "; not previewed on the host: " + std::string(e.what());
+        }
+    }
+    GtkWidget *ed = mc2vr_asset_editor_new(editor_type(doc->kind()), doc);
     w->editors[file] = ed;
     g_signal_connect(ed, "message", G_CALLBACK(+[](GtkWidget *, const char *text, gpointer d) {
         set_status(static_cast<Window *>(d), text);
@@ -243,7 +249,7 @@ Mc2vrAssetEditor *open_asset(Window *w, const std::string &file)
     int page = gtk_notebook_append_page(GTK_NOTEBOOK(w->notebook), ed, tab_label(ed));
     gtk_notebook_set_tab_reorderable(GTK_NOTEBOOK(w->notebook), ed, TRUE);
     gtk_notebook_set_current_page(GTK_NOTEBOOK(w->notebook), page);
-    set_status(w, "opened " + file + " (" + doc->kind() + ": " + g_type_name(type) + ")");
+    set_status(w, status);
     refresh_title(w);
     return MC2VR_ASSET_EDITOR(ed);
 }
@@ -258,8 +264,8 @@ void on_change(Window *w, const Change &c)
     for (const std::string &f : c.affected)
         if (auto it = w->editors.find(f); it != w->editors.end())
             mc2vr_asset_editor_changed(MC2VR_ASSET_EDITOR(it->second), change);
-    // a new file (created, or saved for the first time) shows in the browser
-    if (c.type == Change::Type::Created || c.type == Change::Type::Saved)
+    // a new file (created, or saved for the first time) shows in the browser, a dropped one goes
+    if (c.type == Change::Type::Created || c.type == Change::Type::Saved || c.type == Change::Type::Removed)
         mc2vr_asset_browser_reload(MC2VR_ASSET_BROWSER(w->browser_w));
     if (c.type == Change::Type::Edited || c.type == Change::Type::Saved || c.type == Change::Type::Reverted)
         refresh_title(w);
@@ -473,7 +479,7 @@ void setup(Window *w, Project &project, const EditorOptions &opt)
     gtk_header_bar_set_title_widget(GTK_HEADER_BAR(header), w->title);
     GtkWidget *save_all = gtk_button_new_with_label("Save all");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(save_all), "win.save-all");
-    gtk_widget_set_tooltip_text(save_all, "Write every file with unsaved edits (Ctrl+Shift+S)");
+    gtk_widget_set_tooltip_text(save_all, "Save all (Ctrl+Shift+S)");
     gtk_header_bar_pack_start(GTK_HEADER_BAR(header), save_all);
     gtk_window_set_titlebar(GTK_WINDOW(w->win), header);
 
@@ -505,7 +511,7 @@ void setup(Window *w, Project &project, const EditorOptions &opt)
         // switch-page runs before the page is current: the title after
         g_idle_add_once(+[](gpointer d) { refresh_title(static_cast<Window *>(d)); }, w);
     }), w);
-    GtkWidget *empty = g::label("Double-click an asset in the browser to open it.", "dim", 0.5f);
+    GtkWidget *empty = g::label("Double-click an asset to open it", "dim-label", 0.5f);
     w->stack = gtk_stack_new();
     gtk_stack_add_named(GTK_STACK(w->stack), empty, "empty");
     gtk_stack_add_named(GTK_STACK(w->stack), w->notebook, "tabs");
@@ -530,7 +536,7 @@ void setup(Window *w, Project &project, const EditorOptions &opt)
 
     set_status(w, "Game data: " + (project.paths().game_data ? project.paths().game_data->string() : std::string("(none)")));
     for (const std::string &f : opt.open_files)
-        open_asset(w, f);
+        open_asset(w, f, opt.host);
     if (!opt.open_files.empty())
         reveal(w, opt.open_files.back());
     refresh_title(w);

@@ -117,7 +117,7 @@ struct Renderer::Gl {
     std::shared_ptr<const assets::Preview> mesh;   // the uploaded mesh
     // the markers' inputs (rebuilt when they or the selection change)
     std::vector<assets::PreviewNode> nodes;
-    std::vector<int> records;
+    std::vector<int> hardpoints;
     int marked = -1;
     bool markers_dirty = true;
 };
@@ -217,7 +217,7 @@ void Renderer::set_view(const View &view)
         g.mesh = view.mesh;
     }
 
-    // bones: parent -> child; records' links in their own colour. Not from a parent at the model
+    // bones: parent -> child; hardpoints' links in their own colour. Not from a parent at the model
     // origin (a root / grouping node: a vehicle's parts all hang on one, the lines would only
     // radiate from the origin)
     const std::vector<assets::PreviewNode> &nodes = view.nodes;
@@ -229,28 +229,28 @@ void Renderer::set_view(const View &view)
         const assets::PreviewNode &pn = nodes[std::size_t(par)];
         if (std::abs(pn.rest[12]) + std::abs(pn.rest[13]) + std::abs(pn.rest[14]) < 1e-4)
             continue;
-        bool rec = std::find(view.records.begin(), view.records.end(), int(i)) != view.records.end();
+        bool hardpoint = std::find(view.hardpoints.begin(), view.hardpoints.end(), int(i)) != view.hardpoints.end();
         bones.add(origin_of(nodes[std::size_t(par)]), origin_of(nodes[i]),
-                  rec ? std::array<float, 3>{0.2f, 0.8f, 1.0f} : std::array<float, 3>{0.95f, 0.75f, 0.2f});
+                  hardpoint ? std::array<float, 3>{0.2f, 0.8f, 1.0f} : std::array<float, 3>{0.95f, 0.75f, 0.2f});
     }
     glBindBuffer(GL_ARRAY_BUFFER, g.bone_vbo);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(bones.data.size() * 4), bones.data.data(), GL_DYNAMIC_DRAW);
     g.bone_verts = GLsizei(bones.data.size() / 6);
     g.nodes = view.nodes;
-    g.records = view.records;
+    g.hardpoints = view.hardpoints;
     g.markers_dirty = true;
 }
 
 namespace {
 
-// XYZ axes (red, green, blue) at every record, larger at the selected one (also a selected node
-// that isn't a record)
-void build_markers(const std::vector<assets::PreviewNode> &nodes, std::vector<int> records, int selected,
+// XYZ axes (red, green, blue) at every hardpoint, larger at the selected one (also a selected node
+// that isn't a hardpoint)
+void build_markers(const std::vector<assets::PreviewNode> &nodes, std::vector<int> hardpoints, int selected,
                    LineBuf &marks)
 {
-    if (selected >= 0 && std::find(records.begin(), records.end(), selected) == records.end())
-        records.push_back(selected);
-    for (int i : records) {
+    if (selected >= 0 && std::find(hardpoints.begin(), hardpoints.end(), selected) == hardpoints.end())
+        hardpoints.push_back(selected);
+    for (int i : hardpoints) {
         if (i < 0 || std::size_t(i) >= nodes.size())
             continue;
         const auto &m = nodes[std::size_t(i)].rest;
@@ -282,7 +282,7 @@ void Renderer::draw(int width, int height, const OrbitCamera &camera, int select
     Gl &g = *gl_;
     if (g.ready && (g.markers_dirty || selected != g.marked)) {
         LineBuf marks;
-        build_markers(g.nodes, g.records, selected, marks);
+        build_markers(g.nodes, g.hardpoints, selected, marks);
         glBindBuffer(GL_ARRAY_BUFFER, g.mark_vbo);
         glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(marks.data.size() * 4), marks.data.data(), GL_DYNAMIC_DRAW);
         g.mark_verts = GLsizei(marks.data.size() / 6);

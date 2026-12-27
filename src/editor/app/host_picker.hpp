@@ -1,5 +1,6 @@
 // Mc2vrHostPicker (docs/editor.md "Widgets"): a component (Mc2vrComponent) choosing a fragment's
-// preview host, one of the assets including it (Document::set_preview_host), and listing them.
+// preview host, one of the assets including it (Document::set_preview_host; a list picker of them,
+// listed in the tooltip): "Preview on [host ✎]", in the toolbar of every fragment's editor.
 #pragma once
 
 #include <gtk/gtk.h>

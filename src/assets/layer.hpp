@@ -52,7 +52,6 @@ public:
     // Replaces the whole layer (an undo / redo step, a refused edit rolled back); the kind must stay.
     void replace(Value data);
 
-    std::string text() const;   // the canonical TOML of the layer
     // Writes the file (creating its directory); the written text parses back identical to the
     // layer (checked, Error if not). The written data becomes the baseline.
     void save();

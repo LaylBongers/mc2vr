@@ -2,7 +2,8 @@
 // tab, over one Document (an open asset file).
 //   properties  "document" (pointer, construct-only), "file", "kind" (strings, read-only),
 //               "title" (the tab label: the file name, "*" when dirty, " (stock)" for a
-//               read-only stock document), "dirty" (boolean)
+//               read-only stock document), "dirty" (boolean), "show-raw" (boolean: the Raw
+//               view instead of the editor's content; the toolbar's Raw toggle)
 //   signals     "message" (string: a status text from the editor or its components),
 //               "open-asset" (string file: a file to open in a tab, e.g. the override just created)
 //   vfuncs      build (construct the UI: called once, with the document set), refresh (what
@@ -10,7 +11,7 @@
 //               registered component, Mc2vrComponent), save, revert, frame (default: frame the
 //               viewport set with _set_viewport)
 //   actions     editor.save, editor.revert (asks first), editor.undo, editor.redo, editor.frame,
-//               editor.override: enabled per editor (save / revert while dirty, undo / redo from
+//               editor.override, editor.show-raw (the property): enabled per editor (save / revert while dirty, undo / redo from
 //               the layer's history, frame only with a viewport, override only for a stock
 //               document: Document::create_override, then "open-asset"); the editor's toolbar
 //               shows them (a stock document's: a read-only note and Create override)
@@ -44,7 +45,6 @@ GtkWidget *mc2vr_asset_editor_new(GType type, mc2vr::editor::Document *doc);
 
 mc2vr::editor::Document *mc2vr_asset_editor_get_document(Mc2vrAssetEditor *self);
 const char *mc2vr_asset_editor_get_file(Mc2vrAssetEditor *self);
-const char *mc2vr_asset_editor_get_title(Mc2vrAssetEditor *self);
 gboolean mc2vr_asset_editor_get_dirty(Mc2vrAssetEditor *self);
 // The viewport, if the editor has one (null otherwise).
 GtkWidget *mc2vr_asset_editor_get_viewport(Mc2vrAssetEditor *self);
@@ -62,7 +62,8 @@ void mc2vr_asset_editor_commit(Mc2vrAssetEditor *self);
 // does nothing. The window calls it before removing the tab and Project::close.
 void mc2vr_asset_editor_close(Mc2vrAssetEditor *self);
 
-// For subclasses (in build): the editor's content, and its components (Mc2vrComponent widgets:
+// For subclasses (in build): the editor's content (once; placed beside the Raw view, which the
+// base adds to every editor: without content the Raw view is the content), and its components (Mc2vrComponent widgets:
 // refreshed by the default refresh, their "message" relayed; the viewport, also a component, is
 // what frame and screenshots use).
 void mc2vr_asset_editor_set_content(Mc2vrAssetEditor *self, GtkWidget *content);

@@ -54,6 +54,19 @@ struct Comp {
     void put(Bytes &row, std::uint32_t h, const Value &v) const;
 };
 
+// An enum type of the TDB `enum` chunk (docs/reverse_engineering/tdb_format.md "Enums"): the
+// values an enum-valued field (schm type 9) holds; some enums' values are name hashes.
+struct EnumType {
+    struct Item {
+        std::string name;
+        std::uint32_t hash = 0;
+        std::int32_t value = 0;
+    };
+    std::string name;
+    std::uint32_t hash = 0;
+    std::vector<Item> values;
+};
+
 // The template database `world`, editable.
 class World {
 public:
@@ -67,11 +80,16 @@ public:
     std::vector<std::uint32_t> uniq;
     std::map<std::string, std::vector<std::uint32_t>> names;   // Name -> template ids
     std::set<std::string> multi;                    // multi-row components
+    std::vector<EnumType> enums;                    // the `enum` chunk, file order
     bool flgs_dirty = false, uniq_dirty = false;
 
     const Comp *comp(const std::string &name) const;
     Comp *comp(const std::string &name);
     std::uint32_t template_id(const std::string &name) const;   // InheritError unless exactly one
+    const EnumType *enum_type(std::string_view name) const;
+    // The enum type a component's field holds (by field name hash; tdb_enums.cpp: from the code's
+    // readers), null if it isn't a known enum field.
+    const EnumType *field_enum(const std::string &comp, std::uint32_t field) const;
     bool has_flag(std::uint32_t tid, const std::string &comp) const;
     void set_flag(std::uint32_t tid, const std::string &comp, bool on);
     void add_template(std::uint32_t tid);

@@ -10,7 +10,7 @@ How the airstrike marker, the flares and the PDA exist in stock: enough to place
   - Their projectiles carry ObjectScript `3382324702`: presumably the script that calls the strike in.
   - "Flares" in the game are this flare gun; there is no throwable flare item (the `Flare*` templates are vehicle countermeasure effects).
 - **Flow:** the PDA menu (script) picks a strike; Lua `Airstrike.EquipDesignator(human, template, …)` → `Inventory_EquipTemporaryWeapon` (spawn, link flag 2, equip in hand, inv `+0`). It's used like a gun (RT); the thrown ones release through the thrown branch, which then removes the temporary weapon (`Inventory_RemoveTemporaryWeapon(1)`, a primary is drawn again). `LuaAirstrike_RemoveDesignator` cancels.
-- Their docks don't fit the player: RemoteHardpoint `38469E35` (smoke, beacon) is on no model, `BF4AAD1B` (flare, laser) is an NPC hip record; and a temporary link is destroyed on holster anyway ([weapon_attachment.md](weapon_attachment.md#hardpoints)). So stock never shows a stowed designator.
+- Their docks don't fit the player: RemoteHardpoint `38469E35` (smoke, beacon) is on no model, `BF4AAD1B` (flare, laser) is an NPC hip hardpoint; and a temporary link is destroyed on holster anyway ([weapon_attachment.md](weapon_attachment.md#hardpoints)). So stock never shows a stowed designator.
 
 ## PDA and binoculars
 
