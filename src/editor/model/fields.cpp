@@ -488,6 +488,21 @@ void Document::type_field(Field &f) const
     const Comp::Field *cf = c ? c->field(h) : nullptr;
     if (!cf)
         return;
+    if (const ComponentDef::Field *df = c->mod ? c->mod->field_by_hash(h) : nullptr) {   // ours: its definition's type
+        switch (df->type) {
+        case ComponentDef::Type::Bool: f.type = simple(ValueType::Bool); return;
+        case ComponentDef::Type::Enum:
+            f.type = simple(ValueType::Enum);
+            f.type.enum_name = c->name + "." + df->name;
+            for (const auto &[n, v] : df->values)
+                f.type.choices.emplace_back(n, std::int64_t(v));
+            f.display.clear();
+            return;
+        case ComponentDef::Type::Int: f.type = int_type(-2147483648.0, 2147483647.0); return;
+        case ComponentDef::Type::Float: f.type = simple(ValueType::Float); return;
+        case ComponentDef::Type::Hash: break;   // the reference table, as any u32 (below)
+        }
+    }
     if (std::uint32_t width = cf->width()) {   // a bitfield
         f.type = width == 1 ? simple(ValueType::Bool) : int_type(0, std::ldexp(1.0, int(width)) - 1);
         return;

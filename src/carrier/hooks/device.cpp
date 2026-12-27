@@ -337,15 +337,12 @@ HRESULT __stdcall reset_hook(IDirect3DDevice9 *self, D3DPRESENT_PARAMETERS *pp)
 
 uint64_t g_setvsconst_calls = 0;
 
-uint64_t g_stretch_calls = 0;
-
 // StretchRect: scene MSAA resolves before reads; the hook also provides the
 // original-method trampoline for the carrier's own blits (blit_surfaces).
 HRESULT __stdcall stretchrect_hook(IDirect3DDevice9 *self, IDirect3DSurface9 *src,
                                    const RECT *src_rect, IDirect3DSurface9 *dst,
                                    const RECT *dst_rect, D3DTEXTUREFILTERTYPE filter)
 {
-    g_stretch_calls++;
     gui_census::on_stretch_rect(src, dst);
     prof_gpu::op_begin_copy((uintptr_t)__builtin_return_address(0));  // debug_trace: its own GPU segment, by caller
     // The linear pipeline: the scene buffer's copy into the front (menus,

@@ -30,7 +30,6 @@
 #include "debug/occlusion_off.hpp"
 #include "debug/camera_census.hpp"
 #include "debug/gameplay_census.hpp"
-#include "debug/weapon_nodes.hpp"
 #include "debug/skeleton_dump.hpp"
 #include "debug/watch.hpp"
 #include "vr/view_rewrite.hpp"
@@ -47,7 +46,6 @@
 #include "vr/pacing.hpp"
 #include "vr/poser_link.hpp"
 #include "vr/player_calibration.hpp"
-#include "vr/steering_wheel.hpp"
 #include "vr/gun_panels.hpp"
 #include "vr/xr_session.hpp"
 #include "reimpl/render/sampler_states.hpp"
@@ -244,11 +242,6 @@ static void load_conf()
             if (!controls::set_snap_turn(value)) {
                 MC2VR_LOG("conf: snap_turn_deg=%s not recognized (degrees, 10..90)", value);
             }
-        } else if (strcmp(key, "wheel_lock_deg") == 0) {
-            // The VR steering wheel's turn to full lock (vr/steering_wheel.hpp).
-            if (!steering_wheel::set_lock(value)) {
-                MC2VR_LOG("conf: wheel_lock_deg=%s not recognized (degrees, 20..540)", value);
-            }
         } else if (strcmp(key, "gun_panel_back") == 0) {
             // The held guns' panels, from the muzzle (vr/gun_panels.hpp).
             if (!gun_panels::set_back(value)) {
@@ -272,12 +265,6 @@ static void load_conf()
             // camera classes, player modes, look input (debug/gameplay_census.hpp).
             if (!gameplay_census::set_enabled(value)) {
                 MC2VR_LOG("conf: debug_gameplay_census=%s not recognized (use on|off)", value);
-            }
-        } else if (strcmp(key, "debug_weapon_nodes") == 0) {
-            // Each held gun template's hardpoints and bones, once: the off-hand
-            // point search (debug/weapon_nodes.hpp).
-            if (!weapon_nodes::set_enabled(value)) {
-                MC2VR_LOG("conf: debug_weapon_nodes=%s not recognized (use on|off)", value);
             }
         } else if (strcmp(key, "debug_skeleton_dump") == 0) {
             // The player's skeleton, logged once in gameplay (debug/skeleton_dump.hpp).

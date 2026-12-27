@@ -7,10 +7,10 @@
 
 #include <cstdio>
 
-#include "debug/weapon_nodes.hpp"
 #include "game/animation.hpp"
 #include "game/player.hpp"
 #include "game/weapons.hpp"
+#include "hooks/vr_components.hpp"
 #include "log.hpp"
 #include "vr/body_zones.hpp"
 #include "vr/interaction.hpp"
@@ -47,38 +47,11 @@ constexpr int kPrioritySupport = 30, kPrioritySlot = 20, kPriorityGround = 10;
 
 // ---- two-handed grip (docs/weapons.md "Two-handed grip") -----------------------
 // Where a support hand grips the other hand's gun: vr/support_grip.hpp (none
-// for a one-handed class, else an off-hand point, else the barrel segment).
-//
-// The gun's class (Equipment +0x04): Lti_LazyNameHash of a category word.
-// support_grip::kOneHandedClasses hashed once; and the stock guns' class words,
-// to name a class in the log (unknown ones are logged as hex).
-struct ClassHashes {
-    uint32_t h[sizeof support_grip::kOneHandedClasses / sizeof support_grip::kOneHandedClasses[0]];
-    ClassHashes()
-    {
-        for (size_t i = 0; i < sizeof h / sizeof h[0]; i++) h[i] = bone_name_hash(support_grip::kOneHandedClasses[i]);
-    }
-};
-const ClassHashes kOneHandedHashes;
-constexpr const char *kClassWords[] = {"rifle", "rocket", "pistol"};  // the stock guns' classes
-
-bool one_handed_class(uint32_t cls)
-{
-    for (const uint32_t h : kOneHandedHashes.h) {
-        if (cls == h) return true;
-    }
-    return false;
-}
-
-// The class word, or its hash in hex (buf) when unknown.
-const char *class_name(uint32_t cls, char *buf, size_t n)
-{
-    for (const char *word : kClassWords) {
-        if (bone_name_hash(word) == cls) return word;
-    }
-    snprintf(buf, n, "unknown %08X", cls);
-    return buf;
-}
+// for a VrWeapon.OneHanded gun, else an off-hand point, else the barrel
+// segment). The gun's VrWeapon: its own row or its template's
+// (hooks::vr_components::find). Every slot gun's template has one (fit-weapons);
+// a gun without is a data error: no two-handed grip (as the stock game), logged
+// once per template.
 
 // The support grip held: the support hand, the gun (in the other hand), the
 // grab point (weapon space; fixed along the segment while held).
@@ -112,12 +85,10 @@ const support_grip::Geometry &support_geometry(uint32_t gun)
     const uint8_t *wc = find(g_Store_WeaponComponent, gun);
     const uint32_t muzzle_hash = wc != nullptr ? u32(wc, weapon_component::kMuzzleHash) : 0;
     const bool has_muzzle = hardpoint_local(gun, muzzle_hash, &muzzle);
-    const uint8_t *eq = find(g_Store_Equipment, gun);
-    const uint32_t cls = eq != nullptr ? u32(eq, equipment::kClass) : 0;
-    const bool one_handed = one_handed_class(cls);
+    const vr_components::VrWeapon *row = hooks::vr_components::find<vr_components::VrWeapon>(gun);
     Entry &e = cache[next];
     next = (next + 1) % 4;
-    e = {gun, support_grip::classify(one_handed, point_hash != 0, point, has_muzzle, muzzle)};
+    e = {gun, support_grip::classify(row, point_hash != 0, point, has_muzzle, muzzle)};
 
     const uint32_t tmpl = gun_template(gun);
     bool seen = false;
@@ -127,10 +98,10 @@ const support_grip::Geometry &support_geometry(uint32_t gun)
         char pt[96] = "none";
         if (point_hash != 0)
             snprintf(pt, sizeof(pt), "%08X (%s) (%.3f %.3f %.3f)", point_hash, source, point.x, point.y, point.z);
-        char hex[24];
-        MC2VR_LOG("weapons: support grip of %08X (template %08X): class %s (%08X)%s: %s%s | off-hand point %s | muzzle "
-                  "%08X%s (%.3f %.3f %.3f) %.3f m",
-                  gun, tmpl, class_name(cls, hex, sizeof hex), cls, one_handed ? ", one-handed" : "",
+        MC2VR_LOG("weapons: support grip of %08X (template %08X): %s %s (segment %.2f..%.2f): %s%s | off-hand point "
+                  "%s | muzzle %08X%s (%.3f %.3f %.3f) %.3f m",
+                  gun, tmpl, row != nullptr ? "VrWeapon" : "ERROR no VrWeapon (every slot gun has one)",
+                  row == nullptr ? "-" : row->one_handed != 0 ? "one-handed" : "two-handed", e.g.start, e.g.end,
                   support_grip::kind_name(e.g.kind), e.g.kind == support_grip::Kind::kNone ? ": no two-handed grip" : "",
                   pt, muzzle_hash, has_muzzle ? "" : " (unresolved)", muzzle.x, muzzle.y, muzzle.z,
                   math::length(muzzle));
@@ -187,9 +158,10 @@ void start_support(const HandView &f, uint32_t gun, const SupportHit &hit)
     g_support = {true, hand, gun, hit.h.grab, frame()};
     window().two_hand_starts[hand]++;
     char where[64];
-    if (hit.kind == support_grip::Kind::kSegment)
-        snprintf(where, sizeof(where), "%.2f of grip->muzzle (%.2f..%.2f)", hit.h.t, support_grip::kSegmentStart,
-                 support_grip::kSegmentEnd);
+    if (hit.kind == support_grip::Kind::kSegment) {
+        const support_grip::Geometry &g = support_geometry(gun);
+        snprintf(where, sizeof(where), "%.2f of grip->muzzle (%.2f..%.2f)", hit.h.t, g.start, g.end);
+    }
     else
         snprintf(where, sizeof(where), "fixed");
     MC2VR_LOG("weapons: two-hand grip start: %s hand supports the %s hand's %08X on its %s | grab point (%.3f %.3f "
@@ -328,7 +300,7 @@ public:
             }
         }
 
-        // The other hand's gun: its support geometry (none for one-handed classes).
+        // The other hand's gun: its support geometry (none for a VrWeapon.OneHanded gun).
         for (int m = 0; m < kHands; m++) {
             if (g_hands[m] != 0) publish_support(out, m, g_hands[m]);
         }
@@ -429,7 +401,6 @@ public:
                 continue;
             }
             support_geometry(g_hands[h]);       // its support-grip rule, logged once per template
-            weapon_nodes::observe(g_hands[h]);  // debug tap (off by default)
         }
     }
 
@@ -478,7 +449,7 @@ private:
         // The representative point: the off-hand point, else the segment's middle.
         const Vec3 local = g.kind == support_grip::Kind::kPoint
                                ? g.point
-                               : g.muzzle * (0.5f * (support_grip::kSegmentStart + support_grip::kSegmentEnd));
+                               : g.muzzle * (0.5f * (g.start + g.end));
         it.point = origin + math::rotate(q, local);
         it.indicator = true;
         it.indicator_when_active = true;  // the support point shows only once the free hand is in reach

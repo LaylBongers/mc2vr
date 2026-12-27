@@ -8,11 +8,6 @@
 
 namespace mc2vr::assets {
 
-bool texture_compressed(std::uint32_t format)
-{
-    return format == TEX_DXT1 || format == TEX_DXT3 || format == TEX_DXT5;
-}
-
 std::size_t texture_level_size(std::uint32_t format, int width, int height)
 {
     std::size_t bw = std::size_t(std::max(1, (width + 3) / 4)), bh = std::size_t(std::max(1, (height + 3) / 4));

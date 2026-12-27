@@ -5,3 +5,8 @@ inherits = "civ_veh_motorcycle_chopper"
 offset = [0.0, 0.8864, -0.4006]
 parent = "5124FB31"
 rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SeatHips_C043B7C5]
+offset = [0.0011, 0.8087, -0.456]
+parent = "C043B7C5"
+rotation = [0.0, 0.0, 0.0]

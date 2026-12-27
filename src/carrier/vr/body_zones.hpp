@@ -39,7 +39,6 @@ inline constexpr float kShoulderReach = 0.85f;
 
 enum Shoulder : int { kNoShoulder = 0, kRightShoulder = 1, kLeftShoulder = 2 };
 Shoulder shoulder(const HandView &v);
-const char *shoulder_name(Shoulder s);  // "right", "left", "none"
 
 // The hand's position from the HMD and the shoulder thresholds, for logs.
 void describe(const HandView &v, char *out, size_t n);

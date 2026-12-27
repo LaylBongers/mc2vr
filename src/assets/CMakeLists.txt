@@ -59,8 +59,11 @@ add_library(mc2vr_assets STATIC
     animation.cpp
     animation_table.cpp
     seat_fit.cpp
+    bootstrap.cpp
+    weapon_fit.cpp
     texture.cpp
     names.cpp
+    components.cpp
 )
 # Headers are included as "assets/<name>.hpp".
 target_include_directories(mc2vr_assets PUBLIC ${MC2VR_ASSETS_ROOT}/src)

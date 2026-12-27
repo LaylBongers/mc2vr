@@ -33,17 +33,6 @@ Mat4 mat4_mul(const Mat4 &a, const Mat4 &b)
     return r;
 }
 
-std::array<float, 3> mat4_apply(const Mat4 &m, const std::array<float, 3> &p, float w)
-{
-    std::array<float, 4> o{};
-    for (int r = 0; r < 4; r++)
-        o[std::size_t(r)] = m[std::size_t(r)] * p[0] + m[std::size_t(4 + r)] * p[1] + m[std::size_t(8 + r)] * p[2] +
-                            m[std::size_t(12 + r)] * w;
-    if (w != 0.f && o[3] != 0.f && o[3] != 1.f)
-        return {o[0] / o[3], o[1] / o[3], o[2] / o[3]};
-    return {o[0], o[1], o[2]};
-}
-
 void OrbitCamera::frame(const std::array<double, 6> &b)
 {
     target = {float((b[0] + b[3]) / 2), float((b[1] + b[4]) / 2), float((b[2] + b[5]) / 2)};

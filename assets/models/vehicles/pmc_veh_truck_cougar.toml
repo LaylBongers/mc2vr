@@ -1,6 +1,11 @@
 kind = "model"
 inherits = "pmc_veh_truck_cougar"
 
+[nodes.HP_VR_SeatHips_D6EBE292]
+offset = [4e-04, 0.3405, -0.1922]
+parent = "D6EBE292"
+rotation = [0.0, 0.0, 0.0]
+
 [nodes.HP_VR_SeatHips_D721FC8C]
 offset = [-4e-04, 0.3365, -0.126]
 parent = "D721FC8C"

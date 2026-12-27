@@ -1,0 +1,17 @@
+kind = "model"
+inherits = "vz_veh_boat_patrol"
+
+[nodes.HP_VR_SeatHips_5124FB31]
+offset = [0.0, 1.0211, -0.035]
+parent = "5124FB31"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SeatHips_B8EA0499]
+offset = [0.0157, 0.4567, -0.2732]
+parent = "B8EA0499"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SeatHips_E0DB3907]
+offset = [-0.6091, 0.6027, -0.001]
+parent = "E0DB3907"
+rotation = [0.0, 0.0, 0.0]

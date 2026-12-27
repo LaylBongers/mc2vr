@@ -1,0 +1,7 @@
+kind = "template"
+inherits = "Joyce Wheelchair"
+
+[VrWeapon]
+OneHanded = 0
+SupportEnd = 0.85
+SupportStart = 0.3

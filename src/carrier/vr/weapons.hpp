@@ -117,9 +117,9 @@ bool barrel_aim(uint32_t owner);
 // owner holds it in a tracked hand (barrel_aim; docs/weapons.md "Scatter"):
 // the scatter clamp range. The VR player never enters aim mode (no LT, no
 // physical-crouch detection); the front grip takes its place:
-//   - a gun with a two-handed grip (support_grip: not a one-handed class),
+//   - a gun with a two-handed grip (support_grip: not VrWeapon.OneHanded),
 //     held with both hands: the aimed range; in one hand: the normal range;
-//   - a gun without one (pistol, SMG classes): always the aimed range.
+//   - a gun without one (the pistols): always the aimed range.
 // The aimed range is the tighter of the normal and the aim-mode range per
 // bound, so the RPG and the coilgun, whose aim-mode pair is wider, never get
 // worse than their normal one. record: the WeaponScatter record (logged on
@@ -187,7 +187,7 @@ bool on_list_primaries(uint32_t human, uint32_t *primaries, int n, int *in_hand)
 // weapons_provider.cpp; its engine calls are weapons.cpp's
 // (vr/weapons_engine.hpp). Update thread.
 //   - Interactables: the other hand's gun at its support geometry (its
-//     off-hand point, else its barrel segment; none for one-handed classes,
+//     off-hand point, else its barrel segment; none for a VrWeapon.OneHanded gun,
 //     vr/support_grip.hpp), priority 30; the gun in each VR slot, active for
 //     a hand in that slot's shoulder zone (vr/body_zones.hpp: right shoulder
 //     slot 1, left slot 2, whichever hand), priority 20; each unowned ground
@@ -237,8 +237,8 @@ struct TwoHandGrip {
     float grab[3];  // the grab point, weapon space (the gun frame == the main palm frame), m
 };
 bool two_hand_grip(TwoHandGrip *out);
-// The gun has a two-handed grip at all (its support geometry isn't none: not a
-// one-handed class, and an off-hand point or a resolved muzzle).
+// The gun has a two-handed grip at all (its support geometry isn't none: not
+// VrWeapon.OneHanded, and an off-hand point or a resolved muzzle).
 bool has_two_hand_grip(uint32_t gun);
 
 // The gun's off-hand point (its second-hand hardpoint; docs/weapons.md

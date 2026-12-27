@@ -1,0 +1,24 @@
+kind = "component"
+doc = "On a steering control template (a PhysicalLink child on the vehicle's HP_VR_SteeringWheel). docs/vehicle_first_person.md \"Wheel\"."
+
+[[fields]]
+default = "HP_VR_Rim"
+doc = "A hardpoint on the control's own model: 3 o'clock on the rim's centre line (+X = the driver's right), its distance from the model origin in XY the rim radius."
+name = "RimHardpoint"
+type = "hash"
+
+[[fields]]
+default = 90.0
+doc = "Degrees the control turns each way to full steering lock."
+name = "LockAngle"
+type = "float"
+
+[[fields]]
+default = 0
+doc = "What the control is. Handlebars behave as the wheel for now (docs/vehicle_first_person.md OPEN)."
+name = "ControlType"
+type = "enum"
+
+[fields.values]
+Handlebars = 1
+Wheel = 0

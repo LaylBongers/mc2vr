@@ -6,6 +6,11 @@ offset = [0.0, 0.9534, -0.4138]
 parent = "5124FB31"
 rotation = [0.0, 0.0, 0.0]
 
+[nodes.HP_VR_SeatHips_C043B7C5]
+offset = [0.0, 1.0535, -0.129]
+parent = "C043B7C5"
+rotation = [0.0, 0.0, 0.0]
+
 [nodes.HP_VR_SteeringWheel]
 offset = [-0.0091, 1.1316, 0.1979]
 parent = "255EAB53"

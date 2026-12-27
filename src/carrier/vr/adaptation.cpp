@@ -32,7 +32,6 @@ struct Slot {
 Slot g_slots[SLOTS];
 const char *const kNames[SLOTS] = {"adaptive", "prevAdaptive", "adaptiveDest"};
 
-uint64_t g_saves = 0, g_restores = 0;
 // A device Reset completed since the save: the engine's restore path has
 // re-created the surfaces (synchronously, inside the same CheckDevice call).
 // Keyed on the Reset, not on pointer change — the allocator reuses addresses.
@@ -151,7 +150,6 @@ void save()
     }
     g_reset_done = false;
     if (saved > 0) {
-        g_saves++;
         MC2VR_LOG("adapt: saved %d exposure surface(s) before the reset", saved);
     }
 }
@@ -444,7 +442,6 @@ void on_frame_begin()
         }
     }
     if (restored > 0) {
-        g_restores++;
         MC2VR_LOG("adapt: restored %d exposure surface(s) after the reset (held %u frames)",
                   restored, HOLD_FRAMES);
         g_hold_frames = HOLD_FRAMES;

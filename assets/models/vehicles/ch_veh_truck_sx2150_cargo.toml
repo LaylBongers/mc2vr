@@ -1,6 +1,21 @@
 kind = "model"
 inherits = "ch_veh_truck_sx2150_cargo"
 
+[nodes.HP_VR_SeatHips_35F6FE3E]
+offset = [0.002, 1.9929, -0.2434]
+parent = "35F6FE3E"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SeatHips_D6419BD0]
+offset = [0.002, 1.9929, -0.2434]
+parent = "D6419BD0"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SeatHips_D6EBE292]
+offset = [0.002, 1.9929, -0.2434]
+parent = "D6EBE292"
+rotation = [0.0, 0.0, 0.0]
+
 [nodes.HP_VR_SeatHips_D721FC8C]
 offset = [0.002, 1.9929, -0.2434]
 parent = "D721FC8C"

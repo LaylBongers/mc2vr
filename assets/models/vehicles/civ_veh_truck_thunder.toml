@@ -1,6 +1,11 @@
 kind = "model"
 inherits = "civ_veh_truck_thunder"
 
+[nodes.HP_VR_SeatHips_D6EBE292]
+offset = [0.0017, 0.9745, -0.1563]
+parent = "D6EBE292"
+rotation = [0.0, 0.0, 0.0]
+
 [nodes.HP_VR_SeatHips_D721FC8C]
 offset = [-0.0039, 0.9432, -0.1563]
 parent = "D721FC8C"

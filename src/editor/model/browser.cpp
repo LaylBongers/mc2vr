@@ -72,9 +72,9 @@ std::vector<BrowserEntry> AssetDirSource::entries() const
             e.id = a.file;
             std::size_t slash = a.file.rfind('/');
             e.folder = slash == std::string::npos ? std::string() : a.file.substr(0, slash);
-            e.name = fs::path(a.file).stem().string();
             e.kind = a.kind();
             e.fragment = !assets::fragment_target(e.kind).empty();
+            e.name = e.fragment ? fs::path(a.file).stem().string() : a.name;   // an asset: its engine name
             e.category = project_->template_category_of(a);
             out.push_back(std::move(e));
         }

@@ -366,6 +366,21 @@ Resolved<std::vector<TemplateComponent>> Document::make_template_components() co
             }
         } else {
             fields_of(ct, c.path, true, c.fields);
+            if (comp && comp->mod)   // ours: the fields no layer sets, at their definition's defaults
+                for (const ComponentDef::Field &df : comp->mod->fields) {
+                    if (ct.contains(Key::of_hash(comp->field_hash(df.name))))
+                        continue;
+                    Field f;
+                    f.name = df.name;
+                    f.path = {e.name, df.name};
+                    f.data = df.default_value;
+                    f.value = toml_inline(df.default_value);
+                    f.origin = Origin::Stock;
+                    f.source = comp->mod->file + " (default)";
+                    f.editable = c.editable;
+                    type_field(f);
+                    c.fields.push_back(std::move(f));
+                }
             order_fields(c.fields, comp);
         }
         out.push_back(std::move(c));

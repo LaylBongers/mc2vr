@@ -58,7 +58,6 @@ public:
     // moved), rotation by 5 degree steps.
     void drag(const OrbitCamera &cam, float width, float height, float x, float y, bool snap, Vec3d &offset,
               Vec3d &rotation);
-    const Vec3d &start_offset() const { return offset0_; }
     const Vec3d &start_rotation() const { return rotation0_; }
     void end() { active_ = GizmoPart::None; }
 

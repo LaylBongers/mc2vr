@@ -1,6 +1,16 @@
 kind = "model"
 inherits = "gr_veh_truck_m35_aa"
 
+[nodes.HP_VR_SeatHips_C043B7C5]
+offset = [-0.0016, 0.3217, -0.0626]
+parent = "C043B7C5"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SeatHips_D6EBE292]
+offset = [0.002, 1.7698, -0.2434]
+parent = "D6EBE292"
+rotation = [0.0, 0.0, 0.0]
+
 [nodes.HP_VR_SeatHips_D721FC8C]
 offset = [0.002, 1.7698, -0.2434]
 parent = "D721FC8C"

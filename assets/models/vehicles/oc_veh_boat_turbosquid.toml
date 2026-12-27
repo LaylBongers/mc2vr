@@ -1,0 +1,7 @@
+kind = "model"
+inherits = "oc_veh_boat_turbosquid"
+
+[nodes.HP_VR_SeatHips_07BBFF80]
+offset = [0.3514, 0.7098, -0.028]
+parent = "07BBFF80"
+rotation = [0.0, 0.0, 0.0]

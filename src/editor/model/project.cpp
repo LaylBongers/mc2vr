@@ -149,6 +149,13 @@ Project::Project(ProjectPaths paths) : paths_(std::move(paths))
         }
     if (paths_.game_data)
         names_.add_all(exe_names(paths_.game_data->parent_path() / "Mercenaries2.exe"));
+    try {
+        for (const ComponentDef &c : component_defs(*assets_))   // ours: not in the exe's strings
+            for (const ComponentDef::Field &f : c.fields)
+                names_.add(f.name);
+    } catch (const std::exception &) {
+        // a malformed definition: refused at discovery already
+    }
     model_schema_ = std::make_unique<ModelSchema>(paths_.game_data, names_.map());
 }
 
@@ -203,7 +210,7 @@ const Schema *Project::schema_for(const std::string &k) const
         if (!paths_.game_data)
             throw AssetError("templates resolve over the stock template database: set the game data directory");
         if (!template_schema_) {
-            world_ = std::make_unique<World>(stock_world(*paths_.game_data));
+            world_ = std::make_unique<World>(stock_world(*paths_.game_data), component_defs(*assets_));
             template_schema_ = std::make_unique<TemplateSchema>(*world_, names_.map());
         }
         return template_schema_.get();
@@ -562,10 +569,10 @@ std::string Document::title() const
     if (!stock_) {
         // our file: its name, with its engine identity (a template its id, the rest a name hash)
         const Asset &a = asset();
-        std::string name = fs::path(file()).stem().string();
         std::string k = kind();
         if (!fragment_target(k).empty())
-            return name;
+            return fs::path(file()).stem().string();
+        const std::string &name = a.name;
         if (k == "template") {
             if (const Value *id = a.get("id"); id && id->is_string())
                 return name + " (" + id->s + ")";
@@ -951,18 +958,22 @@ std::vector<Hardpoint> Document::make_hardpoints() const
     std::string k = kind();
     if (!layer_ || (k != "model" && k != "model_fragment" && k != "rigid_model"))
         return out;
-    const Value *nodes = layer_->get({"nodes"});
-    if (!nodes || !nodes->is_table())
-        return out;
-    for (const auto &[name, n] : sorted(*nodes).table) {
-        Hardpoint r;
-        r.name = name;
+    auto read = [](Hardpoint &r, const Value &n) {
         if (const Value *p = n.get("parent"); p && p->is_string())
             r.parent = p->s;
-        r.offset = vec3(n.get("offset"));
-        r.rotation = vec3(n.get("rotation"));
-        out.push_back(r);
-    }
+        if (const Value *o = n.get("offset"))
+            r.offset = vec3(o);
+        if (const Value *o = n.get("rotation"))
+            r.rotation = vec3(o);
+    };
+    if (const Value *nodes = layer_->get({"nodes"}); nodes && nodes->is_table())
+        for (const auto &[name, n] : nodes->table) {
+            Hardpoint r;
+            r.name = name;
+            read(r, n);
+            out.push_back(std::move(r));
+        }
+    std::sort(out.begin(), out.end(), [](const Hardpoint &a, const Hardpoint &b) { return a.name < b.name; });
     return out;
 }
 
@@ -985,10 +996,8 @@ void Document::set_hardpoint(const std::string &name, const std::array<double, 3
     auto write = [&](const char *field, const std::array<double, 3> &want, const std::array<double, 3> &have) {
         KeyPath path = {"nodes", name, field};
         const Value *old = value_at(next, path);
-        if (want == have && old)
-            return;
-        if (want == have && std::all_of(want.begin(), want.end(), [](double x) { return x == 0.0; }))
-            return;   // an absent rotation stays absent
+        if (want == have)
+            return;   // unchanged: an absent value stays absent
         Value arr = old && old->is_array() && old->arr.size() == 3 ? *old : Value::array({Value::integer(0), Value::integer(0), Value::integer(0)});
         for (std::size_t k = 0; k < 3; k++)
             if (!old || want[k] != have[k] || !arr.arr[k].is_number())

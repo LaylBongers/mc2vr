@@ -3,7 +3,7 @@
 parallax analysis in analyze_dumps.py).
 
 Generates mc2vr_eye_left/right_frame<N>.bmp pairs by mirroring the carrier's
-exact dump pipeline (src/carrier/eye_replay.cpp): fp16 (half) values ->
+exact dump pipeline (src/carrier/vr/eye_replay.cpp): fp16 (half) values ->
 half decode -> Reinhard + 1/2.2 gamma tonemap -> 24-bit BMP. The right image
 is the left scene sampled at (x - shift), i.e. its content sits `shift` px
 to the RIGHT of the left image's.

@@ -1,0 +1,7 @@
+kind = "model"
+inherits = "pr_veh_boat_cutter"
+
+[nodes.HP_VR_SeatHips_5124FB31]
+offset = [0.0508, 0.9965, -0.06]
+parent = "5124FB31"
+rotation = [0.0, 0.0, 0.0]

@@ -1,0 +1,20 @@
+kind = "component"
+doc = "On a gun template (an Equipment template). Every gun the VR slots handle (Equipment Type 0) has a row (fit-weapons writes them, the defaults their starting values). The fixed foregrip point is the engine's own Equipment.OffhandEquipLocalHardpoint (an HP_VR_Foregrip on the gun model), not a field here. docs/weapons.md \"Two-handed grip\"."
+
+[[fields]]
+default = 0
+doc = "Held in one hand only: no two-handed support grip (the aimed scatter range always)."
+name = "OneHanded"
+type = "bool"
+
+[[fields]]
+default = 0.3
+doc = "Where the barrel segment a support hand may grip starts when the gun has no off-hand point: a fraction of grip -> muzzle."
+name = "SupportStart"
+type = "float"
+
+[[fields]]
+default = 0.85
+doc = "Where that segment ends: a fraction of grip -> muzzle."
+name = "SupportEnd"
+type = "float"

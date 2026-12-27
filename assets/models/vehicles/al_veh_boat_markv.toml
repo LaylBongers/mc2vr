@@ -1,0 +1,7 @@
+kind = "model"
+inherits = "al_veh_boat_markv"
+
+[nodes.HP_VR_SeatHips_D6EBE292]
+offset = [0.0, 1.0195, -0.0812]
+parent = "D6EBE292"
+rotation = [0.0, 0.0, 0.0]

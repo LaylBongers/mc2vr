@@ -35,6 +35,7 @@ add_library(mc2vr_carrier SHARED
     hooks/render_outputs.cpp
     hooks/render_size.cpp
     hooks/site.cpp
+    hooks/vr_components.cpp
     # reimpl/: reimplemented game systems (docs/reimpl.md).
     reimpl/camera/cam_car_update.cpp
     reimpl/vehicle/car_wheel_steer.cpp
@@ -142,7 +143,6 @@ add_library(mc2vr_carrier SHARED
     debug/census_hooks.cpp
     debug/gameplay_census.cpp
     debug/pe_image.cpp
-    debug/weapon_nodes.cpp
     debug/prof.cpp
     debug/prof_gpu.cpp
     debug/prof_samples.cpp
@@ -340,7 +340,7 @@ set_target_properties(mc2vr_carrier PROPERTIES PREFIX "")
 # (docs/xr_session.md).
 target_include_directories(mc2vr_carrier PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/src  # common/ (headers shared with the poser server)
+    ${CMAKE_SOURCE_DIR}/src  # common/ (shared with the launcher and the poser server)
 )
 target_include_directories(mc2vr_carrier SYSTEM PRIVATE
     ${CMAKE_SOURCE_DIR}/vendor/openxr-sdk/include

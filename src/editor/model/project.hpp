@@ -16,6 +16,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "assets/assets.hpp"
@@ -253,6 +254,12 @@ struct Attachment {
     std::uint32_t model = 0;      // the item's ModelName.Model (0 = none: nothing to draw)
     std::uint32_t hardpoint = 0;  // the host's node
     std::uint32_t local = 0;      // the item model's node put on it (0 = the item's origin)
+    // A seated rider (component "SeatLink": a vehicle seat's rider on the seat's hips hardpoint
+    // HP_VR_SeatHips_<seat hardpoint>; item = the seat template, model = the player skeleton): the
+    // model posed with the seat's clip (assets::seat_fit::seated_clip), its seated pelvis on the
+    // hardpoint, so an edit of the hips shows where the rider would sit. 0 = an ordinary attachment.
+    std::uint32_t clip = 0;
+    bool mid = false;
 };
 
 // A shown attachment as drawn: its mesh placed at `local` x the host node's rest (row vectors).
@@ -600,13 +607,13 @@ struct Change {
 };
 using Observer = std::function<void(const Change &)>;
 
-// A new asset file: `<category>/<name>.toml` holding `kind` (and `inherits` if set).
+// A new asset file: `<category>/<name>.toml` (the name encoded as a file stem) holding `kind` (and `inherits` if set).
 struct NewAsset {
     std::string category;   // a category directory: models, rigs, templates, scripts
     std::string kind;       // one the category holds (assets::category_kinds)
-    std::string name;       // the file's stem: the engine name (a fragment: any name)
+    std::string name;       // the engine name, the file's stem encoded (assets::file_stem_of; a fragment: any name)
     std::string inherits;   // the parent's engine name (model / template), "" = none
-    std::string file() const { return category + "/" + name + ".toml"; }
+    std::string file() const { return category + "/" + assets::file_stem_of(name) + ".toml"; }
 };
 
 class Project {
@@ -706,6 +713,14 @@ public:
     // A model to draw by name hash (an attached item): our model / rigid_model of that name as
     // built from the current layers, else the stock one (read once); null if there is none.
     std::shared_ptr<const assets::Preview> model_preview(std::uint32_t hash);
+    // A seated rider (Attachment::clip): the model posed with the clip (at its middle: `mid`),
+    // skinned on the CPU into a static mesh (rider space), and its seated pelvis; read once.
+    // Null mesh if the model or clip isn't there.
+    struct SeatedRider {
+        std::shared_ptr<const assets::Preview> mesh;
+        std::array<double, 3> pelvis{};
+    };
+    SeatedRider seated_rider(std::uint32_t model, std::uint32_t clip, bool mid);
     // Our model / rigid_model asset of that name hash, null if none.
     const assets::Asset *our_model(std::uint32_t hash) const;
 
@@ -766,6 +781,7 @@ private:
         std::map<std::uint32_t, std::uint32_t> model_of;         // template id -> ModelName.Model
         std::map<std::uint32_t, std::vector<Attachment>> docks;  // RemoteHardpoint -> EquipmentDock rows
         std::map<std::uint32_t, std::vector<Attachment>> links;  // the owner's model -> link rows
+        std::map<std::uint32_t, std::vector<Attachment>> seats;  // the vehicle's model -> its seats' riders
     };
     mutable std::unique_ptr<assets::World> resolved_world_;
     mutable std::unique_ptr<WorldIndex> world_index_;
@@ -777,6 +793,7 @@ private:
     mutable bool game_wads_open_ = false;
     mutable std::map<std::uint32_t, std::shared_ptr<const assets::Texture>> textures_;
     std::map<std::uint32_t, std::shared_ptr<const assets::Preview>> stock_previews_;
+    std::map<std::tuple<std::uint32_t, std::uint32_t, bool>, SeatedRider> seated_riders_;
     std::map<std::string, std::unique_ptr<assets::Layer>> layers_;
     std::map<std::string, History> history_;
     std::vector<std::unique_ptr<Document>> docs_;

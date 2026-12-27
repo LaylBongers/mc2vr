@@ -1,0 +1,9 @@
+kind = "template"
+id = "8000F00A"
+inherits = "MC2VR Steering Wheel"
+
+[ModelName]
+Model = "mc2vr_steering_wheel_r25"
+
+[VrSteeringWheel]
+ControlType = 1

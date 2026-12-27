@@ -5,3 +5,8 @@ inherits = "pmc_veh_motorcycle_mattias"
 offset = [-0.0018, 0.7864, -0.4262]
 parent = "5124FB31"
 rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SeatHips_C043B7C5]
+offset = [0.0, 0.824, -0.1426]
+parent = "C043B7C5"
+rotation = [0.0, 0.0, 0.0]

@@ -50,9 +50,6 @@
 #define MC2_VIEW_STAGING_STRIDE ((uintptr_t)0x30u)
 #define MC2_VIEW_STAGING_QUAT_OFF ((uintptr_t)0x10u)
 #define MC2_VIEW_STAGING_SERIAL_OFF ((uintptr_t)0xcu)
-// Active-view intrusive list head = INDEX into g_ViewTable (negative terminates;
-// link = ViewEntry+0x4). Corrected semantics; render_dump logs it per frame.
-#define MC2_ACTIVE_VIEW_LIST_HEAD ((uintptr_t)0x00d29e60u)
 
 // ViewEntry camera-field offsets (plate on g_ViewTable; the suspected culling
 // inputs — docs/reverse_engineering/camera_data_flow.md). All 4-byte aligned
@@ -231,16 +228,6 @@
 // game's own extents (the HMD-wide quad made the camera pull in).
 #define MC2_CAMCLEAR_FRUSTUM_COPIED ((uintptr_t)0x007107f9u)
 #define MC2_CAMCLEAR_COPY_ESP_OFF ((uintptr_t)0x18u)
-
-// g_CameraPoseClearBlock (E2b step-3 CORRECTED 2026-10-06, plate there): a
-// STATIC zero template (never written at runtime) — NOT a live pose source
-// (the step-2 "canonical pose global" interpretation is retracted).
-// CamPose_ClearEntryPose (0x004665b0) copies it into the per-call camera
-// entries to clear their pose fields for refill (~6.5/frame). The 29 static
-// ref sites read it as the engine default pose. The LIVE fill of the camera
-// entries is the remaining unknown (E2b step 4).
-#define MC2_G_CAMERA_POSE_CLEAR ((uintptr_t)0x00dfbbd0u)
-#define MC2_CAMPOSE_CLEAR_ENTRY ((uintptr_t)0x004665b0u)
 
 // ---- g_CameraTable: union HMD injection site (2026-10-07, docs/ ----
 // ---- docs/camera.md "Decided architecture")           ----
@@ -435,7 +422,6 @@
 // PgPrimitiveScratchRecord_Submit entry ([esp] = emitter return address).
 #define MC2_PRIM_SCRATCH_SUBMIT ((uintptr_t)0x00854910u)
 #define MC2_G_PRIM_SCRATCH_TYPE ((uintptr_t)0x0116374cu)     // scratch record type byte
-#define MC2_G_SCENE_BUILD_MS ((uintptr_t)0x01175624u)        // engine's own build timer (float ms)
 #define MC2_RS_SUBVIEW_COUNT_OFF ((uintptr_t)0x2b90u)        // g_RenderShell u16 sub-view count
 #define MC2_RS_SUBVIEW_CUR_OFF ((uintptr_t)0x2b92u)          // g_RenderShell u16 current sub-view
 // The published draw-record list and its write counter: typed in game/pg_primitive.hpp.
@@ -462,7 +448,5 @@
 #define MC2_PLAYER_MODE_COUNT_OFF ((uintptr_t)0x1bcu)    // int
 #define MC2_PLAYER_MODES_OFF ((uintptr_t)0x1c0u)         // mode*[8]
 #define MC2_PLAYER_MODE_MASK_OFF ((uintptr_t)0x1e0u)     // u8 active bits
-#define MC2_PLAYER_AIM_POINT_OFF ((uintptr_t)0x124u)     // vec3 (Player_UpdateAimRay out)
-#define MC2_PLAYER_AIM_DIR_OFF ((uintptr_t)0x13cu)       // vec3, normalized
 #define MC2_CAMTABLE_SLOT_CAMERA_OFF ((uintptr_t)0x1e0u) // camera object* in a g_CameraTable slot
 

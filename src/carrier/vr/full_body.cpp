@@ -119,9 +119,9 @@ ULONGLONG g_last_posed_ms = 0;
 // stock game is right (another camera class; first person without the
 // headset); the rest are errors: first person with the HMD requires the body
 // (the last pose is held; kMaxUnposedMs of them is fatal).
-enum Skip { kNotOnFoot, kNoHmd, kUndecodable, kSkeleton, kNoBody, kStale, kNoHead, kNoHands, kSkipCount };
-const char *const kSkipName[kSkipCount] = {"notOnFoot", "noHmd", "undecodable", "skeleton",
-                                           "noBody",    "stale", "noHead",      "noHands"};
+enum Skip { kNotOnFoot, kNoHmd, kUndecodable, kSkeleton, kNoBody, kStale, kNoHead, kNoStage, kNoHands, kNoSeatFrame, kSkipCount };
+const char *const kSkipName[kSkipCount] = {"notOnFoot", "noHmd", "undecodable", "skeleton", "noBody",
+                                           "stale",     "noHead", "noStage",    "noHands",  "noSeatFrame"};
 const char *const kErrorText[kSkipCount] = {
     nullptr,
     nullptr,
@@ -129,8 +129,10 @@ const char *const kErrorText[kSkipCount] = {
     "the body solve's bones don't resolve on the character's skeleton",
     "no body from the poser server (link not connected or server not serving: see the poser: lines)",
     "the poser server's newest body trails the frame's display time by more than 0.5 s (server stalled)",
-    "no HMD pose for this frame (camera-table union pose or STAGE-in-LOCAL missing)",
+    "no HMD pose for this frame (no camera-table union pose: camtable: lines)",
+    "no STAGE-in-LOCAL transform located in the last second (tracking: lines)",
     "no controller poses located for this frame's display time (tracking: lines)",
+    "the seat view has no seated frame (no valid standing baseline: seat: lines)",
 };
 struct Window {
     uint64_t posed = 0, camera = 0;
@@ -275,7 +277,12 @@ bool g_error_logged[kSkipCount];  // this window
 void skip(Skip why)
 {
     w.skip[why]++;
-    if (kErrorText[why] == nullptr) return;
+    if (kErrorText[why] == nullptr) {
+        // Not posing is right here (another camera, a rider, no headset):
+        // only time spent in the error states counts toward kMaxUnposedMs.
+        g_last_posed_ms = GetTickCount64();
+        return;
+    }
     if (GetTickCount64() - g_last_posed_ms > kMaxUnposedMs) {
         fatal("body: no posed frame for %llu ms; first person needs the tracked body: %s",
               (unsigned long long)kMaxUnposedMs, kErrorText[why]);
@@ -580,27 +587,18 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     bool seated = false;
     // A rider (entering, getting out, an enclosed seat) is never posed: the
     // seat and its animations are the game's (docs/full_body.md); seated in a
-    // first-person seat only its upper body is ours. Its animated pelvis and
-    // the reference pose's upright pelvis -> eyes give the seat view its eye
+    // first-person seat only its upper body is ours. The reference pose's
+    // upright pelvis -> eyes goes on the seat view's hips for its eye
     // (vr/seat_view.hpp).
     if (handle == g_cam_handle && game::Rider_GetSeat(handle) != 0) {
         if (ensure_bones(v)) {
             const br::Bones &bn = g_bones;
-            Quat q, root_q, hips_q;
-            Vec3 pelvis, hips, l, r, ref_pelvis, ref_l, ref_r;
-            model_of(v, bn.root, &root_q, &pelvis);
-            model_of(v, bn.hips, &hips_q, &hips);
-            pelvis = effective_pelvis(v, bn, root_q, hips);
-            model_of(v, bn.eye[0], &q, &l);
-            model_of(v, bn.eye[1], &q, &r);
+            Quat q;
+            Vec3 ref_pelvis, ref_l, ref_r;
             ref_model_of(v, bn.root, &q, &ref_pelvis);
             ref_model_of(v, bn.eye[0], &q, &ref_l);
             ref_model_of(v, bn.eye[1], &q, &ref_r);
-            seat_view::RiderPose rp;
-            rp.pelvis = pelvis;
-            rp.eyes = (l + r) * 0.5f;
-            rp.upright = (ref_l + ref_r) * 0.5f - ref_pelvis;
-            seat_view::on_rider_pose(handle, rp);
+            seat_view::on_rider_upright((ref_l + ref_r) * 0.5f - ref_pelvis);
         }
         // Seated in a first-person seat: the upper body follows the trackers
         // from the seat animation's pelvis (br::Inputs::Seated).
@@ -627,9 +625,8 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     Vec3 hp_local;
     int64_t display_time = 0;
     tracking::Pose t2l;
-    if (!camera_table::frame_union(&hq_local, &hp_local, &display_time) || !tracking::tracking_in_local(&t2l)) {
-        return hold(v, kNoHead);
-    }
+    if (!camera_table::frame_union(&hq_local, &hp_local, &display_time)) return hold(v, kNoHead);
+    if (!tracking::tracking_in_local(&t2l)) return hold(v, kNoStage);
     if (display_time - body.time > kMaxBodyLagNs) return hold(v, kStale);
     // The controllers located for that same display time (the head's frame).
     tracking::Located located;
@@ -682,7 +679,7 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     Quat K{};  // the alignment check's
     Vec3 seated_eye;
     if (seated) {
-        if (!seat_view::seated_frame(hp_local, &seated_eye, &P)) return hold(v, kNoHead);
+        if (!seat_view::seated_frame(hp_local, &seated_eye, &P)) return hold(v, kNoSeatFrame);
     } else {
         const float *r = g_base_rows;
         const Vec3 R = {-r[0], -r[1], -r[2]}, U = {r[4], r[5], r[6]}, F = {r[8], r[9], r[10]};

@@ -1,0 +1,7 @@
+kind = "model"
+inherits = "civ_veh_boat_fishing"
+
+[nodes.HP_VR_SeatHips_5124FB31]
+offset = [-0.011, 1.0471, -0.0041]
+parent = "5124FB31"
+rotation = [0.0, 0.0, 0.0]

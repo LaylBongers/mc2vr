@@ -1,0 +1,5 @@
+kind = "template"
+inherits = "Vehicle Seat (Dinghy) (seat_front_middle)"
+
+[VrSeat]
+HasHips = 1

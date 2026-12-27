@@ -16,7 +16,6 @@ namespace mc2vr::pacing {
 
 namespace {
 
-constexpr double kGateTimeoutMs = 50.0;
 // Display deltas outside (0, kMaxDeltaSec] (session transitions, Reset stalls)
 // are not fed to the game — its own body time stands for that frame.
 constexpr double kMaxDeltaSec = 0.1;

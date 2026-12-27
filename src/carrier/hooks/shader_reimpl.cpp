@@ -765,7 +765,7 @@ constexpr bool kAddsCameraPos = true;
 // The entry is part of the post chain (docs/post_modern.md): the three modern
 // builds belong together, because the modern composite reads the modern
 // pyramid and the scene's linear light. Its modern build doesn't count as
-// linear for the scene twins (is_linear: it writes the bloom pyramid or the
+// linear for the scene twins (ShaderInfo::linear: it writes the bloom pyramid or the
 // display image, not the scene's linear light).
 constexpr bool kPostChain = true;
 
@@ -1487,11 +1487,6 @@ ShaderInfo info_of(const void *object)
     if (it != g_objects.end()) out = ShaderInfo{it->second.name, it->second.linear, it->second.serial};
     ReleaseSRWLockShared(&g_objects_lock);
     return out;
-}
-
-bool is_linear(const void *object)
-{
-    return info_of(object).linear;
 }
 
 bool linear_pipeline()

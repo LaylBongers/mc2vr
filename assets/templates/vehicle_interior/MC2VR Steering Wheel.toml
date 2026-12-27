@@ -3,3 +3,8 @@ id = "8000F00D"
 
 [ModelName]
 Model = "mc2vr_steering_wheel_r18"
+
+[VrSteeringWheel]
+ControlType = 0
+LockAngle = 90.0
+RimHardpoint = "HP_VR_Rim"

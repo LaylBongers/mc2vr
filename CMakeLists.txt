@@ -109,7 +109,7 @@ set(MC2VR_WAD ${CMAKE_SOURCE_DIR}/build/data/mc2vr.wad)
 # sources, so each is re-read at configure time when it changes.
 file(GLOB MC2VR_ASSET_FILES CONFIGURE_DEPENDS ${MC2VR_ASSETS_DIR}/*.toml)
 file(GLOB_RECURSE _category_files CONFIGURE_DEPENDS
-    ${MC2VR_ASSETS_DIR}/models/*.toml ${MC2VR_ASSETS_DIR}/rigs/*.toml
+    ${MC2VR_ASSETS_DIR}/components/*.toml ${MC2VR_ASSETS_DIR}/models/*.toml ${MC2VR_ASSETS_DIR}/rigs/*.toml
     ${MC2VR_ASSETS_DIR}/templates/*.toml ${MC2VR_ASSETS_DIR}/scripts/*.toml)
 list(APPEND MC2VR_ASSET_FILES ${_category_files})
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MC2VR_ASSET_FILES})

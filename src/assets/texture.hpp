@@ -44,7 +44,6 @@ struct Texture {
     int height(std::size_t mip) const { return std::max(1, info.height >> (first_level + int(mip))); }
 };
 
-bool texture_compressed(std::uint32_t format);
 // The bytes of one level of a 2D image (DXT: 4x4 blocks of 8 / 16 bytes; A8R8G8B8: 4 per pixel);
 // 0 for a format it doesn't know.
 std::size_t texture_level_size(std::uint32_t format, int width, int height);

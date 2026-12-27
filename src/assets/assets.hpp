@@ -1,5 +1,5 @@
 // The asset files (docs/mod_assets.md "Asset files", the schema): discovery of
-// assets/{models,rigs,templates,scripts}/**/*.toml, fragments, package.toml, the rigid_model kind
+// assets/{components,models,rigs,templates,scripts}/**/*.toml, fragments, package.toml, the rigid_model kind
 // (materials, scale, the .glb) and the reverse lookups an editor needs.
 #pragma once
 
@@ -21,9 +21,16 @@ struct AssetError : Error {
 
 namespace fs = std::filesystem;
 
+// An engine name as a file stem and back (docs/mod_assets.md "Identifiers"): the characters a file
+// name can't hold (on Linux or Windows: / \ : * ? " < > | and control characters) and `%` itself
+// become `%XX` (two upper-case hex digits); decoding turns every `%XX` back. "4 Seat Car w/Gunner"
+// <-> "4 Seat Car w%2FGunner".
+std::string file_stem_of(const std::string &name);
+std::string name_of_stem(const std::string &stem);
+
 // One asset file: an asset (an engine name) or a fragment ("rigs/player_gear").
 struct Asset {
-    std::string name;   // the file's stem (an asset's engine name) / its path without .toml (a fragment)
+    std::string name;   // the file's stem decoded (an asset's engine name: name_of_stem) / its path without .toml (a fragment)
     std::string file;   // relative to the assets directory, '/'-separated: "models/pmc_hum_jen.toml"
     fs::path dir;       // the file's directory (sources are relative to it)
     Value data;         // the file's TOML table, keys sorted

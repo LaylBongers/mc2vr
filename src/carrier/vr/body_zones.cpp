@@ -44,11 +44,6 @@ Shoulder shoulder(const HandView &v)
     return kNoShoulder;
 }
 
-const char *shoulder_name(Shoulder s)
-{
-    return s == kRightShoulder ? "right" : s == kLeftShoulder ? "left" : "none";
-}
-
 void describe(const HandView &v, char *out, size_t n)
 {
     if (!v.stage_ok) {

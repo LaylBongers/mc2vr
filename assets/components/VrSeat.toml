@@ -1,0 +1,8 @@
+kind = "component"
+doc = "On a seat template (a SeatLink child): the seat has VR seating. Its seated hips are a hardpoint of the vehicle's model, one per seat, named from the seat's own hardpoint (HP_VR_SeatHips_<seat hardpoint hash>), parented to it, its origin the seated pelvis. fit-seats generates them; hand tweaks go into the model's override layer. docs/vehicle_first_person.md \"The view\"."
+
+[[fields]]
+default = 1
+doc = "The vehicles seating it carry the seat's hips hardpoint. 0: as without the row (no hips: the seat view takes the stock seat hardpoint and logs an error)."
+name = "HasHips"
+type = "bool"

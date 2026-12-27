@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <set>
 
 #include "assets/animation.hpp"
@@ -16,6 +17,11 @@
 #include "assets/wad.hpp"
 
 namespace mc2vr::assets::seat_fit {
+
+std::string seat_hips_name(std::uint32_t seat_hardpoint)
+{
+    return "HP_VR_SeatHips_" + hex8(seat_hardpoint);
+}
 
 namespace {
 
@@ -121,22 +127,41 @@ Value floats(std::initializer_list<double> xs)
 
 }  // namespace
 
-std::string hips_hardpoint(std::uint32_t seat) { return "HP_VR_SeatHips_" + hex8(seat); }
-
-bool generated(const std::string &file)
+SeatedClip seated_clip(const AnimationTable &actions, const AnimationTable &vehicles, std::uint32_t vehicle_class,
+                       std::uint32_t vehicle_name, std::uint32_t seat_name, bool driver, bool car_seat)
 {
-    std::size_t slash = file.rfind('/');
-    if (slash == std::string::npos)
-        return false;
-    std::string dir = file.substr(0, slash);
-    return dir == MODEL_DIR || dir == TEMPLATE_DIR;
+    SeatClip c = seat_clip(actions, vehicles, vehicle_class, vehicle_name, seat_name, ACTION_IDLE);
+    SeatedClip out{c.clip, false, c.fallback || c.clip == DEFAULT_RIDER_CLIP};
+    if (driver && (vehicle_class == CLASS_MOTORCYCLE || !car_seat)) {
+        SeatClip a = seat_clip(actions, vehicles, vehicle_class, vehicle_name, seat_name, ACTION_ANALOG);
+        if (!a.fallback && a.clip != DEFAULT_RIDER_CLIP)
+            out = {a.clip, true, false};
+    }
+    return out;
+}
+
+V3 seated_pelvis(const std::vector<PreviewNode> &skeleton, const std::vector<PreviewNode> &posed)
+{
+    const std::uint32_t bone_root = name_hash("Bone_Root"), bone_hips = name_hash("Bone_Hips");
+    int hi = -1;
+    for (std::size_t i = 0; i < skeleton.size() && hi < 0; i++)
+        if (skeleton[i].hash == bone_hips)
+            hi = int(i);
+    if (hi < 0 || skeleton[std::size_t(hi)].parent < 0 || skeleton[std::size_t(skeleton[std::size_t(hi)].parent)].hash != bone_root ||
+        posed.size() != skeleton.size())
+        throw AssetError("the skeleton has no Bone_Hips under Bone_Root");
+    const std::size_t h = std::size_t(hi), r = std::size_t(skeleton[h].parent);
+    const PreviewNode &ref = skeleton[h];
+    const wheel_fit::V3<double> off = dir(posed[r].rest, {ref.local[12], ref.local[13], ref.local[14]});
+    return {posed[h].rest[12] - off.x, posed[h].rest[13] - off.y, posed[h].rest[14] - off.z};
 }
 
 Result fit_seats(const Assets &assets, const Options &opt)
 {
     Result r;
+    r.names = opt.names;
     WadReader wad((opt.game_data / "vz.wad").string());
-    World w(stock_world(opt.game_data));
+    World w(stock_world(opt.game_data), component_defs(assets));
     std::optional<AnimationTable> actions = find_animation_table(wad, ACTION_TABLE);
     std::optional<AnimationTable> vehicles = find_animation_table(wad, VEHICLE_ANIMATION_TABLE);
     if (!actions || !vehicles)
@@ -157,48 +182,89 @@ Result fit_seats(const Assets &assets, const Options &opt)
         for (std::uint32_t id : ids)
             name_of[id] = n;
 
-    // Our own hand-made assets own their names (a hand-made override is never replaced).
-    const std::string models_dir = std::string(MODEL_DIR) + "/", templates_dir = std::string(TEMPLATE_DIR) + "/";
-    std::set<std::string> taken_templates;
-    std::set<std::uint32_t> taken_models;
+    // What our files already hold (the hand-placement note)
     for (const Asset &a : assets.assets()) {
-        if (generated(a.file))
-            continue;
-        if (a.kind() == "template") {
-            taken_templates.insert(a.name);
-        } else if (a.kind() == "model" || a.kind() == "rigid_model") {
-            taken_models.insert(hash_of(a.name));
-        }
+        if (a.kind() == "model")
+            if (const Value *nodes = a.get("nodes"); nodes && nodes->is_table())
+                for (const auto &[n, v] : nodes->table)
+                    r.authored_nodes[hash_of(a.name)].insert(n);
+        if (a.kind() == "template" && a.get(VR_SEAT))
+            r.authored_vr_seats.insert(a.name);
     }
-    if (!taken_templates.count(WHEEL_PARENT))
+    if (!assets.find(WHEEL_PARENT, "template"))
         throw AssetError(std::string("fit-seats: the wheel base template ") + WHEEL_PARENT + " is missing");
-    // The wheels: our templates inheriting the base whose model is a rigid_model with HP_VR_Rim.
+    // The steering controls: our templates (the base aside) whose resolved template has
+    // a VrSteeringWheel row and whose ModelName is a rigid_model with its RimHardpoint.
+    const TemplateSchema schema(w, opt.field_names);
+    const std::vector<ComponentDef> defs = component_defs(assets);
+    const ComponentDef *wheel_def = find_def(defs, VR_STEERING_WHEEL);
+    const ComponentDef *seat_def = find_def(defs, VR_SEAT);
+    if (!wheel_def || !seat_def)
+        throw AssetError(std::string("fit-seats: no component definition ") + (wheel_def ? VR_SEAT : VR_STEERING_WHEEL) +
+                         " (assets/components/)");
+    seat_def->require("HasHips");
+    wheel_def->require("RimHardpoint");
+    const std::int32_t handlebars = wheel_def->require("ControlType").value("Handlebars");
+    const Comp *vr_wheel = w.comp(VR_STEERING_WHEEL);
+    const Comp *model_comp = w.comp("ModelName");
+    const TemplateRef no_links = [](const std::string &s) -> std::uint32_t {
+        throw ValueError("a steering control template has no links (" + s + ")");
+    };
     for (const Asset &a : assets.assets()) {
-        const Value *inh = a.get("inherits");
-        if (generated(a.file) || a.kind() != "template" || !inh || !inh->is_string() || inh->s != WHEEL_PARENT)
+        if (a.kind() != "template" || a.name == WHEEL_PARENT)
             continue;
-        const Value *mn = a.get("ModelName");
-        const Value *mv = mn ? mn->get("Model") : nullptr;
-        const Asset *m = mv && mv->is_string() ? assets.find(mv->s, "rigid_model") : nullptr;
+        const Table t = resolve(a, schema, assets);
+        const std::vector<Bytes> rows = encode_rows(*vr_wheel, t.table(Key::of(vr_wheel->name)), false, nullptr, no_links);
+        const std::vector<Bytes> models = encode_rows(*model_comp, t.table(Key::of(model_comp->name)), false, nullptr, no_links);
+        if (rows.empty() || models.empty())
+            continue;
+        auto field_of = [&](const char *name) {   // a VrSteeringWheel field of the row (u32)
+            std::uint32_t v = 0;
+            if (const Comp::Field *f = vr_wheel->field(name_hash(name)); f && f->byte() + 4 <= rows.front().size())
+                std::memcpy(&v, rows.front().data() + f->byte(), 4);
+            return v;
+        };
+        const std::uint32_t rim_hardpoint = field_of("RimHardpoint");
+        const bool is_handlebars = std::int32_t(field_of("ControlType")) == handlebars;
+        std::uint32_t model_hash = 0;
+        if (const Comp::Field *f = model_comp->field(name_hash("Model")); f && f->byte() + 4 <= models.front().size())
+            std::memcpy(&model_hash, models.front().data() + f->byte(), 4);
+        const Asset *m = nullptr;
+        for (const Asset &x : assets.assets())
+            if (x.kind() == "rigid_model" && hash_of(x.name) == model_hash)
+                m = &x;
         if (!m)
-            continue;
-        const std::vector<PreviewNode> nodes = preview_nodes(build_rigid(assets.model(*m, opt.glb_dir, opt.game_data)));
-        for (const PreviewNode &n : nodes)
-            if (n.hash == name_hash(RIM_HARDPOINT)) {
-                r.wheels.push_back({a.name, m->name, std::hypot(n.rest[12], n.rest[13], n.rest[14])});
+            throw AssetError("fit-seats: steering control template " + a.name + ": its ModelName " + hex8(model_hash) + " isn't one of our rigid_models");
+        bool found = false;
+        for (const PreviewNode &n : preview_nodes(build_rigid(assets.model(*m, opt.glb_dir, opt.game_data))))
+            if (n.hash == rim_hardpoint) {
+                r.wheels.push_back({a.name, m->name, std::hypot(n.rest[12], n.rest[13], n.rest[14]), is_handlebars});
+                found = true;
                 break;
             }
+        if (!found)
+            throw AssetError("fit-seats: steering control template " + a.name + ": its model " + m->name +
+                             " has no node " + hex8(rim_hardpoint) + " (VrSteeringWheel.RimHardpoint)");
     }
     if (r.wheels.empty())
-        throw AssetError(std::string("fit-seats: no wheel templates: none of our templates inheriting \"") + WHEEL_PARENT +
-                         "\" names a rigid_model with " + RIM_HARDPOINT + " in its ModelName");
+        throw AssetError(std::string("fit-seats: no steering control templates: none of our templates has a ") +
+                         VR_STEERING_WHEEL + " row");
     std::stable_sort(r.wheels.begin(), r.wheels.end(), [](const auto &a, const auto &b) { return a.radius < b.radius; });
-    // The nearest radius (a tie: the larger).
-    auto choose = [&](double radius) {
-        std::size_t best = 0;
-        for (std::size_t i = 1; i < r.wheels.size(); i++)
-            if (std::abs(r.wheels[i].radius - radius) <= std::abs(r.wheels[best].radius - radius))
+    // The nearest radius (a tie: the larger) among the bike's handlebars (none: the wheels) or the car's wheels.
+    const bool any_handlebars = std::any_of(r.wheels.begin(), r.wheels.end(), [&](const WheelTemplate &x) {
+        return x.handlebars;
+    });
+    auto choose = [&](double radius, bool bike) {
+        const bool want = bike && any_handlebars;
+        std::size_t best = r.wheels.size();
+        for (std::size_t i = 0; i < r.wheels.size(); i++)
+            if (r.wheels[i].handlebars == want &&
+                (best == r.wheels.size() ||
+                 std::abs(r.wheels[i].radius - radius) <= std::abs(r.wheels[best].radius - radius)))
                 best = i;
+        if (best == r.wheels.size())
+            throw AssetError(std::string("fit-seats: no ") + (want ? "handlebar" : "wheel") +
+                             " templates (VrSteeringWheel.ControlType)");
         return best;
     };
 
@@ -222,24 +288,9 @@ Result fit_seats(const Assets &assets, const Options &opt)
         return cars.emplace(hash, std::move(c)).first->second;
     };
     // The seated palms and pelvis (seat space = the rider's model space) per clip, posed once: at
-    // frame 0, or at the clip's middle (`mid`: a bike's analog steer clip, centred). The pelvis is
-    // the carrier's (full_body effective_pelvis): Bone_Hips' model position less its reference
-    // offset under the Root, turned by the Root's model rotation; the seat clips move the Root, so
-    // it is the posed Root's position whenever Bone_Hips keeps its reference translation.
-    const std::uint32_t bone_root = name_hash("Bone_Root"), bone_hips = name_hash("Bone_Hips");
-    V3 hips_ref{};
-    {
-        bool found = false;
-        for (const PreviewNode &n : skeleton)
-            if (n.hash == bone_hips && !found) {
-                if (n.parent < 0 || skeleton[std::size_t(n.parent)].hash != bone_root)
-                    throw AssetError("fit-seats: " + opt.skeleton + "'s Bone_Hips isn't the Root's child");
-                hips_ref = {n.local[12], n.local[13], n.local[14]};
-                found = true;
-            }
-        if (!found)
-            throw AssetError("fit-seats: " + opt.skeleton + " lacks Bone_Hips");
-    }
+    // frame 0, or at the clip's middle (`mid`: a bike's analog steer clip, centred); the pelvis:
+    // seated_pelvis (the effective pelvis, as the carrier's seated body solve takes it).
+    seated_pelvis(skeleton, skeleton);   // the skeleton has what it needs
     struct Posed {
         std::array<V3, 2> palm{};
         V3 pelvis{};
@@ -256,35 +307,24 @@ Result fit_seats(const Assets &assets, const Options &opt)
         std::vector<PreviewNode> posed = pose_nodes(skeleton, a, a.sample(mid ? a.duration() / 2 : 0.0));
         Posed p;
         int found = 0;
-        const Mat *root = nullptr, *hips = nullptr;
-        for (const PreviewNode &n : posed) {
+        for (const PreviewNode &n : posed)
             for (int s = 0; s < 2; s++)
                 if (n.hash == (s ? PALM_RIGHT : PALM_LEFT) && !(found & (1 << s))) {
                     p.palm[std::size_t(s)] = {n.rest[12], n.rest[13], n.rest[14]};
                     found |= 1 << s;
                 }
-            if (n.hash == bone_root && !root)
-                root = &n.rest;
-            if (n.hash == bone_hips && !hips)
-                hips = &n.rest;
-        }
         if (found != 3)
             throw AssetError("fit-seats: " + opt.skeleton + " lacks a palm helper");
-        if (!root || !hips)
-            throw AssetError("fit-seats: " + opt.skeleton + " lacks Bone_Root / Bone_Hips");
-        const wheel_fit::V3<double> off = dir(*root, {hips_ref[0], hips_ref[1], hips_ref[2]});
-        p.pelvis = {(*hips)[12] - off.x, (*hips)[13] - off.y, (*hips)[14] - off.z};
+        p.pelvis = seated_pelvis(skeleton, posed);
         return posed_of.emplace(std::make_pair(clip, mid), p).first->second;
     };
-    // The templates whose seat plays the default clip (they'd share a model's seat hips).
-    std::vector<std::size_t> default_seats;
-
     // Every template with a first-person car driver seat (docs/vehicle_first_person.md
     // "Generated placements"): SeatParameters bIsDriverSeat, not bIsRiderInvisible, a
     // ControllerCar seat. Motorcycle-class vehicles too: their wheel stands in for the handlebar.
     for (std::uint32_t tid : w.flgs_order) {
         std::vector<Bytes> links = seat_link->rows(tid);
         std::vector<std::pair<std::uint32_t, std::uint32_t>> drivers;   // (NAME, Hardpoint), distinct
+        std::vector<std::uint32_t> seat_templates;
         for (const Bytes &b : links) {
             Row link = seat_link->decode(b);
             std::uint32_t child = u32(link, LINK_CHILD);
@@ -295,6 +335,8 @@ Result fit_seats(const Assets &assets, const Options &opt)
             std::pair<std::uint32_t, std::uint32_t> key{u32(link, "NAME"), u32(link, "Hardpoint")};
             if (std::find(drivers.begin(), drivers.end(), key) == drivers.end())
                 drivers.push_back(key);
+            if (std::find(seat_templates.begin(), seat_templates.end(), child) == seat_templates.end())
+                seat_templates.push_back(child);
         }
         if (drivers.empty())
             continue;
@@ -304,6 +346,7 @@ Result fit_seats(const Assets &assets, const Options &opt)
         s.name = name_of.count(tid) ? name_of[tid] : hex8(tid);
         s.seat_name = drivers.front().first;
         s.hardpoint = drivers.front().second;
+        s.seat_templates = seat_templates;
         s.model = u32(first_row(model_name, tid), "Model");
         s.vehicle_class = u32(set, "VehicleClass");
         s.vehicle_name = u32(set, "VehicleName");
@@ -326,10 +369,8 @@ Result fit_seats(const Assets &assets, const Options &opt)
                 }
             }
             s.clip = c.clip;
-            if (c.fallback || c.clip == DEFAULT_RIDER_CLIP) {
+            if (c.fallback || c.clip == DEFAULT_RIDER_CLIP)
                 s.skip = "the default clip " + hex8(DEFAULT_RIDER_CLIP);
-                default_seats.push_back(r.seats.size());
-            }
         }
         const CarModel *cm = s.skip.empty() ? &car(s.model) : nullptr;
         const Mat *seat_rest = nullptr;
@@ -342,10 +383,7 @@ Result fit_seats(const Assets &assets, const Options &opt)
         if (cm && cm->found && !seat_rest)
             s.skip = "seat hardpoint " + hex8(s.hardpoint) + " not in its model";
         if (s.skip.empty()) {
-            const Posed &posed = posed_clip(s.clip, s.mid);
-            s.has_pelvis = true;
-            s.pelvis = posed.pelvis;
-            const std::array<V3, 2> &p = posed.palm;
+            const std::array<V3, 2> &p = posed_clip(s.clip, s.mid).palm;
             const wheel_fit::V3<double> seat_palm[2] = {{p[0][0], p[0][1], p[0][2]}, {p[1][0], p[1][1], p[1][2]}};
             W fit;
             bool ok = wheel_fit::fit(seat_palm, tilt, &fit);
@@ -365,12 +403,8 @@ Result fit_seats(const Assets &assets, const Options &opt)
             }
         }
         if (s.skip.empty()) {
-            if (s.name.find('/') != std::string::npos)
-                s.no_override = "its Name holds '/' (no file name)";
-            else if (w.names[s.name].size() != 1)
+            if (w.names[s.name].size() != 1)
                 s.no_override = "its Name is shared by " + std::to_string(w.names[s.name].size()) + " stock templates";
-            else if (taken_templates.count(s.name))
-                s.no_override = "a hand-made template of that Name exists";
         }
         r.seats.push_back(std::move(s));
     }
@@ -408,7 +442,7 @@ Result fit_seats(const Assets &assets, const Options &opt)
             const Seat &o = r.seats[variants[k].first];
             std::string what = "clip " + hex8(o.clip) + " seat " + hex8(o.hardpoint) + " (" + o.name + ", " +
                                std::to_string(variants[k].second) + " templates)";
-            if (!same(lead.wheel, o.wheel) || choose(lead.wheel.radius) != choose(o.wheel.radius)) {
+            if (!same(lead.wheel, o.wheel) || choose(lead.wheel.radius, lead.bike) != choose(o.wheel.radius, lead.bike)) {
                 for (std::size_t i : p.seats) {
                     Seat &x = r.seats[i];
                     if (x.clip == o.clip && x.hardpoint == o.hardpoint && x.no_override.empty())
@@ -428,7 +462,7 @@ Result fit_seats(const Assets &assets, const Options &opt)
         p.split = cm.split;
         p.clip = lead.clip;
         p.wheel = lead.wheel;
-        p.choice = choose(lead.wheel.radius);
+        p.choice = choose(lead.wheel.radius, lead.bike);
         for (const PreviewNode &n : cm.nodes)
             if (n.hash == lead.hardpoint) {
                 const PreviewNode &parent = cm.nodes[std::size_t(n.parent >= 0 ? n.parent : 0)];
@@ -440,37 +474,115 @@ Result fit_seats(const Assets &assets, const Options &opt)
             }
         V3 e = euler_xyz(p.wheel);
         p.rotation = {round_to(e[0], 0.01), round_to(e[1], 0.01), round_to(e[2], 0.01)};
-        if (taken_models.count(p.model))
-            p.skip = "a hand-made model file of " + hex8(p.model) + " exists";
         for (const PreviewNode &n : cm.nodes)
             if (n.hash == name_hash(HARDPOINT))
                 p.skip = "the stock model has a " + std::string(HARDPOINT) + " already";
     }
 
-    // Per model and seat hardpoint: the seated pelvis of every template seated there (the clip
-    // posed; wheel fitted or not). One hardpoint serves them all, so their pelvises must agree, and
-    // a template there playing the default clip (no pose of its own offline) leaves the seat
-    // without one: the carrier derives those seats' pelvis from the animation.
-    std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> hips_index;
-    for (std::size_t i = 0; i < r.seats.size(); i++) {
-        const Seat &s = r.seats[i];
-        if (!s.has_pelvis)
+    // Every first-person seat of every vehicle (a SeatLink row whose seat isn't bIsRiderInvisible;
+    // helicopters aside: third person) and its seated pelvis: the seat's idle clip for the
+    // vehicle's VehicleAnimationSet and the link's NAME (a driver steering through the analog event,
+    // a bike's or a boat's: that clip at its middle) posed. Seat space is the rider's model space.
+    // the vehicle seat controllers (a car's, a boat's, a tank's, a turret's, a helicopter's)
+    const char *const controllers[] = {"ControllerCar", "ControllerBoat", "ControllerTank", "ControllerTurret",
+                                       "ControllerHelicopter"};
+    for (std::uint32_t tid : w.flgs_order) {
+        std::vector<Bytes> links = seat_link->rows(tid);
+        if (links.empty())
             continue;
-        auto [it, fresh] = hips_index.emplace(std::make_pair(s.model, s.hardpoint), r.hips.size());
+        bool helicopter = false;
+        for (const Bytes &b : links)
+            helicopter = helicopter || w.has_flag(u32(seat_link->decode(b), LINK_CHILD), "ControllerHelicopter");
+        Row set = first_row(anim_set, tid);
+        const std::uint32_t vclass = u32(set, "VehicleClass"), vname = u32(set, "VehicleName");
+        const std::uint32_t model = u32(first_row(model_name, tid), "Model");
+        // A vehicle: a seat with a vehicle seat controller; buildings' ladder and window seats and
+        // the lifestyle chairs have none. A
+        // template without a model (a class base) seats no one itself.
+        bool driven = false;
+        for (const Bytes &b : links)
+            for (const char *c : controllers)
+                driven = driven || w.has_flag(u32(seat_link->decode(b), LINK_CHILD), c);
+        if (!model || !driven) {
+            (model ? r.non_vehicles : r.no_model)++;
+            continue;
+        }
+        for (const Bytes &b : links) {
+            Row link = seat_link->decode(b);
+            SeatUse u;
+            u.name = name_of.count(tid) ? name_of[tid] : hex8(tid);
+            u.vehicle = tid;
+            u.model = model;
+            u.seat_name = u32(link, "NAME");
+            u.hardpoint = u32(link, "Hardpoint");
+            u.seat_template = u32(link, LINK_CHILD);
+            u.seat_template_name = name_of.count(u.seat_template) ? name_of[u.seat_template] : hex8(u.seat_template);
+            Row params = first_row(seat_params, u.seat_template);
+            if (u32(params, "bIsRiderInvisible") == 1)
+                continue;
+            if (helicopter) {
+                r.helicopter_seats++;
+                continue;
+            }
+            if (std::any_of(r.uses.begin(), r.uses.end(), [&](const SeatUse &o) {
+                    return o.vehicle == tid && o.seat_name == u.seat_name && o.hardpoint == u.hardpoint;
+                }))
+                continue;   // a duplicate row
+            const bool driver = u32(params, "bIsDriverSeat") == 1;
+            const bool car_seat = w.has_flag(u.seat_template, "ControllerCar");
+            u.kind = driver ? "driver" : w.has_flag(u.seat_template, "ControllerTurret") ? "gunner" : "passenger";
+            if (set.empty()) {
+                u.none = "no VehicleAnimationSet";
+            } else {
+                const SeatedClip c = seated_clip(*actions, *vehicles, vclass, vname, u.seat_name, driver, car_seat);
+                u.clip = c.clip;
+                u.mid = c.mid;
+                const CarModel &cm = car(model);
+                if (!cm.found)
+                    u.none = "model " + hex8(model) + " not in vz.wad";
+                else if (std::none_of(cm.nodes.begin(), cm.nodes.end(), [&](const PreviewNode &n) { return n.hash == u.hardpoint; }))
+                    u.none = "seat hardpoint not in its model";
+                else if (c.fallback)
+                    u.none = "the default clip";
+                if (u.none.empty()) {
+                    u.posed = true;
+                    u.pelvis = posed_clip(c.clip, u.mid).pelvis;
+                }
+            }
+            r.uses.push_back(u);
+        }
+    }
+
+    // Per model and seat hardpoint one hips hardpoint, from the clip most of the templates seated
+    // there play (others past SAME_M are a reported conflict); it also serves the templates seated
+    // there without a clip of their own (the default clip).
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> hips_index;
+    for (std::size_t i = 0; i < r.uses.size(); i++) {
+        const SeatUse &u = r.uses[i];
+        if (!u.posed)
+            continue;
+        auto [it, fresh] = hips_index.emplace(std::make_pair(u.model, u.hardpoint), r.hips.size());
         if (fresh) {
             Hips h;
-            h.model = s.model;
-            h.seat = s.hardpoint;
+            h.model = u.model;
+            h.seat = u.hardpoint;
+            h.name = seat_hips_name(u.hardpoint);
             r.hips.push_back(h);
         }
-        r.hips[it->second].seats.push_back(i);
+        r.hips[it->second].uses.push_back(i);
+    }
+    for (std::size_t i = 0; i < r.uses.size(); i++) {
+        const SeatUse &u = r.uses[i];
+        auto it = hips_index.find({u.model, u.hardpoint});
+        if (!u.posed && it != hips_index.end() && u.none == "the default clip")
+            r.hips[it->second].unposed.push_back(i);
     }
     for (Hips &h : r.hips) {
-        std::vector<std::pair<std::size_t, int>> variants;   // (a seat, count): distinct (clip, mid)
-        for (std::size_t i : h.seats) {
-            const Seat &s = r.seats[i];
+        std::vector<std::pair<std::size_t, int>> variants;   // (a use, count): distinct (clip, mid)
+        for (std::size_t i : h.uses) {
+            const SeatUse &u = r.uses[i];
             auto v = std::find_if(variants.begin(), variants.end(), [&](const auto &x) {
-                return r.seats[x.first].clip == s.clip && r.seats[x.first].mid == s.mid;
+                return r.uses[x.first].clip == u.clip && r.uses[x.first].mid == u.mid;
             });
             if (v == variants.end())
                 variants.emplace_back(i, 1);
@@ -478,30 +590,26 @@ Result fit_seats(const Assets &assets, const Options &opt)
                 v->second++;
         }
         std::stable_sort(variants.begin(), variants.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
-        const Seat &lead = r.seats[variants.front().first];
+        const SeatUse &lead = r.uses[variants.front().first];
         h.pelvis = lead.pelvis;
         h.clip = lead.clip;
         h.mid = lead.mid;
         for (std::size_t k = 1; k < variants.size(); k++) {
-            const Seat &o = r.seats[variants[k].first];
+            const SeatUse &o = r.uses[variants[k].first];
             const double d = dist({lead.pelvis[0], lead.pelvis[1], lead.pelvis[2]}, {o.pelvis[0], o.pelvis[1], o.pelvis[2]});
-            char b[96];
-            std::snprintf(b, sizeof b, " (%s, %d templates) %.1f cm off", o.name.c_str(), variants[k].second, 100.0 * d);
-            std::string what = "clip " + hex8(o.clip) + b;
-            if (d < SAME_M)
-                h.note += (h.note.empty() ? "" : "; ") + what;
-            else
-                h.skip += (h.skip.empty() ? "pelvises disagree: vs clip " + hex8(lead.clip) + ": " : "; ") + what;
+            char b[160];
+            std::snprintf(b, sizeof b, "%s (%s, %d templates) %.1f cm off", hex8(o.clip).c_str(),
+                          name_of.count(o.vehicle) ? name_of[o.vehicle].c_str() : hex8(o.vehicle).c_str(), variants[k].second,
+                          100.0 * d);
+            std::string &into = d < SAME_M ? h.note : h.conflict;
+            into += (into.empty() ? "" : "; ") + std::string(b);
         }
-        for (std::size_t i : default_seats)
-            if (r.seats[i].model == h.model && r.seats[i].hardpoint == h.seat)
-                h.skip += (h.skip.empty() ? "" : "; ") + r.seats[i].name + " plays the default clip";
-        if (taken_models.count(h.model))
-            h.skip = "a hand-made model file of " + hex8(h.model) + " exists";
+        if (!h.conflict.empty())
+            h.conflict = "vs clip " + hex8(lead.clip) + ": " + h.conflict;
         const CarModel &cm = car(h.model);
         for (const PreviewNode &n : cm.nodes) {
-            if (n.hash == name_hash(hips_hardpoint(h.seat)))
-                h.skip = "the stock model has a " + hips_hardpoint(h.seat) + " already";
+            if (n.hash == name_hash(h.name))
+                h.skip = "the stock model has a " + h.name + " already";
             if (n.hash == h.seat) {
                 // parent = the seat hardpoint: offset = the pelvis in model axes, rotation = the seat's axes
                 const Mat &m = n.rest;
@@ -523,15 +631,60 @@ Result fit_seats(const Assets &assets, const Options &opt)
         }
     }
 
-    // The files: per model its generated hardpoints (the wheel, the seat hips).
+    // The seat templates seated where there are hips: a VrSeat row (the marker; the hardpoint is
+    // found by the seat's own hardpoint, so a template shared by several models needs nothing more).
+    std::map<std::uint32_t, std::size_t> seat_template_index;
+    for (std::size_t i = 0; i < r.hips.size(); i++) {
+        if (!r.hips[i].skip.empty())
+            continue;
+        for (const std::vector<std::size_t> *list : {&r.hips[i].uses, &r.hips[i].unposed})
+            for (std::size_t ui : *list) {
+                const std::uint32_t st = r.uses[ui].seat_template;
+                auto [it, fresh] = seat_template_index.emplace(st, r.seat_templates.size());
+                if (fresh) {
+                    SeatTemplate t;
+                    t.id = st;
+                    t.name = name_of.count(st) ? name_of[st] : hex8(st);
+                    r.seat_templates.push_back(t);
+                }
+                std::vector<std::size_t> &hs = r.seat_templates[it->second].hips;
+                if (std::find(hs.begin(), hs.end(), i) == hs.end())
+                    hs.push_back(i);
+            }
+    }
+    for (SeatTemplate &t : r.seat_templates) {
+        if (!name_of.count(t.id) || w.names[t.name].size() != 1)
+            t.skip = "its Name is shared by several stock templates";
+        else if (w.comp(VR_SEAT) && !w.comp(VR_SEAT)->rows(t.id).empty())
+            t.skip = "the stock template has a VrSeat row";
+    }
+
+    // The edits: per seat template its VrSeat row; per model its hardpoints (the wheel, the seat
+    // hips); per car template the wheel's link.
+    std::set<std::string> template_files;
+    auto template_edit = [&](const std::string &name, const char *what) {
+        bootstrap::Edit e;
+        e.file = bootstrap::file_for(assets, name, "template", TEMPLATE_DIR);
+        if (!template_files.insert(e.file).second)
+            throw AssetError("fit-seats: " + std::string(what) + " template " + name + " is also a car or seat template");
+        e.header = Value::make_table({{"inherits", Value::string(name)}, {"kind", Value::string("template")}});
+        e.keys = Value::make_table();
+        return e;
+    };
+    for (const SeatTemplate &t : r.seat_templates) {
+        if (!t.skip.empty())
+            continue;
+        bootstrap::Edit e = template_edit(t.name, "seat");
+        e.keys.set(VR_SEAT, Value::make_table({{"HasHips", Value::integer(1)}}));
+        r.edits.push_back(std::move(e));
+    }
     std::map<std::uint32_t, Value> model_nodes;
     auto nodes_of = [&](std::uint32_t model) -> Value & { return model_nodes.try_emplace(model, Value::make_table()).first->second; };
     for (const Hips &h : r.hips)
         if (h.skip.empty())
-            nodes_of(h.model).set(hips_hardpoint(h.seat),
-                                     Value::make_table({{"offset", floats({h.offset[0], h.offset[1], h.offset[2]})},
-                                                        {"parent", Value::string(hex8(h.seat))},
-                                                        {"rotation", floats({h.rotation[0], h.rotation[1], h.rotation[2]})}}));
+            nodes_of(h.model).set(h.name, Value::make_table({{"offset", floats({h.offset[0], h.offset[1], h.offset[2]})},
+                                                             {"parent", Value::string(hex8(h.seat))},
+                                                             {"rotation", floats({h.rotation[0], h.rotation[1], h.rotation[2]})}}));
     for (const Placement &p : r.models) {
         if (!p.skip.empty())
             continue;
@@ -543,28 +696,33 @@ Result fit_seats(const Assets &assets, const Options &opt)
             const Seat &s = r.seats[i];
             if (!s.no_override.empty())
                 continue;
-            std::vector<Value> rows;
-            for (const Bytes &b : physical->rows(s.id)) {   // the stock rows, restated
+            bootstrap::Edit e = template_edit(s.name, "car");
+            e.rows = "PhysicalLink";
+            for (const Bytes &b : physical->rows(s.id)) {   // the stock rows, restated where the file has none
                 Value row = Value::make_table();
                 for (const auto &[h, v] : physical->decode(b))
                     row.set(physical->field_name(h, opt.field_names), v);
-                rows.push_back(sorted(row));
+                e.base.push_back(sorted(row));
             }
-            rows.push_back(Value::make_table({{"Hardpoint", Value::string(HARDPOINT)},
-                                              {"NAME", Value::string(LINK_NAME)},
-                                              {"child", Value::string(r.wheels[p.choice].name)},
-                                              {"position", floats({0, 0, 0, 0, 0, 0, 0, 1})}}));
-            r.files[templates_dir + s.name + ".toml"] = Value::make_table({{"PhysicalLink", Value::array(std::move(rows))},
-                                                                    {"inherits", Value::string(s.name)},
-                                                                    {"kind", Value::string("template")}});
+            e.row = Value::make_table({{"Hardpoint", Value::string(HARDPOINT)},
+                                       {"NAME", Value::string(LINK_NAME)},
+                                       {"child", Value::string(r.wheels[p.choice].name)},
+                                       {"position", floats({0, 0, 0, 0, 0, 0, 0, 1})}});
+            e.match = "NAME";
+            r.edits.push_back(std::move(e));
         }
     }
+    // Per model its hardpoints, in its override: ours of that name, else a new one in MODEL_DIR named
+    // by the model's name where the name table knows it, else its hash.
     for (auto &[hash, nodes] : model_nodes) {
-        // named when the name table knows the model (a file-name-safe name), else by its hash
         const std::string *known = opt.names.find(hash);
-        std::string model = known && known->find_first_of("/\\:*?\"<>|") == std::string::npos ? *known : hex8(hash);
-        r.files[models_dir + model + ".toml"] = Value::make_table(
-            {{"inherits", Value::string(model)}, {"kind", Value::string("model")}, {"nodes", sorted(nodes)}});
+        const std::string model = known ? *known : hex8(hash);
+        r.model_names[hash] = model;
+        bootstrap::Edit e;
+        e.file = bootstrap::file_for(assets, model, "model", MODEL_DIR);
+        e.header = Value::make_table({{"inherits", Value::string(model)}, {"kind", Value::string("model")}});
+        e.keys = Value::make_table({{"nodes", sorted(nodes)}});
+        r.edits.push_back(std::move(e));
     }
     return r;
 }
@@ -576,9 +734,10 @@ std::string report(const Result &r)
     int fitted = 0, templates = 0, overrides = 0, models = 0, conflicts = 0, splits = 0;
     int bike_fitted = 0, bike_overrides = 0, bike_models = 0;
     std::map<std::size_t, int> per_wheel;
-    out += "# Wheel templates (rim radius from the built model's HP_VR_Rim)\n";
+    out += "# Steering control templates (VrSteeringWheel; rim radius from the built model's RimHardpoint)\n";
     for (const WheelTemplate &wt : r.wheels) {
-        std::snprintf(b, sizeof b, "%s: %s, radius %.3f\n", wt.name.c_str(), wt.model.c_str(), wt.radius);
+        std::snprintf(b, sizeof b, "%s: %s, radius %.3f, %s\n", wt.name.c_str(), wt.model.c_str(), wt.radius,
+                      wt.handlebars ? "handlebars" : "wheel");
         out += b;
     }
     out += "\n# Car models (model: clip; palms L / R in model space; fitted centre, radius -> wheel template; "
@@ -597,7 +756,7 @@ std::string report(const Result &r)
         std::string users;
         for (std::size_t i : p.seats) {
             const Seat &s = r.seats[i];
-            users += (users.empty() ? "" : ", ") + s.name + (s.no_override.empty() ? "" : " [no override: " + s.no_override + "]");
+            users += (users.empty() ? "" : ", ") + s.name + (s.no_override.empty() ? "" : " [no link: " + s.no_override + "]");
         }
         out += "  templates (" + std::to_string(p.seats.size()) + "): " + users + "\n";
         if (!p.note.empty())
@@ -623,27 +782,48 @@ std::string report(const Result &r)
         }
     }
     out += "\n# Seat hips (model / seat hardpoint: clip; the seated pelvis in seat space; HP_VR_SeatHips_<seat> offset, "
-           "rotation; templates)\n";
-    int hips = 0, hips_seats = 0, hips_bikes = 0;
+           "rotation; templates posed there + without a clip of their own)\n";
+    int hips = 0;
+    std::map<std::string, std::array<int, 2>> per_kind;   // kind -> {seats with hips, seats}
+    for (const SeatUse &u : r.uses)
+        per_kind[u.kind][1]++;
     for (const Hips &h : r.hips) {
-        std::snprintf(b, sizeof b, "%s / %s: clip %s%s; pelvis %s; offset %s rotation (%.2f, %.2f, %.2f); %zu templates\n",
+        std::snprintf(b, sizeof b, "%s / %s: clip %s%s; pelvis %s; offset %s rotation (%.2f, %.2f, %.2f); %zu + %zu templates\n",
                       hex8(h.model).c_str(), hex8(h.seat).c_str(), hex8(h.clip).c_str(), h.mid ? " (middle)" : "",
                       vec_text(h.pelvis).c_str(), vec_text(h.offset).c_str(), h.rotation[0], h.rotation[1], h.rotation[2],
-                      h.seats.size());
+                      h.uses.size(), h.unposed.size());
         out += b;
         if (!h.note.empty())
             out += "  agreeing: " + h.note + "\n";
+        if (!h.conflict.empty())
+            out += "  CONFLICT (the most common clip placed): " + h.conflict + "\n";
         if (!h.skip.empty()) {
             out += "  SKIPPED, no hips: " + h.skip + "\n";
             continue;
         }
         hips++;
-        hips_seats += int(h.seats.size());
-        for (std::size_t i : h.seats)
-            hips_bikes += r.seats[i].bike;
+        for (const std::vector<std::size_t> *list : {&h.uses, &h.unposed})
+            for (std::size_t i : *list)
+                per_kind[r.uses[i].kind][0]++;
     }
-    std::snprintf(b, sizeof b, "%d seat hips on %d templates (%d Motorcycle-class)\n", hips, hips_seats, hips_bikes);
+    std::snprintf(b, sizeof b, "%d seat hips on %zu models; first-person seats (vehicle template, seat) with hips:", hips,
+                  r.model_names.size());
     out += b;
+    for (const auto &[kind, n] : per_kind)
+        out += " " + kind + " " + std::to_string(n[0]) + " / " + std::to_string(n[1]) + ";";
+    out += " helicopter seats (third person) not derived: " + std::to_string(r.helicopter_seats) +
+           "; templates with seats left out: " + std::to_string(r.no_model) + " without a ModelName, " +
+           std::to_string(r.non_vehicles) + " not vehicles (no seat with a vehicle seat controller: buildings, chairs)\n";
+    out += "\n# Seat templates (VrSeat; the models they sit on with hips)\n";
+    int vr_seats = 0;
+    for (const SeatTemplate &t : r.seat_templates) {
+        out += t.name + " (" + hex8(t.id) + "): " + std::to_string(t.hips.size()) + " seats with hips" +
+               (t.skip.empty() ? "" : "; SKIPPED, no VrSeat: " + t.skip) + "\n";
+        vr_seats += t.skip.empty();
+    }
+    std::snprintf(b, sizeof b, "%d seat templates with VrSeat of %zu\n", vr_seats, r.seat_templates.size());
+    out += b;
+    out += "\n# Needs hand placement (see docs/vehicle_seat_hips.md)\n" + hand_placement_note(r);
     std::map<std::string, std::vector<const Seat *>> skipped;
     for (const Seat &s : r.seats) {
         templates++;
@@ -680,33 +860,70 @@ std::string report(const Result &r)
     return out;
 }
 
-std::vector<std::string> write(const fs::path &assets_dir, const Result &r)
+namespace {
+
+// The (model, seat hardpoint) groups of seats without derived hips, by reason.
+struct Missing {
+    std::string reason;
+    std::uint32_t model = 0, seat = 0;
+    std::string kinds;
+    std::vector<std::string> templates;
+};
+
+}  // namespace
+
+std::string hand_placement_note(const Result &r)
 {
-    std::vector<std::string> out;
-    std::error_code ec;
-    for (const char *d : {MODEL_DIR, TEMPLATE_DIR}) {
-        fs::path dir = assets_dir / d;
-        if (fs::is_directory(dir, ec))
-            for (const auto &e : fs::directory_iterator(dir)) {
-                std::string rel = std::string(d) + "/" + e.path().filename().string();
-                if (e.is_regular_file() && e.path().extension() == ".toml" && !r.files.count(rel)) {
-                    fs::remove(e.path());
-                    out.push_back("removed " + rel);
-                }
-            }
-    }
-    int unchanged = 0;
-    for (const auto &[rel, data] : r.files) {
-        fs::path f = assets_dir / rel;
-        if (fs::is_regular_file(f, ec) && identical(sorted(load_toml(f)), sorted(data))) {
-            unchanged++;
-            continue;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, const Hips *> hips_at;
+    for (const Hips &h : r.hips)
+        hips_at[{h.model, h.seat}] = &h;
+    std::set<std::uint32_t> vr_seat;
+    for (const SeatTemplate &t : r.seat_templates)
+        if (t.skip.empty())
+            vr_seat.insert(t.id);
+    std::vector<Missing> missing;
+    auto add = [&](const std::string &reason, const SeatUse &u) {
+        auto m = std::find_if(missing.begin(), missing.end(), [&](const Missing &x) {
+            return x.reason == reason && x.model == u.model && x.seat == u.hardpoint;
+        });
+        if (m == missing.end()) {
+            missing.push_back({reason, u.model, u.hardpoint, {}, {}});
+            m = missing.end() - 1;
         }
-        fs::create_directories(f.parent_path());
-        save_toml(f, data);
-        out.push_back("wrote " + rel);
+        if (m->kinds.find(u.kind) == std::string::npos)
+            m->kinds += (m->kinds.empty() ? "" : ", ") + u.kind;
+        m->templates.push_back(u.name);
+    };
+    for (const SeatUse &u : r.uses) {
+        auto h = hips_at.find({u.model, u.hardpoint});
+        auto authored = r.authored_nodes.find(u.model);
+        const bool has = (h != hips_at.end() && h->second->skip.empty()) ||
+                         (authored != r.authored_nodes.end() && authored->second.count(seat_hips_name(u.hardpoint)));
+        if (!has)
+            add(h != hips_at.end() ? h->second->skip : u.none.empty() ? "no hips" : u.none, u);
+        else if (!vr_seat.count(u.seat_template) && !r.authored_vr_seats.count(u.seat_template_name))
+            add("seat template " + u.seat_template_name + " has no VrSeat", u);
     }
-    out.push_back("unchanged: " + std::to_string(unchanged));
+    std::stable_sort(missing.begin(), missing.end(), [](const Missing &a, const Missing &b) { return a.reason < b.reason; });
+    auto model_text = [&](std::uint32_t m) {
+        const std::string *n = r.names.find(m);
+        return n ? *n + " (" + hex8(m) + ")" : hex8(m);
+    };
+    std::string out;
+    out += "| reason | model | seat hardpoint | seats | vehicle templates |\n|---|---|---|---|---|\n";
+    for (const Missing &m : missing) {
+        std::string list;
+        for (std::size_t k = 0; k < m.templates.size() && k < 4; k++)
+            list += (k ? ", " : "") + m.templates[k];
+        if (m.templates.size() > 4)
+            list += " … (" + std::to_string(m.templates.size()) + ")";
+        out += "| " + m.reason + " | " + model_text(m.model) + " | " + model_text(m.seat) + " | " + m.kinds +
+               " | " + list + " |\n";
+    }
+    out += "\nConflicting clips (the most common one placed):\n\n";
+    for (const Hips &h : r.hips)
+        if (!h.conflict.empty() && h.skip.empty())
+            out += "- " + model_text(h.model) + " / " + hex8(h.seat) + ": " + h.conflict + "\n";
     return out;
 }
 

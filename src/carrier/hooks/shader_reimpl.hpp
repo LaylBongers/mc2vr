@@ -64,7 +64,6 @@ ShaderInfo info_of(const void *object);
 // Our reimplementation's registry name for a created shader object, or
 // nullptr (an original, or unknown).
 const char *name_of(const void *object);
-bool is_linear(const void *object);
 // conf shading=modern with the fp16 bloom targets: the linear pipeline
 // (docs/post_modern.md).
 bool linear_pipeline();

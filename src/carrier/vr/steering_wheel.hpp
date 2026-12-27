@@ -6,15 +6,16 @@
 // what the hands on it do.
 //
 //   - Where (seat space = the rider's model space): the vehicle's
-//     HP_VR_SteeringWheel, its radius the wheel model's HP_VR_Rim, set every
-//     frame by vr/steering_wheel_object while a first-person driver's car has
-//     one. Bikes have none (their handlebar is a node of its own: later).
+//     HP_VR_SteeringWheel, its radius and lock from the control's
+//     VrSteeringWheel (RimHardpoint, LockAngle), set every frame by
+//     vr/steering_wheel_object while a first-person driver's vehicle has one
+//     (a bike's handlebars behave as a wheel for now).
 //   - The interaction provider (serves seats): the rim is one grab region;
 //     each hand's candidate is the nearest rim point within reach. A grab
 //     holds the wheel at that angle on the rim.
 //   - The angle: the held hands' turn about the column since they took hold
 //     (both: their mean), rebased whenever a hand takes or lets go; clamped
-//     to ±wheel_lock_deg. With no hand on it the wheel returns to centre.
+//     to ±LockAngle. With no hand on it the wheel returns to centre.
 //   - Pedals: the right hand's trigger is the throttle, the left's the brake /
 //     reverse, each only while that hand holds the wheel.
 //   - The body: each holding hand's palm is pinned to its point on the turned
@@ -30,19 +31,18 @@
 
 namespace mc2vr::steering_wheel {
 
-// conf wheel_lock_deg=<degrees the wheel turns each way to full lock> (default 90).
-bool set_lock(const char *value);
 // seat_view, at the seat cut and when the seat is left: the hands and the
 // angle start afresh.
 void on_seat_taken();
 void on_seat_left();
 
 // The wheel in seat space: the hardpoint's origin and axes (model +X/+Y/+Z =
-// right / up / normal) and the rim radius.
+// right / up / normal), the rim radius and the turn to full lock.
 struct Geometry {
     math::Vec3 centre;
     math::Vec3 right, up, normal;  // the wheel plane's axes; normal toward the driver
     float radius = 0.0f;
+    float lock = 0.0f;  // radians each way (VrSteeringWheel.LockAngle)
 };
 // vr/steering_wheel_object, every frame while seated (after the interaction
 // stage): the seat's wheel, or nullptr = none (the hands let go).

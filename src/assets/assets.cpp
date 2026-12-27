@@ -8,6 +8,7 @@
 
 #include <toml.hpp>   // toml++
 
+#include "assets/components.hpp"
 #include "assets/gltf.hpp"
 #include "assets/inherit.hpp"
 #include "assets/models.hpp"
@@ -16,6 +17,42 @@
 #include "assets/toml_writer.hpp"
 
 namespace mc2vr::assets {
+
+// ---- File names ------------------------------------------------------------------------------
+
+std::string file_stem_of(const std::string &name)
+{
+    static const char HEX[] = "0123456789ABCDEF";
+    std::string out;
+    for (char ch : name) {
+        unsigned char c = static_cast<unsigned char>(ch);
+        if (c < 0x20 || c == 0x7F || std::string_view("%/\\:*?\"<>|").find(ch) != std::string_view::npos) {
+            out += '%';
+            out += HEX[c >> 4];
+            out += HEX[c & 15];
+        } else {
+            out += ch;
+        }
+    }
+    return out;
+}
+
+std::string name_of_stem(const std::string &stem)
+{
+    auto hex = [](char c) {
+        return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+    };
+    std::string out;
+    for (std::size_t i = 0; i < stem.size(); i++) {
+        if (stem[i] == '%' && i + 2 < stem.size() && hex(stem[i + 1]) >= 0 && hex(stem[i + 2]) >= 0) {
+            out += char(hex(stem[i + 1]) * 16 + hex(stem[i + 2]));
+            i += 2;
+        } else {
+            out += stem[i];
+        }
+    }
+    return out;
+}
 
 // ---- TOML ------------------------------------------------------------------------------------
 
@@ -79,6 +116,7 @@ Value parse_toml(const std::string &text, const std::string &name)
 // ---- kinds -----------------------------------------------------------------------------------
 
 const std::vector<Category> CATEGORIES = {
+    {"components", {"component"}},
     {"models", {"rigid_model", "model"}},
     {"rigs", {}},
     {"templates", {"template"}},
@@ -91,6 +129,7 @@ const std::vector<KindInfo> KINDS = {
     {"model_fragment", false, false, "model"},
     {"template_fragment", false, false, "template"},
     {"script", false, false, ""},
+    {"component", false, false, ""},
 };
 
 const KindInfo *kind_info(const std::string &kind)
@@ -226,7 +265,7 @@ std::vector<std::string> category_kinds(const Category &cat)
 
 const Asset &Assets::insert(const Category &cat, const std::string &rel, Value data)
 {
-    std::string stem = fs::path(rel).stem().string();
+    std::string stem = name_of_stem(fs::path(rel).stem().string());
     std::vector<std::string> kinds = category_kinds(cat);
     Asset a;
     a.data = std::move(data);
@@ -272,6 +311,8 @@ const Asset &Assets::insert(const Category &cat, const std::string &rel, Value d
         if (o.name == stem || (kind != "template" && o.kind() != "template" && hash_of(o.name) == hash_of(stem)))
             throw AssetError(rel + ": the name " + stem + " is taken by " + o.file + " (one engine name, one asset)");
     a.name = stem;
+    if (kind == "component")
+        component_def(a);   // a malformed definition is refused at discovery
     assets_.push_back(std::move(a));
     return assets_.back();
 }
@@ -290,7 +331,7 @@ const Asset &Assets::add(const std::string &file, Value data)
     bool clean = file.find("//") == std::string::npos && file.find("/.") == std::string::npos;
     if (!cat || !toml || stem.empty() || !clean)
         throw AssetError(file + ": an asset file is <category>/[<folder>/...]<name>.toml, the category one of "
-                                "models, rigs, templates, scripts");
+                                "components, models, rigs, templates, scripts");
     std::error_code ec;
     if (by_file(file) || fs::exists(dir_ / file, ec))
         throw AssetError(file + " exists already");
@@ -455,7 +496,7 @@ void Assets::check_fragments(const std::optional<fs::path> &game_data) const
             schema = mschema.get();
         } else if (game_data) {
             if (!tschema) {
-                world = std::make_unique<World>(stock_world(*game_data));
+                world = std::make_unique<World>(stock_world(*game_data), component_defs(*this));
                 tschema = std::make_unique<TemplateSchema>(*world);
             }
             schema = tschema.get();

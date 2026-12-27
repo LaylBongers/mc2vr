@@ -1,0 +1,17 @@
+kind = "model"
+inherits = "civ_veh_boat_smallfishing"
+
+[nodes.HP_VR_SeatHips_495AAF18]
+offset = [-0.0207, 0.5375, -0.1256]
+parent = "495AAF18"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SeatHips_5124FB31]
+offset = [0.0416, 0.5695, -0.0813]
+parent = "5124FB31"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SeatHips_C043B7C5]
+offset = [0.2107, 0.7383, -0.2121]
+parent = "C043B7C5"
+rotation = [0.0, 0.0, 0.0]

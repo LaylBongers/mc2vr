@@ -10,7 +10,8 @@
 //   materials <wad> <model>
 //   suggest-head <wad> <model>...
 //   check-scripts --game-data <dir> --luac <mc2vr_luac.exe>
-//   fit-seats --game-data <dir> [--tilt DEG] [--exe EXE] [--glb-dir D] [--write]
+//   fit-seats --game-data <dir> [--tilt DEG] [--exe EXE] [--glb-dir D] [--write [--force]]
+//   fit-weapons --game-data <dir> [--write [--force]]
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -35,7 +36,9 @@
 #include "assets/templates.hpp"
 #include "assets/toml_writer.hpp"
 #include "assets/wad.hpp"
+#include "assets/bootstrap.hpp"
 #include "assets/seat_fit.hpp"
+#include "assets/weapon_fit.hpp"
 
 using namespace mc2vr::assets;
 
@@ -52,8 +55,10 @@ const char *USAGE =
     "  suggest-head <wad> <model>...\n"
     "  check-scripts --game-data DIR --luac MC2VR_LUAC_EXE\n"
     "  format [--check]                 asset files in the canonical form (docs/editor.md)\n"
-    "  fit-seats --game-data DIR [--tilt DEG] [--exe EXE] [--glb-dir DIR] [--write]\n"
-    "                                   the driver seats' steering wheels and hips -> assets/{models,templates}/vehicles/ (docs/vehicle_first_person.md)\n";
+    "  fit-seats --game-data DIR [--tilt DEG] [--exe EXE] [--glb-dir DIR] [--write [--force]]\n"
+    "                                   the driver seats' steering wheels and hips -> assets/{models,templates}/vehicles/ (docs/vehicle_first_person.md)\n"
+    "  fit-weapons --game-data DIR [--write [--force]]\n"
+    "                                   every slot gun's VrWeapon row -> assets/templates/weapons/ (docs/weapons.md)\n";
 
 struct UsageError : std::runtime_error {
     using std::runtime_error::runtime_error;
@@ -171,7 +176,7 @@ void print_fragment(const Assets &man, const Asset &f, const std::optional<fs::p
     if (target == "model") {
         schema = std::make_unique<ModelSchema>(std::nullopt);
     } else if (game_data) {
-        world = std::make_unique<World>(stock_world(*game_data));
+        world = std::make_unique<World>(stock_world(*game_data), component_defs(man));
         schema = std::make_unique<TemplateSchema>(*world);
     } else {
         throw AssetError("resolve: pass --game-data <GAME_DIR>/data (a template_fragment's schema)");
@@ -212,7 +217,7 @@ int cmd_resolve(const fs::path &assets_dir, const Args &a)
     if (x.kind() == "model") {
         schema = std::make_unique<ModelSchema>(game_data, names);
     } else {
-        world = std::make_unique<World>(stock_world(*game_data));
+        world = std::make_unique<World>(stock_world(*game_data), component_defs(man));
         schema = std::make_unique<TemplateSchema>(*world, names);
     }
     Table t = resolve(x, *schema, man);
@@ -503,7 +508,17 @@ int cmd_check_scripts(const fs::path &assets_dir, const Args &a)
 }
 
 // The steering wheels and seat hips from every car's driver animation (docs/vehicle_first_person.md
-// "Generated placements"): the report; --write replaces the generated folders' files.
+// "Generated placements"), a bootstrap generator: the report; --write fills in what the files lack
+// (--force: overwrites the derived values; docs/mod_assets.md "Bootstrap generators").
+// A bootstrap generator's tally: per file what was (or would be) added / forced, then the totals.
+void print_tally(const bootstrap::Tally &t, bool write)
+{
+    std::cout << "\n# Files\n";
+    for (const std::string &l : t.lines)
+        std::cout << l << "\n";
+    std::cout << t.summary(write) << "\n";
+}
+
 int cmd_fit_seats(const fs::path &assets_dir, const Args &a)
 {
     auto game_data = opt_path(a, "game-data");
@@ -525,13 +540,39 @@ int cmd_fit_seats(const fs::path &assets_dir, const Args &a)
     Assets man(assets_dir);
     seat_fit::Result r = seat_fit::fit_seats(man, opt);
     std::cout << seat_fit::report(r);
+    print_tally(bootstrap::apply(assets_dir, r.edits, a.get("force").has_value(), a.get("write").has_value()),
+                a.get("write").has_value());
     if (a.get("write")) {
-        for (const std::string &l : seat_fit::write(assets_dir, r))
-            std::cout << l << "\n";
-    } else {
-        std::cout << r.files.size() << " files would be written to " << seat_fit::MODEL_DIR << "/ and " << seat_fit::TEMPLATE_DIR
-                  << "/ (--write)\n";
+        // the seats needing hand placement, as a note (docs/vehicle_first_person.md "Generated placements")
+        const fs::path note = REPO / "docs/vehicle_seat_hips.md";
+        std::string text = "# Vehicle seats needing hand placement\n\nWritten by `mc2vr_packager fit-seats --write` "
+                           "(`src/assets/seat_fit.cpp`; rewritten on every run): the first-person seats without hips "
+                           "(none derived, none placed by hand in the model's file) or whose seat templates lack a VrSeat, "
+                           "and the seats whose templates' clips disagree. Context: "
+                           "[vehicle_first_person.md](vehicle_first_person.md#generated-placements).\n\n" +
+                           seat_fit::hand_placement_note(r);
+        std::ifstream in(note, std::ios::binary);
+        const std::string old((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (old != text) {
+            std::ofstream(note, std::ios::binary) << text;
+            std::cout << "wrote " << note.string() << "\n";
+        }
     }
+    return 0;
+}
+
+// The guns' VrWeapon rows (docs/weapons.md "Two-handed grip"), a bootstrap generator: the report;
+// --write fills in what the files lack (--force: overwrites the derived values).
+int cmd_fit_weapons(const fs::path &assets_dir, const Args &a)
+{
+    auto game_data = opt_path(a, "game-data");
+    if (!game_data)
+        throw UsageError("fit-weapons: --game-data <GAME_DIR>/data");
+    Assets man(assets_dir);
+    weapon_fit::Result r = weapon_fit::fit_weapons(man, *game_data);
+    std::cout << weapon_fit::report(r);
+    print_tally(bootstrap::apply(assets_dir, r.edits, a.get("force").has_value(), a.get("write").has_value()),
+                a.get("write").has_value());
     return 0;
 }
 
@@ -610,8 +651,11 @@ int run(std::vector<std::string> argv)
         return cmd_check_scripts(assets_dir, parse(rest, {{"--game-data", "game-data"}, {"--luac", "luac"}}, {}));
     if (cmd == "fit-seats")
         return cmd_fit_seats(assets_dir, parse(rest, {{"--game-data", "game-data"}, {"--tilt", "tilt"}, {"--exe", "exe"}, {"--glb-dir", "glb-dir"},
-                                                       {"--write", "write"}},
-                                                {"write"}));
+                                                       {"--write", "write"}, {"--force", "force"}},
+                                                {"write", "force"}));
+    if (cmd == "fit-weapons")
+        return cmd_fit_weapons(assets_dir, parse(rest, {{"--game-data", "game-data"}, {"--write", "write"}, {"--force", "force"}},
+                                                         {"write", "force"}));
     throw UsageError("unknown command " + cmd);
 }
 

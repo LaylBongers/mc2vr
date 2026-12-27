@@ -1,0 +1,7 @@
+kind = "template"
+inherits = "Covert Pistol"
+
+[VrWeapon]
+OneHanded = 1
+SupportEnd = 0.85
+SupportStart = 0.3

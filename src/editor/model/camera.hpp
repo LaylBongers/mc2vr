@@ -16,8 +16,6 @@ struct Ray {
 };
 
 Mat4 mat4_mul(const Mat4 &a, const Mat4 &b);
-// p' = m * (p, w)
-std::array<float, 3> mat4_apply(const Mat4 &m, const std::array<float, 3> &p, float w = 1.f);
 
 struct OrbitCamera {
     float yaw = 0.6f;          // radians about +Y; 0 looks along -Z (from the model's front, +Z)

@@ -1,0 +1,7 @@
+kind = "model"
+inherits = "global_veh_rib36"
+
+[nodes.HP_VR_SeatHips_5124FB31]
+offset = [0.0, 1.0049, -0.2457]
+parent = "5124FB31"
+rotation = [0.0, 0.0, 0.0]

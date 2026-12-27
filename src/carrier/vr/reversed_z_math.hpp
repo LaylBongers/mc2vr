@@ -17,15 +17,8 @@ struct DepthRow {
     float b;  // proj[14]
 };
 
-// The stock mapping (near -> 0, far -> 1): q = f / (f - n), a = q, b = -n q.
-inline DepthRow standard_projection_row(float near_z, float far_z)
-{
-    const float q = far_z / (far_z - near_z);
-    return {q, -(near_z * q)};
-}
-
 // The reversed mapping (near -> 1, far -> 0): a = -n / (f - n), b = n f / (f - n).
-// b is the stock row's |b| bit for bit (n * q).
+// b is the stock row's |b| bit for bit (stock: near -> 0, far -> 1, q = f / (f - n), a = q, b = -n q).
 inline DepthRow reversed_projection_row(float near_z, float far_z)
 {
     const float q = far_z / (far_z - near_z);
@@ -37,21 +30,6 @@ inline DepthRow reversed_projection_row(float near_z, float far_z)
 inline DepthRow mirrored_row(DepthRow r)
 {
     return {1.0f - r.a, -r.b};
-}
-
-// The view depth back from a stored depth, as every depth reader linearises
-// it (`y / (d - x)` with (x, y) = (a, b)); exact for any row d = a + b / z.
-inline float linear_depth(DepthRow r, float d)
-{
-    return r.b / (d - r.a);
-}
-
-// The screen-space vertex shaders' depth (reimpl/shaders/screen_depth.hlsli):
-// clip z of a literal stock depth, flipped to w - z while the bound surface
-// is reversed (flag 1). As the shaders compute it: z + flag (w - 2z).
-inline float screen_space_clip_z(float z, float w, float flag)
-{
-    return z + flag * (w - 2.0f * z);
 }
 
 // A literal NDC depth from stock-sense code that belongs in the screen-space
@@ -86,27 +64,6 @@ inline uint32_t reversed_compare(uint32_t func)
     case kCmpLessEqual: return kCmpGreaterEqual;
     case kCmpGreaterEqual: return kCmpLessEqual;
     default: return func;
-    }
-}
-
-// True for the compares that order "smaller = nearer" (the stock sense).
-inline bool is_less_family(uint32_t func)
-{
-    return func == kCmpLess || func == kCmpLessEqual;
-}
-
-// A depth test: the fragment passes `func` against the stored depth.
-inline bool depth_test(uint32_t func, float fragment, float stored)
-{
-    switch (func) {
-    case kCmpNever: return false;
-    case kCmpLess: return fragment < stored;
-    case kCmpEqual: return fragment == stored;
-    case kCmpLessEqual: return fragment <= stored;
-    case kCmpGreater: return fragment > stored;
-    case kCmpNotEqual: return fragment != stored;
-    case kCmpGreaterEqual: return fragment >= stored;
-    default: return true;
     }
 }
 

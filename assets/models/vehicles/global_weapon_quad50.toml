@@ -1,0 +1,7 @@
+kind = "model"
+inherits = "global_weapon_quad50"
+
+[nodes.HP_VR_SeatHips_1B8194A7]
+offset = [2e-04, 0.8922, 0.2123]
+parent = "1B8194A7"
+rotation = [0.0, 0.0, 0.0]

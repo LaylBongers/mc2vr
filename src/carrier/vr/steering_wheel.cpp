@@ -4,7 +4,6 @@
 
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 
 #include "hooks/frame_tick.hpp"
 #include "log.hpp"
@@ -30,8 +29,6 @@ constexpr uint32_t kHeldId = 2;
 constexpr float kReach = 0.10f;
 // With no hand on it the wheel returns to centre with this time constant (s).
 constexpr float kReturnTau = 0.15f;
-
-float g_lock = 90.0f * kPi / 180.0f;  // conf wheel_lock_deg
 
 struct State {
     bool valid = false;  // the seat has a wheel
@@ -138,7 +135,8 @@ public:
         }
         if (n > 0) {
             const float a = g.angle_ref + turn / (float)n;
-            g.angle = a > g_lock ? g_lock : a < -g_lock ? -g_lock : a;
+            const float lock = g.geo.lock;
+            g.angle = a > lock ? lock : a < -lock ? -lock : a;
             w.held_frames++;
             if (g.angle < w.angle_min) w.angle_min = g.angle;
             if (g.angle > w.angle_max) w.angle_max = g.angle;
@@ -228,15 +226,6 @@ WheelProvider g_provider;
 
 } // namespace
 
-bool set_lock(const char *value)
-{
-    char *end = nullptr;
-    const double v = strtod(value, &end);
-    if (end == value || *end != 0 || !(v >= 20.0 && v <= 540.0)) return false;
-    g_lock = (float)(v * kPi / 180.0);
-    return true;
-}
-
 void on_seat_taken() { g = State{}; }
 
 void on_seat_left()
@@ -254,6 +243,7 @@ void set_geometry(const Geometry *geo)
     }
     g.valid = true;
     g.geo = *geo;
+    if (!(g.geo.lock > 0.0f)) g.geo.lock = kPi / 2.0f;  // a zero / bad LockAngle: the 90 deg default
 }
 
 float angle() { return g.angle; }
@@ -263,7 +253,7 @@ Drive drive()
     Drive d;
     d.held = g.valid && (g.held[0] || g.held[1]);
     if (!d.held) return d;
-    d.steer = g.angle / g_lock;
+    d.steer = g.angle / g.geo.lock;
     const bool fresh = hooks::frame_count() - g.pedal_frame <= 1;
     d.throttle = fresh && g.held[1] ? g.pedal[1] : 0.0f;
     d.brake = fresh && g.held[0] ? g.pedal[0] : 0.0f;
@@ -302,7 +292,7 @@ void report_window()
               "(lock %.0f) | grabs %u releases %u | now %.0f deg, hands %c%c",
               (unsigned long long)win.held_frames, (unsigned long long)win.posted,
               (unsigned long long)win.direct_steps, win.angle_min * 180.0f / kPi, win.angle_max * 180.0f / kPi,
-              g_lock * 180.0f / kPi, win.grabs, win.releases, g.angle * 180.0f / kPi,
+              g.geo.lock * 180.0f / kPi, win.grabs, win.releases, g.angle * 180.0f / kPi,
               g.held[0] ? 'L' : '-', g.held[1] ? 'R' : '-');
 }
 

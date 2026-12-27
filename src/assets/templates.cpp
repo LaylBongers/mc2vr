@@ -210,6 +210,9 @@ std::string Comp::field_name(std::uint32_t h, const std::map<std::uint32_t, std:
 {
     if (link() && h == LINK_CHILD)
         return LINK_CHILD_NAME;
+    if (mod)
+        if (const ComponentDef::Field *f = mod->field_by_hash(h))
+            return f->name;
     auto it = names.find(h);
     return it != names.end() ? it->second : hex8(h);
 }
@@ -221,6 +224,9 @@ void Comp::put(Bytes &row, std::uint32_t h, const Value &vin) const
         throw ValueError(name + ": no field " + hex8(h));
     std::uint32_t t = fd->type, off = fd->offset;
     Value v = vin;
+    if (mod)   // ours: checked against the definition (an enum's name -> its value)
+        if (const ComponentDef::Field *df = mod->field_by_hash(h))
+            v = mod->check(*df, v);
     if (v.is_bool())
         v = Value::integer(v.b);
     if (fd->width()) {
@@ -328,12 +334,14 @@ Comp parse_comp(const Chunk &chunk, std::size_t root)
 
 }  // namespace
 
-World::World(const Bytes &data) : roots(ucfx_read(data))
+World::World(const Bytes &data, const std::vector<ComponentDef> &mod_components) : roots(ucfx_read(data))
 {
     for (std::size_t i = 0; i < roots.size(); i++) {
         if (roots[i].tag != "COMP")
             continue;
         Comp c = parse_comp(roots[i], i);
+        if (const ComponentDef *d = find_def(mod_components, c.name))
+            c.mod = std::make_shared<const ComponentDef>(*d);
         if (Comp *old = comp(c.name))
             *old = std::move(c);
         else
@@ -400,6 +408,7 @@ World::World(const Bytes &data) : roots(ucfx_read(data))
             flgs_order.push_back(id);
         flgs[id] = Bytes(f.begin() + std::ptrdiff_t(o + 4), f.begin() + std::ptrdiff_t(o + 36));
     }
+    add_mod_components(mod_components);
     const Bytes &u = root("UNIQ").data;
     Reader ru(u);
     std::uint32_t nu = ru.u32();
@@ -431,6 +440,70 @@ World::World(const Bytes &data) : roots(ucfx_read(data))
                 break;
             }
             seen.insert(g.ids.begin(), g.ids.end());
+        }
+    }
+}
+
+// The COMP info version of our components' chunks: any nonzero value (the carrier registers no
+// expected version, so the loader takes the by-name reader path; docs/mod_assets.md "VR components").
+constexpr std::uint32_t MOD_COMPONENT_VERSION = 1;
+
+void World::add_mod_components(const std::vector<ComponentDef> &defs)
+{
+    std::size_t at = 0;   // after the last COMP
+    for (std::size_t i = 0; i < roots.size(); i++)
+        if (roots[i].tag == "COMP")
+            at = i + 1;
+    for (const ComponentDef &t : defs) {
+        if (!comp(t.name)) {
+            Comp c;
+            c.root = at;
+            c.name = t.name;
+            c.hash = name_hash(t.name);
+            c.version = MOD_COMPONENT_VERSION;
+            c.row_size = t.row_size();
+            c.mod = std::make_shared<const ComponentDef>(t);
+            Writer schm;
+            schm.u32(std::uint32_t(t.fields.size()));
+            schm.u32(c.row_size);
+            for (std::size_t k = 0; k < t.fields.size(); k++) {   // the defined fields in order, 4 bytes each
+                const ComponentDef::Field &f = t.fields[k];
+                c.fields.push_back({f.schm_type(), name_hash(f.name), 0, std::uint32_t(4 * k)});
+                schm.u32(f.schm_type());
+                schm.u32(name_hash(f.name));
+                schm.u32(0);
+                schm.u32(std::uint32_t(4 * k));
+            }
+            c.dirty = true;   // info and data written by serialize
+            roots.insert(roots.begin() + std::ptrdiff_t(at),
+                         Chunk::node("COMP", {Chunk::leaf("info", {}), Chunk::leaf("schm", std::move(schm.out)),
+                                              Chunk::leaf("data", {})}));
+            for (Comp &o : comps)
+                if (o.root >= at)
+                    o.root++;
+            comps.push_back(std::move(c));
+            at++;
+        }
+    }
+    Bytes &flgt = root("flgt").data;   // after the inserts (they move the roots)
+    for (const ComponentDef &d : defs) {
+        const std::string &t = d.name;
+        // flgt: {u32 count, {u32 hash, name}...}, then a u32 the loader doesn't read (stock
+        // E9DABB4A, kept last); the new type's bit = its index
+        if (!bits.count(t)) {
+            std::uint32_t n = rd_u32(flgt.data());
+            std::size_t end = 4;
+            for (std::uint32_t k = 0; k < n; k++)
+                end = std::size_t(std::find(flgt.begin() + std::ptrdiff_t(end + 4), flgt.end(), 0) - flgt.begin()) + 1;
+            Writer w;
+            w.u32(name_hash(t));
+            w.str(t);
+            w.u8(0);
+            flgt.insert(flgt.begin() + std::ptrdiff_t(end), w.out.begin(), w.out.end());
+            for (int k = 0; k < 4; k++)
+                flgt[std::size_t(k)] = std::uint8_t((n + 1) >> (8 * k));
+            bits[t] = int(n);
+            bits_order.push_back(t);
         }
     }
 }
@@ -687,8 +760,8 @@ std::vector<Bytes> encode_rows(const Comp &c, const Table *ct, bool multi, const
         for (const Entry &e : ct->items)
             if (e.is_table())
                 tables.push_back(e.table.get());
-    } else if (ct->base || !ct->items.empty()) {
-        tables.push_back(ct);
+    } else if (ct->base || !ct->items.empty() || c.mod) {
+        tables.push_back(ct);   // ours: the component itself is a row (its fields' defaults)
     }
     std::vector<Bytes> out;
     for (const Table *rt : tables) {
@@ -706,6 +779,12 @@ std::vector<Bytes> encode_rows(const Comp &c, const Table *ct, bool multi, const
             continue;
         }
         Bytes row = rt->base ? *rt->base : Bytes(c.row_size, 0);
+        if (!rt->base && c.mod)   // a new row of ours: the defined defaults (the carrier's readers default alike)
+            for (const ComponentDef::Field &f : c.mod->fields) {
+                const Comp::Field *sf = c.field(name_hash(f.name));
+                for (int b = 0; sf && b < 4; b++)
+                    row[sf->byte() + std::size_t(b)] = std::uint8_t(f.default_bits() >> (8 * b));
+            }
         for (const Entry &e : rt->items) {
             if (e.is_table() || (e.source && e.source->stock))
                 continue;
@@ -833,10 +912,11 @@ TemplateReport write_template(World &out, const World &sw, const TemplateSchema 
 Bytes build_world(const Bytes &stock, const std::vector<const Asset *> &templates, const Assets &assets,
                   std::vector<TemplateReport> *report, const std::map<std::uint32_t, std::string> &field_names)
 {
-    World sw(stock);
-    if (sw.serialize() != stock)
+    if (World(stock, {}).serialize() != stock)
         throw TemplateError("the stock world doesn't round-trip");
-    World out(stock);
+    const std::vector<ComponentDef> defs = component_defs(assets);
+    World sw(stock, defs);
+    World out(stock, defs);
     TemplateSchema schema(sw, field_names);
     std::vector<const Asset *> order;
     auto is_override = [](const Asset *a) {

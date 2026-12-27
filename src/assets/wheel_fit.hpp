@@ -1,7 +1,6 @@
 // The steering wheel fitted to a driver's palms (docs/vehicle_first_person.md "Generated
-// placements"): the asset library fits it offline from the seat's idle clip (mc2vr_packager
-// fit-seats); the carrier only shares the constants. Header-only, no project
-// dependencies; templated on the scalar.
+// placements"): fit-seats (seat_fit) fits it offline from the seat's idle clip. Private to the
+// asset library; templated on the scalar.
 //
 // Seat space = the rider's model space: +X the character's left, +Y up, +Z forward. From the two
 // palm helpers in the centre steer pose (the animators put both on the rim): centre = their
@@ -13,7 +12,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace mc2vr::wheel_fit {
+namespace mc2vr::assets::wheel_fit {
 
 // The fit's sanity range for the radius (m).
 constexpr double kMinRadius = 0.10, kMaxRadius = 0.30;
@@ -64,4 +63,4 @@ bool fit(const V3<T> palm[2], T tilt, Wheel<T> *out)
     return ok;
 }
 
-}  // namespace mc2vr::wheel_fit
+}  // namespace mc2vr::assets::wheel_fit

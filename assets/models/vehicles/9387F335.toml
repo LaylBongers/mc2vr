@@ -1,0 +1,7 @@
+kind = "model"
+inherits = "9387F335"
+
+[nodes.HP_VR_SeatHips_D721FC8C]
+offset = [0.0, 1.0211, -0.035]
+parent = "D721FC8C"
+rotation = [0.0, 0.0, 0.0]

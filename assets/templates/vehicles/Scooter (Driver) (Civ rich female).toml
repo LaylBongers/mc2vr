@@ -4,5 +4,5 @@ inherits = "Scooter (Driver) (Civ rich female)"
 [[PhysicalLink]]
 Hardpoint = "HP_VR_SteeringWheel"
 NAME = "SteeringWheel"
-child = "MC2VR Steering Wheel r22"
+child = "MC2VR Handlebars r22"
 position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

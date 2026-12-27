@@ -23,13 +23,15 @@
 //     (Object_GetHardpointWorldMatrix of the RuntimePhysicalLink record's
 //     hash, times the link's local pose), composed at camera time since the
 //     engine's attach pass runs after the camera;
-//   - the seat eye: the seated pose's pelvis (model space; the rider's root is
-//     the seat frame) plus the reference pose's pelvis -> eyes, i.e. the
-//     seated hips with an upright torso: the head and torso of the seat
-//     animations (steering, the get-in's lean) don't move it. The pelvis: the
-//     seat's generated hips hardpoint (HP_VR_SeatHips_<seat hardpoint hash>,
-//     offline from the seat clip) when the vehicle's model has one, taken at
-//     once; else derived from the animation, at the cut once it has settled;
+//   - the seat eye: the seat's hips (seat space; the rider's root is the seat
+//     frame) plus the reference pose's pelvis -> eyes, i.e. the seated hips
+//     with an upright torso: the head and torso of the seat animations
+//     (steering, the get-in's lean) don't move it. The hips: data, not the
+//     animation: the vehicle model's HP_VR_SeatHips_<seat hardpoint> (the
+//     rider link's hardpoint names it; the seat template marked with VrSeat;
+//     in the model's override, bootstrapped by fit-seats), resolved
+//     at the first seat-view frame. Without it the stock seat hardpoint stands
+//     for the hips (an error, logged with the vehicle and seat);
 //   - the baseline: at the cut, the player's horizontal STAGE position and
 //     torso yaw (EgoPoser's chest, else the HMD's heading); height = the
 //     calibrated standing eye height (player_eye_height). Rendered eye =
@@ -60,7 +62,7 @@ bool active_for(const game::CamCar *camera);
 bool seat_camera(uint32_t vehicle, uint32_t rider, float *mtx);
 
 // full_body: whether the rider is posed seated (the seat view runs for it
-// with a baseline and the HMD in use), and the seated frame: the eye the
+// with a baseline, its seat eye resolved and the HMD in use), and the seated frame: the eye the
 // camera renders for the HMD position hp_local (LOCAL), in model space (the
 // rider's root is the seat frame), and the facing P (STAGE -> model yaw: the
 // recorded torso heading onto the seat's forward; W·P = K·Q with the seat
@@ -69,13 +71,10 @@ bool pose_seated(uint32_t character);
 bool seated_frame(math::Vec3 hp_local, math::Vec3 *eye_model, math::Quat *stage_to_model);
 
 // full_body (the controller's OnPose for the tracked character while it's a
-// rider), model space (the rider's root is the seat frame), as animated.
-struct RiderPose {
-    math::Vec3 pelvis;   // the effective pelvis (from Bone_Hips)
-    math::Vec3 eyes;     // the eyes' midpoint
-    math::Vec3 upright;  // the reference pose's pelvis -> eyes midpoint (the upright torso)
-};
-void on_rider_pose(uint32_t character, const RiderPose &pose);
+// rider): the upright offset the seat eye stands on, model space (the rider's
+// root is the seat frame): the reference pose's pelvis -> eyes midpoint (the
+// upright torso).
+void on_rider_upright(math::Vec3 upright);
 
 // The seat space (the seat frame = the rider's model space) for the
 // first-person seat the player sits in, update thread:

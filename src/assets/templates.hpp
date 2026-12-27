@@ -6,12 +6,14 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "assets/assets.hpp"
+#include "assets/components.hpp"
 #include "assets/inherit.hpp"
 #include "assets/ucfx.hpp"
 
@@ -55,6 +57,10 @@ struct Comp {
     bool opaque = false;   // Name / NetCategoryInfo: rows carried raw
     std::vector<Group> groups;
     bool dirty = false;
+    // One of the mod's own component types (its `component` asset, components.hpp), else null: its
+    // field names, value checks and new rows' defaults come from the definition (the exe's strings
+    // don't hold them).
+    std::shared_ptr<const ComponentDef> mod;
 
     // A link component: each row carries a child template (LINK_CHILD).
     bool link() const { return flags & 1; }
@@ -88,10 +94,13 @@ struct EnumType {
     std::vector<Item> values;
 };
 
-// The template database `world`, editable.
+// The template database `world`, editable. `mod_components`: the mod's own component types (the
+// `component` assets, component_defs) are part of it, as COMP chunks after the stock ones (no rows
+// yet) and flgt entries appended, in that order, unless the data already holds them
+// (docs/mod_assets.md "VR components"); none: the data as it is (the stock round-trip check).
 class World {
 public:
-    explicit World(const Bytes &data);
+    World(const Bytes &data, const std::vector<ComponentDef> &mod_components);
     std::vector<Chunk> roots;
     std::vector<Comp> comps;                        // file order
     std::map<std::string, int> bits;                // flgt: component type -> flag bit
@@ -118,6 +127,7 @@ public:
 
 private:
     Chunk &root(const std::string &tag);
+    void add_mod_components(const std::vector<ComponentDef> &defs);
 };
 
 // The stock `world` TDB's bytes from <game_data>/vz.wad.

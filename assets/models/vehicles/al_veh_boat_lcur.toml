@@ -1,0 +1,17 @@
+kind = "model"
+inherits = "al_veh_boat_lcur"
+
+[nodes.HP_VR_SeatHips_35F6FE3E]
+offset = [-0.0157, 0.4567, 0.2732]
+parent = "35F6FE3E"
+rotation = [0.0, 180.0, 0.0]
+
+[nodes.HP_VR_SeatHips_D6EBE292]
+offset = [0.0157, 0.4567, -0.2732]
+parent = "D6EBE292"
+rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SeatHips_D721FC8C]
+offset = [0.0157, 0.4567, -0.2732]
+parent = "D721FC8C"
+rotation = [0.0, 0.0, 0.0]

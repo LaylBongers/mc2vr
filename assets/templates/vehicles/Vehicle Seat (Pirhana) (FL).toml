@@ -1,0 +1,5 @@
+kind = "template"
+inherits = "Vehicle Seat (Pirhana) (FL)"
+
+[VrSeat]
+HasHips = 1

@@ -15,6 +15,7 @@
 #include "hooks/render_outputs.hpp"
 #include "hooks/render_size.hpp"
 #include "hooks/interaction.hpp"
+#include "hooks/vr_components.hpp"
 #include "hooks/weapons.hpp"
 
 namespace mc2vr::hooks {
@@ -26,6 +27,7 @@ void install_attach()
                               // calls view_rewrite's upload gate itself; BeginSubmit's
                               // calls the replay-pass drain skip.
     install();                // GameShell_FrameTick: frame counter, timing
+    install_vr_components();  // VR template components: stores + readers after ComponentSystem_Init
     install_post_update();    // FrameTick slot-5 site: host-event drain
     install_camera_table();   // HMD pose injection at g_CameraTable
     install_cull_frustum();   // HMD cull frustum

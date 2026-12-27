@@ -218,7 +218,6 @@ int8_t g_s0 = 0, g_s1 = 0, g_s2 = 0;  // measured ROW signs; 0 = unlocked
 int8_t g_cand0 = 0, g_cand1 = 0, g_cand2 = 0;
 uint32_t g_cand_agree = 0;
 uint64_t g_frame_waits = 0;
-uint64_t g_rewrite_frame = ~0ull;  // frame of the last actual rewrite
 
 void try_measure_frame(const Vec3 &r0, const Vec3 &r1, const Vec3 &r2)
 {
@@ -384,7 +383,6 @@ void on_entry_filled(uintptr_t rot, uintptr_t slot)
     }
 
     g_rewrites++;
-    g_rewrite_frame = hooks::frame_count();
     if (st) {
         st->rewrites++;
     }

@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include "assets/animation.hpp"
 #include "assets/model.hpp"
+#include "assets/seat_fit.hpp"
 #include "assets/templates.hpp"
 #include "assets/texture.hpp"
 #include "assets/wad.hpp"
@@ -63,7 +65,7 @@ const World *Project::resolved_world() const
         return nullptr;
     }
     try {
-        resolved_world_ = std::make_unique<World>(build_world(stock_world(*paths_.game_data), assets_->templates(), *assets_));
+        resolved_world_ = std::make_unique<World>(build_world(stock_world(*paths_.game_data), assets_->templates(), *assets_), component_defs(*assets_));
     } catch (const std::exception &e) {
         resolved_world_error_ = e.what();
         return nullptr;
@@ -138,6 +140,58 @@ const World *Project::resolved_world() const
             }
         }
     }
+    // the seats: a rider on each seat's hips hardpoint, posed as it sits (the seat clip)
+    if (const Comp *c = w.comp("SeatLink"))
+        try {
+            const AnimationTable &actions = animation_table(ACTION_TABLE), &vehicles = animation_table(VEHICLE_ANIMATION_TABLE);
+            const Comp *params = w.comp("SeatParameters"), *set = w.comp("VehicleAnimationSet");
+            auto field_of = [&](const Comp *comp, std::uint32_t id, const char *field) -> std::uint32_t {
+                if (!comp)
+                    return 0;
+                std::vector<Bytes> rows = comp->rows(id);
+                return rows.empty() ? 0 : u32_field(*comp, rows.front(), name_hash(field));
+            };
+            auto flag_of = [&](const Comp *comp, std::uint32_t id, const char *field) -> bool {
+                if (!comp)
+                    return false;
+                std::vector<Bytes> rows = comp->rows(id);
+                if (rows.empty())
+                    return false;
+                for (const auto &[k, v] : comp->decode(rows.front()))
+                    if (k == name_hash(field))
+                        return v.is_number() && v.number() != 0;
+                return false;
+            };
+            const std::uint32_t rider = hash_of("pmc_hum_mattias");   // the player skeleton the clips pose
+            for (std::size_t row = 0; row < c->groups.size(); row++) {
+                const Comp::Group &g = c->groups[row];
+                std::uint32_t hp = u32_field(*c, g.row, name_hash("Hardpoint")), child = u32_field(*c, g.row, CHILD);
+                std::uint32_t seat_name = u32_field(*c, g.row, name_hash("NAME"));
+                if (!hp || !child)
+                    continue;
+                for (std::uint32_t id : g.ids) {
+                    std::uint32_t host = model_of(id);
+                    if (!host || !set || set->rows(id).empty())
+                        continue;
+                    seat_fit::SeatedClip clip = seat_fit::seated_clip(
+                        actions, vehicles, field_of(set, id, "VehicleClass"), field_of(set, id, "VehicleName"), seat_name,
+                        flag_of(params, child, "bIsDriverSeat"), w.has_flag(child, "ControllerCar"));
+                    Attachment a;
+                    a.component = c->name;
+                    a.owner = id;
+                    a.item = child;
+                    a.item_name = name_of(child) + " (rider of " + name_of(id) + ")";
+                    a.model = rider;
+                    a.hardpoint = name_hash(seat_fit::seat_hips_name(hp));
+                    a.clip = clip.clip;
+                    a.mid = clip.mid;
+                    a.key = c->name + ":" + hex8(id) + ":" + std::to_string(row);
+                    idx->seats[host].push_back(std::move(a));
+                }
+            }
+        } catch (const std::exception &) {
+            // no animation tables: no riders
+        }
     world_index_ = std::move(idx);
     return resolved_world_.get();
 }
@@ -157,13 +211,15 @@ std::vector<Attachment> Project::attachments(std::uint32_t model, const std::vec
         return out;
     const WorldIndex &idx = *world_index_;
     auto links = idx.links.find(model);
+    auto seats = idx.seats.find(model);
     for (std::uint32_t n : nodes) {
         if (auto it = idx.docks.find(n); it != idx.docks.end())
             out.insert(out.end(), it->second.begin(), it->second.end());
-        if (links != idx.links.end())
-            for (const Attachment &a : links->second)
-                if (a.hardpoint == n)
-                    out.push_back(a);
+        for (auto *list : {links != idx.links.end() ? &links->second : nullptr, seats != idx.seats.end() ? &seats->second : nullptr})
+            if (list)
+                for (const Attachment &a : *list)
+                    if (a.hardpoint == n)
+                        out.push_back(a);
     }
     return out;
 }
@@ -241,6 +297,64 @@ std::shared_ptr<const Preview> Project::model_preview(std::uint32_t hash)
         }
     stock_previews_[hash] = p;
     return p;
+}
+
+Project::SeatedRider Project::seated_rider(std::uint32_t model, std::uint32_t clip, bool mid)
+{
+    auto key = std::make_tuple(model, clip, mid);
+    if (auto it = seated_riders_.find(key); it != seated_riders_.end())
+        return it->second;
+    SeatedRider r;
+    try {
+        std::shared_ptr<const Preview> mesh = model_preview(model);
+        if (mesh) {
+            std::shared_ptr<const Animation> a = animation(clip);
+            std::vector<PreviewNode> posed = pose_nodes(mesh->nodes, *a, a->sample(mid ? a->duration() / 2 : 0.0));
+            r.pelvis = seat_fit::seated_pelvis(mesh->nodes, posed);
+            // skinned once on the CPU: each vertex by its binds (bind x posed node), weighted
+            auto baked = std::make_shared<Preview>(*mesh);
+            std::vector<std::array<double, 16>> palette;
+            for (const PreviewBind &b : mesh->binds) {
+                std::array<double, 16> m{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+                if (b.node >= 0 && std::size_t(b.node) < posed.size()) {
+                    const std::array<double, 16> &p = posed[std::size_t(b.node)].rest;
+                    m = {};
+                    for (int i = 0; i < 4; i++)
+                        for (int j = 0; j < 4; j++)
+                            for (int k = 0; k < 4; k++)
+                                m[std::size_t(4 * i + j)] += b.bind[std::size_t(4 * i + k)] * p[std::size_t(4 * k + j)];
+                }
+                palette.push_back(m);
+            }
+            const std::size_t verts = mesh->positions.size() / 3;
+            for (std::size_t v = 0; v < verts && !palette.empty(); v++) {
+                double p[3] = {0, 0, 0}, nn[3] = {0, 0, 0};
+                const float *src = &mesh->positions[3 * v], *nsrc = &mesh->normals[3 * v];
+                for (int k = 0; k < 4; k++) {
+                    const float wgt = mesh->weights[4 * v + std::size_t(k)];
+                    const std::size_t j = mesh->joints[4 * v + std::size_t(k)];
+                    if (wgt == 0.0f || j >= palette.size())
+                        continue;
+                    const std::array<double, 16> &m = palette[j];
+                    for (int c = 0; c < 3; c++) {
+                        p[c] += wgt * (src[0] * m[std::size_t(c)] + src[1] * m[std::size_t(4 + c)] + src[2] * m[std::size_t(8 + c)] + m[std::size_t(12 + c)]);
+                        nn[c] += wgt * (nsrc[0] * m[std::size_t(c)] + nsrc[1] * m[std::size_t(4 + c)] + nsrc[2] * m[std::size_t(8 + c)]);
+                    }
+                }
+                const double l = std::sqrt(nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]);
+                for (int c = 0; c < 3; c++) {
+                    baked->positions[3 * v + std::size_t(c)] = float(p[c]);
+                    baked->normals[3 * v + std::size_t(c)] = l > 0 ? float(nn[c] / l) : nsrc[c];
+                }
+            }
+            baked->nodes = posed;
+            r.mesh = std::move(baked);
+        }
+    } catch (const std::exception &) {
+        r = {};
+    }
+    seated_riders_[key] = r;
+    return r;
 }
 
 // ---- a document's attachments ------------------------------------------------------------------
@@ -335,7 +449,10 @@ void Document::attach(View &v) const
             for (int i = int(v.nodes.size()) - 1; i >= 0 && node < 0; i--)
                 if (v.nodes[std::size_t(i)].hash == a.hardpoint)
                     node = i;
-            std::shared_ptr<const Preview> mesh = node >= 0 ? project_->model_preview(a.model) : nullptr;
+            Project::SeatedRider rider;
+            if (node >= 0 && a.clip)
+                rider = project_->seated_rider(a.model, a.clip, a.mid);
+            std::shared_ptr<const Preview> mesh = node < 0 ? nullptr : a.clip ? rider.mesh : project_->model_preview(a.model);
             if (!mesh)
                 continue;
             ViewAttachment va;
@@ -343,7 +460,10 @@ void Document::attach(View &v) const
             va.hardpoint = v.node_names[std::size_t(node)];
             va.node = node;
             va.local = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-            if (a.local)
+            if (a.clip)   // the rider's seated pelvis on the hips hardpoint, the seat's axes
+                for (std::size_t k = 0; k < 3; k++)
+                    va.local[12 + k] = -rider.pelvis[k];
+            else if (a.local)
                 for (const PreviewNode &n : mesh->nodes)
                     if (n.hash == a.local)
                         va.local = inverse_affine(n.rest);
