@@ -23,6 +23,8 @@ struct OutlineEntry {
     std::string icon;    // a symbolic icon name ("" = none)
     Origin origin = Origin::Stock;
     std::string source;
+    std::string marker;           // a dim symbolic icon after the label ("" = none; nodes: items dock on it)
+    std::string marker_tooltip;   // what it marks ("Attachments: Grenade, C4")
     std::vector<OutlineEntry> children;
 };
 
@@ -71,5 +73,20 @@ Inspected inspect(const Resolved<T> &view, const std::string &key)
 // the file) and its inspector (every editor's File tab).
 Outline outline_of_file(const Document &doc);
 Inspected inspect_file(const Document &doc, const std::string &key);
+// The node tree (outline_of(doc.model_nodes())) with a marker on each node items dock on
+// (Document::attachments).
+Outline outline_of_nodes(const Document &doc);
+// An item that docks on a node (Document::attachments), as the node inspector lists it.
+struct NodeAttachment {
+    std::string key;           // Attachment::key (Document::show_attachment)
+    std::string name, hash;    // the item template's Name ("" = unknown) and id (8 hex digits)
+    std::string link;          // the item template's document ("" = none)
+    std::string row;           // the row it comes from: "EquipmentDock · stock", "PhysicalLink of X · templates/X.toml"
+    std::string row_tooltip;   // whose row it is: ours (the file) or stock
+    bool drawable = false;     // it has a model (it can be shown)
+    bool shown = false;
+};
+// The items that dock on the node of that name, in the world's row order.
+std::vector<NodeAttachment> attachments_on(const Document &doc, const std::string &node);
 
 }  // namespace mc2vr::editor

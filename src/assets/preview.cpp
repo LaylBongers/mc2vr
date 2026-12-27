@@ -14,8 +14,8 @@ namespace mc2vr::assets {
 
 namespace {
 
-constexpr int USAGE_POSITION = 0, USAGE_NORMAL = 3;
-constexpr int TYPE_FLOAT3 = 2, TYPE_FLOAT4 = 3, TYPE_FLOAT16_4 = 16;
+constexpr int USAGE_POSITION = 0, USAGE_NORMAL = 3, USAGE_TEXCOORD = 5;
+constexpr int TYPE_FLOAT2 = 1, TYPE_FLOAT3 = 2, TYPE_FLOAT4 = 3, TYPE_FLOAT16_2 = 15, TYPE_FLOAT16_4 = 16;
 
 using Mat = std::array<double, 16>;
 
@@ -44,19 +44,34 @@ bool read_vec3(const std::uint8_t *e, int type, double out[3])
     return false;
 }
 
+bool read_vec2(const std::uint8_t *e, int type, float out[2])
+{
+    if (type == TYPE_FLOAT16_2 || type == TYPE_FLOAT16_4) {
+        for (int k = 0; k < 2; k++)
+            out[k] = float(half_to_double(rd_u16(e + 2 * k)));
+        return true;
+    }
+    if (type == TYPE_FLOAT2 || type == TYPE_FLOAT3 || type == TYPE_FLOAT4) {
+        std::memcpy(out, e, 8);
+        return true;
+    }
+    return false;
+}
+
 // One PRMG (rigid MESH or SKIN / TINY, all serialized alike): its first range_count draw ranges'
-// strip triangles, appended to `out` placed by `place` (null: model space).
-bool add_prmg(const Chunk &p, const Mat *place, Preview &out)
+// strip triangles, appended to `out` placed by `place` (null: model space), a PreviewRange each
+// (of `slot` at `node`).
+bool add_prmg(const Chunk &p, const Mat *place, int slot, int node, Preview &out)
 {
     Reader ri(p.kid("INFO").data);
     std::uint32_t n_ranges = ri.u32();
     const Chunk *strm = nullptr;
-    int pos_off = -1, pos_type = 0, nrm_off = -1, nrm_type = 0;
+    int pos_off = -1, pos_type = 0, nrm_off = -1, nrm_type = 0, uv_off = -1, uv_type = 0;
     for (const Chunk &s : p.kids) {
         if (s.tag != "STRM")
             continue;
         const Bytes &decl = s.kid("decl").data;
-        int po = -1, pt = 0, no = -1, nt = 0;
+        int po = -1, pt = 0, no = -1, nt = 0, uo = -1, ut = 0;
         for (std::size_t i = 0; i + 8 <= decl.size(); i += 8) {
             const std::uint8_t *e = &decl[i];
             int st = rd_u16(e), o = rd_u16(e + 2), t = e[4], u = e[6], ui = e[7];
@@ -68,10 +83,12 @@ bool add_prmg(const Chunk &p, const Mat *place, Preview &out)
                 po = o, pt = t;
             else if (u == USAGE_NORMAL)
                 no = o, nt = t;
+            else if (u == USAGE_TEXCOORD)
+                uo = o, ut = t;
         }
         if (po >= 0) {
             strm = &s;
-            pos_off = po, pos_type = pt, nrm_off = no, nrm_type = nt;
+            pos_off = po, pos_type = pt, nrm_off = no, nrm_type = nt, uv_off = uo, uv_type = ut;
             break;
         }
     }
@@ -101,6 +118,10 @@ bool add_prmg(const Chunk &p, const Mat *place, Preview &out)
             q[0] = p3[0], q[1] = p3[1], q[2] = p3[2];
         for (int k = 0; k < 3; k++)
             out.positions.push_back(float(q[k]));
+        float uv[2] = {0, 0};
+        if (uv_off >= 0)
+            read_vec2(vx + uv_off, uv_type, uv);
+        out.uvs.insert(out.uvs.end(), {uv[0], uv[1]});
         double n3[3] = {0, 0, 0};
         if (have_normals && read_vec3(vx + nrm_off, nrm_type, n3)) {
             if (place) {
@@ -123,19 +144,27 @@ bool add_prmg(const Chunk &p, const Mat *place, Preview &out)
     for (std::uint32_t r = 0; r < n_ranges && 16 * std::size_t(r) + 16 <= prmt.size(); r++) {
         Reader rp(prmt);
         rp.seek(16 * std::size_t(r));
-        rp.u32();
+        std::uint32_t material = rp.u32();
         std::uint32_t start = rp.u32();
         std::uint16_t prims = rp.u16();
         std::size_t end = std::min(idx.size(), std::size_t(start) + prims + 2);
         if (start >= end)
             continue;
         std::vector<long long> strip(idx.begin() + start, idx.begin() + long(end));
+        PreviewRange range;
+        range.first = std::uint32_t(out.indices.size());
+        range.material = material < out.materials.size() ? int(material) : -1;
+        range.slot = slot;
+        range.node = node;
         for (const Tri &t : strip_triangles(strip))
             for (long long i : t)
                 if (i < 0 || i >= count)
                     throw FormatError("index out of range");
                 else
                     out.indices.push_back(base + std::uint32_t(i));
+        range.count = std::uint32_t(out.indices.size()) - range.first;
+        if (range.count)
+            out.ranges.push_back(range);
     }
     if (!have_normals) {
         // smooth vertex normals from the triangles
@@ -164,6 +193,8 @@ bool add_prmg(const Chunk &p, const Mat *place, Preview &out)
 Preview preview(const Model &m, std::uint8_t lod_mask, const std::vector<Model> &split)
 {
     Preview out;
+    for (const Material &mt : m.materials)
+        out.materials.push_back({mt.name, mt.textures.empty() ? 0u : mt.textures.front(), mt.flags});
     std::vector<rigs::Mat> world = rigs::rest_world(m.nodes);
     for (std::size_t i = 0; i < m.nodes.size(); i++) {
         PreviewNode n;
@@ -189,7 +220,7 @@ Preview preview(const Model &m, std::uint8_t lod_mask, const std::vector<Model> 
         for (std::size_t k = 0; k < std::min(g->slots.size(), meshes.size()); k++)
             mesh_of.emplace(g->slots[k], meshes[k]);
     }
-    auto draw = [&](const Model::GeomItem &g, int node) {
+    auto draw = [&](int slot, const Model::GeomItem &g, int node) {
         Chunk c = g.mesh ? g.mesh->chunk() : g.raw ? *g.raw : Chunk{};
         // a rigid MESH rides its node (vertices in the node's space); SKIN etc. are in model space
         const Mat *place = g.tag == "MESH" && node >= 0 && node < int(out.nodes.size())
@@ -199,16 +230,19 @@ Preview preview(const Model &m, std::uint8_t lod_mask, const std::vector<Model> 
         for (const Chunk &p : c.kids)
             if (p.tag == "PRMG") {
                 any = true;
-                std::size_t np = out.positions.size(), nn = out.normals.size(), ni = out.indices.size();
+                std::size_t np = out.positions.size(), nn = out.normals.size(), nu = out.uvs.size(),
+                            ni = out.indices.size(), nr = out.ranges.size();
                 bool ok = false;
                 try {
-                    ok = add_prmg(p, place, out);
+                    ok = add_prmg(p, place, slot, node, out);
                 } catch (const Error &) {
                 }
                 if (!ok) {   // leave nothing half-added
                     out.positions.resize(np);
                     out.normals.resize(nn);
+                    out.uvs.resize(nu);
                     out.indices.resize(ni);
+                    out.ranges.resize(nr);
                     bad = true;
                 }
             }
@@ -225,12 +259,12 @@ Preview preview(const Model &m, std::uint8_t lod_mask, const std::vector<Model> 
             continue;
         if (it->second->tag != "MESH" && !drawn_unplaced.insert(sg.slot).second)
             continue;
-        draw(*it->second, sg.node);
+        draw(sg.slot, *it->second, sg.node);
     }
     // slots no SEGM entry names: once, in model space
     for (const auto &[slot, g] : mesh_of)
         if (!segm_slots.count(slot))
-            draw(*g, -1);
+            draw(slot, *g, -1);
     double inf = std::numeric_limits<double>::infinity();
     out.bbox = {inf, inf, inf, -inf, -inf, -inf};
     auto grow = [&](double x, double y, double z) {

@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <functional>
+#include <map>
 
 namespace mc2vr::editor {
 
@@ -238,6 +239,80 @@ Inspected inspect_file(const Document &doc, const std::string &key)
     out.origin = Origin::ThisLayer;
     out.source = doc.file();
     out.fields = doc.file_fields();
+    return out;
+}
+namespace {
+
+// A template's document: our template asset of that Name, else the stock one
+std::string template_link(const Document &doc, std::uint32_t id)
+{
+    std::string name = doc.project().resolved_template_name(id);
+    if (name.empty())
+        return {};
+    if (const assets::Asset *a = doc.project().assets().find(name, "template"))
+        return a->file;
+    StockRef st{"template", name};
+    return doc.project().override_of(st).empty() ? st.id() : doc.project().override_of(st);
+}
+
+std::string template_name(const Document &doc, std::uint32_t id)
+{
+    std::string name = doc.project().resolved_template_name(id);
+    return name.empty() ? assets::hex8(id) : name;
+}
+
+}  // namespace
+
+Outline outline_of_nodes(const Document &doc)
+{
+    const Resolved<ModelNodes> &nodes = doc.model_nodes();
+    Outline out = outline_of(nodes);
+    std::map<std::uint32_t, std::vector<std::string>> on;   // node hash -> the items' names
+    for (const Attachment &a : doc.attachments().value)
+        on[a.hardpoint].push_back(template_name(doc, a.item));
+    if (on.empty())
+        return out;
+    std::function<void(OutlineEntry &)> mark = [&](OutlineEntry &e) {
+        int i = nodes.value.find(e.key);
+        if (auto it = i >= 0 ? on.find(nodes.value.nodes[std::size_t(i)].hash) : on.end(); it != on.end()) {
+            e.marker = "mail-attachment-symbolic";
+            e.marker_tooltip = "Attachments:";
+            for (const std::string &n : it->second)
+                e.marker_tooltip += " " + n + (&n == &it->second.back() ? "" : ",");
+        }
+        for (OutlineEntry &c : e.children)
+            mark(c);
+    };
+    for (OutlineEntry &e : out.value)
+        mark(e);
+    return out;
+}
+
+std::vector<NodeAttachment> attachments_on(const Document &doc, const std::string &node)
+{
+    std::vector<NodeAttachment> out;
+    const ModelNodes &nodes = doc.model_nodes().value;
+    int i = nodes.find(node);
+    if (i < 0)
+        return out;
+    std::uint32_t hash = nodes.nodes[std::size_t(i)].hash;
+    for (const Attachment &a : doc.attachments().value) {
+        if (a.hardpoint != hash)
+            continue;
+        NodeAttachment r;
+        r.key = a.key;
+        r.name = doc.project().resolved_template_name(a.item);
+        r.hash = assets::hex8(a.item);
+        r.link = template_link(doc, a.item);
+        r.drawable = a.model != 0;
+        r.shown = r.drawable && doc.attachment_shown(a.key);
+        // the row: its component, its holder (a link row's parent template), in our template's file or stock
+        const assets::Asset *ours = doc.project().assets().by_file(template_link(doc, a.owner));
+        r.row = a.component + (a.owner != a.item ? " of " + template_name(doc, a.owner) : "") + " · " +
+                (ours ? ours->file : "stock") + (r.drawable ? "" : " · no model");
+        r.row_tooltip = ours ? "Our template: " + ours->file : "A stock template's row";
+        out.push_back(std::move(r));
+    }
     return out;
 }
 

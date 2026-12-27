@@ -49,6 +49,13 @@ key and its default).
   linear light with an energy-conserving bloom; fire and explosions are emissive. `shading=classic`
   gives the game's own shading and post-processing (with the fixes above).
 
+**Editor & Packager**
+
+- Inspect stock assets: Browse the game's stock assets, view 3D models and textures, and their
+  properties.
+- Create and overwrite assets: Extensive asset overwrite system, with inheritance and templated
+  change sets.
+
 ## Setup
 
 ### Preparing the Game

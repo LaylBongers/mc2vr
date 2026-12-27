@@ -184,7 +184,7 @@ void on_selected(GtkSingleSelection *sel, GParamSpec *, Mc2vrOutline *self)
         d.doc->select_node(key);
 }
 
-// ---- rows: expander > [icon, label, detail, badge] ----------------------------------------------
+// ---- rows: expander > [icon, label, detail, marker, badge] -------------------------------------
 
 void sync_row(GtkListItem *li)
 {
@@ -196,13 +196,17 @@ void sync_row(GtkListItem *li)
     GtkWidget *icon = gtk_widget_get_first_child(box);
     GtkWidget *label = gtk_widget_get_next_sibling(icon);
     GtkWidget *detail = gtk_widget_get_next_sibling(label);
-    GtkWidget *badge = gtk_widget_get_next_sibling(detail);
+    GtkWidget *marker = gtk_widget_get_next_sibling(detail);
+    GtkWidget *badge = gtk_widget_get_next_sibling(marker);
     gtk_image_set_from_icon_name(GTK_IMAGE(icon), e.icon.empty() ? nullptr : e.icon.c_str());
     gtk_widget_set_visible(icon, !e.icon.empty());
     gtk_label_set_text(GTK_LABEL(label), e.label.c_str());
     gtk_widget_set_tooltip_text(label, e.label.c_str());
     gtk_label_set_text(GTK_LABEL(detail), e.detail.c_str());
     gtk_widget_set_visible(detail, !e.detail.empty());
+    gtk_image_set_from_icon_name(GTK_IMAGE(marker), e.marker.empty() ? nullptr : e.marker.c_str());
+    gtk_widget_set_tooltip_text(marker, e.marker_tooltip.empty() ? nullptr : e.marker_tooltip.c_str());
+    gtk_widget_set_visible(marker, !e.marker.empty());
     mc2vr_badge_set(badge, e.origin, e.source);
 }
 
@@ -217,6 +221,9 @@ void row_setup(GtkSignalListItemFactory *, GtkListItem *li, gpointer)
     gtk_widget_set_hexpand(label, TRUE);
     gtk_box_append(GTK_BOX(box), label);
     gtk_box_append(GTK_BOX(box), g::label("", "dim-label"));
+    GtkWidget *marker = gtk_image_new();
+    gtk_widget_add_css_class(marker, "dim-label");
+    gtk_box_append(GTK_BOX(box), marker);
     gtk_box_append(GTK_BOX(box), mc2vr_badge_new());
     gtk_tree_expander_set_child(GTK_TREE_EXPANDER(exp), box);
     gtk_list_item_set_child(li, exp);

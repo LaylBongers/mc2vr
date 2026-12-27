@@ -16,8 +16,10 @@ Modules:
 | `value` | `Value`: an asset file's TOML, keys sorted |
 | `ucfx` | `Chunk`, `ucfx_read` / `ucfx_write` |
 | `model` | the typed `Model` (INFO, HIER, MTRL, SEGM, GEOM / MESH / PRMG typed, unknown chunks raw in place), material flags |
-| `wad` | blocks, `sges`, `wad_write`, `WadReader` (64-bit offsets: vz.wad is 2.5 GB; `find_files`: every quality's file of a name), `roundtrip` |
+| `wad` | blocks, `sges`, `wad_write`, `WadReader` (64-bit offsets: vz.wad is 2.5 GB; `find_files`: every quality's file of a name; `find_tiers`: the same by quality), `roundtrip` |
 | `names` | `NameTable`: the name dictionary ([Names](#names)) |
+| `preview` | a Model as triangles to draw ([Preview](#preview)) |
+| `texture` | the `texture` files: `Texture`, `read_texture` / `find_texture`, `texture_rgba` (a software DXT1/3/5 and A8R8G8B8 decoder) ([Textures](#textures)) |
 | `json`, `gltf` | a minimal JSON reader, the GLB reader |
 | `rigid` | strips, the rigid Model, `check_geometry` |
 | `rigs` | HIER hardpoint appends (`append_hardpoints`, `hardpoint_rest`) |
@@ -34,12 +36,23 @@ Modules:
 - **Formats** are plain structs over the bytes; every on-disk field is a fixed-width type, little-endian; floats are carried as `double` and packed to float32 on write (a value computed in double is rounded once).
 - **Authored data:** `Value` (`None/Bool/Int/Float/String/Array/Table`), tables a vector of pairs, keys sorted. toml++ stays private to `assets.cpp`.
 - **Resolved data:** `Table` = ordered `Entry`s (`Key` = string or name hash, display `name`, leaf `Value` + `SourceRef`, or a sub-`Table` with its creating source and opaque stock `base` bytes). A key set again keeps its position (a dict's assignment); remove + re-add moves it to the end. `Table::touched`: the table holds something a layer above stock set (itself or a key below it). `Table::rows`: an array of rows (a multi-row component; keys `"0"`, `"1"`, … in array order), replaced whole by `merge`.
-- **Editing** (the editor, [editor.md](editor.md)): `Layer` edits one asset file by key path (`set`, `erase`, `replace`: the undo hook) and saves it in the canonical form (`toml_writer`; `mc2vr_packager format [--check]` for a whole dir); unsaved layers reach resolving through `Assets::set_data`. `Layer::dirty` = the data isn't `identical` (sorted) to the baseline, the file's data as loaded / saved / reverted, so an edit back to the original isn't dirty ([editor.md](editor.md#dirty-state)). `preview` turns a built Model into triangles and a rest skeleton for display.
+- **Editing** (the editor, [editor.md](editor.md)): `Layer` edits one asset file by key path (`set`, `erase`, `replace`: the undo hook) and saves it in the canonical form (`toml_writer`; `mc2vr_packager format [--check]` for a whole dir); unsaved layers reach resolving through `Assets::set_data`. `Layer::dirty` = the data isn't `identical` (sorted) to the baseline, the file's data as loaded / saved / reverted, so an edit back to the original isn't dirty ([editor.md](editor.md#dirty-state)). `preview` turns a built Model into triangles and a rest skeleton for display ([Preview](#preview)).
 - **New files:** `Assets::add(file, data)` adds an asset file not on disk (`<category>/<name>.toml`), checked as discovery checks a file (one shared check, `Assets::insert`: category, kind, fields, a free engine name / fragment path; refused if the file exists); a `Layer` over it has no baseline (`on_disk` false, dirty, `revert` refuses) until `save` writes it, creating the directory. `Assets::remove(file)` forgets one (a new layer dropped unsaved). `category_kinds(cat)` = the kinds a category directory holds. The editor's `Project::create` builds on them ([editor.md](editor.md#new-files)).
 - <a id="names"></a>**Names:** `NameTable` = engine names by name hash, merged from sources in order (the first name of a hash wins): `read(file)` (a `.csv` with a `name` column, else one name per line, `#` comments, a leading `!` = confirmed, read alike), `add(name)` / `add(hash, name)` / `add_all(map)`; `label(hash)` = `name (HASH)` or `HASH`, `label(text)` the same for an 8-hex value. The editor builds one ([editor.md](editor.md#names)); the table files: [asset_names.md](reverse_engineering/asset_names.md#name-table).
 - **Stock listing:** `stock_models(WadReader)` = a wad's Models (ASET class 19) as `{hash, name}`, the name from the world instance files (ASET class 9, type `E6B81A54`: `_<model> 0x<id>` strings; 1,085 of vz.wad's 3,007; each block read once, nothing decoded) or empty. Templates are listed from `World::names`. The editor's stock root uses both ([editor.md](editor.md#stock-root)).
 - **Kinds:** `KINDS` lists every asset kind with its inheritance rules (`KindInfo`: `inherits` = `inherits` / `include` / `remove` apply, `removes` = `remove` is built for it, `fragment_of` = the kind a fragment merges into; `kind_info(kind)`, `inherits(kind)`, `fragment_target(kind)`): discovery's checks and the editor read them. The inheriting kinds plug in a `Schema` (`canon`, `stock`, `removable`, `rows`, `describe`): `ModelSchema` / `TemplateSchema`. Provenance is `Source{label, stock}` per leaf and table: the editor's inherited / overridden view.
 - **Package build:** `build_package(Assets, BuildOptions{glb_dir, script_dir, game_data})` → `BuildOutput{wad, files, counts, messages}`; nothing is written by the library. Errors are exceptions (`Error` and subclasses: `AssetError`, `InheritError`, `ModelError`, `TemplateError`, `ScriptError`, `FormatError`, `ValueError`), the message carrying file and key path. Messages and dumps show values as inline TOML (`value_text`; `(none)` for a missing one), keys as TOML keys, unnamed hashes as 8 hex digits.
+
+## Preview
+
+`preview(model, lod_mask, split)` (the editor's viewport, [editor.md](editor.md#viewport)): the triangles of the LOD sets in `lod_mask` in model space, the rest skeleton, the bounding box.
+- Per vertex: position, normal (the stream's, else smooth ones computed), UV (TEXCOORD0 of stream 0: FLOAT16_2 / FLOAT2 …, D3D's v down; 0 where the layout has none).
+- `ranges`: one per PRMT draw range of a mesh slot drawn at a node, covering `indices` in order: the material (an index into `materials`, the base file's MTRL: name, first texture = the diffuse, flag word; −1 for an index out of range), the GEOM slot and the SEGM node (−1: a slot no SEGM entry names). What a material or triangle selection would need.
+- A split stock model's GEOM-only Q2..Q0 files (`split`, from `WadReader::find_files`) fill the rest of the slot table; their ranges index the base file's materials. Slots whose layout isn't decoded are skipped and counted (`skipped_slots`).
+
+## Textures
+
+`find_texture(wad, hash)` = `read_texture(wad.find_tiers(hash, TYPE_TEXTURE))`: the INFO (size, levels, format, sampler flags, tier masks), the levels assembled from the tiers' BODYs (Q3's small ones, Q2..Q0's large ones), level 0 first; a cube's face 0 only; the contiguous run of levels ending at the smallest when a tier is missing (`first_level`). A BODY that doesn't match its levels is a `FormatError`. Format: [reverse_engineering/texture_format.md](reverse_engineering/texture_format.md). `texture_rgba` decodes one level to RGBA8 (the editor's fallback where the driver has no S3TC).
 
 ## Build
 

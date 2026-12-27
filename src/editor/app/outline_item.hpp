@@ -2,8 +2,8 @@
 // an OutlineEntry of the model: its key (the identity: fixed), label, detail, icon, provenance, and
 // for an entry with children a GListStore of items (the GtkTreeListModel's child model). Updated
 // in place (mc2vr_outline_item_update notifies what changed), so a refresh keeps the rows.
-//   properties (read-only) "key", "label", "detail", "icon-name", "source" (strings), "origin"
-//              (int: mc2vr::editor::Origin)
+//   properties (read-only) "key", "label", "detail", "icon-name", "source", "marker",
+//              "marker-tooltip" (strings), "origin" (int: mc2vr::editor::Origin)
 #pragma once
 
 #include <gtk/gtk.h>

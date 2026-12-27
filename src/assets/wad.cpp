@@ -398,24 +398,35 @@ std::optional<Bytes> WadReader::find_file(std::uint32_t h, std::uint32_t type) c
     return std::nullopt;
 }
 
-std::vector<Bytes> WadReader::find_files(std::uint32_t h, std::uint32_t type) const
+std::array<std::optional<Bytes>, 4> WadReader::find_tiers(std::uint32_t h, std::uint32_t type) const
 {
-    std::vector<Bytes> out;
+    std::array<std::optional<Bytes>, 4> out;
     for (const WadAsset &a : assets_) {
         if (a.name != h)
             continue;
+        bool any = false;
         for (int k = 3; k >= 0; k--) {
             if (a.q[std::size_t(k)] == 0xFFFF)
                 continue;
             for (BlockFile &f : block_files(block(a.q[std::size_t(k)])))
                 if (f.name == h && f.type == type) {
-                    out.push_back(std::move(f.data));
+                    out[std::size_t(k)] = std::move(f.data);
+                    any = true;
                     break;
                 }
         }
-        if (!out.empty())
+        if (any)
             break;
     }
+    return out;
+}
+std::vector<Bytes> WadReader::find_files(std::uint32_t h, std::uint32_t type) const
+{
+    std::vector<Bytes> out;
+    auto tiers = find_tiers(h, type);
+    for (int k = 3; k >= 0; k--)
+        if (tiers[std::size_t(k)])
+            out.push_back(std::move(*tiers[std::size_t(k)]));
     return out;
 }
 

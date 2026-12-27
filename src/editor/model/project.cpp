@@ -13,6 +13,8 @@
 #include "assets/rigid.hpp"
 #include "assets/rigs.hpp"
 #include "assets/templates.hpp"
+#include "assets/texture.hpp"
+#include "assets/wad.hpp"
 #include "assets/toml_writer.hpp"
 #include "editor/model/references.hpp"
 
@@ -435,6 +437,11 @@ void Project::layer_changed(const std::string &file, Change::Type type, std::sha
                             const std::set<Document *> &resolving)
 {
     Change c{type, file, {}};
+    // a template changed (or a file went: whatever it was): the resolved world is built again
+    const Asset *changed = assets_->by_file(file);
+    if (type != Change::Type::Saved &&
+        (!changed || changed->kind() == "template" || changed->kind() == "template_fragment"))
+        resolved_world_built_ = false;
     for (auto &d : docs_) {
         bool hit = d->file() == file || resolving.count(d.get());
         // a stock document whose override this new file is
@@ -451,7 +458,7 @@ void Project::layer_changed(const std::string &file, Change::Type type, std::sha
                     hit = true;
                 }
             }
-            if (!hit && d->depends_on().count(file))
+            if (!hit && (d->depends_on().count(file) || d->attachments_use(file)))
                 hit = true;
             if (hit) {
                 d->invalidate();
@@ -651,6 +658,7 @@ void Document::forget() const
     components_.reset();
     file_fields_.reset();
     hardpoints_.reset();
+    attachments_.reset();
 }
 
 Resolved<std::vector<PropertyRow>> Document::properties() const
@@ -1085,6 +1093,7 @@ std::shared_ptr<View> Document::view_of(const Model &model, const std::vector<Mo
                 break;
             }
     }
+    attach(*v);
     return v;
 }
 

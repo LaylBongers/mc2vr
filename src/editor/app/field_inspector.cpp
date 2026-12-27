@@ -58,6 +58,7 @@ static void mc2vr_field_inspector_init(Mc2vrFieldInspector *self)
     self->d = new InspectorImpl;
     InspectorImpl &d = *self->d;
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    g::set_margins(box, 8, 6, 6);   // the panel padding (the column has none)
     GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     d.title = g::label("", "heading");
     gtk_label_set_wrap(GTK_LABEL(d.title), TRUE);

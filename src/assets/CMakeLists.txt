@@ -56,6 +56,7 @@ add_library(mc2vr_assets STATIC
     toml_writer.cpp
     layer.cpp
     preview.cpp
+    texture.cpp
     names.cpp
 )
 # Headers are included as "assets/<name>.hpp".

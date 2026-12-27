@@ -1,6 +1,6 @@
 # Launcher
 
-`mc2vr_launcher.exe` — win32 i386, runs in-prefix via Proton. `./launch.sh` builds if needed (both configures, and the EgoPoser export; all required, any failure stops the launch), deploys to `<GAME_DIR>/mc2vr/` (`cp -u` binaries and `data/` files; the conf only if absent — the deployed `mc2vr.conf` is never overwritten, edit it in place; the carrier stops without it) and runs under Proton. Logs land in the deploy dir: `mc2vr_{launcher,carrier,poser}.log`. Build: [build.md](build.md). Debugging a run: [debugging.md](debugging.md).
+`mc2vr_launcher.exe` — win32 i386, runs in-prefix via Proton. `./launch.sh` builds both trees incrementally on every launch (configuring a tree the first time; the win32 build includes the mod wad), exports the EgoPoser data if missing (all required; any failure stops the launch), deploys to `<GAME_DIR>/mc2vr/` (`cp -u` binaries and `data/` files; the conf only if absent — the deployed `mc2vr.conf` is never overwritten, edit it in place; the carrier stops without it) and runs under Proton. Logs land in the deploy dir: `mc2vr_{launcher,carrier,poser}.log`. Build: [build.md](build.md). Debugging a run: [debugging.md](debugging.md).
 
 ## Architecture
 

@@ -13,15 +13,15 @@ namespace g = mc2vr::editor::gobj;
 
 namespace {
 
-constexpr int LEFT_WIDTH = 300, RIGHT_WIDTH = 360;
+constexpr int LEFT_WIDTH = 300, RIGHT_WIDTH = 376;   // the right one holds its padding
 
-GtkWidget *column(int width)
+// A side column; `padded`: the panel padding around it (else its content pads itself, so a
+// divider inside it runs edge to edge)
+GtkWidget *column(int width, bool padded)
 {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_widget_set_margin_start(box, 8);
-    gtk_widget_set_margin_end(box, 8);
-    gtk_widget_set_margin_top(box, 6);
-    gtk_widget_set_margin_bottom(box, 6);
+    if (padded)
+        g::set_margins(box, 8, 6, 6);
     gtk_widget_set_size_request(box, width, -1);
     return box;
 }
@@ -97,10 +97,10 @@ void tabbed_content(Mc2vrAssetEditor *self, std::initializer_list<Page> pages, i
     g_signal_connect_object(tabs, "switch-page", G_CALLBACK(+[](GtkNotebook *, GtkWidget *box, guint, GtkStack *inspectors) {
         gtk_stack_set_visible_child(inspectors, GTK_WIDGET(g_object_get_data(G_OBJECT(box), "inspector")));
     }), inspectors, G_CONNECT_DEFAULT);
-    GtkWidget *left = column(left_width);
+    GtkWidget *left = column(left_width, true);
     gtk_widget_set_vexpand(tabs, TRUE);
     gtk_box_append(GTK_BOX(left), tabs);
-    GtkWidget *right = column(RIGHT_WIDTH);
+    GtkWidget *right = column(RIGHT_WIDTH, false);   // the inspectors pad themselves
     gtk_widget_set_vexpand(inspectors, TRUE);
     gtk_box_append(GTK_BOX(right), inspectors);
     mc2vr_asset_editor_set_content(self, paned(left, viewport ? paned(viewport, right, true) : right, false));
@@ -154,14 +154,13 @@ struct _Mc2vrModelEditor {
 G_DEFINE_FINAL_TYPE(Mc2vrModelEditor, mc2vr_model_editor, MC2VR_TYPE_ASSET_EDITOR)
 
 // File | Nodes | Materials tabs | the viewport | the inspector (the node inspector follows the
-// document's selected node, as the node tree and the viewport)
+// document's selected node, as the node tree and the viewport; it lists the items docking on it)
 static void model_build(Mc2vrAssetEditor *self)
 {
     Document *doc = mc2vr_asset_editor_get_document(self);
     GtkWidget *viewport = mc2vr_viewport_new(doc);
     mc2vr_asset_editor_set_viewport(self, viewport);
-    GtkWidget *nodes = component(self, mc2vr_outline_new(doc, [](const Document &d) { return outline_of(d.model_nodes()); },
-                                                         "Filter nodes", TRUE));
+    GtkWidget *nodes = component(self, mc2vr_outline_new(doc, outline_of_nodes, "Filter nodes", TRUE));
     Page node_page{"Nodes", nodes, component(self, mc2vr_node_inspector_new(doc))};
     tabbed_content(self, {file_page(self, doc), node_page, materials_page(self, doc)}, 1, viewport, LEFT_WIDTH);
 }

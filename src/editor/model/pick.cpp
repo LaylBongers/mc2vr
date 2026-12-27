@@ -54,4 +54,55 @@ Pick pick_node(const View &view, const OrbitCamera &camera, float width, float h
     return best;
 }
 
+int pick_attachment(const View &view, const OrbitCamera &camera, float width, float height, float x, float y)
+{
+    Ray ray = camera.ray(x, y, width, height);
+    int best = -1;
+    double best_t = 0;
+    for (std::size_t k = 0; k < view.attachments.size(); k++) {
+        const ViewAttachment &a = view.attachments[k];
+        if (a.node < 0 || std::size_t(a.node) >= view.nodes.size())
+            continue;
+        // the ray into the item's space: world = item · local · rest (row vectors), so the item
+        // point of a world point p is p · inverse(local · rest); rigid placements: the inverse is
+        // the transposed rotation
+        const auto &l = a.local, &r = view.nodes[std::size_t(a.node)].rest;
+        std::array<double, 16> m{};
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++)
+                for (int q = 0; q < 4; q++)
+                    m[std::size_t(4 * i + j)] += l[std::size_t(4 * i + q)] * r[std::size_t(4 * q + j)];
+        double o[3], d[3];
+        for (int c = 0; c < 3; c++) {
+            // row c of the rotation is the image of item axis c
+            double po = 0, pd = 0;
+            for (int k2 = 0; k2 < 3; k2++) {
+                po += (ray.origin[std::size_t(k2)] - m[std::size_t(12 + k2)]) * m[std::size_t(4 * c + k2)];
+                pd += ray.dir[std::size_t(k2)] * m[std::size_t(4 * c + k2)];
+            }
+            o[c] = po;
+            d[c] = pd;
+        }
+        // slab test against the mesh's box
+        const auto &b = a.mesh->bbox;
+        double t0 = 0, t1 = 1e30;
+        bool hit = true;
+        for (int c = 0; c < 3 && hit; c++) {
+            if (std::abs(d[c]) < 1e-12) {
+                hit = o[c] >= b[std::size_t(c)] && o[c] <= b[std::size_t(c + 3)];
+                continue;
+            }
+            double ta = (b[std::size_t(c)] - o[c]) / d[c], tb = (b[std::size_t(c + 3)] - o[c]) / d[c];
+            t0 = std::max(t0, std::min(ta, tb));
+            t1 = std::min(t1, std::max(ta, tb));
+            hit = t0 <= t1;
+        }
+        if (hit && (best < 0 || t0 < best_t)) {
+            best = int(k);
+            best_t = t0;
+        }
+    }
+    return best;
+}
+
 }  // namespace mc2vr::editor

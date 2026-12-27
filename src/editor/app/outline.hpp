@@ -1,7 +1,7 @@
 // Mc2vrOutline (docs/editor.md "Widgets"): a component (Mc2vrComponent) listing a domain view of a
 // Document as a tree (GtkListView over a GtkTreeListModel of Mc2vrOutlineItem, single selection):
 // the node tree, the material list, the component list. What it lists comes from an
-// OutlineSource (the model: outline_of(doc.model_nodes()), ...); a filter box keeps the matches
+// OutlineSource (the model: outline_of_nodes(doc), ...); a filter box keeps the matches
 // and their ancestors. A content change updates the rows in place when the keys are the same,
 // else rebuilds them keeping the user's collapsed rows (rows start expanded) and the selection.
 //   properties "selected" (string: the selected entry's key, "" = none; read-write),

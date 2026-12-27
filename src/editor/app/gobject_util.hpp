@@ -70,6 +70,15 @@ inline void set_icon_button_name(GtkWidget *b, const char *name)
     gtk_accessible_update_property(GTK_ACCESSIBLE(b), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
 }
 
+// The panel padding around a widget: `side` start / end, `top`, `bottom`.
+inline void set_margins(GtkWidget *w, int side, int top, int bottom)
+{
+    gtk_widget_set_margin_start(w, side);
+    gtk_widget_set_margin_end(w, side);
+    gtk_widget_set_margin_top(w, top);
+    gtk_widget_set_margin_bottom(w, bottom);
+}
+
 inline GtkWidget *label(const std::string &text, const char *css_class = nullptr, float xalign = 0)
 {
     GtkWidget *l = gtk_label_new(text.c_str());

@@ -87,6 +87,9 @@ public:
     // Every quality's file of that name and type, Q3 first, then Q2..Q0 (a split Model: the Q3
     // base file, then the GEOM-only files holding the rest of its meshes).
     std::vector<Bytes> find_files(std::uint32_t name, std::uint32_t type = TYPE_MODEL) const;
+    // The same by quality: [q] = the Q<q> file, unset where the asset has none (a texture's tiers
+    // hold different mip levels: texture.hpp).
+    std::array<std::optional<Bytes>, 4> find_tiers(std::uint32_t name, std::uint32_t type) const;
 
 private:
     Bytes read_at(std::uint64_t off, std::size_t n) const;

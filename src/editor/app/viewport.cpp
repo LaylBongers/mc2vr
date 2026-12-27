@@ -46,6 +46,7 @@ struct ViewportImpl {
     std::string framed_label;
     std::string status_text;
     bool gl_ok = false;
+    bool textured = true;               // the materials' textures, else grey
     bool framed_selection = false;      // the last frame was of the selection (the next: the model)
     std::vector<float> overlay;
     // the pointer drag
@@ -57,7 +58,7 @@ struct ViewportImpl {
     Vec3d drag_offset{}, drag_rotation{};   // the values last previewed
 };
 
-enum { PROP_0, PROP_GIZMO_MODE, PROP_GIZMO_SPACE, N_PROPS };
+enum { PROP_0, PROP_GIZMO_MODE, PROP_GIZMO_SPACE, PROP_TEXTURED, N_PROPS };
 GParamSpec *props[N_PROPS];
 guint frame_signal;
 
@@ -208,7 +209,7 @@ gboolean on_render(GtkGLArea *, GdkGLContext *, Mc2vrViewport *self)
     update_gizmo(d);
     d.overlay.clear();
     d.gizmo.geometry(d.camera, logical_width(d), logical_height(d), d.hover, d.overlay);
-    d.renderer.draw(width, height, d.camera, d.view->node_named(d.doc->selected_node()), d.overlay);
+    d.renderer.draw(width, height, d.camera, d.view->node_named(d.doc->selected_node()), d.overlay, d.textured);
     g_signal_emit(self, frame_signal, 0, width, height);
     return TRUE;
 }
@@ -221,8 +222,13 @@ void pick_at(Mc2vrViewport *self, double x, double y)
     if (!d.view || !d.view->error.empty())
         return;
     Pick p = pick_node(*d.view, d.camera, logical_width(d), logical_height(d), float(x), float(y));
-    if (p.node < 0)
-        return;   // empty space keeps the selection
+    if (p.node < 0) {
+        // a shown attachment selects the hardpoint it hangs on; empty space keeps the selection
+        int a = pick_attachment(*d.view, d.camera, logical_width(d), logical_height(d), float(x), float(y));
+        if (a >= 0)
+            d.doc->select_node(d.view->attachments[std::size_t(a)].hardpoint);
+        return;
+    }
     std::string name = d.view->node_names[std::size_t(p.node)];
     if (p.hardpoint)
         for (std::size_t k = 0; k < d.view->hardpoints.size(); k++)
@@ -467,6 +473,13 @@ static void mc2vr_viewport_init(Mc2vrViewport *self)
                                                toggle("Rotate", "viewport.gizmo-mode::rotate", "Rotate (E)")}));
     gtk_box_append(GTK_BOX(bar), linked_group({toggle("Model", "viewport.gizmo-space::model", "Model axes (X)"),
                                                toggle("Local", "viewport.gizmo-space::local", "Hardpoint axes (X)")}));
+    GtkWidget *textures = gtk_toggle_button_new();
+    gtk_button_set_icon_name(GTK_BUTTON(textures), "image-x-generic-symbolic");
+    gtk_widget_set_tooltip_text(textures, "Textures (T)");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(textures), GTK_ACCESSIBLE_PROPERTY_LABEL, "Textures", -1);
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(textures), "viewport.textured");
+    gtk_widget_set_focus_on_click(textures, FALSE);
+    gtk_box_append(GTK_BOX(bar), textures);
     GtkWidget *frame = g::icon_button("zoom-fit-best-symbolic", "Frame (F)");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(frame), "viewport.frame");
     gtk_widget_set_focus_on_click(frame, FALSE);
@@ -487,7 +500,7 @@ static void mc2vr_viewport_init(Mc2vrViewport *self)
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
     gtk_box_append(GTK_BOX(box), overlay);
     GtkWidget *hint = g::label("Click: select · Drag: orbit · Shift / right drag: pan · Wheel: zoom · W / E: move / rotate · "
-                               "X: axes · F: frame · Ctrl: snap · Esc: cancel",
+                               "X: axes · T: textures · F: frame · Ctrl: snap · Esc: cancel",
                                "dim-label");
     gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
     gtk_widget_set_margin_start(hint, 6);
@@ -521,6 +534,7 @@ static void mc2vr_viewport_get_property(GObject *obj, guint id, GValue *value, G
     switch (id) {
     case PROP_GIZMO_MODE: g_value_set_string(value, d.gizmo.mode == GizmoMode::Rotate ? "rotate" : "translate"); break;
     case PROP_GIZMO_SPACE: g_value_set_string(value, d.gizmo.space == GizmoSpace::Local ? "local" : "model"); break;
+    case PROP_TEXTURED: g_value_set_boolean(value, d.textured); break;
     default: G_OBJECT_WARN_INVALID_PROPERTY_ID(obj, id, pspec);
     }
 }
@@ -528,6 +542,14 @@ static void mc2vr_viewport_get_property(GObject *obj, guint id, GValue *value, G
 static void mc2vr_viewport_set_property(GObject *obj, guint id, const GValue *value, GParamSpec *pspec)
 {
     ViewportImpl &d = *MC2VR_VIEWPORT(obj)->d;
+    if (id == PROP_TEXTURED) {
+        bool on = g_value_get_boolean(value);
+        if (on == d.textured)
+            return;
+        d.textured = on;
+        g_object_notify_by_pspec(obj, pspec);
+        return redraw(d);
+    }
     const char *s = g_value_get_string(value);
     std::string v = s ? s : "";
     switch (id) {
@@ -565,6 +587,8 @@ static void mc2vr_viewport_class_init(Mc2vrViewportClass *klass)
                                                  GParamFlags(G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
     props[PROP_GIZMO_SPACE] = g_param_spec_string("gizmo-space", nullptr, nullptr, "model",
                                                   GParamFlags(G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
+    props[PROP_TEXTURED] = g_param_spec_boolean("textured", nullptr, nullptr, TRUE,
+                                                GParamFlags(G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
     g_object_class_install_properties(oc, N_PROPS, props);
     gtk_widget_class_set_layout_manager_type(wc, GTK_TYPE_BIN_LAYOUT);
     gtk_widget_class_set_css_name(wc, "mc2vr-viewport");
@@ -572,6 +596,7 @@ static void mc2vr_viewport_class_init(Mc2vrViewportClass *klass)
                                          nullptr, G_TYPE_NONE, 2, G_TYPE_INT, G_TYPE_INT);
     gtk_widget_class_install_property_action(wc, "viewport.gizmo-mode", "gizmo-mode");
     gtk_widget_class_install_property_action(wc, "viewport.gizmo-space", "gizmo-space");
+    gtk_widget_class_install_property_action(wc, "viewport.textured", "textured");
     gtk_widget_class_install_action(wc, "viewport.toggle-space", nullptr, [](GtkWidget *w, const char *, GVariant *) {
         auto *self = MC2VR_VIEWPORT(w);
         g_object_set(self, "gizmo-space", self->d->gizmo.space == GizmoSpace::Local ? "model" : "local", nullptr);
@@ -582,6 +607,7 @@ static void mc2vr_viewport_class_init(Mc2vrViewportClass *klass)
     gtk_widget_class_add_binding_action(wc, GDK_KEY_e, GdkModifierType(0), "viewport.gizmo-mode", "s", "rotate");
     gtk_widget_class_add_binding_action(wc, GDK_KEY_x, GdkModifierType(0), "viewport.toggle-space", nullptr);
     gtk_widget_class_add_binding_action(wc, GDK_KEY_f, GdkModifierType(0), "viewport.frame", nullptr);
+    gtk_widget_class_add_binding_action(wc, GDK_KEY_t, GdkModifierType(0), "viewport.textured", nullptr);
 }
 
 GtkWidget *mc2vr_viewport_new(Document *doc)

@@ -27,7 +27,9 @@
 namespace mc2vr::assets {
 class ModelSchema;
 class TemplateSchema;
+class WadReader;
 class World;
+struct Texture;
 }  // namespace mc2vr::assets
 
 namespace mc2vr::editor {
@@ -232,6 +234,32 @@ struct Hardpoint {
     std::array<double, 3> rotation{0, 0, 0};
 };
 
+// What the game would attach to a model's hardpoints (docs/editor.md "Attachments"): a template
+// row of the resolved world (stock + our templates, as the packager builds it) whose hardpoint
+// field names a node of the host model: an `EquipmentDock` RemoteHardpoint (a holster: on any
+// model with that node), a `PhysicalLink` Hardpoint or an `EquipmentLink` DockHardpoint (on the
+// templates whose ModelName is the host). Placed as the engine places it: the item's `local`
+// hardpoint on the host's (host hardpoint x inverse(item local hardpoint)).
+struct Attachment {
+    std::string key;              // stable: "<component>:<row owner id>:<row group index>"
+    std::string component;        // "EquipmentDock", "PhysicalLink", "EquipmentLink"
+    std::uint32_t owner = 0;      // the template holding the row (EquipmentDock: the item itself)
+    std::uint32_t item = 0;       // the template attached
+    std::string item_name;        // its Name ("" = unknown)
+    std::uint32_t model = 0;      // the item's ModelName.Model (0 = none: nothing to draw)
+    std::uint32_t hardpoint = 0;  // the host's node
+    std::uint32_t local = 0;      // the item model's node put on it (0 = the item's origin)
+};
+
+// A shown attachment as drawn: its mesh placed at `local` x the host node's rest (row vectors).
+struct ViewAttachment {
+    std::string key;                               // Attachment::key
+    std::string hardpoint;                         // the host node's name (node_names)
+    int node = -1;                                 // the host node it follows (a preview moves it)
+    std::array<double, 16> local{};                // inverse of the item's local hardpoint rest
+    std::shared_ptr<const assets::Preview> mesh;   // the item's model (never null)
+};
+
 // What a viewport draws. Immutable once published (shared with the viewports); a transform
 // preview publishes a new View sharing the mesh. The selection isn't part of it (the viewport
 // draws the document's selected node: View::node_of).
@@ -243,6 +271,10 @@ struct View {
     std::vector<std::string> node_names;  // per node: its name, else 8 hex digits
     std::vector<int> hardpoints;             // node indices of the layer's hardpoints
     std::vector<std::string> hardpoint_names;   // their names (parallel to hardpoints)
+    std::vector<ViewAttachment> attachments;    // the shown attachments (Document::show_attachment)
+    // The textures the meshes' materials name (the mesh's and the attachments'), by name hash;
+    // one that doesn't resolve is absent (drawn grey).
+    std::map<std::uint32_t, std::shared_ptr<const assets::Texture>> textures;
     int node_of(const std::string &hardpoint) const;   // the hardpoint's node index, -1 if not drawn
     // The node a selection names: a hardpoint's, else the last node of that name (node_names); -1.
     int node_named(const std::string &name) const;
@@ -357,6 +389,16 @@ public:
     // The model to draw, rebuilt (lazily) after a change of any layer it resolves from.
     std::shared_ptr<const View> view();
 
+    // What the game would attach to the model's hardpoints (model, model_fragment on its host,
+    // stock models; empty for other kinds), in hardpoint order (the host's node order), then the
+    // world's row order. Memoized until a change the document depends on or a template change.
+    const Resolved<std::vector<Attachment>> &attachments() const;
+    // Shown attachments are drawn in the view (a new View sharing the mesh, announced as a View
+    // change); by default the first of each hardpoint our layers add (the engine docks one item
+    // on a hardpoint at a time).
+    bool attachment_shown(const std::string &key) const;
+    void show_attachment(const std::string &key, bool shown);
+
     // The asset files this document resolves from: its own, the host's (a fragment), the
     // includes and our parents. An edit of one of them changes what it shows.
     std::set<std::string> depends_on() const;
@@ -409,6 +451,11 @@ private:
     // The view of a built model (the node names, the hardpoints found).
     std::shared_ptr<View> view_of(const assets::Model &model, const std::vector<assets::Model> &split = {}) const;
     void invalidate();
+    // The shown attachments placed into `v` (its nodes), with every texture `v` draws.
+    void attach(View &v) const;
+    // Whether a change of `file` changes the attachments: a template, or a shown item's model.
+    bool attachments_use(const std::string &file) const;
+    const std::set<std::string> &shown_attachments() const;
 
     Project *project_;
     assets::Layer *layer_ = nullptr;
@@ -429,6 +476,8 @@ private:
     mutable std::optional<std::vector<Hardpoint>> hardpoints_;
     mutable std::string bones_of_;                  // the stock model stock_bones_ holds
     mutable std::map<std::uint32_t, bool> stock_bones_;
+    mutable std::optional<Resolved<std::vector<Attachment>>> attachments_;
+    mutable std::optional<std::set<std::string>> shown_;   // unset: the default (attachment_shown)
     std::shared_ptr<const View> view_;
 };
 
@@ -519,6 +568,25 @@ public:
 
     // The stock template database (loaded on first use); null without game data.
     const assets::World *world() const;
+    // The world as the packager builds it: the stock one with every template asset written (built
+    // on first use, again after a template layer changes); null without game data or if it
+    // doesn't build (`world_error`).
+    const assets::World *resolved_world() const;
+    const std::string &world_error() const { return resolved_world_error_; }
+    // The attachments (Attachment) of a model of that name hash with those nodes, from the
+    // resolved world.
+    std::vector<Attachment> attachments(std::uint32_t model, const std::vector<std::uint32_t> &nodes) const;
+    // A template's Name in the resolved world ("" = none).
+    std::string resolved_template_name(std::uint32_t id) const;
+
+    // A game texture by name hash (vz.wad, then the other wads), read once and shared by every
+    // tab; null if no wad holds it or it doesn't read.
+    std::shared_ptr<const assets::Texture> texture(std::uint32_t hash) const;
+    // A model to draw by name hash (an attached item): our model / rigid_model of that name as
+    // built from the current layers, else the stock one (read once); null if there is none.
+    std::shared_ptr<const assets::Preview> model_preview(std::uint32_t hash);
+    // Our model / rigid_model asset of that name hash, null if none.
+    const assets::Asset *our_model(std::uint32_t hash) const;
 
     // Undo / redo per layer: a snapshot of the layer's data before each edit (set, reset, hardpoint
     // move, revert), up to 200; a new edit clears the redo steps. Announced as Edited, so every
@@ -565,6 +633,23 @@ private:
     std::unique_ptr<assets::ModelSchema> model_schema_;
     mutable std::unique_ptr<assets::World> world_;
     mutable std::unique_ptr<assets::TemplateSchema> template_schema_;
+    // the resolved world and what is read of it (resolved_world, attachments)
+    struct WorldIndex {
+        std::map<std::uint32_t, std::string> names;              // template id -> Name
+        std::map<std::uint32_t, std::uint32_t> model_of;         // template id -> ModelName.Model
+        std::map<std::uint32_t, std::vector<Attachment>> docks;  // RemoteHardpoint -> EquipmentDock rows
+        std::map<std::uint32_t, std::vector<Attachment>> links;  // the owner's model -> link rows
+    };
+    mutable std::unique_ptr<assets::World> resolved_world_;
+    mutable std::unique_ptr<WorldIndex> world_index_;
+    mutable std::string resolved_world_error_;
+    mutable bool resolved_world_built_ = false;
+    // the game data's wads, vz.wad first (opened on first use); the textures and stock item models read
+    const std::vector<std::unique_ptr<assets::WadReader>> &game_wads() const;
+    mutable std::vector<std::unique_ptr<assets::WadReader>> game_wads_;
+    mutable bool game_wads_open_ = false;
+    mutable std::map<std::uint32_t, std::shared_ptr<const assets::Texture>> textures_;
+    std::map<std::uint32_t, std::shared_ptr<const assets::Preview>> stock_previews_;
     std::map<std::string, std::unique_ptr<assets::Layer>> layers_;
     std::map<std::string, History> history_;
     std::vector<std::unique_ptr<Document>> docs_;

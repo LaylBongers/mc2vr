@@ -4,7 +4,10 @@
 // with a source badge (an Mc2vrFieldList). A hardpoint of the document's layer has its offset /
 // rotation as vec3 fields: a change in progress previews (Document::preview_hardpoint: the view
 // only), its end is one edit (the value editor's commit: one undo step). A gizmo drag's preview
-// shows in those fields live.
+// shows in those fields live. Below the fields, past a draggable divider (a vertical GtkPaned,
+// each pane scrolling on its own), when items dock on the node (attachments_on): an Attachments
+// pane, a row per item: a show check (Document::show_attachment), the template (a pick button's
+// locked value, ↗ opens it) and the row it comes from.
 #pragma once
 
 #include <gtk/gtk.h>

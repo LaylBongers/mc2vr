@@ -4,7 +4,7 @@ using namespace mc2vr::editor;
 
 namespace {
 
-enum { PROP_0, PROP_KEY, PROP_LABEL, PROP_DETAIL, PROP_ICON_NAME, PROP_SOURCE, PROP_ORIGIN, N_PROPS };
+enum { PROP_0, PROP_KEY, PROP_LABEL, PROP_DETAIL, PROP_ICON_NAME, PROP_SOURCE, PROP_ORIGIN, PROP_MARKER, PROP_MARKER_TOOLTIP, N_PROPS };
 GParamSpec *props[N_PROPS];
 
 }  // namespace
@@ -44,6 +44,8 @@ static void mc2vr_outline_item_get_property(GObject *obj, guint id, GValue *valu
     case PROP_ICON_NAME: g_value_set_string(value, e.icon.c_str()); break;
     case PROP_SOURCE: g_value_set_string(value, e.source.c_str()); break;
     case PROP_ORIGIN: g_value_set_int(value, int(e.origin)); break;
+    case PROP_MARKER: g_value_set_string(value, e.marker.c_str()); break;
+    case PROP_MARKER_TOOLTIP: g_value_set_string(value, e.marker_tooltip.c_str()); break;
     default: G_OBJECT_WARN_INVALID_PROPERTY_ID(obj, id, spec);
     }
 }
@@ -61,6 +63,8 @@ static void mc2vr_outline_item_class_init(Mc2vrOutlineItemClass *klass)
     props[PROP_ICON_NAME] = g_param_spec_string("icon-name", nullptr, "A symbolic icon", nullptr, ro);
     props[PROP_SOURCE] = g_param_spec_string("source", nullptr, "The layer it comes from", nullptr, ro);
     props[PROP_ORIGIN] = g_param_spec_int("origin", nullptr, "Where it comes from (Origin)", 0, 3, 0, ro);
+    props[PROP_MARKER] = g_param_spec_string("marker", nullptr, "A symbolic icon after the label", nullptr, ro);
+    props[PROP_MARKER_TOOLTIP] = g_param_spec_string("marker-tooltip", nullptr, "What the marker marks", nullptr, ro);
     g_object_class_install_properties(oc, N_PROPS, props);
 }
 
@@ -97,6 +101,8 @@ void mc2vr_outline_item_update(Mc2vrOutlineItem *self, const OutlineEntry &entry
     set(e.icon, entry.icon, PROP_ICON_NAME);
     set(e.source, entry.source, PROP_SOURCE);
     set(e.origin, entry.origin, PROP_ORIGIN);
+    set(e.marker, entry.marker, PROP_MARKER);
+    set(e.marker_tooltip, entry.marker_tooltip, PROP_MARKER_TOOLTIP);
     if (self->children)
         for (guint i = 0; i < entry.children.size() && i < g_list_model_get_n_items(G_LIST_MODEL(self->children)); i++) {
             auto *c = MC2VR_OUTLINE_ITEM(g_list_model_get_item(G_LIST_MODEL(self->children), i));

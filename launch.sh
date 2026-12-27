@@ -31,24 +31,25 @@ setup_proton() {
     export STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_HOME"
 }
 
-# A CMake build tree: configured with a toolchain and built.
+# A CMake build tree: configured with a toolchain the first time (an existing
+# tree re-runs its configure by itself when the CMake files change), then built
+# incrementally (a no-op when nothing changed).
 cmake_build() { # <build dir> <toolchain file> [cmake args]
-    cmake -B "$1" -S "$MC2VR_ROOT" -DCMAKE_TOOLCHAIN_FILE="$2" "${@:3}" >&2
+    if [ ! -f "$1/CMakeCache.txt" ]; then
+        cmake -B "$1" -S "$MC2VR_ROOT" -DCMAKE_TOOLCHAIN_FILE="$2" "${@:3}" >&2
+    fi
     cmake --build "$1" --parallel "$(nproc)" >&2
 }
 
-# The launcher and carrier (win32), and the poser server (win64, full-body
-# pose, docs/poser_server.md: required), built if missing.
+# The launcher, carrier and mod wad (win32; the wad is the mc2vr_wad target,
+# from assets/, docs/mod_assets.md) and the poser server (win64, full-body
+# pose, docs/poser_server.md: required), built on every launch.
 build_binaries() {
-    if [ ! -f "$LAUNCHER_BIN" ] || [ ! -f "$CARRIER_BIN" ]; then
-        echo "mc2vr is not built yet (or out of date). Building now:"
-        cmake_build "$MC2VR_ROOT/build/win32" "$MC2VR_ROOT/cmake/i686-w64-mingw32.cmake" \
-            -DMC2VR_GAME_DATA="$GAME_DIR/data"
-    fi
-    if [ ! -f "$POSER_BIN" ]; then
-        echo "The poser server is not built yet. Building now:"
-        cmake_build "$MC2VR_ROOT/build/win64" "$MC2VR_ROOT/cmake/x86_64-w64-mingw32.cmake"
-    fi
+    echo "Building mc2vr (win32: launcher, carrier, mod wad):"
+    cmake_build "$MC2VR_ROOT/build/win32" "$MC2VR_ROOT/cmake/i686-w64-mingw32.cmake" \
+        -DMC2VR_GAME_DATA="$GAME_DIR/data"
+    echo "Building the poser server (win64):"
+    cmake_build "$MC2VR_ROOT/build/win64" "$MC2VR_ROOT/cmake/x86_64-w64-mingw32.cmake"
 }
 
 # The poser server's data, derived from the licensed downloads in data/ (README
@@ -63,18 +64,6 @@ prepare_egoposer_data() {
     if [ ! -f "$EGO_OUT/egoposer.weights" ] || [ ! -f "$EGO_OUT/rest_joints.bin" ]; then
         echo "Exporting the EgoPoser data (tools/egoposer_export.py):"
         python3 -I "$MC2VR_ROOT/tools/egoposer_export.py" >&2
-    fi
-}
-
-# The mod's own wad (docs/mod_assets.md): the win32 build makes it (target
-# mc2vr_wad, from assets/); built here only if it is missing.
-build_mod_wad() {
-    if [ ! -f "$MC2VR_WAD" ]; then
-        echo "Building mc2vr.wad (CMake target mc2vr_wad):"
-        cmake -B "$MC2VR_ROOT/build/win32" -S "$MC2VR_ROOT" \
-            -DCMAKE_TOOLCHAIN_FILE="$MC2VR_ROOT/cmake/i686-w64-mingw32.cmake" \
-            -DMC2VR_GAME_DATA="$GAME_DIR/data" >&2
-        cmake --build "$MC2VR_ROOT/build/win32" --target mc2vr_wad >&2
     fi
 }
 
@@ -128,7 +117,6 @@ enable_proton_log() {
 setup_proton
 build_binaries
 prepare_egoposer_data
-build_mod_wad
 deploy
 if [ -n "$MC2VR_VK_VALIDATION" ]; then enable_vk_validation; fi
 if [ -n "$MC2VR_PROTON_LOG" ]; then enable_proton_log; fi
