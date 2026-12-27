@@ -1,6 +1,6 @@
 // Field types (docs/editor.md "Field types"): what each domain view value is, from the schema of
 // its asset kind (the TDB schm and enum chunks for templates, the model schema for nodes and
-// materials), and the TOML text of a new value of each type.
+// materials) and the reference table (references.cpp), and a new value of each type.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -11,6 +11,7 @@
 #include "assets/toml_writer.hpp"
 #include "editor/model/browser.hpp"
 #include "editor/model/project.hpp"
+#include "editor/model/references.hpp"
 
 namespace mc2vr::editor {
 
@@ -37,12 +38,6 @@ const char *value_type_name(ValueType t)
 }
 
 namespace {
-
-bool ends_with(const std::string &s, const char *suffix)
-{
-    std::string x(suffix);
-    return s.size() >= x.size() && s.compare(s.size() - x.size(), x.size(), x) == 0;
-}
 
 std::string trim(const std::string &s)
 {
@@ -78,42 +73,11 @@ FieldType vector_type(std::vector<std::string> labels, int columns = 0, std::vec
 
 using Target = FieldType::Target;
 using Storage = FieldType::Storage;
-using Nodes = FieldType::Nodes;
 
-FieldType name_type(bool clearable)
+// Hash / id storage (and names): None is 0, the value a name or 8 hex digits.
+bool hashed(const Field &f)
 {
-    FieldType t;
-    t.type = ValueType::Name;
-    t.clearable = clearable;
-    return t;
-}
-
-FieldType asset_ref(std::vector<std::string> kinds, Storage storage, bool clearable)
-{
-    FieldType t;
-    t.type = ValueType::Reference;
-    t.ref = Target::Asset;
-    t.kinds = std::move(kinds);
-    t.storage = storage;
-    t.clearable = clearable;
-    return t;
-}
-
-FieldType node_ref(std::string model, Nodes nodes, bool clearable)
-{
-    FieldType t;
-    t.type = ValueType::Reference;
-    t.ref = Target::Node;
-    t.model = std::move(model);
-    t.nodes = nodes;
-    t.storage = Storage::Hash;
-    t.clearable = clearable;
-    return t;
-}
-
-bool contains(const std::string &s, const char *part)
-{
-    return s.find(part) != std::string::npos;
+    return f.type.type == ValueType::Name || f.type.storage == Storage::Hash || f.type.storage == Storage::TemplateId;
 }
 
 // "name (HASH)" -> {name, HASH}; else {text, ""}
@@ -136,13 +100,11 @@ std::string upper(std::string s)
     return s;
 }
 
-// A model's / rigid model's node or material field (`model`: the model resolved).
-FieldType model_field(const KeyPath &path, const std::string &model)
+// A model's / rigid model's node or material field (references: the reference table).
+FieldType model_field(const KeyPath &path)
 {
     const std::string &table = path[0], &key = path.back();
     if (table == "nodes" && path.size() == 3) {
-        if (key == "parent")
-            return node_ref(model, Nodes::All, false);
         if (key == "offset" || key == "rotation") {
             FieldType t = vector_type({"X", "Y", "Z"});
             t.step = key == "offset" ? 0.005 : 1;   // m, degrees
@@ -150,8 +112,6 @@ FieldType model_field(const KeyPath &path, const std::string &model)
         }
     }
     if (table == "materials" && path.size() == 3) {
-        if (key == "shader" || key == "surface")
-            return name_type(false);
         if (key == "flags")
             return simple(ValueType::Flags);
         if (key == "textures") {
@@ -204,12 +164,7 @@ double field_number(const Field &f, std::size_t k)
     return 0;
 }
 
-std::string int_text(std::int64_t v) { return toml_inline(Value::integer(v)); }
-std::string float_text(double v) { return toml_inline(Value::real(v)); }
-std::string bool_text(bool v) { return v ? "true" : "false"; }
-std::string string_text(const std::string &s) { return toml_inline(Value::string(s)); }
-
-std::string vector_text(const Field &f, const std::vector<std::pair<std::size_t, double>> &set)
+Value vector_value(const Field &f, const std::vector<std::pair<std::size_t, double>> &set)
 {
     std::size_t n = f.type.labels.size();
     Value out = Value::array();
@@ -219,10 +174,10 @@ std::string vector_text(const Field &f, const std::vector<std::pair<std::size_t,
     for (const auto &[k, v] : set)
         if (k < n)
             out.arr[k] = f.type.integer ? Value::integer(std::llround(v)) : Value::real(v);
-    return toml_inline(out);
+    return out;
 }
 
-std::string list_text(const std::string &comma_separated)
+Value list_value(const std::string &comma_separated)
 {
     Value out = Value::array();
     std::size_t p = 0;
@@ -235,7 +190,7 @@ std::string list_text(const std::string &comma_separated)
             out.arr.push_back(Value::string(item));
         p = c + 1;
     }
-    return toml_inline(out);
+    return out;
 }
 
 std::string list_edit_text(const Field &f)
@@ -261,7 +216,7 @@ bool flag_set(const Field &f, const std::string &flag)
     }
 }
 
-std::string flags_text(const Field &f, const std::string &flag, bool on)
+Value flags_value(const Field &f, const std::string &flag, bool on)
 {
     const MaterialFlag *m = material_flag(flag);
     std::uint32_t word = 0;
@@ -276,19 +231,18 @@ std::string flags_text(const Field &f, const std::string &flag, bool on)
         else if ((word & m->mask) == m->value)
             word &= ~std::uint32_t(m->mask);
     }
-    return toml_inline(material_flags_names(word));
+    return material_flags_names(word);
 }
 
 NameParts item_parts(const Field &f, const Value &item)
 {
     NameParts out;
     std::string v = item.is_string() ? trim(item.s) : std::string();
-    bool hashed = f.type.type == ValueType::Name || f.type.storage == Storage::Hash || f.type.storage == Storage::TemplateId;
-    if (v.empty() || (hashed && is_hex8(v) && hash_of(v) == 0)) {
+    if (v.empty() || (hashed(f) && is_hex8(v) && hash_of(v) == 0)) {
         out.none = true;
         return out;
     }
-    if (!hashed) {   // a name, a path
+    if (!hashed(f)) {   // a name, a path
         out.name = v;
         return out;
     }
@@ -318,30 +272,28 @@ std::vector<std::string> list_items(const Field &f)
     return out;
 }
 
-std::string strings_text(const std::vector<std::string> &items)
+Value strings_value(const std::vector<std::string> &items)
 {
     Value out = Value::array();
     for (const std::string &s : items)
         out.arr.push_back(Value::string(s));
-    return toml_inline(out);
+    return out;
 }
 
-std::string clear_text(const PropertyRow &f)
+Value clear_value(const PropertyRow &f)
 {
     // a hash / id is unbound as 0, a name / path / component as the empty string
-    bool hashed = f.type.type == ValueType::Name || f.type.storage == FieldType::Storage::Hash ||
-                  f.type.storage == FieldType::Storage::TemplateId;
-    return string_text(hashed ? "00000000" : "");
+    return Value::string(hashed(f) ? "00000000" : "");
 }
 
 // ---- Document ------------------------------------------------------------------------------
 
-std::string Document::name_text(const std::string &typed) const
+Value Document::name_value(const std::string &typed) const
 {
     std::string v = split_label(typed).first;
     if (v.empty())
         throw std::runtime_error("a name or 8 hex digits");
-    return string_text(is_hex8(v) ? upper(v) : v);
+    return Value::string(is_hex8(v) ? upper(v) : v);
 }
 
 std::string Document::reference_value(const Field &f, const BrowserEntry &picked) const
@@ -393,24 +345,24 @@ std::vector<std::string> Document::node_hosts(const Field &f) const
     }
     for (const Asset *a : project_->assets_->overrides())
         ours.push_back(a->name);
-    // a remote hardpoint is on the wearer (ours: the player models), others on the template's own model
-    bool remote = contains(f.path.back(), "Remote");
-    for (const auto *list : remote ? std::array{&ours, &own} : std::array{&own, &ours})
+    // a node on the wearer: ours (the player models) first; else the template's own model first
+    bool wearer = f.type.hosts == FieldType::Hosts::Wearer;
+    for (const auto *list : wearer ? std::array{&ours, &own} : std::array{&own, &ours})
         for (const std::string &m : *list)
             if (std::find(out.begin(), out.end(), m) == out.end())
                 out.push_back(m);
     return out;
 }
 
-ModelNodes Document::nodes_of(const std::string &model) const
+Resolved<ModelNodes> Document::nodes_of(const std::string &model) const
 {
     const Asset *t = target();
     if (t && t->kind() == "model" && t->name == model)
         return model_nodes();
     try {
         return project_->peek("model", model)->model_nodes();
-    } catch (const std::exception &) {
-        return {};
+    } catch (const std::exception &e) {
+        return {{}, e.what()};
     }
 }
 
@@ -422,7 +374,7 @@ std::vector<std::string> Document::parent_components() const
         return out;
     try {
         std::unique_ptr<Document> parent = project_->peek("template", inh->s);
-        for (const TemplateComponent &c : parent->template_components())
+        for (const TemplateComponent &c : parent->template_components().value)
             if (!c.path.empty())
                 out.push_back(c.name);
     } catch (const std::exception &) {
@@ -450,7 +402,7 @@ std::string Document::link_of(const Field &f, const Value &v) const
         return a ? a->file : std::string();
     }
     default:
-        return v == f.data ? f.link : std::string();   // annotated (REFERENCES)
+        return v == f.data ? f.link : std::string();   // annotated (the reference table)
     }
 }
 
@@ -481,12 +433,12 @@ std::vector<Field> Document::make_file_fields() const
     std::vector<Field> out;
     if (!layer_)
         return out;
-    std::string k = kind();
-    bool inherits = k == "model" || k == "template";
+    const KindInfo *k = kind_info(kind());
     for (const std::string &m : meta_keys()) {
         const Value *v = layer_->get({m});
-        // include / remove offered where the file has none yet (remove: a template's components)
-        if (!v && !(inherits && (m == "include" || (m == "remove" && k == "template"))))
+        // include / remove offered where the file has none yet (the kinds that inherit; remove
+        // where it is built: a template's components)
+        if (!v && !(k && k->inherits && (m == "include" || (m == "remove" && k->removes))))
             continue;
         Field f;
         f.name = m;
@@ -507,32 +459,18 @@ void Document::type_field(Field &f) const
     if (f.path.empty())
         return;
     const Asset *tg = target();
-    std::string k = tg ? tg->kind() : kind();
-    const std::string &key = f.path.back();
+    std::string own = kind(), k = tg ? tg->kind() : own;
     if (f.path.size() == 1) {   // a file's own meta keys
-        std::string own = kind();
-        if (key == "kind") {
-            f.type = simple(ValueType::String);
-        } else if (key == "inherits") {
-            f.type = asset_ref({own}, Storage::AssetName, false);
-        } else if (key == "include") {
-            f.type = asset_ref({own + "_fragment"}, Storage::FragmentPath, false);
-            f.type.type = ValueType::References;
-            f.type.ordered = true;
-        } else if (key == "remove") {
-            f.type.type = ValueType::References;
-            f.type.ref = Target::Component;
-            f.type.storage = Storage::ComponentName;
-        } else if (key == "wad") {
-            f.type = simple(ValueType::Choice);
-            f.type.options = project_->wads();
-        } else if (key == "id") {
-            f.type = name_type(false);
+        if (const ReferenceRule *r = reference_rule(own, f.path)) {
+            f.type = field_type(*r, own, {});
+            if (f.type.type == ValueType::Choice)   // wad
+                f.type.options = project_->wads();
         }
         return;
     }
     if (k == "model" || k == "rigid_model") {
-        f.type = model_field(f.path, tg ? tg->name : std::string());
+        const ReferenceRule *r = reference_rule(k, f.path);
+        f.type = r ? field_type(*r, own, tg ? tg->name : std::string()) : model_field(f.path);
         if (f.type.type == ValueType::List && f.type.names && f.data.is_array()) {
             f.display.clear();
             for (const Value &v : f.data.arr)
@@ -544,19 +482,15 @@ void Document::type_field(Field &f) const
         return;
     const World *w = project_->world();
     const Comp *c = w ? w->comp(f.path[0]) : nullptr;
-    if (!c)
+    std::uint32_t h = hash_of(f.path.back());
+    const Comp::Field *cf = c ? c->field(h) : nullptr;
+    if (!cf)
         return;
-    std::uint32_t h = hash_of(key);
-    auto it = c->by_hash.find(h);
-    if (it == c->by_hash.end())
-        return;
-    auto [type, off] = it->second;
-    if (off >> 24) {   // a bitfield
-        std::uint32_t width = off >> 24;
+    if (std::uint32_t width = cf->width()) {   // a bitfield
         f.type = width == 1 ? simple(ValueType::Bool) : int_type(0, std::ldexp(1.0, int(width)) - 1);
         return;
     }
-    switch (type) {
+    switch (cf->type) {
     case 1: f.type = int_type(-128, 127); break;
     case 2: f.type = int_type(0, 255); break;
     case 3: f.type = int_type(-32768, 32767); break;
@@ -568,20 +502,9 @@ void Document::type_field(Field &f) const
             if (const std::string *n = project_->names_.find(std::uint32_t(v)))
                 f.display = *n + " (" + hex8(std::uint32_t(v)) + ")";
         break;
-    case 6:   // u32: names, hashes, template ids; a few ARGB colours (raw text)
-        if (key.find("Color") != std::string::npos || key.find("Cube") != std::string::npos)
-            f.type = simple(ValueType::Text);
-        else if (c->name == "ModelName" && key == "Model")
-            f.type = asset_ref({"model", "rigid_model"}, Storage::Hash, true);
-        else if (ends_with(key, "Template") || ends_with(key, "Guid") || ends_with(key, "TemplateId") ||
-                 h == 0x54704554)   // a link component's child template (unnamed field)
-            f.type = asset_ref({"template"}, Storage::TemplateId, true);
-        else if (contains(key, "Hardpoint") || contains(key, "HardPoint"))
-            f.type = node_ref("", Nodes::Hardpoints, true);
-        else if (contains(key, "Bone"))
-            f.type = node_ref("", Nodes::Bones, true);
-        else
-            f.type = name_type(true);
+    case 6:   // u32: names, hashes, template ids, a few ARGB colours: the reference table
+        if (const ReferenceRule *r = reference_rule(k, f.path))
+            f.type = field_type(*r, own, {});
         break;
     case 7: f.type = simple(ValueType::Float); break;
     case 8: f.type = simple(ValueType::String); break;

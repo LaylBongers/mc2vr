@@ -74,6 +74,7 @@ std::vector<BrowserEntry> AssetDirSource::entries() const
             e.name = fs::path(a.file).stem().string();
             e.kind = a.kind();
             e.fragment = !assets::fragment_target(e.kind).empty();
+            e.category = project_->template_category_of(a);
             out.push_back(std::move(e));
         }
     return out;
@@ -100,8 +101,9 @@ std::string model_folder(const std::string &name)
     return f;
 }
 
-// A template's category by the components it has (the first rule that matches).
-std::string template_folder(const assets::World &w, std::uint32_t tid)
+}  // namespace
+
+std::string template_category(const assets::World &w, std::uint32_t tid)
 {
     static const std::vector<std::pair<const char *, std::vector<const char *>>> RULES = {
         {"characters", {"ControllerPlayer", "HumanAnimationSet", "HumanAnimationSystem", "_HumanPhysics", "HumanInventory"}},
@@ -119,11 +121,41 @@ std::string template_folder(const assets::World &w, std::uint32_t tid)
     for (const auto &[folder, comps] : RULES)
         for (const char *c : comps)
             if (w.bits.count(c) && w.has_flag(tid, c))
-                return std::string("templates/") + folder;
-    return "templates/other";
+                return folder;
+    return "other";
 }
 
-}  // namespace
+std::string Project::template_category_of(const assets::Asset &a) const
+{
+    if (a.kind() != "template")
+        return {};
+    try {
+        const assets::World *w = world();
+        if (!w)
+            return {};
+        // ours overriding a stock template, else derived from one (its parent's, up the chain)
+        const assets::Asset *t = &a;
+        for (int guard = 0; t && guard < 32; guard++) {
+            if (auto it = w->names.find(t->name); it != w->names.end())
+                return template_category(*w, it->second.front());
+            const assets::Value *inh = t->get("inherits");
+            if (!inh || !inh->is_string())
+                break;
+            if (auto it = w->names.find(inh->s); it != w->names.end())
+                return template_category(*w, it->second.front());
+            t = assets_->find(inh->s, "template");
+        }
+    } catch (const std::exception &) {
+        // no template database
+    }
+    return {};
+}
+
+bool BrowserFilter::matches(const BrowserEntry &e) const
+{
+    return (kinds.empty() || std::find(kinds.begin(), kinds.end(), e.kind) != kinds.end()) &&
+           (category.empty() || e.category == category);
+}
 
 const std::vector<BrowserEntry> &Project::stock_entries() const
 {
@@ -148,7 +180,8 @@ const std::vector<BrowserEntry> &Project::stock_entries() const
                 BrowserEntry e;
                 e.kind = "template";
                 e.name = name;
-                e.folder = template_folder(*w, ids.front());
+                e.category = template_category(*w, ids.front());
+                e.folder = "templates/" + e.category;
                 e.id = StockRef{"template", name}.id();
                 out->push_back(std::move(e));
             }
@@ -200,11 +233,16 @@ bool Browser::refresh()
 void Browser::scan(Root &r)
 {
     r.entries = r.source->entries();
+    if (!filter_.empty())
+        r.entries.erase(std::remove_if(r.entries.begin(), r.entries.end(),
+                                       [&](const BrowserEntry &e) { return !filter_.matches(e); }),
+                        r.entries.end());
     std::sort(r.entries.begin(), r.entries.end(), [](const BrowserEntry &a, const BrowserEntry &b) {
         std::string la = lower(a.name), lb = lower(b.name);
         return la != lb ? la < lb : a.id < b.id;
     });
-    std::vector<std::string> folders = r.source->folders();
+    // a filtered browser: only the folders holding a match (and their ancestors)
+    std::vector<std::string> folders = filter_.empty() ? r.source->folders() : std::vector<std::string>();
     for (const BrowserEntry &e : r.entries)
         if (!e.folder.empty())
             folders.push_back(e.folder);

@@ -81,8 +81,12 @@ struct FieldType {
     enum class Target { Asset, Node, Component } ref = Target::Asset;
     enum class Storage { Hash, TemplateId, AssetName, FragmentPath, ComponentName } storage = Storage::Hash;
     std::vector<std::string> kinds;     // Asset: the asset kinds offered ("model", "rigid_model")
+    std::string category;               // Asset: the template category offered (template_category; "" = any)
     std::string model;                  // Node: the model whose nodes ("" = a host to choose)
     enum class Nodes { All, Bones, Hardpoints } nodes = Nodes::All;   // Node: which the picker shows
+    // Node: whose nodes: the model edited; else a model to choose (Document::node_hosts): the
+    // template's own model first, or ours first (a node on the wearer).
+    enum class Hosts { Edited, Own, Wearer } hosts = Hosts::Own;
     bool names = false;                 // List: the items are names / hashes (shown resolved)
 };
 const char *value_type_name(ValueType t);
@@ -108,26 +112,22 @@ struct PropertyRow {
     std::string locked;      // not editable: why, and where to edit it instead ("" = editable)
 };
 
-// ---- Typed field values (docs/editor.md "Field types"): a Field's value read as its type, and the
-// TOML text (Document::set_property) of a new value.
+// ---- Typed field values (docs/editor.md "Field types"): a Field's value read as its type, and a
+// new value of it (Document::set_value).
 // An Int / Enum / Bool field's value: a number, a bool or 8 hex digits (a TDB u32 field as written).
 std::int64_t field_int(const PropertyRow &f);
 // A Vector field's component k (0 if absent).
 double field_number(const PropertyRow &f, std::size_t k);
-std::string int_text(std::int64_t v);
-std::string float_text(double v);
-std::string bool_text(bool v);
-std::string string_text(const std::string &s);
 // A Vector field's value with the given components replaced (the others as they are).
-std::string vector_text(const PropertyRow &f, const std::vector<std::pair<std::size_t, double>> &set);
-// "a, b, c" as a list of strings (empty items dropped).
-std::string list_text(const std::string &comma_separated);
+Value vector_value(const PropertyRow &f, const std::vector<std::pair<std::size_t, double>> &set);
+// "a, b, c" as a list of strings (empty items dropped; "name (HASH)" as the name).
+Value list_value(const std::string &comma_separated);
 // The items of a List field as edited ("a, b, c").
 std::string list_edit_text(const PropertyRow &f);
 // A Flags field: whether a named flag is set; the list with it set (others of its field cleared) or
 // cleared, as `materials` prints it (unnamed bits kept).
 bool flag_set(const PropertyRow &f, const std::string &flag);
-std::string flags_text(const PropertyRow &f, const std::string &flag, bool on);
+Value flags_value(const PropertyRow &f, const std::string &flag, bool on);
 // A Reference / Name field's value (or a References item) as shown: the resolved name ("" =
 // unknown), the 8 hex digits (hash / id storage), and whether it is None (0 / empty, unbound).
 struct NameParts {
@@ -138,11 +138,11 @@ NameParts name_parts(const PropertyRow &f);
 NameParts item_parts(const PropertyRow &f, const Value &item);
 // A References field's items as strings.
 std::vector<std::string> list_items(const PropertyRow &f);
-// The TOML text of a list of strings.
-std::string strings_text(const std::vector<std::string> &items);
-// The TOML text of a Reference / Name field cleared to None (Clear): 0 for hash / id storage and
-// names, else the empty string.
-std::string clear_text(const PropertyRow &f);
+// A list of strings as a value.
+Value strings_value(const std::vector<std::string> &items);
+// A Reference / Name field cleared to None (Clear): 0 for hash / id storage and names, else the
+// empty string.
+Value clear_value(const PropertyRow &f);
 
 // The rows shown for a filter (case-insensitive substring of the dotted key path or the value):
 // the matching rows and their ancestors, in order; all rows for an empty filter.
@@ -155,6 +155,13 @@ const std::vector<std::string> &meta_keys();
 // ---- Domain views (docs/editor.md "Domain views") ------------------------------------------------
 // What the per-kind editors show, built on the resolver: the engine's structure (a model's node
 // hierarchy and materials, a template's components and rows), each value with its provenance.
+
+// A view as built and why it is empty ("" = it resolved; else the resolver's error).
+template <class T>
+struct Resolved {
+    T value;
+    std::string error;
+};
 
 // One resolved value of a domain view: a leaf row (name, key path as written, value, display,
 // link, origin, source, editable, data, type, locked; depth / table / rows unused).
@@ -281,30 +288,30 @@ public:
     const std::string &preview_host() const { return host_; }
     void set_preview_host(const std::string &file);
 
-    // The resolved asset (a fragment: its host's) with provenance; empty and error() set if it
+    // The resolved asset (a fragment: its host's) with provenance; empty with the error if it
     // doesn't resolve. Rows of kinds that don't inherit (rigid_model, script) are the file's keys.
-    std::vector<PropertyRow> properties() const;
-    const std::string &error() const { return error_; }
+    Resolved<std::vector<PropertyRow>> properties() const;
 
-    // The domain views (docs/editor.md "Domain views"); empty and error() set if the asset doesn't
+    // The domain views (docs/editor.md "Domain views"); empty with the error if the asset doesn't
     // resolve. Memoized with the resolved asset they share until a change the document depends on
     // (invalidate): the outline, the inspectors and the Raw view of one refresh resolve once.
     // A model's node hierarchy (model, model_fragment: the host's; a stock model).
-    const ModelNodes &model_nodes() const;
+    const Resolved<ModelNodes> &model_nodes() const;
     // A model's materials (a rigid_model: its file's `materials`).
-    const std::vector<ModelMaterial> &model_materials() const;
+    const Resolved<std::vector<ModelMaterial>> &model_materials() const;
     // A template's components (template, template_fragment: the host's; a stock template).
-    const std::vector<TemplateComponent> &template_components() const;
+    const Resolved<std::vector<TemplateComponent>> &template_components() const;
 
-    // Sets a leaf of the layer from inline TOML text (`[0.1, 0, 0]`, `"Bone_Hips"`, `1.5`). The
-    // edit is checked by resolving (and building the view of a model); if that fails the layer is
-    // left unchanged and the error thrown.
+    // Sets a leaf of the layer. The edit is checked by resolving (and building the view of a
+    // model); if that fails the layer is left unchanged and the error thrown.
+    void set_value(const KeyPath &path, const Value &value);
+    // set_value from inline TOML text (`[0.1, 0, 0]`, `"Bone_Hips"`, `1.5`): the Raw view's edits.
     void set_property(const KeyPath &path, const std::string &toml_text);
     // Removes the layer's key (falls back to what the layers below give).
     void reset_property(const KeyPath &path);
-    // A Name field's new value from typed text as TOML: a name (hashed by the build) or 8 hex
-    // digits; throws if empty.
-    std::string name_text(const std::string &typed) const;
+    // A Name field's new value from typed text: a name (hashed by the build) or 8 hex digits;
+    // throws if empty.
+    Value name_value(const std::string &typed) const;
     // A Reference's value (raw, its storage form) for a picked asset: a model by its name, a
     // template by its id, an inherited asset by its name, a fragment by its path; throws if it
     // has none.
@@ -313,7 +320,7 @@ public:
     // template's own model then our models; the first is the default).
     std::vector<std::string> node_hosts(const Field &f) const;
     // A model's nodes (our asset of that name, resolved with its unsaved layers; else stock).
-    ModelNodes nodes_of(const std::string &model) const;
+    Resolved<ModelNodes> nodes_of(const std::string &model) const;
     // A Component reference: the components the parent gives (what `remove` can name).
     std::vector<std::string> parent_components() const;
     // Where Open goes for a Reference value / References item: a document id ("" = nowhere).
@@ -390,10 +397,10 @@ private:
     const assets::Asset *target() const;   // the asset that resolves: the document's own or the host
     // The target resolved (memoized; its error rethrown as AssetError).
     const assets::Table &resolve_target() const;
-    // The domain views as built (error_ set when the asset doesn't resolve).
-    ModelNodes make_model_nodes() const;
-    std::vector<ModelMaterial> make_model_materials() const;
-    std::vector<TemplateComponent> make_template_components() const;
+    // The domain views as built.
+    Resolved<ModelNodes> make_model_nodes() const;
+    Resolved<std::vector<ModelMaterial>> make_model_materials() const;
+    Resolved<std::vector<TemplateComponent>> make_template_components() const;
     std::vector<Field> make_file_fields() const;
     std::vector<Hardpoint> make_hardpoints() const;
     // Drops the memoized resolution and views (what the layers resolve to changed).
@@ -412,17 +419,12 @@ private:
     std::string selected_;
     bool selected_foreign_ = false;           // the selection is a node, not one of the layer's hardpoints
     std::optional<Hardpoint> previewed_;
-    mutable std::string error_;
-    // Memoized (forget): a value and the error_ it was built with.
-    template <class T>
-    struct Memo {
-        std::optional<T> value;
-        std::string error;
-    };
-    mutable Memo<assets::Table> resolved_;
-    mutable Memo<ModelNodes> nodes_;
-    mutable Memo<std::vector<ModelMaterial>> materials_;
-    mutable Memo<std::vector<TemplateComponent>> components_;
+    // Memoized (forget)
+    mutable std::optional<assets::Table> resolved_;
+    mutable std::string resolve_error_;
+    mutable std::optional<Resolved<ModelNodes>> nodes_;
+    mutable std::optional<Resolved<std::vector<ModelMaterial>>> materials_;
+    mutable std::optional<Resolved<std::vector<TemplateComponent>>> components_;
     mutable std::optional<std::vector<Field>> file_fields_;
     mutable std::optional<std::vector<Hardpoint>> hardpoints_;
     mutable std::string bones_of_;                  // the stock model stock_bones_ holds
@@ -441,9 +443,6 @@ struct Change {
         View,       // one document's own view state changed (its preview host): rebuilt
         Selection,  // one document's selected node (no rebuild)
         Preview,    // one document's view moved by preview_hardpoint (no rebuild, the layer unchanged)
-        Opened,
-        Closed,
-        Focused,
     };
     Type type;
     std::string file;                   // the layer / document concerned
@@ -472,6 +471,9 @@ public:
     const assets::NameTable &names() const { return names_; }
     // The stock template's Name of a template id ("" if none; needs game data).
     std::string template_name(std::uint32_t id) const;
+    // Our template's category (template_category of the stock template it overrides or derives
+    // from; "" for none, another kind or without game data).
+    std::string template_category_of(const assets::Asset &a) const;
     // vz.wad's Models by hash (with game data).
     const std::set<std::uint32_t> &stock_models() const { return stock_models_; }
     // The game data's .wad files by name, sorted (listed once; empty without game data).
@@ -484,14 +486,11 @@ public:
     // The files of the assets including the fragment `file` (empty for an asset).
     std::vector<std::string> included_by(const std::string &file) const;
 
-    // Opens `file` as a document, or returns (and focuses) the one already open. AssetError if
-    // it isn't an asset file of the directory. A stock id (StockRef::id) opens the stock asset
-    // read-only (AssetError without game data or if the game data has no such asset).
+    // Opens `file` as a document, or returns the one already open. AssetError if it isn't an
+    // asset file of the directory. A stock id (StockRef::id) opens the stock asset read-only
+    // (AssetError without game data or if the game data has no such asset).
     Document &open(const std::string &file);
     Document *find(const std::string &file);
-    std::vector<Document *> documents() const;    // in opening order
-    Document *current() const { return current_; }
-    void focus(const std::string &file);
     // Closes a document. A dirty one: AssetError unless `discard` (then its layer is reverted,
     // so what other documents resolve no longer sees the edits; a new file never saved is
     // dropped, announced as Removed to the documents that resolved from it).
@@ -569,7 +568,6 @@ private:
     std::map<std::string, std::unique_ptr<assets::Layer>> layers_;
     std::map<std::string, History> history_;
     std::vector<std::unique_ptr<Document>> docs_;
-    Document *current_ = nullptr;
     std::map<int, Observer> observers_;
     int next_observer_ = 1;
 };

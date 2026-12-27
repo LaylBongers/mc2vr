@@ -14,6 +14,7 @@
 #include "assets/rigs.hpp"
 #include "assets/templates.hpp"
 #include "assets/toml_writer.hpp"
+#include "editor/model/references.hpp"
 
 namespace mc2vr::editor {
 
@@ -95,28 +96,6 @@ namespace {
 constexpr std::size_t MAX_UNDO = 200;
 
 const std::vector<std::string> &META = meta_keys();
-
-// Which values reference another asset (docs/editor.md "References"): a field of an asset kind
-// (component, field; "*" any) whose 8-hex value names an asset of `target`. A model is named by
-// its name hash (a vz.wad Model), a template by its id (a template of the stock world).
-struct Reference {
-    const char *kind, *component, *field, *target;
-};
-const Reference REFERENCES[] = {
-    {"template", "ModelName", "Model", "model"},
-    // link components' child, *Template fields, DebrisEffect.Template, ...: any template id
-    {"template", "*", "*", "template"},
-};
-
-bool glob_is(const char *pattern, const std::string &s)
-{
-    return std::string(pattern) == "*" || s == pattern;
-}
-
-bool inheriting(const std::string &kind)
-{
-    return kind == "model" || kind == "template";
-}
 
 std::optional<double> num(const Value *v)
 {
@@ -229,10 +208,8 @@ const Schema *Project::schema_for(const std::string &k) const
 
 Document &Project::open(const std::string &file)
 {
-    if (Document *d = find(file)) {
-        focus(file);
+    if (Document *d = find(file))
         return *d;
-    }
     if (std::optional<StockRef> stock = StockRef::parse(file)) {
         if (!paths_.game_data)
             throw AssetError(file + ": stock assets need the game data directory");
@@ -246,16 +223,12 @@ Document &Project::open(const std::string &file)
             throw AssetError(file + ": no stock assets of kind " + stock->kind);
         }
         docs_.push_back(std::move(doc));
-        current_ = docs_.back().get();
-        notify({Change::Type::Opened, file, {file}});
-        return *current_;
+        return *docs_.back();
     }
     if (!assets_->by_file(file))
         throw AssetError(file + ": not an asset file of " + paths_.assets.string());
     docs_.push_back(std::make_unique<Document>(*this, layer_for(file)));
-    current_ = docs_.back().get();
-    notify({Change::Type::Opened, file, {file}});
-    return *current_;
+    return *docs_.back();
 }
 
 Document *Project::find(const std::string &file)
@@ -264,25 +237,6 @@ Document *Project::find(const std::string &file)
         if (d->file() == file)
             return d.get();
     return nullptr;
-}
-
-std::vector<Document *> Project::documents() const
-{
-    std::vector<Document *> out;
-    for (const auto &d : docs_)
-        out.push_back(d.get());
-    return out;
-}
-
-void Project::focus(const std::string &file)
-{
-    Document *d = find(file);
-    if (!d)
-        throw AssetError(file + " is not open");
-    if (d == current_)
-        return;
-    current_ = d;
-    notify({Change::Type::Focused, file, {}});
 }
 
 void Project::close(const std::string &file, bool discard)
@@ -307,18 +261,12 @@ void Project::close(const std::string &file, bool discard)
         }
     }
     history_.erase(file);
-    std::size_t idx = std::size_t(it - docs_.begin());
-    bool was_current = it->get() == current_;
     docs_.erase(it);
-    if (was_current)
-        current_ = docs_.empty() ? nullptr : docs_[std::min(idx, docs_.size() - 1)].get();
     if (drop) {
         assets_->remove(file);
         layers_.erase(file);
-    }
-    notify({Change::Type::Closed, file, {}});
-    if (drop)
         layer_changed(file, Change::Type::Removed, nullptr, resolving);
+    }
 }
 
 bool Project::dirty() const
@@ -372,7 +320,7 @@ std::string Project::create(const NewAsset &na)
     try {
         if (templ)   // everything the package build checks of a template
             build_world(stock_world(*paths_.game_data), {&a}, *assets_);
-        else if (inheriting(a.kind()) && paths_.game_data)
+        else if (inherits(a.kind()) && paths_.game_data)
             resolve(a, *schema_for(a.kind()), *assets_);
         Layer &l = layer_for(file);
         l.save();
@@ -676,38 +624,39 @@ std::set<std::string> Document::depends_on() const
 
 const Table &Document::resolve_target() const
 {
-    if (!resolved_.value && resolved_.error.empty()) {
+    if (!resolved_ && resolve_error_.empty()) {
         try {
             const Asset *t = target();
             if (!t)
                 throw AssetError(file() + " is included by no asset: nothing to resolve it on");
             if (!project_->paths_.game_data)
                 throw AssetError("resolving needs the stock assets: set the game data directory");
-            resolved_.value = stock_ ? project_->schema_for(t->kind())->stock(stock_->name, *t)
-                                     : resolve(*t, *project_->schema_for(t->kind()), *project_->assets_);
+            resolved_ = stock_ ? project_->schema_for(t->kind())->stock(stock_->name, *t)
+                               : resolve(*t, *project_->schema_for(t->kind()), *project_->assets_);
         } catch (const std::exception &e) {
-            resolved_.error = e.what();
+            resolve_error_ = e.what();
         }
     }
-    if (!resolved_.value)
-        throw AssetError(resolved_.error);
-    return *resolved_.value;
+    if (!resolved_)
+        throw AssetError(resolve_error_);
+    return *resolved_;
 }
 
 void Document::forget() const
 {
-    resolved_ = {};
-    nodes_ = {};
-    materials_ = {};
-    components_ = {};
+    resolved_.reset();
+    resolve_error_.clear();
+    nodes_.reset();
+    materials_.reset();
+    components_.reset();
     file_fields_.reset();
     hardpoints_.reset();
 }
 
-std::vector<PropertyRow> Document::properties() const
+Resolved<std::vector<PropertyRow>> Document::properties() const
 {
-    std::vector<PropertyRow> out;
-    error_.clear();
+    Resolved<std::vector<PropertyRow>> result;
+    std::vector<PropertyRow> &out = result.value;
     const std::string &file = this->file();
     // the file's own top-level meta keys
     for (const std::string &m : META)
@@ -722,7 +671,7 @@ std::vector<PropertyRow> Document::properties() const
             out.push_back(std::move(r));
         }
     std::string k = kind();
-    if (!inheriting(k) && !fragment()) {
+    if (!inherits(k) && !fragment()) {
         // a kind that doesn't inherit: the file's keys are the asset
         std::function<void(const Value &, KeyPath, int)> walk = [&](const Value &t, KeyPath path, int depth) {
             for (const auto &[key, v] : sorted(t).table) {
@@ -747,24 +696,16 @@ std::vector<PropertyRow> Document::properties() const
             }
         };
         walk(layer_->data(), {}, 0);
-        return out;
+        return result;
     }
     const Table *t = nullptr;
     try {
         t = &resolve_target();
     } catch (const std::exception &e) {
-        error_ = e.what();
-        return out;
+        result.error = e.what();
+        return result;
     }
     auto origin = [&](const SourceRef &s) { return origin_of(s); };
-    std::function<bool(const Table &)> touched = [&](const Table &tb) {
-        if (!tb.source_stock())
-            return true;
-        for (const Entry &e : tb.items)
-            if (e.is_table() ? touched(*e.table) : (e.source && !e.source->stock))
-                return true;
-        return false;
-    };
     std::function<void(const Table &, KeyPath, int, bool)> flatten = [&](const Table &tb, KeyPath path, int depth,
                                                                          bool in_rows) {
         for (const Entry &e : tb.items) {
@@ -779,7 +720,7 @@ std::vector<PropertyRow> Document::properties() const
                 r.rows = e.table->rows;
                 r.origin = origin(e.table->source);
                 r.source = e.table->source ? e.table->source->label : std::string();
-                r.overridden = touched(*e.table);
+                r.overridden = e.table->touched();
                 out.push_back(r);
                 flatten(*e.table, r.path, depth + 1, in_rows || e.table->rows);
             } else {
@@ -794,7 +735,7 @@ std::vector<PropertyRow> Document::properties() const
         }
     };
     flatten(*t, {}, 0, false);
-    return out;
+    return result;
 }
 
 Origin Document::origin_of(const SourceRef &s) const
@@ -869,24 +810,25 @@ void Document::annotate(PropertyRow &r, const Value &v) const
         return;
     std::uint32_t h = hash_of(v.s);
     std::string k = target() ? target()->kind() : kind();
-    const std::string &component = r.path.front(), &field = r.path.back();
-    for (const Reference &ref : REFERENCES) {
-        if (k != ref.kind || !glob_is(ref.component, component) || !glob_is(ref.field, field))
-            continue;
-        std::string name;
-        if (std::string(ref.target) == "model" && project_->stock_models_.count(h)) {
+    // a hash / id naming an asset (the reference table): its name and link
+    if (const ReferenceRule *ref = reference_rule(k, r.path); ref && ref->target == FieldType::Target::Asset) {
+        std::string name, target_kind;
+        bool model = std::find(ref->kinds.begin(), ref->kinds.end(), "model") != ref->kinds.end();
+        if (ref->storage == FieldType::Storage::Hash && model && project_->stock_models_.count(h)) {
             const std::string *n = project_->names_.find(h);
             name = n ? *n : hex8(h);
-        } else if (std::string(ref.target) == "template") {
+            target_kind = "model";
+        } else if (ref->storage == FieldType::Storage::TemplateId) {
             name = project_->template_name(h);
+            target_kind = "template";
         }
-        if (name.empty())
-            continue;
-        StockRef target{ref.target, name};
-        std::string ours = project_->override_of(target);
-        r.link = ours.empty() ? target.id() : ours;
-        r.display = name == v.s ? v.s : name + " (" + v.s + ")";
-        return;
+        if (!name.empty()) {
+            StockRef target{target_kind, name};
+            std::string ours = project_->override_of(target);
+            r.link = ours.empty() ? target.id() : ours;
+            r.display = name == v.s ? v.s : name + " (" + v.s + ")";
+            return;
+        }
     }
     if (const std::string *n = project_->names_.find(h))
         r.display = *n + " (" + v.s + ")";
@@ -896,13 +838,18 @@ void Document::set_property(const KeyPath &path, const std::string &toml_text)
 {
     require_editable();
     Value parsed = parse_toml("v = " + toml_text, "value");
-    Value v = *parsed.get("v");
+    set_value(path, *parsed.get("v"));
+}
+
+void Document::set_value(const KeyPath &path, const Value &v)
+{
+    require_editable();
     Value before = layer_->data();
     layer_->set(path, v);
     forget();   // the check resolves the edited layer
     std::shared_ptr<const View> built;   // the model built to check the edit is the new view
     try {
-        if (inheriting(kind()) || fragment()) {
+        if (inherits(kind()) || fragment()) {
             resolve_target();
             const Asset *tg = target();
             if (tg && tg->kind() == "model")

@@ -69,9 +69,9 @@ void build_rows(Mc2vrFieldList *self, const std::vector<Field> &fields)
         r->value = mc2vr_value_editor_new(d.doc);
         gtk_widget_set_hexpand(r->value, TRUE);
         g_object_set_data(G_OBJECT(r->value), "row", r);
-        g_signal_connect(r->value, "edited", G_CALLBACK(+[](Mc2vrValueEditor *v, const char *toml, Mc2vrFieldList *self) {
+        g_signal_connect(r->value, "edited", G_CALLBACK(+[](Mc2vrValueEditor *v, gpointer value, Mc2vrFieldList *self) {
             try {
-                self->d->doc->set_property(row_of(v)->field.path, toml);
+                self->d->doc->set_value(row_of(v)->field.path, *static_cast<const Value *>(value));
             } catch (const std::exception &ex) {
                 mc2vr_value_editor_refused(v);
                 g_signal_emit(self, message_signal, 0, (std::string("not set: ") + ex.what()).c_str());

@@ -1,8 +1,9 @@
-// Mc2vrNodePicker (docs/editor.md "References"): a modal window choosing a node of a model for a
+// Mc2vrNodePicker (docs/editor.md "References"): a modal dialog (app/modal) choosing a node of a model for a
 // Node reference: the model (the first of Document::node_hosts; where the field doesn't fix it, a
 // pick button choosing another with the asset picker),
 // which nodes (all / bones / hardpoints), the node tree (an Mc2vrOutline with its filter box),
-// Cancel / Choose. It closes after a choice.
+// Cancel / Choose (or a double-click / Enter on a node: the outline's "activated"). It closes
+// after a choice.
 //   signals "picked" (string: the node's name)
 #pragma once
 

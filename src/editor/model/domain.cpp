@@ -1,7 +1,6 @@
 // The domain views of a Document (docs/editor.md "Domain views"): a model's node hierarchy and
 // materials, a template's components, built on the resolved asset (provenance per value).
 #include <algorithm>
-#include <functional>
 #include <set>
 
 #include "assets/model.hpp"
@@ -54,11 +53,8 @@ void order_fields(std::vector<Field> &fields, const Comp *c)
     if (!c)
         return;
     auto rank = [&](const Field &f) -> std::uint64_t {
-        auto it = c->by_hash.find(hash_of(f.path.back()));
-        if (it == c->by_hash.end())
-            return ~0ull;
-        std::uint32_t off = it->second.second;
-        return off >> 24 ? (std::uint64_t(off & 0xFFFF) << 8) | ((off >> 16) & 0xFF) : std::uint64_t(off) << 8;
+        const Comp::Field *cf = c->field(hash_of(f.path.back()));
+        return cf ? cf->order() : ~0ull;
     };
     std::stable_sort(fields.begin(), fields.end(), [&](const Field &a, const Field &b) { return rank(a) < rank(b); });
 }
@@ -87,58 +83,48 @@ int ModelNodes::find(const std::string &name) const
     return -1;
 }
 
-namespace {
-
-// A memoized view: built once (with the error_ it sets) until forgotten; error_ as when built.
-template <class T, class Make>
-const T &memo(std::optional<T> &value, std::string &error, std::string &error_now, Make make)
+const Resolved<ModelNodes> &Document::model_nodes() const
 {
-    if (!value) {
-        value = make();
-        error = error_now;
-    }
-    error_now = error;
-    return *value;
+    if (!nodes_)
+        nodes_ = make_model_nodes();
+    return *nodes_;
 }
 
-}  // namespace
-
-const ModelNodes &Document::model_nodes() const
+const Resolved<std::vector<ModelMaterial>> &Document::model_materials() const
 {
-    return memo(nodes_.value, nodes_.error, error_, [this] { return make_model_nodes(); });
+    if (!materials_)
+        materials_ = make_model_materials();
+    return *materials_;
 }
 
-const std::vector<ModelMaterial> &Document::model_materials() const
+const Resolved<std::vector<TemplateComponent>> &Document::template_components() const
 {
-    return memo(materials_.value, materials_.error, error_, [this] { return make_model_materials(); });
+    if (!components_)
+        components_ = make_template_components();
+    return *components_;
 }
 
-const std::vector<TemplateComponent> &Document::template_components() const
+Resolved<ModelNodes> Document::make_model_nodes() const
 {
-    return memo(components_.value, components_.error, error_, [this] { return make_template_components(); });
-}
-
-ModelNodes Document::make_model_nodes() const
-{
-    ModelNodes out;
-    error_.clear();
+    Resolved<ModelNodes> result;
+    ModelNodes &out = result.value;
     const Asset *t = target();
     if (!t) {
-        error_ = file() + " is included by no asset: nothing to resolve it on";
-        return out;
+        result.error = file() + " is included by no asset: nothing to resolve it on";
+        return result;
     }
     if (t->kind() != "model")
-        return out;
+        return result;
     const Table *r = nullptr;
     try {
         r = &resolve_target();
     } catch (const std::exception &e) {
-        error_ = e.what();
-        return out;
+        result.error = e.what();
+        return result;
     }
     const Table *nodes = r->table(Key::of("nodes"));
     if (!nodes)
-        return out;
+        return result;
     const std::map<std::uint32_t, bool> &bones = stock_bones(*t);
     std::set<std::string> ours;   // the layer's hardpoints
     for (const Hardpoint &h : hardpoints())
@@ -194,21 +180,21 @@ ModelNodes Document::make_model_nodes() const
         else
             out.nodes[std::size_t(p)].children.push_back(int(i));
     }
-    return out;
+    return result;
 }
 
-std::vector<ModelMaterial> Document::make_model_materials() const
+Resolved<std::vector<ModelMaterial>> Document::make_model_materials() const
 {
-    std::vector<ModelMaterial> out;
-    error_.clear();
+    Resolved<std::vector<ModelMaterial>> result;
+    std::vector<ModelMaterial> &out = result.value;
     const Asset *t = target();
     if (!t)
-        return out;
+        return result;
     if (t->kind() == "rigid_model") {
         // not inherited: the file's own materials
         const Value *mats = layer_ ? layer_->get({"materials"}) : nullptr;
         if (!mats || !mats->is_table())
-            return out;
+            return result;
         for (const auto &[name, m] : sorted(*mats).table) {
             ModelMaterial mm;
             mm.name = name;
@@ -233,20 +219,20 @@ std::vector<ModelMaterial> Document::make_model_materials() const
             order_fields(mm.fields, {"blender_material", "copy_stock", "from_model", "wad", "shader", "surface", "flags", "textures"});
             out.push_back(std::move(mm));
         }
-        return out;
+        return result;
     }
     if (t->kind() != "model")
-        return out;
+        return result;
     const Table *r = nullptr;
     try {
         r = &resolve_target();
     } catch (const std::exception &e) {
-        error_ = e.what();
-        return out;
+        result.error = e.what();
+        return result;
     }
     const Table *mats = r->table(Key::of("materials"));
     if (!mats)
-        return out;
+        return result;
     for (const Entry &e : mats->items) {
         if (!e.is_table())
             continue;
@@ -259,28 +245,20 @@ std::vector<ModelMaterial> Document::make_model_materials() const
         order_fields(mm.fields, {"shader", "surface", "flags", "textures"});
         out.push_back(std::move(mm));
     }
-    return out;
+    return result;
 }
 
-std::vector<TemplateComponent> Document::make_template_components() const
+Resolved<std::vector<TemplateComponent>> Document::make_template_components() const
 {
-    std::vector<TemplateComponent> out;
-    error_.clear();
+    Resolved<std::vector<TemplateComponent>> result;
+    std::vector<TemplateComponent> &out = result.value;
     const Table *r = nullptr;
     try {
         r = &resolve_target();
     } catch (const std::exception &e) {
-        error_ = e.what();
-        return out;
+        result.error = e.what();
+        return result;
     }
-    std::function<bool(const Table &)> touched = [&](const Table &tb) {
-        if (!tb.source_stock())
-            return true;
-        for (const Entry &e : tb.items)
-            if (e.is_table() ? touched(*e.table) : (e.source && !e.source->stock))
-                return true;
-        return false;
-    };
     for (const Entry &e : r->items) {
         if (!e.is_table())
             continue;   // a top-level leaf: not a component
@@ -292,7 +270,7 @@ std::vector<TemplateComponent> Document::make_template_components() const
         c.path = {e.name};
         c.origin = origin_of(ct.source);
         c.source = ct.source ? ct.source->label : std::string();
-        c.overridden = touched(ct);
+        c.overridden = ct.touched();
         c.multi_row = ct.rows;
         if (ct.rows) {
             for (const Entry &re : ct.items) {
@@ -317,7 +295,7 @@ std::vector<TemplateComponent> Document::make_template_components() const
         }
         out.push_back(std::move(c));
     }
-    return out;
+    return result;
 }
 
 }  // namespace mc2vr::editor

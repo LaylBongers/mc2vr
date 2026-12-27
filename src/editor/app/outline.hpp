@@ -7,6 +7,7 @@
 //   properties "selected" (string: the selected entry's key, "" = none; read-write),
 //              "follow-document" (boolean, construct-only: the selection is the document's
 //              selected node, both ways: Document::select_node / a Selection change)
+//   signal "activated" (string: the row's key): a row double-clicked or Enter on it
 #pragma once
 
 #include <gtk/gtk.h>
@@ -16,7 +17,7 @@
 #include "editor/model/outline.hpp"
 
 namespace mc2vr::editor {
-using OutlineSource = std::function<std::vector<OutlineEntry>(const Document &)>;
+using OutlineSource = std::function<Outline(const Document &)>;
 }
 
 G_BEGIN_DECLS

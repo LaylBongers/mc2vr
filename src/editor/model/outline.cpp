@@ -211,11 +211,12 @@ Inspected inspect(const std::vector<TemplateComponent> &components, const std::s
     return out;
 }
 
-std::vector<OutlineEntry> outline_of_file(const Document &doc)
+Outline outline_of_file(const Document &doc)
 {
-    std::vector<OutlineEntry> out;
+    Outline result;
+    std::vector<OutlineEntry> &out = result.value;
     if (doc.file_fields().empty())
-        return out;
+        return result;
     OutlineEntry e;
     e.key = "(asset)";
     e.label = doc.file();
@@ -223,7 +224,7 @@ std::vector<OutlineEntry> outline_of_file(const Document &doc)
     e.origin = Origin::ThisLayer;
     e.source = doc.file();
     out.push_back(std::move(e));
-    return out;
+    return result;
 }
 
 Inspected inspect_file(const Document &doc, const std::string &key)

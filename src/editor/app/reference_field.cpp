@@ -5,12 +5,14 @@
 #include "editor/app/asset_picker.hpp"
 #include "editor/app/gobject_util.hpp"
 #include "editor/app/list_picker.hpp"
+#include "editor/app/modal.hpp"
 #include "editor/app/node_picker.hpp"
 #include "editor/app/pick_button.hpp"
 #include "editor/model/browser.hpp"
 
 using namespace mc2vr::editor;
 namespace g = mc2vr::editor::gobj;
+namespace modal = mc2vr::editor::modal;
 using Target = FieldType::Target;
 
 namespace {
@@ -24,14 +26,6 @@ struct ReferenceImpl {
 };
 
 guint edited_signal, open_asset_signal, message_signal, picked_signal;
-
-void present(GtkWidget *owner, GtkWidget *dialog)
-{
-    if (GtkRoot *root = gtk_widget_get_root(owner))
-        if (GTK_IS_WINDOW(root))
-            gtk_window_set_transient_for(GTK_WINDOW(dialog), GTK_WINDOW(root));
-    gtk_window_present(GTK_WINDOW(dialog));
-}
 
 std::string what(const Field &f)
 {
@@ -57,7 +51,8 @@ GtkWidget *mc2vr_reference_pick(GtkWidget *owner, const Document *doc, const Fie
     GtkWidget *w = nullptr;
     switch (field.type.ref) {
     case Target::Asset:
-        w = mc2vr_asset_picker_new(doc->project(), field.type.kinds, ("Choose a " + what(field)).c_str());
+        w = mc2vr_asset_picker_new(doc->project(), {field.type.kinds, field.type.category},
+                                   ("Choose a " + what(field)).c_str());
         g_signal_connect(w, "picked", G_CALLBACK(+[](GtkWidget *, gpointer entry, Ctx *c) {
             try {
                 c->done(c->doc->reference_value(c->field, *static_cast<const BrowserEntry *>(entry)));
@@ -76,7 +71,7 @@ GtkWidget *mc2vr_reference_pick(GtkWidget *owner, const Document *doc, const Fie
         break;
     }
     g_object_set_data_full(G_OBJECT(w), "pick-context", ctx, [](gpointer p) { delete static_cast<Ctx *>(p); });
-    present(owner, w);
+    modal::present(GTK_WINDOW(w), owner);
     return w;
 }
 
@@ -116,9 +111,9 @@ void sync(Mc2vrReferenceField *self)
     mc2vr_pick_button_set_open(b, can_open(d, p), nullptr);
 }
 
-void emit_edited(Mc2vrReferenceField *self, const std::string &toml)
+void emit_edited(Mc2vrReferenceField *self, const Value &value)
 {
-    g_signal_emit(self, edited_signal, 0, toml.c_str());
+    g_signal_emit(self, edited_signal, 0, &value);
 }
 
 void close_dialog(ReferenceImpl &d)
@@ -150,7 +145,7 @@ void choose_reference(Mc2vrReferenceField *self)
                 if (s->d->item)
                     g_signal_emit(s, picked_signal, 0, value.c_str());
                 else
-                    emit_edited(s, string_text(value));
+                    emit_edited(s, Value::string(value));
                 g_object_unref(s);
             }
         },
@@ -163,57 +158,41 @@ void choose_reference(Mc2vrReferenceField *self)
     track_dialog(self, w);
 }
 
-// A small dialog: a name or 8 hex digits.
+// A small dialog (app/modal): a name or 8 hex digits.
 void edit_name(Mc2vrReferenceField *self)
 {
     ReferenceImpl &d = *self->d;
     close_dialog(d);
     GtkWidget *win = gtk_window_new();
-    gtk_window_set_title(GTK_WINDOW(win), d.field.name.c_str());
-    gtk_window_set_modal(GTK_WINDOW(win), TRUE);
     gtk_window_set_resizable(GTK_WINDOW(win), FALSE);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_widget_set_margin_start(box, 12);
-    gtk_widget_set_margin_end(box, 12);
-    gtk_widget_set_margin_top(box, 12);
-    gtk_widget_set_margin_bottom(box, 12);
     GtkWidget *entry = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "name or 8 hex digits");
     gtk_editable_set_width_chars(GTK_EDITABLE(entry), 32);
+    gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
     NameParts p = name_parts(d.field);
     gtk_editable_set_text(GTK_EDITABLE(entry), p.none ? "" : p.name.empty() ? p.hash.c_str() : p.name.c_str());
     GtkWidget *error = g::label("", "error");
     gtk_widget_set_visible(error, FALSE);
-    GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_widget_set_halign(buttons, GTK_ALIGN_END);
-    GtkWidget *cancel = gtk_button_new_with_label("Cancel");
-    GtkWidget *ok = gtk_button_new_with_label("Set");
-    gtk_widget_add_css_class(ok, "suggested-action");
-    gtk_box_append(GTK_BOX(buttons), cancel);
-    gtk_box_append(GTK_BOX(buttons), ok);
     gtk_box_append(GTK_BOX(box), entry);
     gtk_box_append(GTK_BOX(box), error);
-    gtk_box_append(GTK_BOX(box), buttons);
-    gtk_window_set_child(GTK_WINDOW(win), box);
     g_object_set_data(G_OBJECT(win), "entry", entry);
     g_object_set_data(G_OBJECT(win), "error", error);
-    g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(gtk_window_destroy), win);
-    auto accept = +[](GtkWidget *w, Mc2vrReferenceField *self) {
-        GtkWidget *win = GTK_WIDGET(gtk_widget_get_root(w));
+    g_object_set_data(G_OBJECT(win), "field", self);   // the dialog closes with the field (track_dialog)
+    modal::setup(GTK_WINDOW(win), d.field.name.c_str(), box, "Set", [](GtkWindow *win) {
+        auto *self = static_cast<Mc2vrReferenceField *>(g_object_get_data(G_OBJECT(win), "field"));
         GtkWidget *entry = GTK_WIDGET(g_object_get_data(G_OBJECT(win), "entry"));
         GtkWidget *error = GTK_WIDGET(g_object_get_data(G_OBJECT(win), "error"));
         try {
-            std::string toml = self->d->doc->name_text(gtk_editable_get_text(GTK_EDITABLE(entry)));
-            gtk_window_destroy(GTK_WINDOW(win));
-            emit_edited(self, toml);
+            Value v = self->d->doc->name_value(gtk_editable_get_text(GTK_EDITABLE(entry)));
+            gtk_window_destroy(win);
+            emit_edited(self, v);
         } catch (const std::exception &e) {
             gtk_label_set_text(GTK_LABEL(error), e.what());
             gtk_widget_set_visible(error, TRUE);
         }
-    };
-    g_signal_connect_object(ok, "clicked", G_CALLBACK(accept), self, G_CONNECT_DEFAULT);
-    g_signal_connect_object(entry, "activate", G_CALLBACK(accept), self, G_CONNECT_DEFAULT);
-    present(GTK_WIDGET(self), win);
+    });
+    modal::present(GTK_WINDOW(win), GTK_WIDGET(self));
     track_dialog(self, win);
 }
 
@@ -245,7 +224,7 @@ static void mc2vr_reference_field_init(Mc2vrReferenceField *self)
             edit_name(self);
     }), self);
     g_signal_connect_swapped(d.button, "clear", G_CALLBACK(+[](Mc2vrReferenceField *self) {
-        emit_edited(self, clear_text(self->d->field));
+        emit_edited(self, clear_value(self->d->field));
     }), self);
     g_signal_connect_swapped(d.button, "open", G_CALLBACK(open), self);
     g::set_child(GTK_WIDGET(self), d.button);
@@ -269,7 +248,7 @@ static void mc2vr_reference_field_class_init(Mc2vrReferenceFieldClass *klass)
     G_OBJECT_CLASS(klass)->dispose = mc2vr_reference_field_dispose;
     G_OBJECT_CLASS(klass)->finalize = mc2vr_reference_field_finalize;
     edited_signal = g_signal_new("edited", MC2VR_TYPE_REFERENCE_FIELD, G_SIGNAL_RUN_LAST, 0, nullptr, nullptr, nullptr,
-                                 G_TYPE_NONE, 1, G_TYPE_STRING);
+                                 G_TYPE_NONE, 1, G_TYPE_POINTER);
     open_asset_signal = g_signal_new("open-asset", MC2VR_TYPE_REFERENCE_FIELD, G_SIGNAL_RUN_LAST, 0, nullptr, nullptr,
                                      nullptr, G_TYPE_NONE, 1, G_TYPE_STRING);
     message_signal = g::add_message_signal(MC2VR_TYPE_REFERENCE_FIELD);

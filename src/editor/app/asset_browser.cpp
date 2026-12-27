@@ -29,7 +29,7 @@ struct BrowserImpl {
     bool global = false;         // the search scope: every root and folder (else the shown folder's list)
     bool listed_global = false;  // the list holds global search hits
     bool keep_search = false;    // a reload re-selecting the folder: not the user opening one
-    std::vector<std::string> kinds;   // picker mode: only assets of these kinds (empty: a browser)
+    bool picker = false;         // picker mode (the asset picker's: its Browser filters the kinds)
     // the context menu's target: a folder (id "") or an asset (id, its folder)
     std::size_t ctx_root = 0;
     std::string ctx_folder, ctx_id;
@@ -88,10 +88,6 @@ void refill_list(Mc2vrAssetBrowser *self)
     std::vector<gpointer> items;
     std::string filter = gtk_editable_get_text(GTK_EDITABLE(d.search));
     d.listed_filter = filter;
-    bool picker = !d.kinds.empty();
-    auto wanted = [&](const BrowserEntry &e) {
-        return !picker || std::find(d.kinds.begin(), d.kinds.end(), e.kind) != d.kinds.end();
-    };
     d.listed_global = d.global && !filter.empty();
     if (d.listed_global) {
         for (std::size_t r = 0; r < d.browser->root_count(); r++)
@@ -99,15 +95,13 @@ void refill_list(Mc2vrAssetBrowser *self)
                 items.push_back(folder_item(self, r, *f));
         for (std::size_t r = 0; r < d.browser->root_count(); r++)
             for (const BrowserEntry &e : d.browser->list(r, {}, filter, Browser::Scope::Root))
-                if (wanted(e))
-                    items.push_back(mc2vr_browser_item_new_asset(guint(r), e, d.browser->source(r).read_only()));
+                items.push_back(mc2vr_browser_item_new_asset(guint(r), e, d.browser->source(r).read_only()));
     } else {
         bool read_only = d.root < d.browser->root_count() && d.browser->source(d.root).read_only();
         for (const FolderNode *f : d.browser->folders(d.root, d.folder, filter))
             items.push_back(folder_item(self, d.root, *f));
         for (const BrowserEntry &e : d.browser->list(d.root, d.folder, filter))
-            if (wanted(e))
-                items.push_back(mc2vr_browser_item_new_asset(guint(d.root), e, read_only));
+            items.push_back(mc2vr_browser_item_new_asset(guint(d.root), e, read_only));
     }
     g_list_store_splice(d.items, 0, g_list_model_get_n_items(G_LIST_MODEL(d.items)), items.data(), guint(items.size()));
     for (gpointer p : items)
@@ -514,7 +508,7 @@ static void mc2vr_asset_browser_init(Mc2vrAssetBrowser *self)
     g_signal_connect(d.scope, "toggled", G_CALLBACK(+[](GtkToggleButton *b, gpointer p) {
         auto *self = MC2VR_ASSET_BROWSER(p);
         self->d->global = gtk_toggle_button_get_active(b);
-        if (self->d->kinds.empty())
+        if (!self->d->picker)
             global_search = self->d->global;   // a picker's scope isn't the browser's
         show_scope(self);
         refill_list(self);
@@ -674,11 +668,12 @@ void mc2vr_asset_browser_reveal(Mc2vrAssetBrowser *self, guint root, const char 
     }
 }
 
-void mc2vr_asset_browser_set_picker(Mc2vrAssetBrowser *self, const std::vector<std::string> &kinds)
+void mc2vr_asset_browser_set_picker(Mc2vrAssetBrowser *self)
 {
     BrowserImpl &d = *self->d;
-    d.kinds = kinds;
+    d.picker = true;
     d.global = true;
+    g_object_set(d.search, "activates-default", TRUE, nullptr);   // Enter: the dialog's Choose
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(d.scope), TRUE);
     show_scope(self);
     refill_list(self);

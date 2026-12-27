@@ -33,6 +33,17 @@ std::vector<OutlineEntry> outline_of(const ModelNodes &nodes, FieldType::Nodes w
 std::vector<OutlineEntry> outline_of(const std::vector<ModelMaterial> &materials);
 // Components; a multi-row component's rows as its children.
 std::vector<OutlineEntry> outline_of(const std::vector<TemplateComponent> &components);
+// What an outline lists: the entries, and why there are none (the view's error).
+using Outline = Resolved<std::vector<OutlineEntry>>;
+template <class T>
+Outline outline_of(const Resolved<T> &view)
+{
+    return {outline_of(view.value), view.error};
+}
+inline Outline outline_of(const Resolved<ModelNodes> &nodes, FieldType::Nodes which)
+{
+    return {outline_of(nodes.value, which), nodes.error};
+}
 
 // The entries whose label or key holds the text (case-insensitive), with their ancestors; all for
 // an empty filter.
@@ -51,9 +62,14 @@ struct Inspected {
 };
 Inspected inspect(const std::vector<ModelMaterial> &materials, const std::string &key);
 Inspected inspect(const std::vector<TemplateComponent> &components, const std::string &key);
+template <class T>
+Inspected inspect(const Resolved<T> &view, const std::string &key)
+{
+    return inspect(view.value, key);
+}
 // The file's own keys (Document::file_fields) as one outline entry (key "(asset)", labelled with
 // the file) and its inspector (every editor's File tab).
-std::vector<OutlineEntry> outline_of_file(const Document &doc);
+Outline outline_of_file(const Document &doc);
 Inspected inspect_file(const Document &doc, const std::string &key);
 
 }  // namespace mc2vr::editor

@@ -1,5 +1,6 @@
 // Mc2vrViewport (docs/editor.md "Widgets", "Viewport"): a component (Mc2vrComponent) drawing a
-// Document's view in 3D: a GtkGLArea with the Renderer and an orbit camera, a gizmo toolbar, a
+// Document's view in 3D: a GtkGLArea with the Renderer and an orbit camera, an overlay toolbar
+// (the gizmo's mode and space as exclusive linked toggle groups top left, Frame top right), a
 // status line. Refresh takes the document's view (built lazily: only while mapped); a selection or
 // a preview only redraws. A click selects the node under it (model/pick); the selected editable
 // hardpoint gets the transform gizmo (model/gizmo): its drag previews (Document::preview_hardpoint) and

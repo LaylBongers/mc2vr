@@ -4,13 +4,14 @@
 #include <vector>
 
 #include "editor/app/gobject_util.hpp"
+#include "editor/app/modal.hpp"
 #include "editor/app/asset_picker.hpp"
 #include "editor/app/outline.hpp"
 #include "editor/app/pick_button.hpp"
 #include "editor/model/browser.hpp"
 
 using namespace mc2vr::editor;
-namespace g = mc2vr::editor::gobj;
+namespace modal = mc2vr::editor::modal;
 
 namespace {
 
@@ -37,6 +38,8 @@ G_DEFINE_FINAL_TYPE(Mc2vrNodePicker, mc2vr_node_picker, GTK_TYPE_WINDOW)
 
 namespace {
 
+void choose(Mc2vrNodePicker *self);
+
 // The node tree of the chosen model and filter (a new outline: its source is fixed).
 void fill(Mc2vrNodePicker *self)
 {
@@ -51,6 +54,7 @@ void fill(Mc2vrNodePicker *self)
         return outline_of(doc.nodes_of(model), which);
     }, "Filter nodes", FALSE);
     gtk_widget_set_vexpand(d.outline, TRUE);
+    g_signal_connect_swapped(d.outline, "activated", G_CALLBACK(choose), self);
     gtk_box_append(GTK_BOX(d.slot), d.outline);
 }
 
@@ -100,14 +104,8 @@ GtkWidget *mc2vr_node_picker_new(const Document *doc, const Field &field)
     std::vector<std::string> hosts = doc->node_hosts(field);
     d.model = hosts.empty() ? std::string() : hosts.front();
     d.fixed = !field.type.model.empty();
-    gtk_window_set_title(GTK_WINDOW(self), ("Choose a node: " + field.name).c_str());
-    gtk_window_set_modal(GTK_WINDOW(self), TRUE);
     gtk_window_set_default_size(GTK_WINDOW(self), 420, 600);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_widget_set_margin_start(box, 8);
-    gtk_widget_set_margin_end(box, 8);
-    gtk_widget_set_margin_top(box, 8);
-    gtk_widget_set_margin_bottom(box, 8);
     GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     // the model: fixed by the field, else chosen with the asset picker (models)
     d.host = mc2vr_pick_button_new();
@@ -117,15 +115,14 @@ GtkWidget *mc2vr_node_picker_new(const Document *doc, const Field &field)
         NodePickerImpl &d = *self->d;
         if (d.dialog)
             gtk_window_destroy(GTK_WINDOW(d.dialog));
-        d.dialog = mc2vr_asset_picker_new(d.doc->project(), {"model"}, "Choose a model");
+        d.dialog = mc2vr_asset_picker_new(d.doc->project(), {{"model"}, {}}, "Choose a model");
         g_object_add_weak_pointer(G_OBJECT(d.dialog), reinterpret_cast<gpointer *>(&d.dialog));
         g_signal_connect_object(d.dialog, "picked", G_CALLBACK(+[](GtkWidget *, gpointer entry, gpointer p) {
             auto *self = MC2VR_NODE_PICKER(p);
             self->d->model = static_cast<const BrowserEntry *>(entry)->name;
             fill(self);
         }), self, G_CONNECT_DEFAULT);
-        gtk_window_set_transient_for(GTK_WINDOW(d.dialog), GTK_WINDOW(self));
-        gtk_window_present(GTK_WINDOW(d.dialog));
+        modal::present(GTK_WINDOW(d.dialog), GTK_WIDGET(self));
     }), self);
     d.which = gtk_drop_down_new_from_strings(WHICH);
     gtk_drop_down_set_selected(GTK_DROP_DOWN(d.which), guint(field.type.nodes));
@@ -135,17 +132,8 @@ GtkWidget *mc2vr_node_picker_new(const Document *doc, const Field &field)
     d.slot = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_vexpand(d.slot, TRUE);
     gtk_box_append(GTK_BOX(box), d.slot);
-    GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_widget_set_halign(buttons, GTK_ALIGN_END);
-    GtkWidget *cancel = gtk_button_new_with_label("Cancel");
-    g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(gtk_window_destroy), self);
-    GtkWidget *ok = gtk_button_new_with_label("Choose");
-    gtk_widget_add_css_class(ok, "suggested-action");
-    g_signal_connect_swapped(ok, "clicked", G_CALLBACK(choose), self);
-    gtk_box_append(GTK_BOX(buttons), cancel);
-    gtk_box_append(GTK_BOX(buttons), ok);
-    gtk_box_append(GTK_BOX(box), buttons);
-    gtk_window_set_child(GTK_WINDOW(self), box);
+    modal::setup(GTK_WINDOW(self), ("Choose a node: " + field.name).c_str(), box, "Choose",
+                 [](GtkWindow *w) { choose(MC2VR_NODE_PICKER(w)); });
     fill(self);
     g_signal_connect_swapped(d.which, "notify::selected", G_CALLBACK(fill), self);
     return GTK_WIDGET(self);

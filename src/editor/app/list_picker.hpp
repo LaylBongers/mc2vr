@@ -1,5 +1,6 @@
-// Mc2vrListPicker (docs/editor.md "References"): a modal window choosing one string of a list
-// (a parent's component for `remove`), with a filter; Cancel / Choose (or a double-click).
+// Mc2vrListPicker (docs/editor.md "References"): a modal dialog (app/modal) choosing one string
+// of a list (a parent's component for `remove`, a fragment's preview host), with a filter;
+// Cancel / Choose (or a double-click / Enter).
 //   signals "picked" (string)
 #pragma once
 

@@ -395,13 +395,32 @@ GtkWidget *toggle(const char *text, const char *action, const char *tooltip)
     return b;
 }
 
-GtkWidget *linked(std::initializer_list<GtkWidget *> buttons)
+// Exclusive options: toggle buttons in one group (one active, like radio buttons), joined by the
+// theme's `linked` look.
+GtkWidget *linked_group(std::initializer_list<GtkWidget *> buttons)
 {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(box, "linked");
-    for (GtkWidget *b : buttons)
+    GtkWidget *first = nullptr;
+    for (GtkWidget *b : buttons) {
+        if (first)
+            gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(b), GTK_TOGGLE_BUTTON(first));
+        else
+            first = b;
         gtk_box_append(GTK_BOX(box), b);
+    }
     return box;
+}
+
+// An overlay toolbar part over a corner of the GL area.
+GtkWidget *corner(GtkWidget *w, GtkAlign halign)
+{
+    gtk_widget_set_halign(w, halign);
+    gtk_widget_set_valign(w, GTK_ALIGN_START);
+    gtk_widget_set_margin_start(w, 6);
+    gtk_widget_set_margin_end(w, 6);
+    gtk_widget_set_margin_top(w, 6);
+    return w;
 }
 
 }  // namespace
@@ -441,24 +460,20 @@ static void mc2vr_viewport_init(Mc2vrViewport *self)
     g_signal_connect(scroll, "scroll", G_CALLBACK(on_scroll), self);
     gtk_widget_add_controller(d.gl, scroll);
 
-    // the gizmo toolbar, over the GL area's top left corner
+    // the toolbar over the GL area: the gizmo's mode and space (exclusive groups) top left, Frame
+    // top right (two overlays: the GL area between them stays clickable)
     GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_box_append(GTK_BOX(bar), linked({toggle("Move", "viewport.gizmo-mode::translate", "Move (W)"),
-                                         toggle("Rotate", "viewport.gizmo-mode::rotate", "Rotate (E)")}));
-    gtk_box_append(GTK_BOX(bar),
-                   linked({toggle("Model", "viewport.gizmo-space::model", "Model axes (X)"),
-                           toggle("Local", "viewport.gizmo-space::local", "Hardpoint axes (X)")}));
+    gtk_box_append(GTK_BOX(bar), linked_group({toggle("Move", "viewport.gizmo-mode::translate", "Move (W)"),
+                                               toggle("Rotate", "viewport.gizmo-mode::rotate", "Rotate (E)")}));
+    gtk_box_append(GTK_BOX(bar), linked_group({toggle("Model", "viewport.gizmo-space::model", "Model axes (X)"),
+                                               toggle("Local", "viewport.gizmo-space::local", "Hardpoint axes (X)")}));
     GtkWidget *frame = g::icon_button("zoom-fit-best-symbolic", "Frame (F)");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(frame), "viewport.frame");
     gtk_widget_set_focus_on_click(frame, FALSE);
-    gtk_box_append(GTK_BOX(bar), frame);
-    gtk_widget_set_halign(bar, GTK_ALIGN_START);
-    gtk_widget_set_valign(bar, GTK_ALIGN_START);
-    gtk_widget_set_margin_start(bar, 6);
-    gtk_widget_set_margin_top(bar, 6);
     GtkWidget *overlay = gtk_overlay_new();
     gtk_overlay_set_child(GTK_OVERLAY(overlay), d.gl);
-    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), bar);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), corner(bar, GTK_ALIGN_START));
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), corner(frame, GTK_ALIGN_END));
 
     d.status = g::label("");
     gtk_label_set_ellipsize(GTK_LABEL(d.status), PANGO_ELLIPSIZE_END);

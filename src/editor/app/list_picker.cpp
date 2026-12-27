@@ -1,8 +1,10 @@
 #include "editor/app/list_picker.hpp"
 
 #include "editor/app/gobject_util.hpp"
+#include "editor/app/modal.hpp"
 
 namespace g = mc2vr::editor::gobj;
+namespace modal = mc2vr::editor::modal;
 
 namespace {
 
@@ -56,15 +58,10 @@ static void mc2vr_list_picker_class_init(Mc2vrListPickerClass *klass)
 GtkWidget *mc2vr_list_picker_new(const std::vector<std::string> &items, const char *title)
 {
     auto *self = MC2VR_LIST_PICKER(g_object_new(MC2VR_TYPE_LIST_PICKER, nullptr));
-    gtk_window_set_title(GTK_WINDOW(self), title);
-    gtk_window_set_modal(GTK_WINDOW(self), TRUE);
     gtk_window_set_default_size(GTK_WINDOW(self), 360, 480);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_widget_set_margin_start(box, 8);
-    gtk_widget_set_margin_end(box, 8);
-    gtk_widget_set_margin_top(box, 8);
-    gtk_widget_set_margin_bottom(box, 8);
     GtkWidget *search = gtk_search_entry_new();
+    g_object_set(search, "activates-default", TRUE, nullptr);
     gtk_box_append(GTK_BOX(box), search);
     GtkStringFilter *filter = gtk_string_filter_new(gtk_property_expression_new(GTK_TYPE_STRING_OBJECT, nullptr, "string"));
     g_object_bind_property(search, "text", filter, "search", G_BINDING_DEFAULT);
@@ -85,17 +82,7 @@ GtkWidget *mc2vr_list_picker_new(const std::vector<std::string> &items, const ch
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), view);
     gtk_widget_set_vexpand(scroll, TRUE);
     gtk_box_append(GTK_BOX(box), scroll);
-    GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_widget_set_halign(buttons, GTK_ALIGN_END);
-    GtkWidget *cancel = gtk_button_new_with_label("Cancel");
-    g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(gtk_window_destroy), self);
-    GtkWidget *ok = gtk_button_new_with_label("Choose");
-    gtk_widget_add_css_class(ok, "suggested-action");
-    g_signal_connect_swapped(ok, "clicked", G_CALLBACK(choose), self);
-    gtk_box_append(GTK_BOX(buttons), cancel);
-    gtk_box_append(GTK_BOX(buttons), ok);
-    gtk_box_append(GTK_BOX(box), buttons);
-    gtk_window_set_child(GTK_WINDOW(self), box);
+    modal::setup(GTK_WINDOW(self), title, box, "Choose", [](GtkWindow *w) { choose(MC2VR_LIST_PICKER(w)); });
     gtk_window_set_focus(GTK_WINDOW(self), search);
     return GTK_WIDGET(self);
 }

@@ -10,6 +10,7 @@
 #include "editor/app/asset_editor.hpp"
 #include "editor/app/editors.hpp"
 #include "editor/app/gobject_util.hpp"
+#include "editor/app/modal.hpp"
 #include "editor/app/new_asset_dialog.hpp"
 #include "editor/app/viewport.hpp"
 #include "editor/model/browser.hpp"
@@ -312,14 +313,14 @@ void action_redo(GSimpleAction *, GVariant *, gpointer self)
 void new_asset_dialog(Window *w, const std::string &folder)
 {
     std::string category = folder.substr(0, folder.find('/'));
-    GtkWidget *dlg = mc2vr_new_asset_dialog_new(GTK_WINDOW(w->win), w->project, category.c_str());
+    GtkWidget *dlg = mc2vr_new_asset_dialog_new(w->project, category.c_str());
     g_signal_connect_object(dlg, "created", G_CALLBACK(+[](GtkWidget *, const char *file, gpointer win) {
         Window *w = window_of(win);
         set_status(w, std::string("created ") + file);
         open_asset(w, file);
         reveal(w, file);
     }), w->win, G_CONNECT_DEFAULT);
-    gtk_window_present(GTK_WINDOW(dlg));
+    modal::present(GTK_WINDOW(dlg), GTK_WIDGET(w->win));
 }
 
 // Ctrl+N: in the browser's shown folder
@@ -500,14 +501,10 @@ void setup(Window *w, Project &project, const EditorOptions &opt)
 
     w->notebook = gtk_notebook_new();
     gtk_notebook_set_scrollable(GTK_NOTEBOOK(w->notebook), TRUE);
-    g_signal_connect(w->notebook, "switch-page", G_CALLBACK(+[](GtkNotebook *, GtkWidget *page, guint, gpointer d) {
+    g_signal_connect(w->notebook, "switch-page", G_CALLBACK(+[](GtkNotebook *, GtkWidget *, guint, gpointer d) {
         auto *w = static_cast<Window *>(d);
         if (w->closing)
             return;
-        try {
-            w->project->focus(mc2vr_asset_editor_get_file(MC2VR_ASSET_EDITOR(page)));
-        } catch (const std::exception &) {
-        }
         // switch-page runs before the page is current: the title after
         g_idle_add_once(+[](gpointer d) { refresh_title(static_cast<Window *>(d)); }, w);
     }), w);

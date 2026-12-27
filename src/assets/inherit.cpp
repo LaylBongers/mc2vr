@@ -77,6 +77,16 @@ void Table::erase(const Key &k)
     items.erase(std::remove_if(items.begin(), items.end(), [&](const Entry &e) { return e.key == k; }), items.end());
 }
 
+bool Table::touched() const
+{
+    if (!source_stock())
+        return true;
+    for (const Entry &e : items)
+        if (e.is_table() ? e.table->touched() : (e.source && !e.source->stock))
+            return true;
+    return false;
+}
+
 std::string Table::name(const Key &k) const
 {
     const Entry *e = find(k);

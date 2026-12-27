@@ -33,6 +33,7 @@ struct OutlineImpl {
 
 enum { PROP_0, PROP_SELECTED, PROP_FOLLOW_DOCUMENT, N_PROPS };
 GParamSpec *props[N_PROPS];
+guint activated_signal;
 
 }  // namespace
 
@@ -102,8 +103,9 @@ void apply_selection(Mc2vrOutline *self)
 void sync_outline(Mc2vrOutline *self)
 {
     OutlineImpl &d = *self->d;
-    std::vector<OutlineEntry> all = d.source(*d.doc);
-    const std::string &err = d.doc->error();
+    Outline listed = d.source(*d.doc);
+    const std::vector<OutlineEntry> &all = listed.value;
+    const std::string &err = listed.error;
     gtk_label_set_text(GTK_LABEL(d.error), ("Doesn't resolve: " + err).c_str());
     gtk_widget_set_visible(d.error, !err.empty());
     gtk_widget_set_visible(d.empty, err.empty() && all.empty());
@@ -268,6 +270,14 @@ static void mc2vr_outline_init(Mc2vrOutline *self)
     g_signal_connect(f, "unbind", G_CALLBACK(row_unbind), nullptr);
     d.view = gtk_list_view_new(GTK_SELECTION_MODEL(d.sel), f);
     gtk_widget_add_css_class(d.view, "navigation-sidebar");
+    g_signal_connect(d.view, "activate", G_CALLBACK(+[](GtkListView *, guint pos, Mc2vrOutline *self) {
+        GtkTreeListRow *row = gtk_tree_list_model_get_row(self->d->tree, pos);
+        if (!row)
+            return;
+        std::string key = mc2vr_outline_item_get_entry(row_item(row)).key;
+        g_object_unref(row);
+        g_signal_emit(self, activated_signal, 0, key.c_str());
+    }), self);
     GtkWidget *scroll = gtk_scrolled_window_new();
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), d.view);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
@@ -321,6 +331,8 @@ static void mc2vr_outline_class_init(Mc2vrOutlineClass *klass)
         "follow-document", nullptr, "The selection is the document's selected node", FALSE,
         GParamFlags(G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS));
     g_object_class_install_properties(oc, N_PROPS, props);
+    activated_signal = g_signal_new("activated", MC2VR_TYPE_OUTLINE, G_SIGNAL_RUN_LAST, 0, nullptr, nullptr, nullptr,
+                                    G_TYPE_NONE, 1, G_TYPE_STRING);
     gtk_widget_class_set_layout_manager_type(GTK_WIDGET_CLASS(klass), GTK_TYPE_BIN_LAYOUT);
     gtk_widget_class_set_css_name(GTK_WIDGET_CLASS(klass), "mc2vr-outline");
 }

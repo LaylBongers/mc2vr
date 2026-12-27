@@ -4,12 +4,13 @@
 // a drop-down (Enum, Choice), a flag checklist
 // in a popover (Flags), a grid of spin buttons (Vector), or the inline TOML entry (Text: no known
 // type). A field that isn't editable shows disabled (insensitive; text as a dim label), its
-// tooltip saying why. An edit goes out as "edited" with the new value's TOML text: at once for a
+// tooltip saying why. An edit goes out as "edited" with the new value (typed; the Text type's
+// inline TOML parsed here): at once for a
 // check, a choice, a flag or Enter in an entry; a spin change once it ends (pointer release,
 // focus leaving, 400 ms after the last change, unmap or _commit), each step of it going out as
 // "previewing" first. Setting a field of the same type and editability updates the widgets in
 // place (typing in progress and a pending spin change kept).
-//   signals "edited" (string: TOML text), "open-asset" (string: a Reference's document id), "previewing" (pointer: const std::vector<double> *, the
+//   signals "edited" (pointer: const Value *, the new value), "open-asset" (string: a Reference's document id), "previewing" (pointer: const std::vector<double> *, the
 //   spin values of a change in progress), "message" (string: a refused input)
 #pragma once
 

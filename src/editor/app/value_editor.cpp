@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "assets/assets.hpp"
 #include "assets/model.hpp"
 #include "assets/toml_writer.hpp"
 #include "editor/app/gobject_util.hpp"
@@ -108,9 +109,9 @@ void cancel_timer(ValueEditorImpl &d)
     }
 }
 
-void emit_edited(Mc2vrValueEditor *self, const std::string &toml)
+void emit_edited(Mc2vrValueEditor *self, const Value &value)
 {
-    g_signal_emit(self, edited_signal, 0, toml.c_str());
+    g_signal_emit(self, edited_signal, 0, &value);
 }
 
 // The changed spins' values out as one edit.
@@ -125,9 +126,9 @@ void commit_spins(Mc2vrValueEditor *self)
         set.emplace_back(k, gtk_spin_button_get_value(GTK_SPIN_BUTTON(d.spins[k])));
     d.changed.clear();
     switch (d.field.type.type) {
-    case ValueType::Int: emit_edited(self, int_text(std::llround(set[0].second))); break;
-    case ValueType::Float: emit_edited(self, float_text(set[0].second)); break;
-    default: emit_edited(self, vector_text(d.field, set)); break;
+    case ValueType::Int: emit_edited(self, Value::integer(std::llround(set[0].second))); break;
+    case ValueType::Float: emit_edited(self, Value::real(set[0].second)); break;
+    default: emit_edited(self, vector_value(d.field, set)); break;
     }
 }
 
@@ -268,19 +269,19 @@ void on_entry_activate(GtkEntry *e, Mc2vrValueEditor *self)
     if (!d.typing)
         return;   // nothing typed: nothing to set
     std::string text = gtk_editable_get_text(GTK_EDITABLE(e));
-    std::string toml;
+    Value v;
     try {
         switch (d.field.type.type) {
-        case ValueType::String: toml = string_text(text); break;
-        case ValueType::List: toml = list_text(text); break;
-        default: toml = text; break;
+        case ValueType::String: v = Value::string(text); break;
+        case ValueType::List: v = list_value(text); break;
+        default: v = *mc2vr::assets::parse_toml("v = " + text, "value").get("v"); break;   // Text: inline TOML
         }
     } catch (const std::exception &ex) {
         g::emit_message(self, message_signal, std::string("not set: ") + ex.what());
         return;
     }
     d.typing = false;   // the refresh shows the value as set
-    emit_edited(self, toml);
+    emit_edited(self, v);
 }
 
 void build(Mc2vrValueEditor *self)
@@ -318,8 +319,8 @@ void build(Mc2vrValueEditor *self)
     case ValueType::Name:
         d.reference = mc2vr_reference_field_new(d.doc);
         gtk_widget_set_hexpand(d.reference, TRUE);
-        g_signal_connect(d.reference, "edited", G_CALLBACK(+[](GtkWidget *, const char *toml, Mc2vrValueEditor *self) {
-            emit_edited(self, toml);
+        g_signal_connect(d.reference, "edited", G_CALLBACK(+[](GtkWidget *, gpointer v, Mc2vrValueEditor *self) {
+            emit_edited(self, *static_cast<const Value *>(v));
         }), self);
         g_signal_connect(d.reference, "open-asset", G_CALLBACK(+[](GtkWidget *, const char *id, Mc2vrValueEditor *self) {
             g_signal_emit(self, open_asset_signal, 0, id);
@@ -330,8 +331,8 @@ void build(Mc2vrValueEditor *self)
     case ValueType::References:
         d.references = mc2vr_reference_list_new(d.doc);
         gtk_widget_set_hexpand(d.references, TRUE);
-        g_signal_connect(d.references, "edited", G_CALLBACK(+[](GtkWidget *, const char *toml, Mc2vrValueEditor *self) {
-            emit_edited(self, toml);
+        g_signal_connect(d.references, "edited", G_CALLBACK(+[](GtkWidget *, gpointer v, Mc2vrValueEditor *self) {
+            emit_edited(self, *static_cast<const Value *>(v));
         }), self);
         g_signal_connect(d.references, "open-asset", G_CALLBACK(+[](GtkWidget *, const char *id, Mc2vrValueEditor *self) {
             g_signal_emit(self, open_asset_signal, 0, id);
@@ -353,7 +354,7 @@ void build(Mc2vrValueEditor *self)
         gtk_widget_set_sensitive(d.check, f.editable);
         g_signal_connect(d.check, "toggled", G_CALLBACK(+[](GtkCheckButton *c, Mc2vrValueEditor *self) {
             if (!self->d->updating)
-                emit_edited(self, bool_text(gtk_check_button_get_active(c)));
+                emit_edited(self, Value::boolean(gtk_check_button_get_active(c)));
         }), self);
         gtk_box_append(GTK_BOX(d.box), d.check);
         break;
@@ -369,11 +370,11 @@ void build(Mc2vrValueEditor *self)
                 return;
             if (d.field.type.type == ValueType::Choice) {
                 if (i < d.options.size() && !(d.field.data.is_string() && d.field.data.s == d.options[i]))
-                    emit_edited(self, string_text(d.options[i]));
+                    emit_edited(self, Value::string(d.options[i]));
                 return;
             }
             if (i < d.choices.size() && d.choices[i] != field_int(d.field))
-                emit_edited(self, int_text(d.choices[i]));
+                emit_edited(self, Value::integer(d.choices[i]));
         }), self);
         gtk_box_append(GTK_BOX(d.box), d.dropdown);
         break;
@@ -391,7 +392,7 @@ void build(Mc2vrValueEditor *self)
                 if (self->d->updating)
                     return;
                 const char *name = static_cast<const char *>(g_object_get_data(G_OBJECT(c), "flag"));
-                emit_edited(self, flags_text(self->d->field, name, gtk_check_button_get_active(c)));
+                emit_edited(self, flags_value(self->d->field, name, gtk_check_button_get_active(c)));
             }), self);
             gtk_box_append(GTK_BOX(list), c);
             d.flags.emplace_back(mf.name, c);
@@ -481,7 +482,7 @@ static void mc2vr_value_editor_class_init(Mc2vrValueEditorClass *klass)
     G_OBJECT_CLASS(klass)->finalize = mc2vr_value_editor_finalize;
     GTK_WIDGET_CLASS(klass)->unmap = mc2vr_value_editor_unmap;
     edited_signal = g_signal_new("edited", MC2VR_TYPE_VALUE_EDITOR, G_SIGNAL_RUN_LAST, 0, nullptr, nullptr, nullptr,
-                                 G_TYPE_NONE, 1, G_TYPE_STRING);
+                                 G_TYPE_NONE, 1, G_TYPE_POINTER);
     previewing_signal = g_signal_new("previewing", MC2VR_TYPE_VALUE_EDITOR, G_SIGNAL_RUN_LAST, 0, nullptr, nullptr, nullptr,
                                      G_TYPE_NONE, 1, G_TYPE_POINTER);
     message_signal = g::add_message_signal(MC2VR_TYPE_VALUE_EDITOR);

@@ -154,7 +154,7 @@ static void node_inspector_refresh(Mc2vrComponent *component, Mc2vrChange change
     if (!(change & (MC2VR_CHANGE_CONTENT | MC2VR_CHANGE_SELECTION | MC2VR_CHANGE_PREVIEW)))
         return;
     if (change & MC2VR_CHANGE_CONTENT)
-        d.nodes = d.doc->model_nodes();
+        d.nodes = d.doc->model_nodes().value;
     show_node(self);
 }
 

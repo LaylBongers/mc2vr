@@ -156,10 +156,10 @@ std::vector<std::pair<std::uint32_t, Value>> Comp::decode(const Bytes &in) const
     };
     for (const Field &f : fields) {
         std::uint32_t t = f.type, off = f.offset;
-        if (off >> 24) {
+        if (f.width()) {
             Fmt u = fmt_upper(t);
-            std::uint64_t word = get_uint(row, off & 0xFFFF, u.size);
-            std::uint64_t width = off >> 24, bit = (off >> 16) & 0xFF;
+            std::uint64_t word = get_uint(row, f.byte(), u.size);
+            std::uint64_t width = f.width(), bit = f.bit();
             set(f.hash, Value::integer(std::int64_t((word >> bit) & ((1ull << width) - 1))));
         } else if (int n = list_len(t)) {
             Value l = Value::array();
@@ -193,19 +193,27 @@ std::vector<std::pair<std::uint32_t, Value>> Comp::decode(const Bytes &in) const
     return out;
 }
 
+const Comp::Field *Comp::field(std::uint32_t h) const
+{
+    for (auto it = fields.rbegin(); it != fields.rend(); ++it)   // the last of a hash (as decode keeps it)
+        if (it->hash == h)
+            return &*it;
+    return nullptr;
+}
+
 void Comp::put(Bytes &row, std::uint32_t h, const Value &vin) const
 {
-    auto it = by_hash.find(h);
-    if (it == by_hash.end())
+    const Field *fd = field(h);
+    if (!fd)
         throw ValueError(name + ": no field " + hex8(h));
-    auto [t, off] = it->second;
+    std::uint32_t t = fd->type, off = fd->offset;
     Value v = vin;
     if (v.is_bool())
         v = Value::integer(v.b);
-    if (off >> 24) {
+    if (fd->width()) {
         if (!v.is_int())
             throw ValueError(value_text(v) + ": an integer");
-        std::uint32_t width = off >> 24, bit = (off >> 16) & 0xFF, byte = off & 0xFFFF;
+        std::uint32_t width = fd->width(), bit = fd->bit(), byte = fd->byte();
         Fmt u = fmt_upper(t);
         if (!(v.i >= 0 && (width >= 63 || v.i < (1LL << width))))
             throw ValueError(std::to_string(v.i) + " doesn't fit " + std::to_string(width) + " bit(s)");
@@ -263,7 +271,6 @@ Comp parse_comp(const Chunk &chunk, std::size_t root)
     for (std::uint32_t k = 0; k < nf; k++) {
         Comp::Field f{rs.u32(), rs.u32(), rs.u32(), rs.u32()};
         c.fields.push_back(f);
-        c.by_hash[f.hash] = {f.type, f.offset};
     }
     c.opaque = is_opaque_name(c.name);
     const Bytes &d = chunk.kid("data").data;
@@ -540,7 +547,7 @@ std::pair<Key, std::string> TemplateSchema::field(const std::string &comp, const
 {
     const Comp &c = *w_.comp(comp);
     std::uint32_t h = hash_of(key);
-    if (!c.by_hash.count(h))
+    if (!c.field(h))
         throw InheritError(comp + " has no field " + toml_string(key));
     if (value && value->is_table())
         throw InheritError(comp + "." + key + ": a field, not a table");

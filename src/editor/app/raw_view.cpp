@@ -196,8 +196,9 @@ void sync_view(Mc2vrRawView *self)
 {
     RawViewImpl &d = *self->d;
     std::string filter = gtk_editable_get_text(GTK_EDITABLE(d.search));
-    std::vector<PropertyRow> rows = filter_properties(d.doc->properties(), filter);
-    const std::string &err = d.doc->error();
+    Resolved<std::vector<PropertyRow>> props = d.doc->properties();
+    std::vector<PropertyRow> rows = filter_properties(props.value, filter);
+    const std::string &err = props.error;
     gtk_label_set_text(GTK_LABEL(d.error), ("Doesn't resolve: " + err).c_str());
     gtk_widget_set_visible(d.error, !err.empty());
     d.filtering = !filter.empty();

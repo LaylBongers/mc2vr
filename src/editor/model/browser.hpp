@@ -5,15 +5,25 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+namespace mc2vr::assets {
+class World;
+}
+
 namespace mc2vr::editor {
 
 class Project;
+
+// A stock template's category by the components it has (the first rule that matches: characters,
+// vehicles, weapons, turrets, seats, pickups, buildings, effects, ai, props; else other): the stock
+// root's folder (templates/<category>) and the asset picker's category filter.
+std::string template_category(const assets::World &world, std::uint32_t id);
 
 // One asset of a root.
 struct BrowserEntry {
@@ -21,6 +31,8 @@ struct BrowserEntry {
     std::string name;     // shown: the file's stem ("player_gear")
     std::string kind;     // "model", "model_fragment", "template", ...
     std::string folder;   // '/'-separated folder path within the root ("rigs"; "" = the root)
+    std::string category; // a template: its category (template_category; ours: the stock template it
+                          // overrides or derives from); "" = none
     bool fragment = false;
     std::string override_file;   // a stock entry: our asset file overriding it ("" = none)
 };
@@ -77,8 +89,20 @@ private:
     const Project *project_;
 };
 
+// What a browser lists: only entries of these kinds (empty: any) and, if set, of that template
+// category. A filtered browser's folders are those holding a matching entry (an asset picker's).
+struct BrowserFilter {
+    std::vector<std::string> kinds;
+    std::string category;
+    bool empty() const { return kinds.empty() && category.empty(); }
+    bool matches(const BrowserEntry &e) const;
+};
+
 class Browser {
 public:
+    Browser() = default;
+    explicit Browser(BrowserFilter filter) : filter_(std::move(filter)) {}
+    const BrowserFilter &filter() const { return filter_; }
     // Root indices are stable (in the order added).
     std::size_t add_root(std::unique_ptr<BrowserSource> source);
     std::size_t root_count() const { return roots_.size(); }
@@ -93,7 +117,8 @@ public:
     // the folder node's children), or every entry of the root (a global search).
     enum class Scope { Folder, Root };
     // The entries of `folder` ("" = the root's own; ignored for Scope::Root) of a root whose name
-    // matches `filter`.
+    // matches `filter` (the browser's BrowserFilter applied at every scan: the tree and the counts
+    // too).
     std::vector<BrowserEntry> list(std::size_t root, const std::string &folder, const std::string &filter = {},
                                    Scope scope = Scope::Folder) const;
     // The folders of `folder` (its subfolders; Scope::Root: every folder below the root) whose
@@ -112,6 +137,7 @@ private:
         std::vector<BrowserEntry> entries;
     };
     void scan(Root &r);
+    BrowserFilter filter_;
     std::vector<Root> roots_;
 };
 

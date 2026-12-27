@@ -84,15 +84,33 @@ const std::vector<Category> CATEGORIES = {
     {"templates", {"template"}},
     {"scripts", {"script"}},
 };
-const std::vector<std::string> ASSET_KINDS = {"rigid_model", "model", "template", "model_fragment", "template_fragment", "script"};
+const std::vector<KindInfo> KINDS = {
+    {"rigid_model", false, false, ""},
+    {"model", true, false, ""},
+    {"template", true, true, ""},
+    {"model_fragment", false, false, "model"},
+    {"template_fragment", false, false, "template"},
+    {"script", false, false, ""},
+};
+
+const KindInfo *kind_info(const std::string &kind)
+{
+    for (const KindInfo &k : KINDS)
+        if (k.name == kind)
+            return &k;
+    return nullptr;
+}
+
+bool inherits(const std::string &kind)
+{
+    const KindInfo *k = kind_info(kind);
+    return k && k->inherits;
+}
 
 std::string fragment_target(const std::string &kind)
 {
-    if (kind == "model_fragment")
-        return "model";
-    if (kind == "template_fragment")
-        return "template";
-    return {};
+    const KindInfo *k = kind_info(kind);
+    return k ? k->fragment_of : std::string();
 }
 
 namespace {
@@ -200,8 +218,8 @@ const Asset &Assets::insert(const Category &cat, const std::string &rel, Value d
         for (std::size_t i = 0; i < kinds.size(); i++)
             holds += (i ? " / " : "") + toml_string(kinds[i]);
         std::string all;
-        for (std::size_t i = 0; i < ASSET_KINDS.size(); i++)
-            all += (i ? ", " : "") + ASSET_KINDS[i];
+        for (std::size_t i = 0; i < KINDS.size(); i++)
+            all += (i ? ", " : "") + KINDS[i].name;
         throw AssetError(rel + ": kind " + (kv ? value_text(*kv) : "(none)") + ": " + cat.dir + "/ holds " + holds +
                          " (kinds: " + all + ")");
     }
@@ -221,7 +239,7 @@ const Asset &Assets::insert(const Category &cat, const std::string &rel, Value d
         fragments_.push_back(std::move(a));
         return fragments_.back();
     }
-    if (kind != "model" && kind != "template") {
+    if (!inherits(kind)) {
         std::vector<std::string> bad;
         for (const char *k : INHERIT_FIELDS)
             if (a.data.has(k))

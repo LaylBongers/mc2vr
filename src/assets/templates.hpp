@@ -29,6 +29,11 @@ inline const std::uint32_t ASSET_CLASS_TDB = 17;    // the stock world's ASET cl
 struct Comp {
     struct Field {
         std::uint32_t type, hash, zero, offset;   // offset >> 24: bitfield width << 24 | bit << 16 | byte
+        std::uint32_t width() const { return offset >> 24; }   // a bitfield's width in bits; 0: not a bitfield
+        std::uint32_t bit() const { return width() ? (offset >> 16) & 0xFF : 0; }
+        std::uint32_t byte() const { return width() ? offset & 0xFFFF : offset; }
+        // The row order: byte offset, then bit.
+        std::uint64_t order() const { return (std::uint64_t(byte()) << 8) | bit(); }
     };
     struct Group {
         std::vector<std::uint32_t> ids;
@@ -39,11 +44,12 @@ struct Comp {
     std::uint32_t hash = 0, version = 0, nrows = 0, flags = 0;
     std::uint32_t row_size = 0;
     std::vector<Field> fields;
-    std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> by_hash;   // field hash -> (type, offset)
     bool opaque = false;   // Name / NetCategoryInfo: rows carried raw
     std::vector<Group> groups;
     bool dirty = false;
 
+    // The schm field of a name hash, or null.
+    const Field *field(std::uint32_t hash) const;
     std::vector<Bytes> rows(std::uint32_t tid) const;
     // The template's rows replaced: its id leaves every group (an emptied group is dropped), then
     // one single-id group per row is appended.

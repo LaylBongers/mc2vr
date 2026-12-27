@@ -4,16 +4,17 @@
 
 #include "editor/app/asset_browser.hpp"
 #include "editor/app/gobject_util.hpp"
+#include "editor/app/modal.hpp"
 #include "editor/model/browser.hpp"
 
 using namespace mc2vr::editor;
-namespace g = mc2vr::editor::gobj;
+namespace modal = mc2vr::editor::modal;
 
 namespace {
 
 struct PickerImpl {
     std::unique_ptr<Browser> browser;
-    GtkWidget *view = nullptr, *choose = nullptr;
+    GtkWidget *view = nullptr;
 };
 
 guint picked_signal;
@@ -67,38 +68,22 @@ static void mc2vr_asset_picker_class_init(Mc2vrAssetPickerClass *klass)
                                  G_TYPE_NONE, 1, G_TYPE_POINTER);
 }
 
-GtkWidget *mc2vr_asset_picker_new(const Project &project, const std::vector<std::string> &kinds, const char *title)
+GtkWidget *mc2vr_asset_picker_new(const Project &project, const BrowserFilter &filter, const char *title)
 {
     auto *self = MC2VR_ASSET_PICKER(g_object_new(MC2VR_TYPE_ASSET_PICKER, nullptr));
     PickerImpl &d = *self->d;
-    d.browser = std::make_unique<Browser>();
+    d.browser = std::make_unique<Browser>(filter);
     d.browser->add_root(std::make_unique<AssetDirSource>(project));
     if (project.paths().game_data)
         d.browser->add_root(std::make_unique<StockSource>(project));
-    gtk_window_set_title(GTK_WINDOW(self), title);
-    gtk_window_set_modal(GTK_WINDOW(self), TRUE);
     gtk_window_set_default_size(GTK_WINDOW(self), 560, 640);
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     d.view = mc2vr_asset_browser_new(d.browser.get());
-    mc2vr_asset_browser_set_picker(MC2VR_ASSET_BROWSER(d.view), kinds);
-    gtk_widget_set_vexpand(d.view, TRUE);
+    mc2vr_asset_browser_set_picker(MC2VR_ASSET_BROWSER(d.view));
     g_signal_connect(d.view, "asset-activated", G_CALLBACK(+[](GtkWidget *, guint root, const char *id, Mc2vrAssetPicker *self) {
         pick(self, root, id);
     }), self);
-    gtk_box_append(GTK_BOX(box), d.view);
-    GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_widget_set_halign(buttons, GTK_ALIGN_END);
-    gtk_widget_set_margin_end(buttons, 8);
-    gtk_widget_set_margin_bottom(buttons, 8);
-    GtkWidget *cancel = gtk_button_new_with_label("Cancel");
-    g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(gtk_window_destroy), self);
-    d.choose = gtk_button_new_with_label("Choose");
-    gtk_widget_add_css_class(d.choose, "suggested-action");
-    g_signal_connect_swapped(d.choose, "clicked", G_CALLBACK(pick_selected), self);
-    gtk_box_append(GTK_BOX(buttons), cancel);
-    gtk_box_append(GTK_BOX(buttons), d.choose);
-    gtk_box_append(GTK_BOX(box), buttons);
-    gtk_window_set_child(GTK_WINDOW(self), box);
+    modal::setup(GTK_WINDOW(self), title, d.view, "Choose",
+                 [](GtkWindow *w) { pick_selected(MC2VR_ASSET_PICKER(w)); });
     gtk_window_set_focus(GTK_WINDOW(self), mc2vr_asset_browser_get_search(MC2VR_ASSET_BROWSER(d.view)));
     return GTK_WIDGET(self);
 }

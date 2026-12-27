@@ -6,11 +6,13 @@
 
 #include "editor/app/component.hpp"
 #include "editor/app/gobject_util.hpp"
+#include "editor/app/modal.hpp"
 #include "editor/app/list_picker.hpp"
 #include "editor/app/pick_button.hpp"
 
 using namespace mc2vr::editor;
 namespace g = mc2vr::editor::gobj;
+namespace modal = mc2vr::editor::modal;
 
 namespace {
 
@@ -59,10 +61,7 @@ static void mc2vr_host_picker_init(Mc2vrHostPicker *self)
                 mc2vr_component_message(MC2VR_COMPONENT(self), e.what());
             }
         }), self, G_CONNECT_DEFAULT);
-        if (GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(self)))
-            if (GTK_IS_WINDOW(root))
-                gtk_window_set_transient_for(GTK_WINDOW(d.dialog), GTK_WINDOW(root));
-        gtk_window_present(GTK_WINDOW(d.dialog));
+        modal::present(GTK_WINDOW(d.dialog), GTK_WIDGET(self));
     }), self);
     gtk_box_append(GTK_BOX(box), d.button);
     g::set_child(GTK_WIDGET(self), box);

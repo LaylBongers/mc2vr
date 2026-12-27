@@ -2,11 +2,11 @@
 // Mc2vrValueEditor shows for those types): a label with the resolved name, a hash dimmed after it
 // (hash / id storage; unresolved: the hash; unbound: "None"), Choose… (a Reference: the picker of
 // its target: Mc2vrAssetPicker, Mc2vrNodePicker, Mc2vrListPicker) or Edit (a Name: a "name or 8 hex
-// digits" dialog), Clear (to None, where the field may be unbound), Open (an asset: its document;
+// digits" dialog: app/modal), Clear (to None, where the field may be unbound), Open (an asset: its document;
 // a node: selected in its model's open document). A locked field keeps the label and Open.
 // Item mode (a References item, Mc2vrReferenceList's rows): a pick goes out as "picked" with the
 // raw value; extra buttons (up / down / remove) can be joined to the group.
-//   signals "edited" (string: TOML text), "picked" (string: item mode's raw value), "open-asset"
+//   signals "edited" (pointer: const Value *, the new value), "picked" (string: item mode's raw value), "open-asset"
 //   (string: a document id), "message" (string)
 #pragma once
 

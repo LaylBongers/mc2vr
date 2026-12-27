@@ -4,7 +4,8 @@
 // popover: a pick button per item, a click picking its replacement, ↗ / up / down / remove
 // joined; Add, the field's picker). Each change writes the whole list. Locked: the summary as a
 // dim label.
-//   signals "edited" (string: TOML text), "open-asset" (string: a document id), "message" (string)
+//   signals "edited" (pointer: const Value *, the whole new list), "open-asset" (string: a document id),
+//   "message" (string)
 #pragma once
 
 #include <gtk/gtk.h>

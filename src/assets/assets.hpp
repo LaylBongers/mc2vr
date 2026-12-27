@@ -36,7 +36,20 @@ struct Category {
     std::vector<std::string> kinds;
 };
 extern const std::vector<Category> CATEGORIES;
-extern const std::vector<std::string> ASSET_KINDS;
+// The asset kinds (docs/mod_assets.md "Asset files") and their inheritance rules: whether a kind
+// inherits (`inherits` / `include` / `remove`, resolved by its Schema), whether its keys can be
+// removed (`remove`; Schema::removable has the per-key reason), the kind a fragment merges into.
+struct KindInfo {
+    std::string name;
+    bool inherits = false;
+    bool removes = false;      // `remove` is built for it (a model's isn't: index remapping)
+    std::string fragment_of;   // a fragment kind: the inheriting kind it merges into
+};
+extern const std::vector<KindInfo> KINDS;
+// The kind's rules, or null for an unknown kind.
+const KindInfo *kind_info(const std::string &kind);
+// Whether assets of the kind inherit (model, template).
+bool inherits(const std::string &kind);
 // The kinds a category directory holds: its own, then the two fragment kinds.
 std::vector<std::string> category_kinds(const Category &cat);
 // fragment kind -> the inheriting kind it merges into ("model_fragment" -> "model"); empty if not one.

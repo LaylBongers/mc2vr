@@ -42,7 +42,8 @@ namespace {
 
 void write(Mc2vrReferenceList *self, const std::vector<std::string> &items)
 {
-    g_signal_emit(self, edited_signal, 0, strings_text(items).c_str());
+    Value v = strings_value(items);
+    g_signal_emit(self, edited_signal, 0, &v);
 }
 
 
@@ -201,7 +202,7 @@ static void mc2vr_reference_list_class_init(Mc2vrReferenceListClass *klass)
     G_OBJECT_CLASS(klass)->dispose = mc2vr_reference_list_dispose;
     G_OBJECT_CLASS(klass)->finalize = mc2vr_reference_list_finalize;
     edited_signal = g_signal_new("edited", MC2VR_TYPE_REFERENCE_LIST, G_SIGNAL_RUN_LAST, 0, nullptr, nullptr, nullptr,
-                                 G_TYPE_NONE, 1, G_TYPE_STRING);
+                                 G_TYPE_NONE, 1, G_TYPE_POINTER);
     open_asset_signal = g_signal_new("open-asset", MC2VR_TYPE_REFERENCE_LIST, G_SIGNAL_RUN_LAST, 0, nullptr, nullptr,
                                      nullptr, G_TYPE_NONE, 1, G_TYPE_STRING);
     message_signal = g::add_message_signal(MC2VR_TYPE_REFERENCE_LIST);

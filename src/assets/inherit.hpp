@@ -99,6 +99,8 @@ struct Table {
     // The key as written (else Key::text).
     std::string name(const Key &k) const;
     bool source_stock() const { return source && source->stock; }
+    // Holds something a layer above stock set: the table itself or any key below it.
+    bool touched() const;
 };
 
 // What a kind supplies to the resolver.
