@@ -24,25 +24,6 @@ namespace {
 
 constexpr float kPi = 3.14159265358979f;
 
-// ---- the pad binding: the designator's trigger ------------------------------------------------
-
-// The right hand is suspended by a stock item: the interaction system left it
-// to the game's own controls (the airstrike designator, a temporary weapon,
-// vr/weapons_provider.cpp). VR slot guns are fired per hand by the
-// interaction system, and feeding RT for them would make the stock
-// controller also pull inv +0's trigger (docs/weapons.md "Two hands").
-bool right_hand_stock_item()
-{
-    const interaction::Result &r = interaction::result();
-    return r.active && r.hand[interaction::kRight].suspended.why == interaction::Suspension::kStockItem;
-}
-
-uint8_t to_byte(float v)
-{
-    if (!(v > 0.0f)) return 0;
-    if (v >= 1.0f) return 255;
-    return (uint8_t)(v * 255.0f + 0.5f);
-}
 
 // ---- the commands' frame sample -----------------------------------------------------------------
 
@@ -75,7 +56,7 @@ struct Button {
 // player's controllers and the camera later in the frame.
 struct Sample {
     tracking::Vec2 move;       // past the dead zone, x right, y forward
-    Button use, sprint;        // the use button (id 5, Y), the sprint button (id 0x13, L3)
+    Button use[2], sprint;     // each hand's primary button (use: id 5, Y), the sprint button (id 0x13, L3)
     float snap = 0.0f;         // this frame's turn, radians (taken once)
 };
 Sample g_sample;
@@ -84,7 +65,7 @@ int g_snap_side = 0;  // the side held past kSnapPress (0: re-armed)
 bool g_sprint_off_held = false;
 
 // Window stats (update thread writes, poller reads).
-std::atomic<uint32_t> g_frames{0}, g_rt_down{0}, g_move_frames{0}, g_move_answered{0}, g_use_presses{0},
+std::atomic<uint32_t> g_frames{0}, g_move_frames{0}, g_move_answered{0}, g_use_presses{0},
     g_use_answered{0}, g_use_withheld{0}, g_sprint_presses{0}, g_sprint_answered{0}, g_sprint_offs{0}, g_snaps{0}, g_snaps_taken{0},
     g_snaps_gated{0};
 
@@ -113,7 +94,7 @@ tracking::Vec2 dead_zone(tracking::Vec2 v)
 void sample()
 {
     g_sample.move = dead_zone(tracking::command(tracking::Command::kMove));
-    g_sample.use.sample(tracking::command(tracking::Command::kUse).x);
+    for (int h = 0; h < 2; h++) g_sample.use[h].sample(tracking::action(tracking::Action::kPrimary, h));
     g_sample.sprint.sample(tracking::command(tracking::Command::kSprint).x);
     // The sprint button toggles: a click while the engine's sprint is on
     // ends it (and isn't the L3 block's: it would re-arm the sprint); a click
@@ -127,7 +108,7 @@ void sample()
         g_sprint_offs.fetch_add(1, std::memory_order_relaxed);
     }
     if (g_sample.move.x != 0.0f || g_sample.move.y != 0.0f) g_move_frames.fetch_add(1, std::memory_order_relaxed);
-    if (g_sample.use.pressed) g_use_presses.fetch_add(1, std::memory_order_relaxed);
+    if (g_sample.use[0].pressed || g_sample.use[1].pressed) g_use_presses.fetch_add(1, std::memory_order_relaxed);
     if (g_sample.sprint.pressed) g_sprint_presses.fetch_add(1, std::memory_order_relaxed);
 
     // Snap turn: an edge with hysteresis. A right turn is a smaller yaw:
@@ -165,11 +146,6 @@ void on_pad_bytes(game::PadState *pad)
     if (*reinterpret_cast<game::PadState **>(player + game::player::kPadState) != pad) return;
     g_frames.fetch_add(1, std::memory_order_relaxed);
     sample();
-    if (right_hand_stock_item()) {
-        uint8_t &v = pad->value[game::pad_id::kRT];
-        v = std::max(v, to_byte(tracking::action(tracking::Action::kFire, 1)));
-        if (v > 0x80) g_rt_down.fetch_add(1, std::memory_order_relaxed);
-    }
 }
 
 bool is_vr_player(const game::InputBinding *binding)
@@ -188,16 +164,33 @@ float move_axis(int id_pos, int id_neg)
 }
 
 namespace {
-// The use button is the interaction system's while a claim took its press
-// (interaction::button_taken): the stock queries don't see that press, its
-// holding or its release.
-bool use_taken()
+// A hand's use button is the interaction system's while a claim for that
+// hand took its press (interaction::button_taken): the stock queries don't
+// see that press, its holding or its release. The stock use is the other
+// hand's (either hand's while neither is claimed).
+bool use_taken(int hand)
 {
-    return interaction::button_taken(interaction::Button::kUse, hooks::frame_count());
+    return interaction::button_taken(interaction::Button::kUse, hand, hooks::frame_count());
+}
+// The stock use: the hands' buttons that aren't a claimer's, merged.
+Button stock_use(bool *withheld)
+{
+    Button b;
+    *withheld = false;
+    for (int h = 0; h < 2; h++) {
+        const Button &u = g_sample.use[h];
+        if (use_taken(h)) {
+            *withheld |= u.pressed;
+            continue;
+        }
+        b.down |= u.down;
+        b.pressed |= u.pressed;
+        b.released |= u.released;
+    }
+    return b;
 }
 const Button *button_for(int pad_id)
 {
-    if (pad_id == game::pad_id::kY) return &g_sample.use;
     if (pad_id == game::pad_id::kL3) return &g_sample.sprint;
     return nullptr;
 }
@@ -209,35 +202,38 @@ void count_answer(int pad_id)
 
 bool button_pressed(int pad_id)
 {
+    if (pad_id == game::pad_id::kY) {
+        bool withheld = false;
+        const Button u = stock_use(&withheld);
+        if (withheld && !u.pressed) g_use_withheld.fetch_add(1, std::memory_order_relaxed);
+        if (!u.pressed) return false;
+        count_answer(pad_id);
+        return true;
+    }
     const Button *b = button_for(pad_id);
     if (b == nullptr || !b->pressed) return false;
-    if (pad_id == game::pad_id::kY && use_taken()) {
-        g_use_withheld.fetch_add(1, std::memory_order_relaxed);
-        return false;
-    }
     count_answer(pad_id);
     return true;
 }
 
 bool button_released(int pad_id)
 {
+    bool withheld = false;
+    if (pad_id == game::pad_id::kY) return stock_use(&withheld).released;
     const Button *b = button_for(pad_id);
-    return b != nullptr && b->released && !(pad_id == game::pad_id::kY && use_taken());
+    return b != nullptr && b->released;
 }
 
 bool button_down(int pad_id)
 {
+    bool withheld = false;
+    if (pad_id == game::pad_id::kY) return stock_use(&withheld).down;
     const Button *b = button_for(pad_id);
     if (pad_id == game::pad_id::kL3 && g_sprint_off_held) return false;
-    return b != nullptr && b->down && !(pad_id == game::pad_id::kY && use_taken());
+    return b != nullptr && b->down;
 }
 
-bool command_down(tracking::Command c)
-{
-    if (c == tracking::Command::kUse) return g_sample.use.down;
-    if (c == tracking::Command::kSprint) return g_sample.sprint.down;
-    return false;
-}
+bool use_down(int hand) { return hand >= 0 && hand < 2 && g_sample.use[hand].down; }
 
 bool end_sprint()
 {
@@ -277,7 +273,7 @@ void report_window()
               "hand: stock item) down %u",
               frames, g_move_frames.exchange(0), g_move_answered.exchange(0), g_use_presses.exchange(0),
               g_use_answered.exchange(0), g_use_withheld.exchange(0), g_sprint_presses.exchange(0), g_sprint_answered.exchange(0), g_sprint_offs.exchange(0), g_snaps.exchange(0), g_snaps_taken.exchange(0), g_snaps_gated.exchange(0),
-              g_snap_deg, g_rt_down.exchange(0));
+              g_snap_deg);
 }
 
 } // namespace mc2vr::controls

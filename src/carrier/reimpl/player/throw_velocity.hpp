@@ -1,9 +1,9 @@
 // Player_ComputeThrowVelocity (0x0069b930) — reimplementation (no entry).
 //
 // STATUS: transcribed (2026-12-26) from the disassembly. Live (2026-12-26):
-// the belt's throws (grenades 12.9-14.1 m/s, C4 6.5 m/s, docs/belt.md).
+// the body slots' throws (grenades 12.9-14.1 m/s, C4 6.5 m/s, docs/secondary_slot.md).
 // Ghidra plate: Player_ComputeThrowVelocity. Notes:
-// docs/reverse_engineering/explosives.md ("The throw"), docs/belt.md.
+// docs/reverse_engineering/explosives.md ("The throw"), docs/body_slots.md.
 // Original: EAX = the thrown weapon, ECX = the out direction (vec3),
 // cdecl(player, float *speed). Callers: ControllerPlayer_UpdateOnFoot's LB
 // block (press: Weapon_SetAimDir before the pull; release: Weapon_SetAimDir
@@ -21,7 +21,7 @@
 // x 1/7 unless the player's +0 is 1. An aim with no horizontal part (under
 // 1e-4) keeps its direction and pitch 0.
 //
-// VR (belt items, vr/belt): the aim direction is a parameter, the tracked
+// VR (the body slots, vr/body_slot): the aim direction is a parameter, the tracked
 // hand's, instead of the player's aim ray (player +0x13c).
 //
 // Deviations: sinf / cosf instead of the engine's 8192-entry sine table (its

@@ -31,7 +31,7 @@ How XInput becomes the logical button state the game queries. Static; per-addres
 
 | id | button | on-foot use |
 |---|---|---|
-| 1–4 | D-pad up/down/left/right | 4 = weapon switch when 1–3 aren't down |
+| 1–4 | D-pad up/down/left/right | 1/2 open the support menu ([support_menu.md](support_menu.md)); 4 = weapon switch when 1–3 aren't down |
 | 5 | Y | context action ([context_action.md](context_action.md)) |
 | 6 | A | jump |
 | 7 | X | reload |

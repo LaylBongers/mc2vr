@@ -15,8 +15,8 @@ The hand-agnostic OpenXR commands (`tracking::Command`) and the engine queries t
   - on foot: the context action (vehicles, pickups, script actions such as leaving the HQ), Y while carrying, the carrying "any button" run;
   - `VehicleSeat_UpdateWeapon`'s seat exit, and the dismounting seat variant's Y;
   - `PlayerInput_PostButtonEvents`' press and release (the button events scripts hear).
-- The pad's edge or the command's: down above 0.5, edges sampled once per frame. Id 5's other queries (binoculars, the PDA) aren't answered.
-- **Claimable:** the command is also an interaction-system button (`Button::kUse`, [interaction_input.md](interaction_input.md#claimable-buttons)). While a provider's claim took its press (the belt: a hand at or holding a belt item cycles the secondaries, [belt.md](belt.md#cycle-the-use-button)), these queries don't see that press, its holding or its release; otherwise use is the stock context action. The pad's own Y is never claimed.
+- The input is either hand's `primary` action (the lower face button, [input_injection.md](input_injection.md)): down above 0.5, edges sampled once per frame per hand, merged. Id 5's other queries (binoculars, the PDA) aren't answered.
+- **Claimable per hand:** each hand's button is also an interaction-system button (`Button::kUse`, [interaction_input.md](interaction_input.md#claimable-buttons)). While a provider's claim for that hand took its press (the body slots: the hand holding a slot's item cycles the slot, [body_slots.md](body_slots.md#cycle-the-holding-hands-use-button)), these queries don't see that hand's press, its holding or its release; the other hand's button is still the stock context action (e.g. entering a car). The pad's own Y is never claimed.
 
 ## Sprint
 
@@ -37,4 +37,4 @@ Jump, crouch, reload, melee, the PDA and the menu.
 
 ## Log
 
-Every 10 s: `controls: frames=… | move out of dead zone …, answered on-foot reads … | use presses …, answered …, withheld (claimed) … | sprint presses …, answered …, turned off … | snap turns … (taken …, gated …, … deg) | right fire -> RT (right hand: stock item) down …`.
+Every 10 s: `controls: frames=… | move out of dead zone …, answered on-foot reads … | use presses …, answered …, withheld (claimed) … | sprint presses …, answered …, turned off … | snap turns … (taken …, gated …, … deg)`.

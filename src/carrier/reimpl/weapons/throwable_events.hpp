@@ -1,14 +1,14 @@
 // The throw's and the detonation's engine steps that the stock game runs from
 // animation events and action-state changes, as named helpers for the VR
-// hands (docs/belt.md "Use"): a tracked hand has no GrabGrenade /
-// ThrowGrenade / TriggerDetonator animation to drive them, so the belt calls
+// hands (docs/body_slots.md "Use"): a tracked hand has no GrabGrenade /
+// ThrowGrenade / TriggerDetonator animation to drive them, so the body slots call
 // them when the hand's trigger does. Each is one original block, transcribed;
 // the VR deviation is only who calls it and when.
 //
 // STATUS: transcribed (2026-12-26) from the decompilation; the createexplosiveprop
-// and throw-state steps live-verified as part of the belt throw (2026-12-26:
+// and throw-state steps live-verified as part of the secondary slot's throw (2026-12-26:
 // grenades and C4 thrown, the detonator equipped); the detonation not yet
-// (OPEN in docs/belt.md). Ghidra plates: Human_HandleInventoryMessage,
+// (OPEN in docs/secondary_slot.md). Ghidra plates: Human_HandleInventoryMessage,
 // Inventory_SpawnHeldProjectile, Human_OnActionStateChange,
 // Player_DetonateWhileAirborne. Notes: docs/reverse_engineering/explosives.md.
 //

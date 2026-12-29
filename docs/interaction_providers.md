@@ -13,7 +13,7 @@ Eight virtuals plus a name (a constructor argument, used by the overflow logs). 
 | `activate(frame, hand, item)` | Grab press of an empty, unsuspended hand. | Take the hand's candidate. |
 | `release(frame, hand, hold)` | Grab release of a holding hand, suspended or not. | Let go. This ends everything the hold was doing, a held trigger included. |
 | `hold_update(frame, hand, hold, HandInput)` | Every active frame, per holding hand. Once when its provider stops taking part, for a fire that was down. | The hand's input for what it holds (guns fire). Returns true if it changed what a hand holds. |
-| `press(frame, Claim)` | A press of a claimable button its claim won. | The button's action (the belt: the secondary cycle). Returns true if it changed what a hand holds. |
+| `press(frame, Claim)` | A press of a claimable button its claim won. | The button's action (the body slots: their cycle). Returns true if it changed what a hand holds. |
 | `end_frame(frame)` | After the hands, every frame. | Once-per-frame upkeep (stats, logs). |
 | `describe(Text, kind, id, buf, n)` | On demand. | `kKind` (kind name for logs), `kPrompt` (a prompt's display text; id = target), `kHand` (a note on hand id for the grip log, e.g. its zone). Returns a static string or `buf`; nullptr = none. |
 
@@ -28,15 +28,15 @@ Eight virtuals plus a name (a constructor argument, used by the overflow logs). 
 
    After `activate` or `release` the core gathers again, so the other hand sees the new state in the same frame.
 4. **Fire:** `hold_update` per holding hand, right then left. If any returned true, the core gathers again.
-5. **Buttons:** a press edge goes to the button's winning claim (`press`); if it returned true, the core gathers again.
+5. **Buttons:** a press edge of a hand's button goes to that (button, hand)'s winning claim (`press`); if it returned true, the core gathers again.
 6. `end_frame`.
 7. Prompts, the window stats, the indicator set.
 
 - **Re-gathers only on change.** Nothing else asks a provider for state, so a provider can cache its walks for the pass. The weapons provider keeps the hands' guns and views from its last `update` for `activate`, `release` and `end_frame`.
-- **Holds are the provider's truth.** The engine can put things into or out of a hand (loads, scenes, scripts). Providers derive them from engine state each pass (the weapons provider from the hands' guns, the belt from the physical links to the palms), and the core reads the holds from each gather and never caches one as truth; it only remembers the hold it last delivered fire to, for the edges. The first provider to publish a hold for a hand wins.
-- **Release is the holder's.** Interactables are what an empty hand can activate. What a release does is the held object's provider's, and the published release preview shows it (drop, stow, ammo add).
-- **Use is the hand's input on the held object.** Fire is the hand's input for what it holds (`HandInput`: the fire edges, the analog value). A hand holding nothing uses nothing. A hold's identity (kind, id) should stay the same through its use (the belt keeps the inventory item's id while its projectile is in hand), so the trigger's edges keep reaching it: a changed hold disarms fire.
-- **Buttons are claimed, not owned.** A hand-agnostic command with a stock meaning (use) is the stock command's unless a provider claims it this frame; claims say which hand they're about (a suspended hand's are dropped).
+- **Holds are the provider's truth.** The engine can put things into or out of a hand (loads, scenes, scripts). Providers read them from engine state each pass: the [hand record](weapons.md#the-hand-record) in the items' EquipmentLinks (`weapons::held`), each provider taking only its own sources (the weapons provider the guns, the body slots the secondary and the designator), so no two publish a hold for one hand and provider order doesn't matter. The core reads the holds from each gather and never caches one as truth; it only remembers the hold it last delivered fire to, for the edges.
+- **Release is the holder's.** Interactables are what an empty hand can activate. What a release does is the held object's provider's, and the published release preview shows it where it varies (a gun: stow, ammo add, drop); a held item can also publish a label (what it is, shown when there's no release preview).
+- **Use is the hand's input on the held object.** Fire is the hand's input for what it holds (`HandInput`: the fire edges, the analog value). A hand holding nothing uses nothing. A hold's identity (kind, id) should stay the same through its use (the secondary slot and the support slot keep the item's id while its projectile is in hand), so the trigger's edges keep reaching it: a changed hold disarms fire.
+- **Buttons are claimed, not owned.** A hand's button with a stock meaning (use, the primary button) is the stock command's unless a provider claims it for that hand this frame (a suspended hand's claims are dropped). Providers claim only for a hand holding their item.
 
 ## `Interactable`
 
@@ -62,12 +62,11 @@ For hands the engine's input gate has no equivalent for. A provider suspends han
 - a release still goes to the holder.
 
 The other hand carries on. Reasons:
-- `kStockItem`: the hand holds an item the game's own controls drive. Weapons: a temporary weapon in inv `+0` (the airstrike designator) suspends the hand it's in (`link_hand`, the right). The pad binding right `fire` → RT keys on it ([input_injection.md](input_injection.md)).
 - `kOther`: weapons with no inventory, both hands.
 
 `Result::hand[h].suspended` carries it for readers.
 
-**The designator beside a gun.** The left hand keeps its gun while the right holds the designator: it fires, stows, drops and grabs. inv `+0` stays the designator throughout (`weapons::temporary_active`: the trigger module's `make_active` and the reimplemented equip don't take it; the window counts `kept temporary active`), so the HUD and the stock controller keep the designator. The left gun's pull is refused while the designator is the busy weapon (RT held): the per-hand busy rule only exempts an in-hand VR gun.
+**The designator beside a gun.** One hand keeps its gun while the other holds a designator (the support slot, [support_slot.md](support_slot.md)): it fires, stows, drops and grabs. inv `+0` stays the designator throughout (`weapons::temporary_active`: the trigger module's `make_active` and the reimplemented equip don't take it; the window counts `kept temporary active`), so the HUD keeps the designator. The designator goes into the hand that took the support item and displaces only that hand's gun (`weapons::expect_temporary`). The per-hand busy rule exempts any item a VR hand holds ([the hand record](weapons.md#the-hand-record)), so the gun fires while the laser is held.
 
 ## Body zones
 

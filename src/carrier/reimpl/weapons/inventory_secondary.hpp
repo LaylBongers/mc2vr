@@ -1,18 +1,18 @@
 // Inventory_SwitchSecondary (0x00527d50) — reimplementation: the instant
-// secondary switch (explosives). Plus the VR belt's secondary rules
-// (docs/belt.md), which the inventory reimplementations share: the
+// secondary switch (explosives). Plus the VR secondary slot's rules
+// (docs/secondary_slot.md), which the inventory reimplementations share: the
 // availability of a secondary and the one dock.
 //
 // STATUS: transcribed (2026-12-26) from the disassembly; not live-verified
 // yet. Ghidra plate: Inventory_SwitchSecondary. Notes:
 // docs/reverse_engineering/explosives.md ("Selection and the cycle"),
-// docs/belt.md.
+// docs/secondary_slot.md.
 //
 // Inventory_SwitchSecondary: cdecl(human, weapon | 0 = the next one) -> AL.
 // Callers: Inventory_GiveLoadout (x3: the loadout's secondary),
 // LuaHuman_EquipWeapon / StowWeapon, LuaInventory_EquipWeapon, the
 // controller's D-pad (ControllerPlayer_UpdateOnFoot 0x0069de9b), net
-// FUN_006f9360; the VR belt's cycle calls ours directly. Entry:
+// FUN_006f9360; the VR secondary slot's cycle calls ours directly. Entry:
 // game::Inventory_SwitchSecondary (hooks/reimpl.cpp).
 //
 // Refused while the inventory is locked or a busy weapon isn't a reloading
@@ -28,7 +28,7 @@
 // trigger bit cleared. No ammo check anywhere: an empty explosive is
 // selectable.
 //
-// VR (belt items, docs/belt.md): every change of the selection re-places the
+// VR (the secondary slot, docs/secondary_slot.md): every change of the selection re-places the
 // secondaries it concerns by the dock rule (Inventory_PlaceSecondary): the
 // old one leaves the dock, then the new one takes it if available. The stock
 // switch moves no secondary (PutInHand skips the hand attach for type 1).
@@ -46,14 +46,14 @@ namespace mc2vr::reimpl {
 
 bool Inventory_SwitchSecondary(uint32_t human, uint32_t weapon);
 
-// ---- the VR belt's secondary rules (not original functions) ----
+// ---- the VR secondary slot's rules (not original functions) ----
 
 // Whether a secondary of human's can be used now, by the engine's own
 // state: a thrown weapon by Weapon_CanFire's ammo test (inventory::
 // thrown_has_ammo: reserve, infinite, owner); a trigger weapon (the C4
 // detonator) while it has something to set off (Secondary_TriggerTargets >
 // 0: in the stock game it appears only with C4 out). The stock game has no
-// such rule (its cycle and selection take empty ones); the VR belt offers,
+// such rule (its cycle and selection take empty ones); the VR secondary slot offers,
 // cycles to and docks only available secondaries.
 bool Secondary_Available(uint32_t human, uint32_t weapon);
 // A trigger weapon's targets: the rows TriggerEvent_Dispatch would fire for
@@ -72,7 +72,7 @@ int Secondary_TriggerTargets(uint32_t human, uint32_t weapon);
 bool Secondary_Docks(uint32_t human, uint32_t weapon);
 // Re-places a secondary by the dock rule (Inventory_AttachToHolster), at the
 // selection's transitions (the switch, the equip) and when its availability
-// changes (the belt provider). A docked one gets the visibility the
+// changes (the secondary slot provider). A docked one gets the visibility the
 // inventory's current mode gives it (inv +0x28: hidden in mode 1 or while
 // locked), what Inventory_SetWeaponVisibility would apply on its next run
 // (it runs only on state-change events).

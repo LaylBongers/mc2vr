@@ -3,7 +3,8 @@
 // the player's modes (situation, per-action enables), the provider list, and
 // the prompt out through the game's context-action prompt.
 
-#include "vr/belt.hpp"
+#include "vr/secondary_slot.hpp"
+#include "vr/support_slot.hpp"
 #include "vr/steering_wheel.hpp"
 #include "vr/steering_wheel_object.hpp"
 #include "vr/gun_panels.hpp"
@@ -41,15 +42,15 @@ Provider *const *providers(int *n)
 {
     static Provider *const list[] = {
         &weapons::interaction_provider(),
-        &belt::interaction_provider(),
+        &secondary_slot::interaction_provider(),
+        &support_slot::interaction_provider(),
         &steering_wheel::interaction_provider(),
     };
     *n = static_cast<int>(sizeof list / sizeof list[0]);
     return list;
 }
 
-Prompt g_sent;        // the prompt last sent to the HUD
-Prompt g_sent_claim;  // and the claim's prompt beside it
+Prompt g_sent;  // the prompt last sent to the HUD
 
 uint32_t human_of(const uint8_t *player)
 {
@@ -108,6 +109,7 @@ constexpr Gate kGates[] = {
     {kActionGrab, pad_id::kRB, "grab (RB)"},
     {kActionFire, pad_id::kRT, "fire (RT)"},
     {kActionUse, pad_id::kY, "use (Y)"},
+    {kActionSupport, pad_id::kDpadUp, "support menu (D-pad up)"},
 };
 constexpr int kGateCount = static_cast<int>(sizeof kGates / sizeof kGates[0]);
 
@@ -333,8 +335,8 @@ void on_player_update(uint8_t *player)
             f.head = sf.head;
             f.stage_to_world = sf.stage_to_world;
         }
-        f.button[static_cast<int>(Button::kUse)] = controls::command_down(tracking::Command::kUse);
         for (int h = 0; h < kHands; h++) {
+            f.button[static_cast<int>(Button::kUse)][h] = controls::use_down(h);
             Frame::Hand &hand = f.hand[h];
             alignas(16) float m[16];
             if (Object_GetHardpointWorldMatrix(human, kPalm[h], m) > 0) {
@@ -361,31 +363,23 @@ bool on_context_action(const uint8_t *player, int *id, uint32_t *target, char *t
     const uint32_t human = human_of(player);
     if (human == 0 || !r.active || human != r.character) return false;
     // The game's own offer wins (enter vehicle, grapple...): the hands' prompt
-    // only fills an empty slot. Re-sent when it comes back. A claimed use
-    // button's prompt goes beside the hands' (or alone).
-    const Prompt &claim = r.button[static_cast<int>(Button::kUse)].prompt;
-    char main_buf[128], claim_buf[96];
+    // only fills an empty slot. Re-sent when it comes back.
+    char main_buf[128];
     const char *s = *id == 0 && !r.prompt.none()
                         ? r.prompt.provider->describe(Text::kPrompt, r.prompt.kind, r.prompt.target, main_buf,
                                                       sizeof main_buf)
                         : nullptr;
-    const char *c = *id == 0 && !claim.none()
-                        ? claim.provider->describe(Text::kPrompt, claim.kind, claim.target, claim_buf, sizeof claim_buf)
-                        : nullptr;
-    if (s == nullptr && c == nullptr) {
+    if (s == nullptr) {
         g_sent = Prompt{};
-        g_sent_claim = Prompt{};
         return false;
     }
-    if (s != nullptr && c != nullptr) snprintf(text, text_size, "%s | %s", s, c);
-    else snprintf(text, text_size, "%s", s != nullptr ? s : c);
+    snprintf(text, text_size, "%s", s);
     *id = context_action::kStowHvt;
-    *target = s != nullptr ? r.prompt.target : claim.target;
-    if (!(r.prompt == g_sent) || !(claim == g_sent_claim)) {
+    *target = r.prompt.target;
+    if (!(r.prompt == g_sent)) {
         // Another prompt on the same target (an ammo add, then a draw of the
         // gun it went into) must still re-send: the store compares (id, target).
         g_sent = r.prompt;
-        g_sent_claim = claim;
         *resend = true;
     }
     return true;

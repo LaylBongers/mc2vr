@@ -1,6 +1,10 @@
 kind = "template"
 inherits = "Satellite Designator"
 
+[VrSlotDisplay]
+DisplayTemplate = "MC2VR Satellite Designator Display"
+Placeholder = 1
+
 [VrWeapon]
 OneHanded = 0
 SupportEnd = 0.85

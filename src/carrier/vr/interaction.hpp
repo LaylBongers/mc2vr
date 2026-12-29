@@ -50,15 +50,17 @@ class Provider;
 // each to the engine's own input gate.
 inline constexpr uint8_t kActionGrab = 1u << 0;  // grab presses activate (a release always reaches the holder)
 inline constexpr uint8_t kActionFire = 1u << 1;  // fire reaches the held object (disabled: reads as released)
+inline constexpr uint8_t kActionSupport = 1u << 3;  // the support menu's opener (D-pad up) reaches the controls: the support slot takes part
 inline constexpr uint8_t kActionUse = 1u << 2;   // the use button can be claimed (kButtonAction; disabled: no claim takes a press)
 
-// The claimable buttons: hand-agnostic commands that have a stock meaning
-// (the game side answers the game's queries with them) and that a provider
-// can take over while a claim of its stands (Publisher::claim). A press is
-// taken by the highest-priority claim at the press, through to its release;
-// without a claim it's the stock command's.
+// The claimable buttons: per-hand buttons that have a stock meaning (the
+// game side answers the game's queries with them) and that a provider can
+// take over on one hand while a claim of its for that hand stands
+// (Publisher::claim). A press of hand h's button is taken by the
+// highest-priority claim for (button, h) at the press, through to its
+// release; without one it's the stock command's.
 enum class Button : uint8_t {
-    kUse,  // the game's context action ("use"; vr/controls)
+    kUse,  // each hand's primary face button: the game's context action ("use"; vr/controls)
 };
 inline constexpr int kButtons = 1;
 inline const char *button_name(Button b) { return b == Button::kUse ? "use" : "?"; }
@@ -81,7 +83,7 @@ struct Frame {
     bool stage = false;        // head and grip poses below are this or the previous update's
     tracking::Pose head;       // STAGE: the HMD the body was last posed from
     math::Quat stage_to_world; // a STAGE direction -> the game world (valid with stage)
-    bool button[kButtons] = {};  // the claimable buttons held (Button)
+    bool button[kButtons][kHands] = {};  // the claimable buttons held, per hand (Button)
     struct Hand {
         bool palm_ok = false;  // the character's palm (its hand hardpoint), game world
         math::Vec3 palm;
@@ -120,7 +122,6 @@ struct Prompt {
 // readers tell them apart.
 enum class Suspension : uint8_t {
     kNone,
-    kStockItem,  // the hand holds an item the game's own controls drive (the airstrike designator)
     kOther,
 };
 struct Suspend {
@@ -153,16 +154,15 @@ struct Interactable {
     bool active[kHands] = {};    // the hand's candidate: what its grab would activate now
 };
 
-// A claim on a button (Publisher::claim): while it stands, a press of the
-// button is the claimer's (Provider::press) instead of the stock command's.
+// A claim on one hand's button (Publisher::claim): while it stands, a press
+// of that hand's button is the claimer's (Provider::press) instead of the
+// stock command's. The other hand's button stays the stock command's.
 struct Claim {
     Button button = Button::kUse;
-    int hand = -1;              // the hand it's about (-1 = none); a suspended hand's claims are dropped
+    int hand = -1;              // the hand whose button (a claim without a hand is dropped; so is a suspended hand's)
     int priority = 0;           // the highest wins; equal: publish order
     uint16_t kind = 0;          // the provider's names for it (logs, Provider::press)
     uint32_t id = 0;
-    uint16_t prompt_kind = 0;   // what a press would do, as a prompt (0 = none): shown beside the hands' prompt
-    uint32_t prompt_target = 0;
     Provider *provider = nullptr;  // core-filled
 };
 
@@ -195,6 +195,10 @@ public:
     // Hand h holds the provider's (kind, id); prompt_kind != 0: releasing it
     // now would do (prompt_kind, prompt_target) (the release preview).
     virtual void hold(int hand, uint16_t kind, uint32_t id, uint16_t prompt_kind = 0, uint32_t prompt_target = 0) = 0;
+    // Hand h's held object (this provider's, published by hold) is
+    // (label_kind, label_target): what it is, shown while there's no release
+    // preview (no other display yet: the in-world GUI will carry it).
+    virtual void label(int hand, uint16_t label_kind, uint32_t label_target) = 0;
     // The hands in the mask can't interact now. Several reasons for one hand:
     // the first provider's wins.
     virtual void suspend(uint8_t hands, Suspension why, const char *text) = 0;
@@ -271,17 +275,17 @@ struct Result {
         Suspend suspended;      // the hand's suspension
         Hold held;
         Prompt release;         // the held object's release preview (none while suspended or grab is disabled)
+        Prompt label;           // the held object's label (Publisher::label)
         int candidate = -1;     // items[] index: what a grab would activate (empty hand), -1 = none
-        Prompt prompt;          // the hand's prompt (candidate's, or the held object's release)
+        Prompt prompt;          // the hand's prompt (candidate's, or the held object's release, else its label)
         Aim aim;                // the held object's release (the aim indicator); off while suspended
     } hand[kHands];
     struct ButtonState {
-        bool down = false;      // the button held (Frame::button)
-        bool claimed = false;   // a claim stands this frame (claim below)
+        bool down = false;      // the hand's button held (Frame::button)
+        bool claimed = false;   // a claim for this hand stands this frame (claim below)
         Claim claim;            // the winning claim (claimed)
         bool taken = false;     // the current press (press to release, both frames included) is a claimer's
-        Prompt prompt;          // the claim's prompt (none: no claim or no prompt; also none while the button's gate is disabled)
-    } button[kButtons];
+    } button[kButtons][kHands];
     Prompt prompt;              // the one shown: the hand whose prompt appeared last
     int prompt_hand = -1;
     int count = 0;
@@ -334,12 +338,12 @@ struct Indicators {
 // copy could be taken (the writer kept it busy) or none exists yet.
 bool indicators(Indicators *out);
 
-// The stock input's view of a claimable button (vr/controls, update thread):
-// whether its current press belongs to a claimer, so the game's queries
+// The stock input's view of one hand's claimable button (vr/controls, update
+// thread): whether its current press belongs to a claimer, so the game's queries
 // don't see it (press, held and release). frame = the game's frame count:
 // before this frame's step the last step's claim stands in for the step's
 // decision (readers ahead of the player update).
-bool button_taken(Button b, uint64_t frame);
+bool button_taken(Button b, int hand, uint64_t frame);
 
 // 10 s window report (poller: asks; the next step logs it).
 void report_window();

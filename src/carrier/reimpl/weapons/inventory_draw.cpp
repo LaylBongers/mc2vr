@@ -31,12 +31,23 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source, int ha
     // VR (two hands): a VR slot gun goes into one hand; the gun that hand
     // holds (if any) is the one displaced, the other hand's gun stays.
     const bool two_hands = u32(eq, equipment::kType) == 0 && weapons::slot_gun(human, eq, link);
+    // VR: the VR player's designator (a temporary primary,
+    // Inventory_EquipTemporaryWeapon's) goes into the hand the support slot
+    // named before activating (weapons::expect_temporary; else the right, the
+    // stock hand), displacing that hand's gun; the other hand's stays.
+    const bool designator = u32(eq, equipment::kType) == 0 && weapons::is_vr_player(human) &&
+                            (link[equipment_link::kFlags] & equipment_link::kTemporary) != 0;
+    const bool vr_hand = two_hands || designator;
     uint32_t replaced = 0;  // the secondary this equip replaces (type 1)
     // (Engine equips: a link flagged in hand is restored to the hand its
     // record names, EquipmentLink_OnLoaded's re-equip after a load or a wake.)
     if (two_hands && source == Source::kEngine) hand = weapons::link_hand(link);
-    const uint32_t displaced = two_hands ? weapons::gun_in_hand(human, hand, weapon) : 0;
-    if (!(two_hands ? ready_for(inv, human, displaced) : ready(inv))) return false;
+    if (designator) {
+        hand = weapons::take_expected_temporary();
+        if (hand < 0) hand = weapons::kRightHand;
+    }
+    const uint32_t displaced = vr_hand ? weapons::gun_in_hand(human, hand, weapon) : 0;
+    if (!(vr_hand ? ready_for(inv, human, displaced) : ready(inv))) return false;
     switch (u32(eq, equipment::kType)) {
     case 0: {
         uint32_t &primary = u32(inv, inv_::kPrimary);
@@ -53,14 +64,14 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source, int ha
         }
         // The previous primary goes back to a holster (no animation). VR: the
         // gun in the same hand, not inv +0 (which may be the other hand's).
-        const uint32_t previous = two_hands ? displaced : primary;
+        const uint32_t previous = vr_hand ? displaced : primary;
         if (previous != 0 && previous != weapon) {
             if (uint8_t *old = equipment_link(previous, human)) {
                 old[equipment_link::kFlags] &= ~equipment_link::kInHand;
                 u32(old, equipment_link::kHardpoint) = 0;
                 Inventory_AttachToHolster(previous, human, old);
                 u32(inv, inv_::kPrevPrimary) = previous;
-            } else if (!two_hands) {
+            } else if (!vr_hand) {
                 primary = 0;
             }
         }
@@ -72,7 +83,16 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source, int ha
             primary = weapon;
         }
         link[equipment_link::kFlags] |= equipment_link::kInHand;
-        if (two_hands) weapons::set_link_hand(link, hand);
+        // VR: the hand record (before the attach, which reads it).
+        if (two_hands) {
+            const int slot = weapons::link_slot(link);
+            weapons::take_in_hand(human, link, hand,
+                                  slot == 1   ? weapons::Source::kSlot1
+                                  : slot == 2 ? weapons::Source::kSlot2
+                                              : weapons::Source::kGround);
+        } else if (designator) {
+            weapons::take_in_hand(human, link, hand, weapons::Source::kSupport);
+        }
         break;
     }
     case 1: {
@@ -97,7 +117,7 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source, int ha
     // The hand attach: the weapon's EquipLocal on the human's EquipRemote
     // (VR: the hand the link names; the left palm for the left hand).
     const uint32_t parent = weapons::hand_hardpoint(human, eq, link);
-    // Belt items (docs/belt.md): a secondary with no hand hardpoint (the
+    // The secondary slot (docs/secondary_slot.md): a secondary with no hand hardpoint (the
     // grenades, C4, the detonator: EquipRemote 0) isn't attached anywhere by
     // the stock equip, only hidden (the selection is what matters; the throw
     // spawns its own projectile). VR: it's placed by the dock rule instead
@@ -230,6 +250,23 @@ bool Inventory_DrawPending(uint32_t human)
         }
     }
     Inventory_DrawWeapon(weapon, human, attach);
+    return true;
+}
+
+bool Inventory_CanEquipTemporaryWeapon(uint32_t human)
+{
+    const uint8_t *inv = find(g_Store_RuntimeInventory, human);
+    if (inv == nullptr || (inv[inv_::kFlags] & 8) != 0) return false;
+    if (const uint32_t busy = u32(inv, inv_::kBusyWeapon)) {
+        const auto *rw = reinterpret_cast<const RuntimeWeapon *>(find(g_Store_RuntimeWeapon, busy));
+        if (rw == nullptr || (rw->flags26 & 3) != 0 || (rw->flags32 & 1) == 0) return false;
+    }
+    if ((inv[inv_::kFlags] & 6) != 0 || u32(inv, inv_::kNetAnimId) != 0) return false;
+    const uint8_t *state = *Relation_GetRecordOrDefault(reinterpret_cast<const void *>(g_Rel_00df8990), human);
+    if (state != nullptr) {
+        const uint32_t s = *reinterpret_cast<const uint32_t *>(state + 8);
+        if (s == 0x03caa640u || s == 0x3eb62604u || s == 0x9dfc6a70u) return false;
+    }
     return true;
 }
 

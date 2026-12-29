@@ -10,9 +10,9 @@ The actions live on the game's session, synced on the frame thread each frame wi
 |---|---|---|
 | `grab` "Grab / hold" | per hand (`tracking::Action`) | squeeze value / squeeze click / — |
 | `fire` "Fire / use held item" | per hand | trigger value / trigger value / select click |
+| `primary` "Use / next held item" | per hand | A (Touch: left X, right A) / menu click / — |
 | `move` "Move" | hand-agnostic, two-axis (`tracking::Command`) | left thumbstick / left trackpad / — |
 | `turn` "Turn (snap)" | hand-agnostic, two-axis | right thumbstick / right trackpad / — |
-| `use` "Use (context action: enter, exit, take)" | hand-agnostic | right A / right menu / — |
 | `sprint` "Sprint (click: run until you stop)" | hand-agnostic | left thumbstick click / left trackpad click / — |
 
 Hand-agnostic actions have no subaction paths, so the runtime may bind them to either hand. The grip and aim poses are separate pose actions.
@@ -22,9 +22,9 @@ Hand-agnostic actions have no subaction paths, so the runtime may bind them to e
 The engine's own chain: device read → preset (in-engine rebinding) → logical pad bytes → masks → each mode's binding queries → the mode's controller → character commands and engine calls. The OpenXR actions are already rebound by the runtime, so they don't enter at the pad bytes, where the preset gives a virtual button its meaning per mode: merged there, `move` also steered vehicles, `use` pressed whatever Y means in other modes, and the any-input flag (computed before the merge) had to be patched.
 
 - **Hand interactions** (grab, hold, stow, draw, the support grip, per-hand fire): the interaction system reads `grab` and `fire` and calls the engine functions that own each decision ([interaction.md](interaction.md)). Gated by the mask bits of the gamepad's equivalent ids ([interaction_stage.md](interaction_stage.md)).
-- **Game commands** (`move`, `use`, `sprint`): answers to the engine's binding queries at the call sites where the query already means that command, under the same gate the query applies to the pad ([vr_commands.md](vr_commands.md)).
+- **Game commands** (`move`, `sprint`, and `use` from the hands' `primary`): answers to the engine's binding queries at the call sites where the query already means that command, under the same gate the query applies to the pad ([vr_commands.md](vr_commands.md)).
 - **Snap turn** (`turn`): the first-person camera, which owns the view's yaw ([first_person_camera.md](first_person_camera.md)).
-- **One pad binding:** right `fire` → RT while the interaction result has the right hand suspended by a stock item (the airstrike designator, a temporary weapon VR doesn't fire; [interaction_providers.md](interaction_providers.md#per-hand-suspension)). Merged in the reimplemented `PadState_UpdateMasks` into the primary player's pad (`Player_GetByIndex(0)` `+0x40`), the byte the larger of the pad's and ours. Each hand's fire otherwise fires its own VR slot gun, and RT would make the stock controller also pull inv `+0`'s trigger ([weapons.md](weapons.md#two-hands-open)). The left hand's fire stays VR beside the designator. The condition reads the latest interaction step, at most one frame old.
+- **No pad binding for fire:** each hand's fire fires what that hand holds (a VR slot gun, a body slot's item: [weapons.md](weapons.md#two-hands-open), [body_slots.md](body_slots.md#use)); RT would make the stock controller also pull inv `+0`'s trigger.
 - **Gamepad buttons that don't fit VR** stay bound (other modes, e.g. the PDA, read the same pad); their weapon decisions are refused in reimplemented functions instead: the picker (RB, D-pad right) in `Inventory_SwitchPrimary`, the Y pickup in `Player_SetContextAction` ([weapons.md](weapons.md#engine-mapping-plan-from-the-static-re)).
 
 ## Mechanics

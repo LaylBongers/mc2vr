@@ -29,11 +29,11 @@
 // docs/weapons.md) stays visible and keeps its trigger. For every other
 // human the two agree (one in-hand primary).
 //
-// Belt items (docs/belt.md): no rule of their own. The stock rule shows a
+// The secondary slot (docs/secondary_slot.md): no rule of their own. The stock rule shows a
 // docked secondary (Equipment type 1, +4 != 0) in modes 0 and 2 and hides it
 // in mode 1 (seats); the dock rule (Secondary_Docks,
 // inventory_secondary.hpp) docks only the selected, available secondary, so
-// the belt shows exactly that one. This pass runs only on the human's
+// the slot shows exactly that one. This pass runs only on the human's
 // state-change events (live 2026-12-26: not every frame), so the placement
 // that docks one applies the current mode itself (Inventory_PlaceSecondary).
 //

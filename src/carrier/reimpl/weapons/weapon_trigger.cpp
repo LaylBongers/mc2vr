@@ -28,7 +28,7 @@ RuntimeWeapon *runtime_weapon(uint32_t weapon)
 
 // Who pulls / releases: game code (the controller, AI, scripts, the engine's
 // own releases) or a tracked hand (Weapon_PullTriggerByHand /
-// Weapon_ReleaseTriggerByHand: the VR belt).
+// Weapon_ReleaseTriggerByHand: the VR body slots).
 enum class Source { kEngine, kHand };
 
 // VR: a thrown weapon's release from a tracked hand, at the trigger's release
@@ -131,7 +131,7 @@ bool pull(uint32_t weapon, uint32_t alt, Source source)
         // classes need an owner. The original then requests the action state
         // (EventQueue12_Post {owner, GrabGrenade / AIGrabGrenade / 0x9332feb1
         // | TriggerDetonator, 0}); VR: not for a tracked hand: the hand is the
-        // animation (its input spawns, releases or detonates, docs/belt.md).
+        // animation (its input spawns, releases or detonates, docs/body_slots.md).
         if (owner == 0) return false;
         if (weapon_class(*rw) == WeaponClass::kThrown &&
             (reinterpret_cast<const uint8_t *>(rw)[runtime_weapon::kThrowState] & 1))

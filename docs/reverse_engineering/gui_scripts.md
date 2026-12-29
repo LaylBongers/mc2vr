@@ -27,7 +27,7 @@ The HUD is built and driven by compiled Lua scripts. The engine widgets ([gui_wi
 
 ## Engine → script events
 
-The engine publishes named vars and then an event that the widgets' `EventHandlers` receive. For example, the reticle-state object's `Reticle_UpdateState` publishes `GuiWeaponEquippedUpdate` with `sReticleType`, `uReticleTexture`, `bReticleCrosshair`, … (plates: `Reticle_UpdateState`, `ReticleState_Create`, `HudWeapons_PollChanged`).
+The engine publishes named vars and then an event that the widgets' `EventHandlers` receive (the GUI rows of the script event types, [script_events.md](script_events.md)). For example, the reticle-state object's `Reticle_UpdateState` publishes `GuiWeaponEquippedUpdate` with `sReticleType`, `uReticleTexture`, `bReticleCrosshair`, … (plates: `Reticle_UpdateState`, `ReticleState_Create`, `HudWeapons_PollChanged`).
 
 ## The reticle (`mrxguihudlayout2`, `MrxGuiHudReticle`)
 
@@ -37,4 +37,4 @@ The engine publishes named vars and then an event that the widgets' `EventHandle
 
 ## OPEN
 
-- The other `mrxguihud*` modules aren't read yet; the same route (layout → module handlers → engine event vars) applies.
+- The other `mrxguihud*` modules aren't read yet (read: the support menu, [support_menu.md](support_menu.md)); the same route (layout → module handlers → engine event vars) applies.

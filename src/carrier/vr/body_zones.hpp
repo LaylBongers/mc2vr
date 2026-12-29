@@ -1,6 +1,6 @@
 // Body zones (docs/interaction_providers.md "Body zones"): where a tracked hand is
 // relative to the tracked head, for the interactions that live on the body
-// (the shoulder slots today; belt / PDA holsters later). Engine-agnostic:
+// (the shoulder slots today; PDA holsters later). Engine-agnostic:
 // reads only the interaction frame.
 //
 // Zones test the hand's tracked controller against the tracked head, in real

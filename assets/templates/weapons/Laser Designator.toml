@@ -1,6 +1,10 @@
 kind = "template"
 inherits = "Laser Designator"
 
+[VrSlotDisplay]
+DisplayTemplate = "MC2VR Laser Designator Display"
+Placeholder = 0
+
 [VrWeapon]
 OneHanded = 1
 SupportEnd = 0.85

@@ -258,9 +258,9 @@ public:
         hand_guns(human, g_hands);
 
         // Suspensions (VR-only policy; the engine's own input gate, cinematic
-        // mode included, is the frame's enables): no inventory suspends both;
-        // the designator (a temporary weapon in hand, the stock controller's)
-        // suspends the hand holding it.
+        // mode included, is the frame's enables): no inventory suspends both.
+        // (A temporary weapon in hand, the airstrike designator, is the
+        // support slot's: vr/support_slot.)
         const char *suspended[kHands] = {};
         auto suspend = [&](uint8_t hands, interaction::Suspension why, const char *text) {
             out.suspend(hands, why, text);
@@ -271,8 +271,6 @@ public:
         const uint8_t *inv = find(g_Store_RuntimeInventory, human);
         if (inv == nullptr) {
             suspend(interaction::kBothHands, interaction::Suspension::kOther, "no inventory");
-        } else if (const uint8_t *link = temporary_in_hand(human, inv)) {
-            suspend((uint8_t)(1u << link_hand(link)), interaction::Suspension::kStockItem, "temporary weapon in hand");
         }
 
         // The two-handed grip ends with its gun leaving the main hand (dropped,

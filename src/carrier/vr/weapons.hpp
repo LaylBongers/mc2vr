@@ -20,14 +20,15 @@
 
 namespace mc2vr::interaction {
 class Provider;
+struct Edge;
 }
 
 namespace mc2vr::weapons {
 
 // Two hands (docs/weapons.md "Two hands"): either hand grabs, draws, stows,
 // drops and fires; each of the VR player's in-hand guns is flagged in hand
-// (EquipmentLink +8 bit 1) and carries its hand in the link's padding (+9 bit
-// 7 = left, next to the slot bits 0-1). inv +0 is the active gun: the one put
+// (EquipmentLink +8 bit 1) and named by the hand record (below), as are a
+// held secondary and the designator. inv +0 is the active gun: the one put
 // into a hand or fired last. Hand indices are tracking's.
 inline constexpr int kLeftHand = 0, kRightHand = 1;
 
@@ -54,22 +55,64 @@ uint32_t stow_parent();
 
 // ---- two hands, for the reimplemented engine functions ------------------------
 
-// The hand a link in hand is held by (its padding's hand bit; right without
-// a VR record).
+// ---- the hand record (docs/weapons.md "The hand record") ----------------------
+// Which VR hand holds which of the VR player's items, and where the hand took
+// it from: one record per item, in its EquipmentLink's padding beside the
+// slot tag, written when a hand takes an item (take_in_hand) and cleared when
+// it lets go (let_go, or the slot record of a stow / holster). Every "what
+// does this hand hold" question reads it (held); nothing infers holds from
+// links or palms.
+enum class Source : uint8_t {
+    kNone,
+    kSlot1, kSlot2, kGround,  // a gun: drawn from VR slot 1 / 2 (its slot tag), grabbed from the ground
+    kSecondary,               // the secondary slot's item (vr/secondary_slot)
+    kSupport,                 // the support slot's designator (vr/support_slot)
+};
+struct Held {
+    uint32_t weapon = 0;      // 0 = the hand holds none of the VR player's items
+    Source source = Source::kNone;
+    uint32_t projectile = 0;  // its live projectile (inv +0x1c while it's the busy weapon): cooking in the hand
+};
+// What the VR player's hand holds (a gun only while the engine has it in
+// hand, link flag 1); empty for every other human.
+Held held(uint32_t human, int hand);
+// Hand `hand` takes the item whose link this is, from `source` (the gun
+// sources keep the link's slot tag, which names the slot): the one write
+// site, called by the reimplemented equip (guns, the designator) and the
+// secondary slot's grab and cycle. What the record named in that hand
+// before is let go. VR player only.
+void take_in_hand(uint32_t human, uint8_t *link, int hand, Source source);
+void take_in_hand(uint32_t human, uint32_t weapon, int hand, Source source);  // by its link
+// The hand lets go of weapon (thrown, docked, removed); its slot tag stays.
+void let_go(uint32_t human, uint32_t weapon);
+// The hand the record names (right without one).
 int link_hand(const uint8_t *link);
-// Records the hand in the link's padding (keeps the slot tag).
-void set_link_hand(uint8_t *link, int hand);
+// The VR slot the link's slot tag names (1, 2; 0 = none).
+int link_slot(const uint8_t *link);
+// The support slot's grab, before it asks the script to activate: the
+// VR player's next temporary equip (the designator) goes into this hand.
+// The reimplemented equip takes it (take_expected_temporary: -1 = none, the
+// right hand) and displaces that hand's gun, not inv +0.
+void expect_temporary(uint32_t human, int hand);
+int take_expected_temporary();
 // The human-side hardpoint of the hand attach (reimplemented equip and
-// Inventory_AttachToHardpoint's hand branch): the left palm helper (FA761573,
-// bone 61) for a VR slot gun whose link names the left hand, else the
-// Equipment's EquipRemote (+0x10; bone 83, the right palm helper).
+// Inventory_AttachToHardpoint's hand branch): for an item the hand record
+// names as held, that hand's palm (the left palm helper FA761573, bone 61;
+// the right palm helper, bone 83, which is every gun's EquipRemote), also for
+// a designator without an EquipRemote (the thrown ones), so the engine's
+// re-placements keep it in the hand that took it; else the Equipment's
+// EquipRemote (+0x10).
 uint32_t hand_hardpoint(uint32_t human, const uint8_t *equipment, const uint8_t *link);
 // The VR player's VR slot gun in hand `hand`, not counting except; 0 = none
 // (and for every other human).
 uint32_t gun_in_hand(uint32_t human, int hand, uint32_t except = 0);
-// weapon is in one of the VR player's hands (link flag 1); false for every
-// other human.
+// weapon is held by one of the VR player's hands (the hand record: a gun,
+// the designator, a secondary); false for every other human.
 bool held_in_hand(uint32_t human, uint32_t weapon);
+// One hand's trigger on a gun it holds outside the VR slots (the support
+// slot's flare / laser designator): the per-hand trigger module (the stock
+// RT block with the hand's own state, as for a VR slot gun).
+void hand_trigger(int hand, uint32_t gun, const interaction::Edge &fire);
 // The VR player's shots with gun follow a tracked hand rather than the view:
 // the HMD is in use (render_size::hmd_in_use) and the VR player is on foot
 // (every gun it can fire is in a hand), or it holds gun in a hand in a seat.
@@ -85,19 +128,20 @@ bool hand_aimed(uint32_t gun);
 bool hud_hand_guns(uint32_t owner, uint32_t out[2]);
 // The VR player's other in-hand gun (not weapon), 0 = none / other humans.
 uint32_t other_hand_gun(uint32_t human, uint32_t weapon);
-// The busy weapon (inv +0x20) is the VR player's in-hand gun in the OTHER
-// hand than `affected` (0 = an operation affecting no in-hand gun), so an
+// The busy weapon (inv +0x20) is held by the VR player's OTHER hand than
+// `affected` (a gun or the designator) (0 = an operation affecting no in-hand gun), so an
 // inventory or trigger operation on affected goes ahead (the per-weapon busy
 // rule of two hands). False for every other human.
 bool other_hand_busy(uint32_t human, uint32_t busy, uint32_t affected);
-// Weapon_ReleaseTrigger cleared inv +0x20: the other in-hand gun, if its
-// trigger is still held or it's reloading, becomes the busy weapon (log).
+// Weapon_ReleaseTrigger cleared inv +0x20: the other hand's item (gun or
+// designator), if its trigger is still held or it's reloading, becomes the
+// busy weapon (log).
 void on_busy_released(uint32_t human, uint8_t *inv);
 // inv +0 (the active gun) changed from -> to in a reimplemented engine
 // function (log).
 void on_active_changed(uint32_t human, uint32_t from, uint32_t to, const char *why);
 // The VR player's active weapon (inv +0) is a temporary weapon (the airstrike
-// designator), which the stock controller drives: a VR slot gun put into or
+// designator, held by the support slot's hand): a VR slot gun put into or
 // fired by the other hand doesn't take inv +0 from it (the reimplemented
 // equip, the trigger module). False for every other human.
 bool temporary_active(uint32_t human, const uint8_t *inv);
@@ -136,7 +180,9 @@ ScatterRange scatter_range(uint32_t gun, const void *record, ScatterRange normal
 // one put into a hand or fired last; not hidden): writes the ray as that
 // gun's muzzle and its forward axis (the barrel aim of Weapon_UpdateFire;
 // last frame's attachment pose) and returns true. False: the stock camera
-// ray (empty hands, the airstrike designator, no tracking, other players).
+// ray (empty hands, a hidden gun, no tracking, other players). The
+// designator in a VR hand (the active weapon, the hand record) gives its
+// muzzle too.
 bool aim_ray(const uint8_t *player, bool riding, float origin[3], float dir[3]);
 // After the ray's raycast was issued, with the aim point the call returned
 // (*aim_point, last frame's hit along last frame's ray; may be null): the
@@ -210,9 +256,8 @@ bool on_list_primaries(uint32_t human, uint32_t *primaries, int n, int *in_hand)
 //   - Serves the on-foot situation only. The engine gates it like the
 //     gamepad (grab by RB's enable, fire by RT's: binoculars, PDA, cinematic
 //     mode, input disabled, the PMC; docs/interaction.md). Suspends both
-//     hands with no inventory, and the hand holding a temporary weapon (the
-//     designator, the stock controller's) as a stock item (vr/controls.cpp
-//     feeds that hand's fire to RT).
+//     hands with no inventory. A temporary weapon in hand (the airstrike
+//     designator) is the support slot's (vr/support_slot).
 //   - Logs the VR player's inventory on change (both hands, the active and
 //     busy guns, slots, unslotted guns, visibility mode inv +0x28, flags inv
 //     +0x2c), every frame.

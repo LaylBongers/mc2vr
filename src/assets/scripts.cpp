@@ -105,8 +105,8 @@ bool is_ws(unsigned char c)
     return c == ' ' || (c >= '\t' && c <= '\r');
 }
 
-// ^\s*--\s*mc2vr\s*<brace>\s*$
-bool marker(const std::string &line, char brace)
+// ^\s*--\s*mc2vr\s*<word>\s*$ (word: "{", "}", "stock")
+bool marker(const std::string &line, const char *word)
 {
     std::size_t i = 0, n = line.size();
     while (i < n && is_ws(static_cast<unsigned char>(line[i]))) i++;
@@ -116,8 +116,9 @@ bool marker(const std::string &line, char brace)
     if (line.compare(i, 5, "mc2vr") != 0) return false;
     i += 5;
     while (i < n && is_ws(static_cast<unsigned char>(line[i]))) i++;
-    if (i >= n || line[i] != brace) return false;
-    i++;
+    const std::size_t len = std::char_traits<char>::length(word);
+    if (line.compare(i, len, word) != 0) return false;
+    i += len;
     while (i < n && is_ws(static_cast<unsigned char>(line[i]))) i++;
     return i == n;
 }
@@ -175,28 +176,48 @@ void calls(const lua::Proto &p, std::vector<Call> &acc)
 
 }  // namespace
 
+// A replace region's stock line, `-- <stock code>` (indentation before the
+// `--`, one space after it optional), uncommented; a blank line stays blank.
+static std::string uncomment_stock(const std::string &line, const std::string &where)
+{
+    std::size_t i = 0, n = line.size();
+    while (i < n && is_ws(static_cast<unsigned char>(line[i]))) i++;
+    if (i == n) return line;
+    if (line.compare(i, 2, "--") != 0)
+        throw ScriptError(where + ": a stock line in a replace region isn't commented out (`-- ...`)");
+    std::size_t j = i + 2;
+    if (j < n && line[j] == ' ') j++;
+    return line.substr(0, i) + line.substr(j);
+}
+
 std::string strip_vr(const std::string &text, const std::string &path)
 {
     std::string out;
-    bool inside = false;
+    enum { kOutside, kNew, kStock } state = kOutside;
     std::size_t start = 0, n = 0;
     for (const std::string &line : split_lines(text)) {
         n++;
-        if (marker(line, '{')) {
-            if (inside)
-                throw ScriptError(path + ":" + std::to_string(n) + ": nested `-- mc2vr {` (open since line " +
-                                  std::to_string(start) + ")");
-            inside = true;
+        const std::string where = path + ":" + std::to_string(n);
+        if (marker(line, "{")) {
+            if (state != kOutside)
+                throw ScriptError(where + ": nested `-- mc2vr {` (open since line " + std::to_string(start) + ")");
+            state = kNew;
             start = n;
-        } else if (marker(line, '}')) {
-            if (!inside)
-                throw ScriptError(path + ":" + std::to_string(n) + ": `-- mc2vr }` without an open region");
-            inside = false;
-        } else if (!inside) {
+        } else if (marker(line, "stock")) {
+            if (state != kNew)
+                throw ScriptError(where + ": `-- mc2vr stock` outside a region or twice in one");
+            state = kStock;
+        } else if (marker(line, "}")) {
+            if (state == kOutside)
+                throw ScriptError(where + ": `-- mc2vr }` without an open region");
+            state = kOutside;
+        } else if (state == kOutside) {
             out += line;
+        } else if (state == kStock) {
+            out += uncomment_stock(line, where);
         }
     }
-    if (inside)
+    if (state != kOutside)
         throw ScriptError(path + ": `-- mc2vr {` at line " + std::to_string(start) + " is never closed");
     return out;
 }
@@ -204,7 +225,7 @@ std::string strip_vr(const std::string &text, const std::string &path)
 bool has_vr(const std::string &text)
 {
     for (const std::string &line : split_lines(text))
-        if (marker(line, '{'))
+        if (marker(line, "{"))
             return true;
     return false;
 }

@@ -54,7 +54,10 @@ std::pair<Proto, std::size_t> parse_chunk(const Bytes &data, std::size_t off = 0
 
 }  // namespace lua
 
-// The source without its `-- mc2vr {` ... `-- mc2vr }` regions (markers included).
+// The source as stock: its `-- mc2vr {` ... `-- mc2vr }` regions removed
+// (markers included). A replace region, `-- mc2vr {` new code `-- mc2vr stock`
+// the stock lines each commented `-- ...` `-- mc2vr }`, gives its stock lines
+// uncommented in its place.
 std::string strip_vr(const std::string &text, const std::string &path = "<source>");
 bool has_vr(const std::string &text);
 

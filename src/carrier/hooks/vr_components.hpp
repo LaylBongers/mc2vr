@@ -40,8 +40,15 @@ struct VrWeapon {
     float support_end;         // SupportEnd, default 0.85
 };
 
+// VrSlotDisplay: on an airstrike designator template (vr/support_slot.cpp): what the support
+// slot shows before the designator is out.
+struct VrSlotDisplay {
+    std::uint32_t display_template;   // DisplayTemplate (a template name hash), default 0 = none
+    std::int32_t placeholder;         // Placeholder, default 0
+};
+
 // The registered types, in registration order.
-enum class Type : std::size_t { VrSeat, VrSteeringWheel, VrWeapon, Count };
+enum class Type : std::size_t { VrSeat, VrSteeringWheel, VrWeapon, VrSlotDisplay, Count };
 template <class Row>
 struct TypeOf;
 template <>
@@ -55,6 +62,10 @@ struct TypeOf<VrSteeringWheel> {
 template <>
 struct TypeOf<VrWeapon> {
     static constexpr Type value = Type::VrWeapon;
+};
+template <>
+struct TypeOf<VrSlotDisplay> {
+    static constexpr Type value = Type::VrSlotDisplay;
 };
 
 }  // namespace mc2vr::vr_components

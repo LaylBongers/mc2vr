@@ -31,7 +31,7 @@ void stow_vr_slot_gun(uint32_t human, uint32_t weapon)
     hide(Object_GetSceneInstance(weapon));
 }
 
-// VR (belt items, docs/belt.md): a secondary takes a dock only while it's
+// VR (the secondary slot, docs/secondary_slot.md): a secondary takes a dock only while it's
 // the selected, available one (Secondary_Docks); every other one gets the
 // stock no-slot state, as if its template had no EquipmentDock.
 bool undocked_secondary(uint32_t human, uint32_t weapon, const uint8_t *equipment)

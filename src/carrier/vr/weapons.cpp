@@ -45,14 +45,16 @@ constexpr uint32_t kPalmHardpoint[kHands] = {human_hardpoint::kLeftPalm, human_h
 
 // The VR record in the EquipmentLink's padding (game::equipment_link::kPadding,
 // +9..+0xb, which the engine never initialises or reads): +9 bits 0-1 = slot
-// (1, 2: the slot while holstered, the "taken from" tag while held), bit 7 =
-// held by the left hand; +0xa = u16 kSlotMagic. The magic keeps stale or
-// garbage padding (a record rebuilt by FUN_00672fc0 carries stack bytes
-// there) from reading as a record.
+// (1, 2: the slot while holstered, the "taken from" tag while held), bits 2-3
+// = what the hand took it as (kKindGun, kKindSecondary, kKindSupport), bit 4
+// = held by a VR hand, bit 7 = that hand is the left; +0xa = u16 kSlotMagic.
+// The magic keeps stale or garbage padding (a record rebuilt by FUN_00672fc0
+// carries stack bytes there) from reading as a record.
 constexpr uintptr_t kSlotByte = equipment_link::kPadding;
 constexpr uintptr_t kSlotMagicOff = equipment_link::kPadding + 1;
 constexpr uint16_t kSlotMagic = 0x5652;  // 'VR'
-constexpr uint8_t kSlotBits = 0x03, kLeftBit = 0x80;
+constexpr uint8_t kSlotBits = 0x03, kKindBits = 0x0c, kHeldBit = 0x10, kLeftBit = 0x80;
+constexpr uint8_t kKindGun = 0x04, kKindSecondary = 0x08, kKindSupport = 0x0c;
 constexpr int kMaxOwned = 16;
 
 // Each hand's trigger (the stock controller's RT state, per hand; the edges
@@ -62,6 +64,10 @@ struct Trigger {
     uint32_t gun;     // the gun it last acted on
 };
 Trigger g_trigger[kHands] = {};
+
+// The hand the next temporary equip of the VR player goes into (the support
+// slot's grab, before its activation; -1 = none: the right, the stock hand).
+int g_expected_temporary = -1;
 
 // Entering cinematic mode (the script PlayerMode) empties the hands like Lua
 // DisableWeapons does. Off until a live run shows whether the vehicle-hijack
@@ -131,12 +137,17 @@ int recorded_slot(const uint8_t *link)
     return slot >= 1 && slot <= kSlots ? slot : 0;
 }
 
-// The slot (holstered, or an explicit stow's target); clears the hand bit.
-void record_slot(uint8_t *link, int slot)
+void write_record(uint8_t *link, uint8_t byte)
 {
-    link[kSlotByte] = static_cast<uint8_t>(slot);
-    *reinterpret_cast<uint16_t *>(link + kSlotMagicOff) = slot != 0 ? kSlotMagic : 0;
+    link[kSlotByte] = byte;
+    *reinterpret_cast<uint16_t *>(link + kSlotMagicOff) = byte != 0 ? kSlotMagic : 0;
 }
+
+// The slot (holstered, or an explicit stow's target); the hand part cleared
+// (not held).
+void record_slot(uint8_t *link, int slot) { write_record(link, static_cast<uint8_t>(slot)); }
+
+uint8_t record_byte(const uint8_t *link) { return link != nullptr && has_record(link) ? link[kSlotByte] : 0; }
 
 bool in_hand(const uint8_t *link) { return (link[equipment_link::kFlags] & equipment_link::kInHand) != 0; }
 
@@ -180,24 +191,31 @@ uint32_t slot_weapon(uint32_t human, int slot, const uint32_t *except, int n_exc
 
 uint32_t slot_weapon(uint32_t human, int slot, uint32_t except) { return slot_weapon(human, slot, &except, 1); }
 
-// The VR player's in-hand VR slot guns, out[hand] (0 = empty hand).
+// The hand record names a VR hand holding the weapon: its held bit, and for
+// a gun the engine's in-hand flag too (the engine's holsters and unequips
+// clear that one; the hand record goes with the next take or slot record).
+bool record_held(const uint8_t *link)
+{
+    const uint8_t b = record_byte(link);
+    if ((b & kHeldBit) == 0) return false;
+    return (b & kKindBits) != kKindGun || in_hand(link);
+}
+
+// The VR player's in-hand VR slot guns, out[hand] (0 = empty hand): the guns
+// the hand record names as held.
 void hand_guns(uint32_t human, uint32_t out[kHands])
 {
     out[0] = out[1] = 0;
     if (!is_vr_player(human)) return;
-    uint32_t owned[kMaxOwned];
-    const int n = owned_weapons(human, owned, kMaxOwned);
-    for (int k = 0; k < n && k < kMaxOwned; k++) {
-        const uint8_t *link = equipment_link(owned[k], human);
-        if (link == nullptr || !in_hand(link) || !slot_gun(human, find(g_Store_Equipment, owned[k]), link)) continue;
-        uint32_t &slot = out[link_hand(link)];
-        if (slot == 0) slot = owned[k];
+    for (int h = 0; h < kHands; h++) {
+        const Held x = held(human, h);
+        if (x.source == Source::kSlot1 || x.source == Source::kSlot2 || x.source == Source::kGround) out[h] = x.weapon;
     }
 }
 
-// A temporary weapon (the airstrike designator) is the active weapon: the
-// stock controller handles it, the hand holding it leaves it alone.
-const uint8_t *temporary_in_hand(uint32_t human, const uint8_t *inv)
+// The active weapon (inv +0) is a temporary weapon (an airstrike designator,
+// held by the support slot's hand): its link, else nullptr.
+const uint8_t *temporary_active_link(uint32_t human, const uint8_t *inv)
 {
     const uint32_t active = u32(inv, runtime_inventory::kPrimary);
     const uint8_t *link = active != 0 ? equipment_link(active, human) : nullptr;
@@ -331,8 +349,8 @@ bool stow(uint32_t human, uint8_t *inv, int slot, uint32_t weapon, int hand)
     reimpl::Inventory_OnHolsterDone(human, weapon);
     if (in_hand(link)) {
         // Still in hand: refused (locked, or this gun busy and not reloading);
-        // the hand bit goes back on.
-        set_link_hand(link, hand);
+        // the hand record goes back on.
+        take_in_hand(human, link, hand, slot == 1 ? Source::kSlot1 : Source::kSlot2);
         w.refused++;
         MC2VR_LOG("weapons: %s stow %08X into slot %d refused by the unequip (inv flags %02X busy %08X)",
                   kHandName[hand], weapon, slot, inv[runtime_inventory::kFlags],
@@ -587,7 +605,7 @@ void make_active(uint32_t human, uint8_t *inv, uint32_t weapon, const char *why)
 {
     uint32_t &active = u32(inv, runtime_inventory::kPrimary);
     if (active == weapon) return;
-    if (temporary_in_hand(human, inv) != nullptr) {
+    if (temporary_active_link(human, inv) != nullptr) {
         w.kept_temporary_active++;
         return;
     }
@@ -672,21 +690,91 @@ uint32_t stow_parent()
     return hash;
 }
 
-int link_hand(const uint8_t *link)
+int link_slot(const uint8_t *link) { return link != nullptr ? recorded_slot(link) : 0; }
+
+int link_hand(const uint8_t *link) { return (record_byte(link) & kLeftBit) != 0 ? kLeftHand : kRightHand; }
+
+void take_in_hand(uint32_t human, uint8_t *link, int hand, Source source)
 {
-    return link != nullptr && has_record(link) && (link[kSlotByte] & kLeftBit) != 0 ? kLeftHand : kRightHand;
+    if (!is_vr_player(human) || link == nullptr) return;
+    // One item per hand: whatever the record named in that hand before is let go.
+    uint32_t owned[kMaxOwned];
+    const int n = owned_weapons(human, owned, kMaxOwned);
+    for (int k = 0; k < n && k < kMaxOwned; k++) {
+        uint8_t *other = equipment_link(owned[k], human);
+        const uint8_t b = record_byte(other);
+        if (other == link || (b & kHeldBit) == 0 || ((b & kLeftBit) != 0) != (hand == kLeftHand)) continue;
+        write_record(other, static_cast<uint8_t>(b & kSlotBits));
+    }
+    const uint8_t kind = source == Source::kSecondary ? kKindSecondary
+                         : source == Source::kSupport ? kKindSupport
+                                                      : kKindGun;
+    write_record(link, static_cast<uint8_t>((record_byte(link) & kSlotBits) | kind | kHeldBit |
+                                            (hand == kLeftHand ? kLeftBit : 0)));
 }
 
-void set_link_hand(uint8_t *link, int hand)
+void take_in_hand(uint32_t human, uint32_t weapon, int hand, Source source)
 {
-    const uint8_t slot = has_record(link) ? static_cast<uint8_t>(link[kSlotByte] & kSlotBits) : 0;
-    link[kSlotByte] = static_cast<uint8_t>(slot | (hand == kLeftHand ? kLeftBit : 0));
-    *reinterpret_cast<uint16_t *>(link + kSlotMagicOff) = link[kSlotByte] != 0 ? kSlotMagic : 0;
+    if (weapon != 0) take_in_hand(human, equipment_link(weapon, human), hand, source);
+}
+
+void let_go(uint32_t human, uint32_t weapon)
+{
+    uint8_t *link = weapon != 0 ? equipment_link(weapon, human) : nullptr;
+    if (link == nullptr || (record_byte(link) & kHeldBit) == 0) return;
+    write_record(link, static_cast<uint8_t>(record_byte(link) & kSlotBits));
+}
+
+Held held(uint32_t human, int hand)
+{
+    Held out;
+    if (!is_vr_player(human) || hand < 0 || hand >= kHands) return out;
+    uint32_t owned[kMaxOwned];
+    const int n = owned_weapons(human, owned, kMaxOwned);
+    for (int k = 0; k < n && k < kMaxOwned && out.weapon == 0; k++) {
+        const uint8_t *link = equipment_link(owned[k], human);
+        if (!record_held(link) || link_hand(link) != hand) continue;
+        out.weapon = owned[k];
+        const uint8_t b = record_byte(link);
+        switch (b & kKindBits) {
+        case kKindSecondary: out.source = Source::kSecondary; break;
+        case kKindSupport: out.source = Source::kSupport; break;
+        default: {
+            const int slot = recorded_slot(link);
+            out.source = slot == 1 ? Source::kSlot1 : slot == 2 ? Source::kSlot2 : Source::kGround;
+            break;
+        }
+        }
+    }
+    // Its projectile in this hand: the held weapon is the busy one, with a
+    // projectile spawned for its throw (inv +0x1c) and not yet released.
+    const uint8_t *inv = out.weapon != 0 ? find(g_Store_RuntimeInventory, human) : nullptr;
+    if (inv != nullptr && u32(inv, runtime_inventory::kBusyWeapon) == out.weapon)
+        out.projectile = u32(inv, runtime_inventory::kHeldProjectile);
+    return out;
+}
+
+void expect_temporary(uint32_t human, int hand)
+{
+    g_expected_temporary = is_vr_player(human) ? hand : -1;
+}
+
+int take_expected_temporary()
+{
+    const int hand = g_expected_temporary;
+    g_expected_temporary = -1;
+    return hand;
 }
 
 uint32_t hand_hardpoint(uint32_t human, const uint8_t *equipment, const uint8_t *link)
 {
-    if (slot_gun(human, equipment, link) && link_hand(link) == kLeftHand) return kPalmHardpoint[kLeftHand];
+    // A VR hand's item: the palm the hand record names (the left palm helper
+    // for the left hand; the right's is every gun's EquipRemote), also for a
+    // designator without an EquipRemote (the thrown ones).
+    // (Secondaries keep the stock rule: the dock rule places them, the
+    // secondary slot links a held one to its palm.)
+    if (is_vr_player(human) && (record_byte(link) & kHeldBit) != 0 && u32(equipment, equipment::kType) == 0)
+        return kPalmHardpoint[link_hand(link)];
     return u32(equipment, equipment::kRemoteHardpoint);
 }
 
@@ -700,8 +788,13 @@ uint32_t gun_in_hand(uint32_t human, int hand, uint32_t except)
 bool held_in_hand(uint32_t human, uint32_t weapon)
 {
     if (weapon == 0 || !is_vr_player(human)) return false;
-    const uint8_t *link = equipment_link(weapon, human);
-    return link != nullptr && in_hand(link) && slot_gun(human, find(g_Store_Equipment, weapon), link);
+    return record_held(equipment_link(weapon, human));
+}
+
+void hand_trigger(int hand, uint32_t gun, const interaction::Edge &fire)
+{
+    const uint32_t human = vr_player();
+    update_trigger(human, find(g_Store_RuntimeInventory, human), hand, gun, fire);
 }
 
 bool hand_aimed(uint32_t gun)
@@ -738,14 +831,13 @@ bool other_hand_busy(uint32_t human, uint32_t busy, uint32_t affected)
 void on_busy_released(uint32_t human, uint8_t *inv)
 {
     if (!is_vr_player(human) || u32(inv, runtime_inventory::kBusyWeapon) != 0) return;
-    uint32_t hands[kHands];
-    hand_guns(human, hands);
     for (int h = kHands - 1; h >= 0; h--) {
-        const auto *rw = runtime_weapon(hands[h]);
+        const uint32_t weapon = held(human, h).weapon;
+        const auto *rw = runtime_weapon(weapon);
         if (rw == nullptr || ((rw->flags26 & 0x10) == 0 && (rw->flags32 & 1) == 0)) continue;
-        u32(inv, runtime_inventory::kBusyWeapon) = hands[h];
+        u32(inv, runtime_inventory::kBusyWeapon) = weapon;
         w.busy_handovers++;
-        MC2VR_LOG("weapons: busy weapon -> %s %08X (trigger %d reloading %d) | frame %llu", kHandName[h], hands[h],
+        MC2VR_LOG("weapons: busy weapon -> %s %08X (trigger %d reloading %d) | frame %llu", kHandName[h], weapon,
                   (rw->flags26 & 0x10) ? 1 : 0, rw->flags32 & 1, frame());
         return;
     }
@@ -911,7 +1003,7 @@ bool picker_locked(uint32_t human)
     if (!is_vr_player(human)) return false;
     // A temporary weapon in hand (the designator) may be put away.
     const uint8_t *inv = find(g_Store_RuntimeInventory, human);
-    return inv == nullptr || !temporary_in_hand(human, inv);
+    return inv == nullptr || !temporary_active_link(human, inv);
 }
 
 bool on_context_offer(const uint8_t *player, int *id, uint32_t *target)
@@ -952,9 +1044,14 @@ bool aim_ray(const uint8_t *player, bool riding, float origin[3], float dir[3])
     if (human != 0 && human == u32(player, player::kHuman) && !riding && !in_cinematic_mode(player)) {
         const uint8_t *inv = find(g_Store_RuntimeInventory, human);
         const uint32_t active = inv != nullptr ? u32(inv, runtime_inventory::kPrimary) : 0;
-        if (held_in_hand(human, active) && !hidden(active) && Weapon_GetMuzzlePose(nullptr, &pose, active, 0) != 0) {
+        // The active weapon in a VR hand (a gun, or the support slot's
+        // designator; a hidden gun is in no hand's view): its muzzle.
+        const uint8_t *link = active != 0 ? equipment_link(active, human) : nullptr;
+        const bool designator = link != nullptr && (link[equipment_link::kFlags] & equipment_link::kTemporary) != 0;
+        if (held_in_hand(human, active) && (designator || !hidden(active)) &&
+            Weapon_GetMuzzlePose(nullptr, &pose, active, 0) != 0) {
             gun = active;
-            source = link_hand(equipment_link(active, human));
+            source = link_hand(link);
         }
     }
     if (source != g_ray.source || gun != g_ray.gun) {
@@ -1050,7 +1147,7 @@ void log_window(const Window &s)
 
 bool temporary_active(uint32_t human, const uint8_t *inv)
 {
-    return is_vr_player(human) && inv != nullptr && temporary_in_hand(human, inv) != nullptr;
+    return is_vr_player(human) && inv != nullptr && temporary_active_link(human, inv) != nullptr;
 }
 
 } // namespace mc2vr::weapons

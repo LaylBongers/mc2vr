@@ -152,7 +152,7 @@ Value clear_value(const PropertyRow &f);
 // The rows shown for a filter (case-insensitive substring of the dotted key path or the value):
 // the matching rows and their ancestors, in order; all rows for an empty filter.
 std::vector<PropertyRow> filter_properties(const std::vector<PropertyRow> &rows, const std::string &filter);
-// "nodes.HP_VR_BeltSecondary.offset"
+// "nodes.HP_VR_Secondary.offset"
 std::string join_path(const KeyPath &path);
 // An asset file's top-level keys that aren't content: kind, inherits, id, include, remove, wad.
 const std::vector<std::string> &meta_keys();

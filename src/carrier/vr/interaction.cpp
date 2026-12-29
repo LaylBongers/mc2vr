@@ -38,7 +38,7 @@ struct ButtonCore {
     bool down;   // held last step (the edges)
     bool taken;  // the current press is a claimer's (until the release frame has passed)
 };
-ButtonCore g_button[kButtons] = {};
+ButtonCore g_button[kButtons][kHands] = {};
 
 // This gather's claims (all providers'), before the choice per button.
 constexpr int kMaxClaims = 8;
@@ -135,6 +135,13 @@ public:
         rh.held = {provider, kind, id};
         rh.release = prompt_kind != 0 ? Prompt{provider, prompt_kind, prompt_target} : Prompt{};
     }
+    void label(int hand, uint16_t label_kind, uint32_t label_target) override
+    {
+        if (discard || hand < 0 || hand >= kHands) return;
+        Result::Hand &rh = g_result.hand[hand];
+        if (rh.held.provider != provider || label_kind == 0) return;  // only on its own hold
+        rh.label = Prompt{provider, label_kind, label_target};
+    }
     void suspend(uint8_t hands, Suspension why, const char *text) override
     {
         if (discard || why == Suspension::kNone) return;
@@ -192,14 +199,16 @@ void gather(const Frame &f)
     for (Result::Hand &rh : g_result.hand) {
         rh.held = Hold{};
         rh.release = Prompt{};
+        rh.label = Prompt{};
         rh.suspended = Suspend{};
         rh.candidate = -1;
         rh.aim = Aim{};
     }
-    for (Result::ButtonState &bs : g_result.button) {
-        bs.claimed = false;
-        bs.claim = Claim{};
-        bs.prompt = Prompt{};
+    for (auto &per_hand : g_result.button) {
+        for (Result::ButtonState &bs : per_hand) {
+            bs.claimed = false;
+            bs.claim = Claim{};
+        }
     }
     Collector c;
     for (int i = 0; i < g_n_providers; i++) {
@@ -223,20 +232,15 @@ void gather(const Frame &f)
         if (rh.candidate >= 0) g_result.items[rh.candidate].active[h] = true;
         if (rh.suspended.on()) rh.aim = Aim{};
     }
-    // Each button's claim: the highest priority (publish order breaks a tie)
-    // among the claims of unsuspended hands (or of no hand).
+    // Each (button, hand)'s claim: the highest priority (publish order
+    // breaks a tie) among the claims for that hand, unless it's suspended.
     for (int i = 0; i < g_n_claims; i++) {
         const Claim &c = g_claims[i];
-        if (c.hand >= 0 && c.hand < kHands && g_result.hand[c.hand].suspended.on()) continue;
-        Result::ButtonState &bs = g_result.button[static_cast<int>(c.button)];
+        if (c.hand < 0 || c.hand >= kHands || g_result.hand[c.hand].suspended.on()) continue;
+        Result::ButtonState &bs = g_result.button[static_cast<int>(c.button)][c.hand];
         if (bs.claimed && c.priority <= bs.claim.priority) continue;
         bs.claimed = true;
         bs.claim = c;
-    }
-    for (int b = 0; b < kButtons; b++) {
-        Result::ButtonState &bs = g_result.button[b];
-        if (bs.claimed && bs.claim.prompt_kind != 0 && (f.enabled & kButtonAction[b]))
-            bs.prompt = {bs.claim.provider, bs.claim.prompt_kind, bs.claim.prompt_target};
     }
 }
 
@@ -378,17 +382,18 @@ bool fire(const Frame &f, int h)
     return !rh.held.empty() && rh.held.provider->hold_update(f, h, rh.held, in);
 }
 
-// The claimable buttons' edges; true if a press changed what a hand holds.
-// A press goes to the winning claim (taken through to its release), else it
-// is the stock command's; the game's gate for the button (kButtonAction)
-// keeps claims from taking it.
+// The claimable buttons' edges, per hand; true if a press changed what a
+// hand holds. A press of hand h's button goes to the winning claim for that
+// hand (taken through to its release), else it is the stock command's; the
+// game's gate for the button (kButtonAction) keeps claims from taking it.
 bool buttons(const Frame &f)
 {
     bool changed = false;
     for (int b = 0; b < kButtons; b++) {
-        ButtonCore &bc = g_button[b];
-        Result::ButtonState &bs = g_result.button[b];
-        const bool down = f.button[b];
+      for (int h = 0; h < kHands; h++) {
+        ButtonCore &bc = g_button[b][h];
+        Result::ButtonState &bs = g_result.button[b][h];
+        const bool down = f.button[b][h];
         const bool pressed = down && !bc.down;
         if (!down && !bc.down) bc.taken = false;  // the release frame has passed
         bc.down = down;
@@ -402,23 +407,25 @@ bool buttons(const Frame &f)
         if (!bs.claimed) {
             bc.taken = false;
             w.button_stock[b]++;
-            MC2VR_LOG("interaction: %s press -> no claim: the game's | frame %llu", name, (unsigned long long)f.number);
+            MC2VR_LOG("interaction: %s %s press -> no claim: the game's | frame %llu", hand_name(h), name,
+                      (unsigned long long)f.number);
         } else if (!(f.enabled & kButtonAction[b])) {
             bc.taken = false;
             w.button_gated[b]++;
-            MC2VR_LOG("interaction: %s press -> not taken: disabled by the game (%s); claim was %s %s %08X | frame %llu",
-                      name, f.gating != nullptr ? f.gating : "?", bs.claim.provider->name(),
+            MC2VR_LOG("interaction: %s %s press -> not taken: disabled by the game (%s); claim was %s %s %08X | frame "
+                      "%llu",
+                      hand_name(h), name, f.gating != nullptr ? f.gating : "?", bs.claim.provider->name(),
                       kind_name(bs.claim.provider, bs.claim.kind), bs.claim.id, (unsigned long long)f.number);
         } else {
             bc.taken = true;
             w.button_claimed[b]++;
             const Claim c = bs.claim;
-            MC2VR_LOG("interaction: %s press -> taken by %s %s %08X (priority %d%s%s) | frame %llu", name,
-                      c.provider->name(), kind_name(c.provider, c.kind), c.id, c.priority,
-                      c.hand >= 0 ? ", hand " : "", c.hand >= 0 ? hand_name(c.hand) : "", (unsigned long long)f.number);
+            MC2VR_LOG("interaction: %s %s press -> taken by %s %s %08X (priority %d) | frame %llu", hand_name(h), name,
+                      c.provider->name(), kind_name(c.provider, c.kind), c.id, c.priority, (unsigned long long)f.number);
             changed |= c.provider->press(f, c);
         }
         bs.taken = bc.taken;
+      }
     }
     return changed;
 }
@@ -578,9 +585,11 @@ void step_inactive(const Frame &f)
 {
     for (HandState &st : g_hand) st = HandState{};
     for (int b = 0; b < kButtons; b++) {
-        g_button[b] = ButtonCore{f.button[b], false};
-        g_result.button[b] = Result::ButtonState{};
-        g_result.button[b].down = f.button[b];
+        for (int h = 0; h < kHands; h++) {
+            g_button[b][h] = ButtonCore{f.button[b][h], false};
+            g_result.button[b][h] = Result::ButtonState{};
+            g_result.button[b][h].down = f.button[b][h];
+        }
     }
     g_was_active = false;
     gather(f);
@@ -687,7 +696,7 @@ void step(const Frame &in, Provider *const *providers, int n)
         Prompt p;
         if (!grab_blocked(f, h)) {
             if (!rh.held.empty()) {
-                p = rh.release;
+                p = rh.release.none() ? rh.label : rh.release;
             } else if (rh.candidate >= 0 && g_result.items[rh.candidate].prompt) {
                 const Interactable &it = g_result.items[rh.candidate];
                 p = {it.provider, it.kind, it.id};
@@ -714,11 +723,11 @@ void step(const Frame &in, Provider *const *providers, int n)
 
 const Result &result() { return g_result; }
 
-bool button_taken(Button b, uint64_t frame)
+bool button_taken(Button b, int hand, uint64_t frame)
 {
     const int i = static_cast<int>(b);
-    if (i < 0 || i >= kButtons) return false;
-    const Result::ButtonState &bs = g_result.button[i];
+    if (i < 0 || i >= kButtons || hand < 0 || hand >= kHands) return false;
+    const Result::ButtonState &bs = g_result.button[i][hand];
     if (g_result.frame == frame) return bs.taken;
     // Ahead of this frame's step: its decision will follow the last claim.
     return bs.taken || (g_result.active && bs.claimed && (g_result.enabled & kButtonAction[i]));

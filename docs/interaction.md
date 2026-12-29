@@ -1,6 +1,6 @@
 # VR interactions
 
-One system for everything the tracked hands grab, hold, use and let go of. Providers today: the weapons ([weapons.md](weapons.md)), the belt's secondaries ([belt.md](belt.md)), the steering wheel; the in-world PDA and emplaced guns would be providers too. Body and hands: [full_body.md](full_body.md); the actions: [input_injection.md](input_injection.md).
+One system for everything the tracked hands grab, hold, use and let go of. Providers today: the weapons ([weapons.md](weapons.md)), the body slots ([body_slots.md](body_slots.md): the secondary slot, the support slot), the steering wheel; the in-world PDA and emplaced guns would be providers too. Body and hands: [full_body.md](full_body.md); the actions: [input_injection.md](input_injection.md).
 
 Notes: [interaction_providers.md](interaction_providers.md) (the provider contract, suspension, body zones), [interaction_input.md](interaction_input.md) (the hands' input edges, the claimable buttons), [interaction_stage.md](interaction_stage.md) (where the step runs, situation and gating), [interaction_prompts.md](interaction_prompts.md) (the prompt), [grab_rings.md](grab_rings.md) (the indicator rings).
 
@@ -11,7 +11,9 @@ Notes: [interaction_providers.md](interaction_providers.md) (the provider contra
 - `hooks/interaction.cpp`: the stage's two MidHooks.
 - `vr/body_zones.{hpp,cpp}`: where a hand is relative to the head, for providers that live on the body.
 - `vr/weapons_provider.cpp`: the weapons provider. Its engine calls are in `vr/weapons.cpp`, through the internal `vr/weapons_engine.hpp`.
-- `vr/belt.cpp`: the belt provider (secondaries); its engine calls in `vr/belt_engine.{hpp,cpp}`.
+- `vr/secondary_slot.cpp`: the secondary slot provider; its engine calls in `vr/secondary_slot_engine.{hpp,cpp}`.
+- `vr/support_slot.cpp`: the support slot provider (the player's supports: the display, the selection, the designators; its script side is `MrxVrSupport`).
+- `vr/body_slot.{hpp,cpp}`: what the body slots share (links, the slot interactable, the use claim, the by-hand throw).
 - `vr/grab_rings.{hpp,cpp}`: the indicators (rings, aim dots).
 
 ## Split
@@ -42,7 +44,7 @@ Notes: [interaction_providers.md](interaction_providers.md) (the provider contra
   - `suspended` (reason and text);
   - `held` (provider, kind, id) and `release` (its preview; none while suspended or grab is disabled);
   - `candidate` (an `items[]` index: what a grab would activate now);
-  - `prompt` (the candidate's, or the release preview);
+  - `prompt` (the candidate's, or the release preview, else the held object's label);
   - `aim` (the held object's release, for the aim indicator; off while suspended).
 - **Buttons** (`button[b]`): `down`, `claimed` + `claim` (the winning one this frame), `taken` (the current press is the claimer's, press through release), `prompt` (the claim's, shown beside the hands' prompt).
 - **Shown prompt:** `prompt` and `prompt_hand`, the newest of the two hands' prompts.

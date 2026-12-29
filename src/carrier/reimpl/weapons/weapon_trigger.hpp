@@ -6,7 +6,7 @@
 // STATUS: transcribed (2026-12-22) from the disassembly (the pull from the
 // relocated native code, tools/securom_trace.py). Live (2026-12-22): two
 // hands, NPC weapons, emplaced and vehicle guns; (2026-12-26) the by-hand
-// thrown pull / release (belt grenades and C4, docs/belt.md).
+// thrown pull / release (the body slots' grenades, C4 and designators, docs/body_slots.md).
 // Ghidra plates: Weapon_PullTrigger, Weapon_ReleaseTrigger. Notes:
 // docs/reverse_engineering/weapon_fire.md ("One busy weapon per inventory"),
 // docs/weapons.md ("Two hands").
@@ -60,7 +60,7 @@
 // Every other human: the original's behaviour (one gun in hand).
 //
 // Weapon_PullTriggerByHand / Weapon_ReleaseTriggerByHand: the trigger of a
-// tracked hand (the VR belt's secondaries, docs/belt.md), separate entries so
+// tracked hand (the VR body slots, docs/body_slots.md), separate entries so
 // every engine caller of the pull / release keeps the original's behaviour:
 //   - the pull of a thrown / trigger weapon transcribes the original's branch
 //     (native 0x024e6a10: refused while the throw animation plays, rw +0x2c

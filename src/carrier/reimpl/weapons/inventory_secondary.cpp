@@ -1,4 +1,4 @@
-// Inventory_SwitchSecondary and the VR belt's secondary rules — see
+// Inventory_SwitchSecondary and the VR secondary slot's rules — see
 // inventory_secondary.hpp.
 
 #include "reimpl/weapons/inventory_secondary.hpp"
@@ -64,7 +64,7 @@ bool Inventory_SwitchSecondary(uint32_t human, uint32_t weapon)
     }
     Inventory_PutInHand(selected, human, true);
     if (auto *rw = reinterpret_cast<RuntimeWeapon *>(find(g_Store_RuntimeWeapon, selected))) rw->flags26 &= 0xef;
-    // VR (belt items): the old selection leaves the dock, then the new one
+    // VR (the secondary slot): the old selection leaves the dock, then the new one
     // takes it if available (one dock: the old one must free it first).
     if (old != 0 && old != selected) Inventory_PlaceSecondary(human, old);
     Inventory_PlaceSecondary(human, selected);

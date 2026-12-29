@@ -140,7 +140,7 @@ void update_gizmo(ViewportImpl &d)
         d.gizmo.clear();
 }
 
-// "HP_VR_BeltSecondary · x, y, z"
+// "HP_VR_Secondary · x, y, z"
 void selection_status(Mc2vrViewport *self)
 {
     ViewportImpl &d = *self->d;

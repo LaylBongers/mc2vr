@@ -65,16 +65,17 @@ uint32_t gun_template(uint32_t gun);
 bool in_cinematic_mode(const uint8_t *player);
 
 // ---- the inventory ----
-// The VR player's in-hand VR slot guns, out[hand] (0 = empty hand).
+// The VR player's in-hand VR slot guns, out[hand] (0 = empty hand): the
+// hand record's gun sources.
 void hand_guns(uint32_t human, uint32_t out[kHands]);
 // The gun in VR slot `slot` (1, 2), 0 = empty; except doesn't count.
 uint32_t slot_weapon(uint32_t human, int slot, uint32_t except = 0);
 // The slot holding a gun of the held gun's type, the zone's own first; 0 =
 // none (*slotted = that gun).
 int same_type_slot(uint32_t human, uint32_t held, int zone, uint32_t *slotted);
-// The active weapon (inv +0) is a temporary weapon (the airstrike designator):
-// the stock controller drives it; its link, or nullptr.
-const uint8_t *temporary_in_hand(uint32_t human, const uint8_t *inv);
+// The active weapon (inv +0) is a temporary weapon (an airstrike designator,
+// held by the support slot's hand): its link, or nullptr.
+const uint8_t *temporary_active_link(uint32_t human, const uint8_t *inv);
 // An unowned primary gun (a ground grab candidate).
 bool ground_gun(uint32_t weapon);
 // Logs the VR inventory when it changed (both hands, the active and busy

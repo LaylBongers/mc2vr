@@ -4,7 +4,7 @@ How the interaction core turns the `grab` and `fire` actions into per-hand edges
 
 - **Grab:** hysteresis on the analog value, closing above 0.6 and opening below 0.35.
 - **Fire:** the game side passes `fire_down` (the pad layer's held threshold, byte > 0x80) and the analog value. Per hand, the core keeps whether fire is *armed*:
-  - disarmed when the hand's hold changes (a grab, a draw, a support start, the engine's doing), while the hand is suspended, and on reactivation;
+  - disarmed when the hand's hold changes (a grab, a draw, the engine's doing; a hold is `(provider, kind, id)`, so a provider that keeps one identity across what it shows, as the support slot's item does from display to designator, keeps fire armed), while the hand is suspended, and on reactivation;
   - re-armed once the trigger is open.
 
   Fire reaches the hold only while armed, so a trigger held through a grab doesn't fire until it's let go and pressed again. The old hold's trigger is released by `release`, not by an edge to the new hold.
@@ -14,10 +14,10 @@ How the interaction core turns the `grab` and `fire` actions into per-hand edges
 
 ## Claimable buttons
 
-Hand-agnostic commands that already have a stock meaning, which a provider can take over while its claim stands (`interaction::Button`; today `kUse`, the game's context action, [vr_commands.md](vr_commands.md#use)).
-- **Input:** `Frame::button[b]`, the command's sampled state (`controls::command_down`), whoever it goes to.
-- **Claims:** published each pass (`Publisher::claim`: the button, the hand it's about or none, a priority, the provider's kind/id, a prompt). The highest priority wins (publish order breaks a tie); a suspended hand's claims are dropped. The winner is `Result::button[b].claim`.
+Per-hand buttons that already have a stock meaning, which a provider can take over on one hand while its claim for that hand stands (`interaction::Button`; today `kUse`: each hand's `primary` button, whose stock meaning is the game's context action, [vr_commands.md](vr_commands.md#use)).
+- **Input:** `Frame::button[b][h]`, each hand's sampled state (`controls::use_down(h)`), whoever it goes to.
+- **Claims:** published each pass (`Publisher::claim`: the button, the hand whose button it is, a priority, the provider's kind/id). A claim without a hand is dropped, and so are a suspended hand's. Per (button, hand) the highest priority wins (publish order breaks a tie): `Result::button[b][h].claim`. Providers claim only for a hand that holds their item (the body slots' cycle).
 - **Each button has its gate** (`kButtonAction[b]`, a `kAction*` bit of `Frame::enabled`: use → `kActionUse` = pad id 5, Y, by the engine's rule, [interaction_stage.md](interaction_stage.md#gating)); a new button names its own.
-- **A press** (edge): with a claim, and the button's gate open, it's **taken**: the claimer's `press` runs, and the press stays taken through its release (the release frame included). Without a claim, or with the gate shut, it's the game's: a claim appearing while the button is held doesn't take the held press.
-- **The stock side** (`vr/controls`): the game's queries of the command (pressed, held, released) don't see a taken press (`interaction::button_taken`). Readers ahead of the player update (if any: the script button events' place in the frame is unknown) use the last step's claim as the prediction.
-- **Prompt:** the claim's prompt goes beside the hands' prompt in the one prompt slot ([interaction_prompts.md](interaction_prompts.md)); none while the button's gate is shut.
+- **A press** (edge of one hand's button): with a claim for that hand, and the button's gate open, it's **taken**: the claimer's `press` runs, and the press stays taken through its release (the release frame included). Without a claim, or with the gate shut, it's the game's: a claim appearing while the button is held doesn't take the held press.
+- **The stock side** (`vr/controls`): the game's queries of the command (pressed, held, released) see the hands' buttons merged, without a hand's taken press (`interaction::button_taken(b, hand, frame)`). Readers ahead of the player update (if any: the script button events' place in the frame is unknown) use the last step's claim as the prediction.
+- **No prompt:** a claim shows nothing; the held item's prompt is the hand's own.

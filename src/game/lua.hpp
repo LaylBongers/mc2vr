@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "game/function.hpp"
+#include "game/global.hpp"
 
 namespace mc2vr::game {
 
@@ -97,5 +98,24 @@ inline constexpr Function<void(LuaState *L, int narr, int nrec)> lua_createtable
 // script). Called once, at 0x005a1797 in FUN_005a1750; the system's +0x10 is
 // the lua_State.
 inline constexpr uintptr_t kScriptSystemLuaState = 0x10;
+
+// ---- engine -> script calls (docs/reverse_engineering/script_calls.md) ----
+
+// The script system singleton (0x014a4da0 once created; null before).
+using g_ScriptSystem = Global<uint8_t *, 0x01174f30u>;
+// The state the bindings and the by-name callers use: a thread of the main
+// state (lua_newthread in the system's setup FUN_005a1750), its own stack; the
+// engine's call sites pass &[g_ScriptSystem]+0x18 as pL.
+inline constexpr uintptr_t kScriptSystemCallState = 0x18;
+
+// Script_CallModuleFunction: Module.Func(args) by name. EAX = the module
+// name's hash (Lti_LazyNameHash), ECX = the function name; stdcall(pL, nargs,
+// bKeepResults, bDeferrable), ret 0x10; AL = called (0: the module isn't
+// loaded or the field isn't a function; the arguments are popped). The
+// caller pushes the nargs arguments first. bDeferrable: the call waits on the
+// main state's stack for the next ScriptSystem_Update (Script_DeferCall).
+inline constexpr Function<bool(uint32_t module_hash, const char *function, LuaState **pL, int nargs, int keep_results,
+                               int deferrable)>
+    Script_CallModuleFunction{"Script_CallModuleFunction", 0x005a0cb0u, {EAX, ECX, STK, STK, STK, STK}, Pops{0x10}};
 
 }  // namespace mc2vr::game

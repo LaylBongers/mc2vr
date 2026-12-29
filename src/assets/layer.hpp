@@ -13,7 +13,7 @@
 
 namespace mc2vr::assets {
 
-// A key path as written in the file: {"nodes", "HP_VR_BeltSecondary", "offset"}.
+// A key path as written in the file: {"nodes", "HP_VR_Secondary", "offset"}.
 using KeyPath = std::vector<std::string>;
 
 // The value at `path` (nullptr if absent or if the path crosses a non-table).
