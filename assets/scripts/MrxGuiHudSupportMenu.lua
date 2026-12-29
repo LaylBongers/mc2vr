@@ -9,9 +9,9 @@ import("MrxGuiManager")
 import("MrxSupport")
 import("MrxSupportManager")
 -- mc2vr {
--- The VR support slot's script side (docs/support_slot.md): told when the
--- list changes; it reads the list and fires entries through CanTrigger and
--- TriggerItem, which Trigger shares; this widget stays the stock menu.
+-- Shared support trigger rules and the VR support slot's script side
+-- (docs/support_slot.md): owns CanTrigger and TriggerItem (used by both this
+-- menu and VR) and is notified when the widget initialises or its list changes.
 import("MrxVrSupport")
 -- mc2vr }
 
@@ -202,51 +202,6 @@ function RemoveAll(oSupportMenu)
 	-- mc2vr }
 end
 
--- mc2vr {
--- Why Trigger would refuse oSupport now, nil if it wouldn't: Trigger's checks
--- in their order, shared with the VR support slot (MrxVrSupport.Activate).
--- Named as the status icons name them (_UpdateStatusDisplay): "fuel",
--- "cash", "zero", "disabled", or the support's denial condition.
-function CanTrigger(oSupport, bShootingGalleryMode)
-	local nFuelCost = oSupport:GetFuelCost()
-	local nFuelRemaining = MrxPmc.GetFuelQty()
-	if nFuelCost and nFuelRemaining < nFuelCost and not oSupport.bUnrestrictedByFuel then
-		return "fuel"
-	end
-
-	local sSupportName = oSupport:GetSupportName()
-
-	local nFreeCount = MrxPmc.GetFreebieQty(sSupportName)
-	if nFreeCount then
-		if nFreeCount < 1 then
-			local nCashCost = oSupport:GetCashCost()
-			if not nCashCost then
-				return "cash"
-			end
-			local nCashRemaining = MrxPmc.GetCashQty()
-			if nCashRemaining < nCashCost then
-				return "cash"
-			end
-		end
-	else
-		local nSupportRemaining = MrxPmc.GetSupportQty(sSupportName)
-		if nSupportRemaining and nSupportRemaining < 1 then
-			return "zero"
-		end
-
-		if bShootingGalleryMode then
-			return "disabled"
-		end
-	end
-
-	local sDenial = oSupport:GetDenialCondition()
-	if sDenial then
-		return tostring(sDenial)
-	end
-	return nil
-end
--- mc2vr }
-
 function Trigger(oSupportMenu)
 	if oSupportMenu.CustomData.bSuspendInput then
 		oSupportMenu.CustomData.bConfirmEntered = true
@@ -258,7 +213,7 @@ function Trigger(oSupportMenu)
 	local oSupport = oItem.oSupport
 
 	-- mc2vr {
-	if CanTrigger(oSupport, oSupportMenu.CustomData.bShootingGalleryMode) then
+	if MrxVrSupport.CanTrigger(oSupport, oSupportMenu.CustomData.bShootingGalleryMode) then
 		return
 	end
 	-- mc2vr stock
@@ -480,6 +435,9 @@ end
 
 function SetShootingGalleryMode(oSupportMenu, bEnabled)
 	oSupportMenu.CustomData.bShootingGalleryMode = bEnabled
+	-- mc2vr {
+	MrxVrSupport.OnMenuChanged(oSupportMenu)
+	-- mc2vr }
 end
 
 function HandleInitializationEvent(oWidget, tEvent)
@@ -617,7 +575,7 @@ function HandleInitializationEvent(oWidget, tEvent)
 	oWidget.CustomData.oAddAnim = oAddAnimation
 
 	-- mc2vr {
-	MrxVrSupport.Attach(oWidget, getfenv())
+	MrxVrSupport.Attach(oWidget)
 	-- mc2vr }
 end
 
@@ -835,25 +793,19 @@ function CreateInternalListItem(tData)
 	return tNew
 end
 
--- mc2vr {
--- bPull: the designator's trigger pulled at once (Commence's
--- bFireImmediately); nil, as the stock callers pass it, is true.
-function TriggerItem(oSupport, bPull)
--- mc2vr stock
--- function TriggerItem(oSupport)
--- mc2vr }
-	if not oSupport or not oSupport.Create or not oSupport.Commence then
-		return
-	end
-
-	local oNewSupport = oSupport:Create(oSupport.uOwner)
-	oNewSupport:SetSupportName(oSupport:GetSupportName())
-	oNewSupport:SetFuelCost(oSupport:GetFuelCost())
-	oNewSupport:SetCashCost(oSupport:GetCashCost())
-
+function TriggerItem(oSupport)
 	-- mc2vr {
-	return oNewSupport:Commence(false ~= bPull)
+	return MrxVrSupport.TriggerItem(oSupport, true)
 	-- mc2vr stock
+	-- if not oSupport or not oSupport.Create or not oSupport.Commence then
+	-- 	return
+	-- end
+	--
+	-- local oNewSupport = oSupport:Create(oSupport.uOwner)
+	-- oNewSupport:SetSupportName(oSupport:GetSupportName())
+	-- oNewSupport:SetFuelCost(oSupport:GetFuelCost())
+	-- oNewSupport:SetCashCost(oSupport:GetCashCost())
+	--
 	-- return oNewSupport:Commence(true)
 	-- mc2vr }
 end

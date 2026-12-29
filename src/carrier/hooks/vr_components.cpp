@@ -51,10 +51,6 @@ constexpr FieldSpec kVrWeaponFields[] = {
     {"SupportStart", true, std::bit_cast<uint32_t>(0.30f), offsetof(vc::VrWeapon, support_start)},
     {"SupportEnd", true, std::bit_cast<uint32_t>(0.85f), offsetof(vc::VrWeapon, support_end)},
 };
-constexpr FieldSpec kVrSlotDisplayFields[] = {
-    {"DisplayTemplate", false, 0, offsetof(vc::VrSlotDisplay, display_template)},
-    {"Placeholder", false, 0, offsetof(vc::VrSlotDisplay, placeholder)},
-};
 template <class Row, size_t N>
 constexpr TypeSpec spec(const char *name, const FieldSpec (&fields)[N])
 {
@@ -65,7 +61,6 @@ constexpr TypeSpec kTypes[kCount] = {
     spec<vc::VrSeat>("VrSeat", kVrSeatFields),
     spec<vc::VrSteeringWheel>("VrSteeringWheel", kVrSteeringWheelFields),
     spec<vc::VrWeapon>("VrWeapon", kVrWeaponFields),
-    spec<vc::VrSlotDisplay>("VrSlotDisplay", kVrSlotDisplayFields),
 };
 constexpr size_t kMaxRow = 64;   // the reader's row buffer
 constexpr bool rows_fit()

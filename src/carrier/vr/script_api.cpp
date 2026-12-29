@@ -3,7 +3,6 @@
 #include "vr/script_api.hpp"
 
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 
 #include "game/gui.hpp"
@@ -12,6 +11,7 @@
 #include "game/player.hpp"
 #include "log.hpp"
 #include "vr/gui_layers.hpp"
+#include "vr/render_size.hpp"
 #include "vr/support_slot.hpp"
 #include "vr/weapons.hpp"
 
@@ -70,10 +70,10 @@ int Vr_SetWidgetLayer(game::LuaState *L)
     return 0;
 }
 
-// Vr.IsActive(): whether widget layers are in use (the HMD in use: the HUD layer).
+// Vr.IsActive(): whether VR (the HMD) is in use.
 int Vr_IsActive(game::LuaState *L)
 {
-    const bool active = gui_layers::active();
+    const bool active = render_size::hmd_in_use();
     static int logged = 0;
     if (logged < 20) {
         logged++;
@@ -99,27 +99,80 @@ const char *arg_string(game::LuaState *&L, int index)
     return s;
 }
 
-// Vr.SetSupportList(sName, sIcon, sDesignator, sReason, ...): the support
-// menu's list for the support slot, flat, four values per entry
+// An argument as a Lua number (no stack mutation).
+bool arg_number(game::LuaState *L, int index, float *out)
+{
+    const int nargs = (int)(L->top - L->base);
+    if (index < 1 || index > nargs) return false;
+    const game::LuaValue &v = L->base[index - 1];
+    if (v.tt != game::kLuaNumber) return false;
+    std::memcpy(out, &v.value, sizeof *out);
+    return true;
+}
+
+void read_string_field(game::LuaState *&L, int table_idx, const char *key, char *dst, size_t n)
+{
+    game::lua_getfield(L, table_idx, key);
+    const int val_idx = (int)(L->top - L->base);
+    snprintf(dst, n, "%s", arg_string(L, val_idx));
+    game::lua_settop(L, table_idx);
+}
+
+// Vr.SetSupportList(tEntries): the support menu's list for the support slot,
+// as a Lua array of {name, icon, designator, reason} tables
 // (MrxVrSupport.Refresh, docs/support_slot.md). No results.
 int Vr_SetSupportList(game::LuaState *L)
 {
     const int nargs = (int)(L->top - L->base);
-    support_slot::Entry entries[support_slot::kMaxEntries];
-    int n = 0;
-    for (int i = 1; i + 3 <= nargs && n < support_slot::kMaxEntries; i += 4, n++) {
-        entries[n] = support_slot::Entry{arg_string(L, i), arg_string(L, i + 1), arg_string(L, i + 2),
-                                         arg_string(L, i + 3)};
+    if (nargs < 1 || L->base[0].tt != game::kLuaTable) {
+        support_slot::on_list(nullptr, 0);
+        return 0;
     }
-    support_slot::on_list(entries, n);
+    const uint32_t raw_n = game::lua_objlen(L, 1);
+    int n = static_cast<int>(raw_n);
+    if (n > support_slot::kMaxEntries) {
+        static bool warned = false;
+        if (!warned) {
+            warned = true;
+            MC2VR_LOG("script_api: Vr.SetSupportList has %u entries (max %d); truncating", raw_n,
+                      support_slot::kMaxEntries);
+        }
+        n = support_slot::kMaxEntries;
+    }
+    if (n == 0 || game::lua_checkstack(4, L) == 0) {
+        support_slot::on_list(nullptr, 0);
+        return 0;
+    }
+    struct Buf {
+        char name[96], icon[64], designator[48], reason[64];
+    };
+    Buf bufs[support_slot::kMaxEntries];
+    support_slot::Entry entries[support_slot::kMaxEntries];
+    const int base_top = nargs;
+    int out_n = 0;
+    for (int i = 0; i < n; i++) {
+        game::lua_rawgeti(L, 1, i + 1);
+        const int entry_idx = base_top + 1;
+        if (L->top[-1].tt == game::kLuaTable) {
+            Buf &b = bufs[out_n];
+            read_string_field(L, entry_idx, "name", b.name, sizeof b.name);
+            read_string_field(L, entry_idx, "icon", b.icon, sizeof b.icon);
+            read_string_field(L, entry_idx, "designator", b.designator, sizeof b.designator);
+            read_string_field(L, entry_idx, "reason", b.reason, sizeof b.reason);
+            entries[out_n++] = support_slot::Entry{b.name, b.icon, b.designator, b.reason};
+        }
+        game::lua_settop(L, base_top);
+    }
+    support_slot::on_list(entries, out_n);
     return 0;
 }
 
-// Vr.SupportActivated(nHand, bOk, sReason): MrxVrSupport.Activate's answer.
-// No results.
+// Vr.SupportActivated(nHand, bOk, sReason): MrxVrSupport.Activate's result
+// (reported synchronously during call_module). No results.
 int Vr_SupportActivated(game::LuaState *L)
 {
-    const int hand = std::atoi(arg_string(L, 1));
+    float hand_f = -1.0f;
+    const int hand = arg_number(L, 1, &hand_f) ? static_cast<int>(hand_f) : -1;
     uint8_t ok = 0;
     if (game::LuaArg_GetBool(2, reinterpret_cast<void *const *>(&L), &ok) == 0) ok = 0;
     const char *reason = arg_string(L, 3);
@@ -163,6 +216,7 @@ void on_lua_state_ready(game::LuaState *L)
     }
     game::lua_setfield(L, game::kLuaGlobalsIndex, "Vr");
     g_lua_ready = true;
+    support_slot::on_world_reset();
     MC2VR_LOG("script_api: registered the Vr module (%u functions) in lua_State %p",
               (unsigned)(sizeof(kVr) / sizeof(kVr[0])), (void *)L);
 }
@@ -176,12 +230,15 @@ bool call_module(const char *module, const char *function, const float *args, in
         MC2VR_LOG("script_api: %s.%s not called: no script state yet", module, function);
         return false;
     }
+    // Reset the call state's stack to base before pushing, as the engine's
+    // by-name callers do (FUN_005a14f0 / FUN_0059dd60).
+    game::lua_settop(L, 0);
     if (game::lua_checkstack(nargs, L) == 0) {
         MC2VR_LOG("script_api: %s.%s not called: no Lua stack room", module, function);
         return false;
     }
     for (int i = 0; i < nargs; i++) push_number(L, args[i]);
-    const bool called = game::Script_CallModuleFunction(game::Lti_LazyNameHash(module), function, &L, nargs, 0, 1);
+    const bool called = game::Script_CallModuleFunction(game::Lti_LazyNameHash(module), function, &L, nargs, 0, 0);
     char list[64] = "";
     size_t len = 0;
     for (int i = 0; i < nargs && len < sizeof list; i++) {
@@ -189,7 +246,7 @@ bool call_module(const char *module, const char *function, const float *args, in
         if (m > 0) len += (size_t)m;
     }
     MC2VR_LOG("script_api: %s.%s(%s) %s", module, function, list,
-              called ? "deferred to the script update" : "NOT CALLED (module not loaded or no such function)");
+              called ? "ran" : "NOT CALLED (module not loaded or no such function)");
     return called;
 }
 

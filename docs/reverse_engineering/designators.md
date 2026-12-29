@@ -1,6 +1,6 @@
 # Designators: activation, the five types, completion
 
-What happens after the support menu fires an entry ([support_menu.md](support_menu.md)): the support's designator is put into the player's hand, used, and its designation calls the support in. Static, 2026-12-27, from the scripts (`mrxsupport*`, `mrxsupportdesignator*`, `mrxsupportmanager`) and the TDB (`tools/tdb_dump.py`); plates: `LuaAirstrike_EquipDesignator`, `Inventory_EquipTemporaryWeapon`, `WeaponLaser_UpdatePose`, `Template_IsDesignator`. The designator as an inventory item: [support_items.md](support_items.md); throws: [explosives.md](explosives.md).
+What happens after the support menu fires an entry ([support_menu.md](support_menu.md)): the support's designator is put into the player's hand, used, and its designation calls the support in. Sources: `mrxsupport*` / `mrxsupportdesignator*` / `mrxsupportmanager` scripts, the `world` TDB (`tools/tdb_dump.py`), and Ghidra plates (`LuaAirstrike_EquipDesignator`, `Inventory_EquipTemporaryWeapon`, `WeaponLaser_UpdatePose`, `Template_IsDesignator`). The designator as an inventory item: [support_items.md](support_items.md); throws: [explosives.md](explosives.md).
 
 ## Support modules
 
@@ -35,7 +35,7 @@ What happens after the support menu fires an entry ([support_menu.md](support_me
 ## Cancel
 
 - No script cancel: switching away from the designator (any `Inventory_SwitchPrimary`: RB, D-pad right) destroys the temporary link ([weapon_inventory.md](weapon_inventory.md)); since the cost is paid only on completion, an unused designator costs nothing and the entry stays in the menu.
-- What the switch leaves of `Commence` (bytecode, 2026-12-27): `CurrentlyEquippedSupport:AddSupport(support)` is a plain `CurrentlyEquippedSupport[Player.GetCharacter(owner)] = support`, overwritten by the next `Commence`; it's read by a designator projectile's `OnActivate` (none after a cancel) and by `CompleteDesignation`, which compares it with its own support. The recruit is only checked (`IsRecruitAvailable`; the cooldown starts on completion), `SetReserveAmmo 1` and the laser / satellite callback are on the destroyed weapon. So the switch is a complete cancel; stock leaves the stale assignment too.
+- What the switch leaves of `Commence`: `CurrentlyEquippedSupport:AddSupport(support)` is a plain `CurrentlyEquippedSupport[Player.GetCharacter(owner)] = support`, overwritten by the next `Commence`; it's read by a designator projectile's `OnActivate` (none after a cancel) and by `CompleteDesignation`, which compares it with its own support. The recruit is only checked (`IsRecruitAvailable`; the cooldown starts on completion), `SetReserveAmmo 1` and the laser / satellite callback are on the destroyed weapon. So the switch is a complete cancel; stock leaves the stale assignment too.
 - `Airstrike.RemoveDesignator(player)` (`LuaAirstrike_RemoveDesignator` → `Inventory_SwitchPrimary`): from `OnDesignate` and `CompleteDesignation`.
 - A thrown designator, once released, is removed by the throw ([explosives.md](explosives.md)); a later deny refills it (`RefillDesignator`).
 
@@ -50,6 +50,7 @@ What happens after the support menu fires an entry ([support_menu.md](support_me
 | Satellite Designator | `800052F3` | WeaponTrigger (TriggerName `0629F240`) | — | fire → satellite view | `38469E35` |
 
 - All Equipment TYPE 0; the flare and laser are class `Pistol` with EquipRemote = the right palm helper `F450ED0D`, offhand the left `FA761573` ([skeleton.md](skeleton.md)); the others have no Equip hardpoints. Every dock row: priority 0, LocalHardpoint `E03385F6` (the weapons' side hardpoint), the same stow / equip actions. The RemoteHardpoint names aren't recovered; neither `38469E35` nor `BF4AAD1B` is on a player model ([hardpoints.md](hardpoints.md)).
+- `MrxSupportDesignatorSmoke`, `MrxSupportDesignatorFlare`, and `MrxSupportDesignatorLaser` call `Pg.LoadAsset(<model>, "model")` in `Init` (and `UnloadAsset` in `Deinit`), keeping those designator models resident in gameplay.
 
 ## OPEN
 

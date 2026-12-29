@@ -1,4 +1,4 @@
-# The secondary slot: the explosives (live-verified 2026-12-26; tuning OPEN)
+# The secondary slot: the explosives
 
 A [body slot](body_slots.md) for the VR player's secondaries (grenade, C4, the C4 detonator). The selected one, if available, hangs on the slot, where the tracked hands grab, cycle, throw and fire it. It's built the way the engine holsters guns: a hardpoint on the player models plus an `EquipmentDock` row on each item's template. It uses the engine's own selection, trigger and throw paths. What all body slots share (the grab, the use-button claim, the by-hand throw, the aim dots) is in [body_slots.md](body_slots.md); this note covers the secondaries' rules. Engine side: [reverse_engineering/explosives.md](reverse_engineering/explosives.md), [reverse_engineering/hardpoints.md](reverse_engineering/hardpoints.md), [reverse_engineering/tdb_format.md](reverse_engineering/tdb_format.md).
 
@@ -65,11 +65,6 @@ The aim indicator is the body slots' ([body_slots.md](body_slots.md#the-by-hand-
 - Cycle: `secondary: cycle (use | the selection isn't available): A -> B (name, class, reserve, available | NOT available: nothing is) in N switch(es) of M secondaries | inv … -> …`; `secondary: cycle (…) refused by Inventory_SwitchSecondary …`; `interaction: use press -> taken by secondary cycle …`.
 - Grab / use: `secondary: <hand> hand took …`; the throw lines ([body_slots.md](body_slots.md#logs)), then `secondary: <weapon> reserve now N` after a pull and `secondary: after the throw: rw +0x20 …, selected …, reserve N`; `secondary: <hand> hand fired detonator D at T target(s): …`.
 - Windows: `controls: … use presses …`, and the body slots' ([body_slots.md](body_slots.md#logs)).
-
-## Live
-
-- 2026-12-26 (before the redesign): the patched `world` loads, the hardpoint follows the hips, grabbing / releasing feel right; cycling, throws (grenades 12.9–14.1 m/s, C4 6.5 m/s), cooking, dropping a live grenade, the aim dots, the stock use away from the belt (blocked while a grenade is held) work; a C4 throw selected the detonator. Seen then: grenade and C4 shown overlapping (the visibility pass doesn't run per frame), and a spent detonator returned to the slot: both the reason for this redesign.
-- Redesign (2026-12-26, the user's run): behaves as intended, no pain points: one item on the belt (36 state lines, never more than one `(docked)`); cycling as expected; C4 sticks, several can be deployed, the detonator sets them off; the detonator's `targets` count fell 1 → 0 after its C4 went off (the projectile-owner rows go away with their projectiles).
 
 ## OPEN
 

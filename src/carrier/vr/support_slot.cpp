@@ -9,7 +9,6 @@
 #include "game/animation.hpp"
 #include "game/objects.hpp"
 #include "game/weapons.hpp"
-#include "hooks/vr_components.hpp"
 #include "log.hpp"
 #include "reimpl/weapons/inventory_draw.hpp"
 #include "vr/body_slot.hpp"
@@ -36,15 +35,20 @@ constexpr int kPriority = 15;       // as the secondary slot's (between a slot d
 constexpr int kClaimPriority = 10;  // the use button's claim (as the secondary slot's)
 
 const uint32_t kSlotHardpoint = bone_name_hash("HP_VR_Support");
+const uint32_t kDisplayTemplateName = bone_name_hash("MC2VR Slot Display");
 
-// What the slot shows for an entry: the VrSlotDisplay row of the designator
-// template its activation would equip (the template found by name, as
-// Airstrike.EquipDesignator finds it), its DisplayTemplate found the same
-// way. Resolved when the list is published.
+uint8_t *find(uintptr_t store, uint32_t handle)
+{
+    return ComponentStore_FindData(reinterpret_cast<const void *>(store), handle);
+}
+
+// What the slot shows for an entry: resolved directly from the designator
+// template's own stock ModelName (g_Rel_ObjectModel) and WeaponTrigger store
+// (trigger-class designators like Satellite Designator aren't VR yet).
 struct Display {
     char designator[48] = "";  // the designator template's name (Airstrike.EquipDesignator's argument)
-    uint32_t tmpl = 0;         // the display template (0: none: no designator, or no VrSlotDisplay row)
-    bool placeholder = false;  // shown, never activated in VR (the satellite view isn't VR yet)
+    uint32_t model = 0;        // the designator template's ModelName hash (0: none / unresolved)
+    bool placeholder = false;  // shown and cycled, never activated in VR (WeaponTrigger: satellite)
 };
 
 Display resolve_display(const char *designator)
@@ -53,25 +57,27 @@ Display resolve_display(const char *designator)
     snprintf(d.designator, sizeof d.designator, "%s", designator != nullptr ? designator : "");
     if (d.designator[0] == 0) return d;
     const uint32_t des_tmpl = FUN_00672eb0(bone_name_hash(d.designator));
-    const auto *row = des_tmpl != 0 ? hooks::vr_components::find<vr_components::VrSlotDisplay>(des_tmpl) : nullptr;
-    if (row == nullptr || row->display_template == 0) {
-        MC2VR_LOG("support: ERROR designator \"%s\" (template %08X) has no VrSlotDisplay row: not offered",
-                  d.designator, des_tmpl);
+    if (des_tmpl == 0) {
+        MC2VR_LOG("support: ERROR designator \"%s\" names no template: not offered", d.designator);
         return d;
     }
-    d.tmpl = FUN_00672eb0(row->display_template);
-    d.placeholder = row->placeholder != 0;
-    if (d.tmpl == 0)
-        MC2VR_LOG("support: ERROR designator \"%s\": VrSlotDisplay.DisplayTemplate %08X names no template: not offered",
-                  d.designator, row->display_template);
+    d.model = Object_GetModelHash(des_tmpl);
+    if (d.model == 0) {
+        MC2VR_LOG("support: ERROR designator \"%s\" (template %08X) has no ModelName: not offered", d.designator,
+                  des_tmpl);
+        return d;
+    }
+    // Trigger-class designators (Satellite Designator) open the flat PDA
+    // satellite view rather than firing/throwing in VR; show as placeholder.
+    d.placeholder = find(g_Store_WeaponTrigger, des_tmpl) != nullptr;
     return d;
 }
 
 enum Kind : uint16_t {
     kSlot = 1,      // interactable: the slot (its display)
-    kDisplayHold,   // hold: the display in the hand (id: the entry, 1-based): waiting or refused
+    kDisplayHold,   // hold: the display in the hand (id: the entry, 1-based): refused or placeholder
     kDesignator,    // hold: the designator in the hand (id: the weapon)
-    kLabel,         // label (the held item's): the entry's name (target: the entry)
+    kLabel,         // label (the held item's): the entry's name (target: hash of name + refusal)
     kCycle,         // claim (use): the next entry
 };
 
@@ -86,7 +92,7 @@ struct StoredEntry {
     }
 };
 // The entry's display, null for none.
-const Display *display_of(const StoredEntry &e) { return e.display.tmpl != 0 ? &e.display : nullptr; }
+const Display *display_of(const StoredEntry &e) { return e.display.model != 0 ? &e.display : nullptr; }
 
 StoredEntry g_list[kMaxEntries];
 int g_count = 0;
@@ -94,16 +100,16 @@ bool g_list_known = false;
 
 void copy(char *dst, size_t n, const char *src) { snprintf(dst, n, "%s", src != nullptr ? src : ""); }
 
-// Why an entry can't be activated from the slot now ("" = it can): the
-// menu's refusal (or the script's, until the next list), or what VR can't
-// put into a hand.
-const char *refusal(const StoredEntry &e)
+// Why an entry cannot be activated from the slot based on the list & template
+// alone ("" = CanTrigger allows it and VR supports its designator).
+const char *list_refusal(const StoredEntry &e)
 {
     const Display *d = display_of(e);
     if (d == nullptr) return "no designator";
     if (d->placeholder) return "satellite not in VR yet";
     return e.reason;
 }
+
 // The menu's reasons for a prompt (the status icons' names; a denial
 // condition as given).
 const char *reason_text(const char *r)
@@ -116,16 +122,30 @@ const char *reason_text(const char *r)
     return r;
 }
 
-uint8_t *find(uintptr_t store, uint32_t handle)
-{
-    return ComponentStore_FindData(reinterpret_cast<const void *>(store), handle);
-}
-
 int weapon_class(uint32_t weapon)
 {
     const auto *rw = reinterpret_cast<const RuntimeWeapon *>(find(g_Store_RuntimeWeapon, weapon));
     return rw != nullptr ? static_cast<int>(game::weapon_class(*rw)) : -1;
 }
+
+uint32_t fnv1a_str(uint32_t h, const char *s)
+{
+    for (; *s != '\0'; s++) {
+        h ^= static_cast<uint8_t>(*s);
+        h *= 16777619u;
+    }
+    return h;
+}
+
+// Synchronous status reported by MrxVrSupport.Activate via Vr.SupportActivated
+// while script_api::call_module is on the stack.
+struct ActivationReply {
+    bool received = false;
+    int hand = -1;
+    bool script_ok = false;
+    char reason[64] = "";
+};
+ActivationReply *g_active_reply = nullptr;
 
 class Provider final : public interaction::Provider {
 public:
@@ -141,20 +161,16 @@ public:
                 if (hand_ >= 0) let_go(f, "hands inactive");
             }
             remove_display("hands inactive");
-            hand_ = -1;
+            clear_hold_state();
             return;
+        }
+        if (human_ != 0 && human_ != f.character) {
+            remove_display("character changed");
+            clear_hold_state();
+            warned_hardpoint_ = false;
         }
         human_ = f.character;
         read(human_);
-        if (drop_next_) {
-            // Let go in the frame its activation was sent: the designator
-            // that came after is removed (free), not taken.
-            if (des_.weapon != 0) {
-                hand_use::remove_designator(f, human_, des_.weapon, "let go before it came");
-                read(human_);
-            }
-            drop_next_ = false;
-        }
         const bool avail = available(f);
         const bool equip = avail && reimpl::Inventory_CanEquipTemporaryWeapon(human_);
         follow_designator(f);
@@ -163,13 +179,15 @@ public:
         if (hand_ >= 0 && des_.weapon == 0 && !avail) {
             MC2VR_LOG("support: the %s hand's support item goes: support isn't available (%s) | frame %llu",
                       interaction::hand_name(hand_), unavailable_why(f), (unsigned long long)f.number);
-            hand_ = -1;
-            tried_ = false;
+            clear_hold_state();
         }
 
-        // The display in a hand calls its entry up as soon as it can: not
-        // refused, the designator equippable, not asked already.
-        if (hand_ >= 0 && des_.weapon == 0 && !tried_ && equip && refusal(selected())[0] == 0) activate_entry(f);
+        // If the player is holding a display whose list-level refusal just
+        // cleared on a periodic refresh, activate it once now.
+        if (hand_ >= 0 && des_.weapon == 0 && retry_on_clear_ && equip && effective_refusal(selected())[0] == 0) {
+            retry_on_clear_ = false;
+            activate_now(f);
+        }
 
         // The support item in a hand: the designator, else the display.
         if (hand_ >= 0) {
@@ -192,8 +210,9 @@ public:
         // and none is out, on the slot or in the hand holding the item.
         const Display *d = avail ? display_of(selected()) : nullptr;
         if (d != nullptr && des_.weapon == 0) show_display(d, hand_ >= 0 ? kPalm[hand_] : kSlotHardpoint);
-        else remove_display(!avail ? "support unavailable"
-                            : d == nullptr ? "the selection has no designator" : "a designator is out");
+        else remove_display(!avail         ? "support unavailable"
+                            : d == nullptr ? "the selection has no designator"
+                                           : "a designator is out");
 
         // The slot, at its hardpoint, while support is available, the
         // designator could be equipped now, and nothing is out or held.
@@ -208,64 +227,76 @@ public:
             }
             return;
         }
-        out.add(body_slot::slot_item(f, kSlot, d != nullptr ? d->tmpl : 0, kPriority, math::load3(m + 12), kReach));
+        out.add(body_slot::slot_item(f, kSlot, label_target(), kPriority, math::load3(m + 12), kReach));
     }
 
-    // The hand takes the support item: the selection is called up at once
-    // (this pass's re-gather sends the activation), unless it's refused.
+    // The hand takes the support item: calls the selection up synchronously
+    // (unless it's refused/placeholder, in which case the hand holds the
+    // display so the player can inspect or cycle).
     void activate(const interaction::Frame &f, int hand, const interaction::Interactable &it) override
     {
         if (it.kind != kSlot) return;
         hand_ = hand;
-        tried_ = false;
+        activate_reason_[0] = 0;
+        retry_on_clear_ = false;
         const StoredEntry &e = selected();
+        const char *ref = list_refusal(e);
         MC2VR_LOG("support: %s hand took the support item: %s (entry %d of %d, %s%s%s) | frame %llu",
-                  interaction::hand_name(hand), e.name, sel_ + 1, g_count, e.designator,
-                  refusal(e)[0] != 0 ? ", refused: " : "", refusal(e), (unsigned long long)f.number);
+                  interaction::hand_name(hand), e.name, sel_ + 1, g_count, e.designator, ref[0] != 0 ? ", refused: " : "",
+                  ref, (unsigned long long)f.number);
+        if (ref[0] == 0 && reimpl::Inventory_CanEquipTemporaryWeapon(human_)) activate_now(f);
     }
 
     void release(const interaction::Frame &f, int hand, const interaction::Hold &hold) override
     {
         if ((hold.kind != kDisplayHold && hold.kind != kDesignator) || hand_ != hand) return;
         let_go(f, "released");
-        hand_ = -1;
+        clear_hold_state();
         MC2VR_LOG("support: %s hand let go of the support item | frame %llu", interaction::hand_name(hand),
                   (unsigned long long)f.number);
     }
 
-    // The trigger is the designator's own (hand_use: thrown, gun, the
-    // satellite placeholder); on the display it does nothing.
+    // The trigger is the designator's own (hand_use: thrown, gun); on the
+    // display it does nothing.
     bool hold_update(const interaction::Frame &f, int hand, const interaction::Hold &hold,
                      const interaction::HandInput &in) override
     {
         if (hold.kind != kDesignator || hand_ != hand || des_.weapon != hold.id || !f.active) return false;
         const hand_use::Use u = hand_use::use(f, hand, human_, des_, in, thrower_);
+        if (u == hand_use::Use::kPulled) {
+            // Hide the thrown designator weapon while its spawned projectile
+            // sits in the palm so the two don't overlap visually (the
+            // secondary slot returns its weapon to the hip dock instead).
+            if (uint8_t *inst = Object_GetSceneInstance(des_.weapon))
+                *reinterpret_cast<uint16_t *>(inst + kInstanceFlags) |= 1;
+        }
         return u == hand_use::Use::kPulled || u == hand_use::Use::kThrown;
     }
 
-    // The holding hand's use button: cancel and call up the next entry into
-    // the same hand (an unused designator is removed first, free).
+    // The holding hand's use button: instant cancel (free) and synchronous
+    // activation of the next entry with a designator into the same hand.
     bool press(const interaction::Frame &f, const interaction::Claim &c) override
     {
         if (c.kind != kCycle || human_ == 0 || c.hand != hand_) return false;
-        if (des_.projectile != 0 || asked_frame_ == f.number) {
-            MC2VR_LOG("support: next refused: %s | frame %llu",
-                      des_.projectile != 0 ? "a projectile is live" : "the activation runs this frame",
-                      (unsigned long long)f.number);
+        if (des_.projectile != 0) {
+            MC2VR_LOG("support: next refused: a projectile is live | frame %llu", (unsigned long long)f.number);
             return false;
         }
         if (des_.weapon != 0) {
-            hand_use::remove_designator(f, human_, des_.weapon, "next");
+            if (!hand_use::remove_designator(f, human_, des_.weapon, "next")) return false;
             designator_held_ = false;
             read(human_);
         }
         const int was = sel_;
         next_entry();
-        tried_ = false;
+        activate_reason_[0] = 0;
+        retry_on_clear_ = false;
         const StoredEntry &e = selected();
+        const char *ref = list_refusal(e);
         MC2VR_LOG("support: %s hand cycles to %s (entry %d of %d, was %d; %s%s%s) | frame %llu",
                   interaction::hand_name(c.hand), e.name, sel_ + 1, g_count, was + 1, e.designator,
-                  refusal(e)[0] != 0 ? ", refused: " : "", refusal(e), (unsigned long long)f.number);
+                  ref[0] != 0 ? ", refused: " : "", ref, (unsigned long long)f.number);
+        if (ref[0] == 0 && reimpl::Inventory_CanEquipTemporaryWeapon(human_)) activate_now(f);
         return true;
     }
 
@@ -273,7 +304,7 @@ public:
     {
         switch (what) {
         case interaction::Text::kKind:
-            return kind == kSlot           ? "support slot"
+            return kind == kSlot          ? "support slot"
                    : kind == kDisplayHold ? "support display"
                    : kind == kDesignator  ? "designator"
                    : kind == kCycle       ? "next"
@@ -284,34 +315,17 @@ public:
         return nullptr;
     }
 
-    // MrxVrSupport.Activate's answer. A refusal (Trigger's checks, or
-    // Commence's nil / false) is kept as the entry's reason until the next
-    // list says otherwise; the periodic refresh then lets the display try
-    // again.
-    // The script's answer, inside its call: the designator's equip (if
-    // any) has run, so the hand record says whether it commenced (the
-    // script's result can't: nil is both a refused equip and a support that
-    // discards its result, MrxSupportTransit).
-    void on_activated(int hand, bool script_ok, const char *script_reason)
-    {
-        weapons::expect_temporary(human_, -1);
-        const weapons::Held held = human_ != 0 ? weapons::held(human_, hand) : weapons::Held{};
-        const bool ok = held.weapon != 0 && held.source == weapons::Source::kSupport;
-        const char *reason = ok ? "" : !script_ok ? script_reason : "no designator equipped";
-        MC2VR_LOG("support: activation for the %s hand: %s%s%s (script: %s%s%s)", interaction::hand_name(hand),
-                  ok ? "commenced" : "refused", ok ? "" : ": ", reason, script_ok ? "ok" : "refused",
-                  script_ok || script_reason[0] == 0 ? "" : ", ", script_ok ? "" : script_reason);
-        if (ok || hand != hand_) return;
-        tried_ = false;
-        if (sel_ >= 0 && sel_ < g_count) copy(g_list[sel_].reason, sizeof g_list[sel_].reason, reason[0] ? reason : "refused");
-    }
-
     // The list changed: the selection follows its entry by name, else stays
-    // at its place (clamped); one without a designator moves on.
-    void on_list_changed()
+    // at its place (clamped); one without a designator moves on. If the held
+    // display's list refusal just cleared, arm one retry (never loops when
+    // activate_reason_ holds an equip/recruit refusal).
+    void on_list_changed(bool was_refused)
     {
         if (g_count == 0) {
             sel_ = 0;
+            sel_name_[0] = 0;
+            activate_reason_[0] = 0;
+            retry_on_clear_ = false;
             return;
         }
         int found = -1;
@@ -321,17 +335,62 @@ public:
                 break;
             }
         }
+        const int old_sel = sel_;
         sel_ = found >= 0 ? found : sel_ < g_count ? sel_ : g_count - 1;
         if (sel_ < 0) sel_ = 0;
         if (display_of(g_list[sel_]) == nullptr) next_entry();
+        const bool same_entry = found >= 0 && sel_ == found;
         copy(sel_name_, sizeof sel_name_, g_list[sel_].name);
+        if (!same_entry && sel_ != old_sel) activate_reason_[0] = 0;
+        if (hand_ >= 0 && des_.weapon == 0 && was_refused && list_refusal(g_list[sel_])[0] == 0 &&
+            activate_reason_[0] == 0) {
+            retry_on_clear_ = true;
+        }
     }
 
+    void reset_world()
+    {
+        display_ = 0;
+        display_model_ = 0;
+        failed_model_ = 0;
+        warned_hardpoint_ = false;
+        warned_template_ = false;
+        human_ = 0;
+        des_ = weapons::Held{};
+        des_hand_ = -1;
+        sel_ = 0;
+        sel_name_[0] = 0;
+        snap_ = Snapshot{};
+        clear_hold_state();
+    }
+
+    bool current_list_refused() const { return sel_ >= 0 && sel_ < g_count && list_refusal(g_list[sel_])[0] != 0; }
+
 private:
+    void clear_hold_state()
+    {
+        hand_ = -1;
+        designator_held_ = false;
+        activate_reason_[0] = 0;
+        retry_on_clear_ = false;
+    }
+
     const StoredEntry &selected() const
     {
         static const StoredEntry kNone;
         return sel_ >= 0 && sel_ < g_count ? g_list[sel_] : kNone;
+    }
+
+    // The refusal shown for the currently selected entry: list-level refusal
+    // (CanTrigger / placeholder / no designator), else an activation refusal
+    // recorded on the current hold (separate from g_list so a Refresh cannot
+    // overwrite it and trigger a retry loop).
+    const char *effective_refusal(const StoredEntry &e) const
+    {
+        const char *r = list_refusal(e);
+        if (r[0] != 0) return r;
+        if (hand_ >= 0 && activate_reason_[0] != 0) return activate_reason_;
+        return "";
     }
 
     // The next entry after the selection that has a designator to show
@@ -348,24 +407,51 @@ private:
         if (sel_ >= 0 && sel_ < g_count) copy(sel_name_, sizeof sel_name_, g_list[sel_].name);
     }
 
-    // The selection for the holding hand: the reimplemented equip is told
-    // the hand (weapons::expect_temporary), then MrxVrSupport.Activate
-    // (Trigger's checks, TriggerItem without the pull).
-    void activate_entry(const interaction::Frame &f)
+    // Synchronous activation of the selection for the holding hand:
+    // weapons::expect_temporary is scoped strictly to the call, and
+    // MrxVrSupport.Activate runs immediately (bDeferrable = 0) so the
+    // designator is in the hand before this function returns.
+    void activate_now(const interaction::Frame &f)
     {
         const StoredEntry &e = selected();
-        tried_ = true;
-        asked_frame_ = f.number;
-        weapons::expect_temporary(human_, hand_);
-        const float args[2] = {(float)(sel_ + 1), (float)hand_};
-        if (!script_api::call_module("MrxVrSupport", "Activate", args, 2)) {
-            weapons::expect_temporary(human_, -1);
-            MC2VR_LOG("support: %s hand's %s: the activation couldn't be sent | frame %llu",
-                      interaction::hand_name(hand_), e.name, (unsigned long long)f.number);
+        const int hand = hand_;
+        ActivationReply reply{};
+        g_active_reply = &reply;
+        weapons::expect_temporary(human_, hand);
+        const float args[2] = {(float)(sel_ + 1), (float)hand};
+        const bool called = script_api::call_module("MrxVrSupport", "Activate", args, 2);
+        weapons::expect_temporary(human_, -1);
+        g_active_reply = nullptr;
+
+        if (!called) {
+            copy(activate_reason_, sizeof activate_reason_, "activation failed");
+            MC2VR_LOG("support: %s hand's %s: MrxVrSupport.Activate could not be called | frame %llu",
+                      interaction::hand_name(hand), e.name, (unsigned long long)f.number);
             return;
         }
-        MC2VR_LOG("support: %s hand activates %s (entry %d of %d, %s) | frame %llu", interaction::hand_name(hand_),
-                  e.name, sel_ + 1, g_count, e.designator, (unsigned long long)f.number);
+
+        // The designator's equip (if any) ran synchronously inside Activate, so
+        // the hand record tells us authoritatively whether it commenced (the
+        // script's result alone cannot: nil is both a refused equip and a
+        // support that discards its return value, MrxSupportTransit).
+        read(human_);
+        const bool ok = des_.weapon != 0 && des_hand_ == hand;
+        const char *reason = ok                          ? ""
+                             : !reply.received           ? "no script reply"
+                             : !reply.script_ok          ? reply.reason
+                                                         : "no designator equipped";
+        MC2VR_LOG("support: %s hand activated %s (entry %d of %d, %s): %s%s%s (script: %s%s%s) | frame %llu",
+                  interaction::hand_name(hand), e.name, sel_ + 1, g_count, e.designator, ok ? "commenced" : "refused",
+                  ok ? "" : ": ", reason, reply.script_ok ? "ok" : "refused",
+                  reply.script_ok || reply.reason[0] == 0 ? "" : ", ", reply.script_ok ? "" : reply.reason,
+                  (unsigned long long)f.number);
+        if (ok) {
+            activate_reason_[0] = 0;
+            designator_held_ = true;
+            remove_display("designator equipped");
+        } else {
+            copy(activate_reason_, sizeof activate_reason_, reason[0] != 0 ? reason : "refused");
+        }
     }
 
     // The designator: the hand record's support item, in either hand.
@@ -424,61 +510,72 @@ private:
             MC2VR_LOG("support: the %s hand's designator is gone (thrown, completed or removed); the hold ends | frame "
                       "%llu",
                       interaction::hand_name(hand_), (unsigned long long)f.number);
-            hand_ = -1;
+            clear_hold_state();
         }
-        designator_held_ = false;
     }
 
     // Letting go of the support item: the designator by its source
-    // (hand_use::release: a live projectile dropped, else removed); the
-    // display goes back to the slot.
+    // (hand_use::release: a live projectile dropped, else instant unequip);
+    // the display goes back to the slot.
     void let_go(const interaction::Frame &f, const char *why)
     {
-        if (human_ != 0 && des_.weapon != 0 && des_hand_ == hand_) hand_use::release(f, hand_, human_, des_, why, thrower_);
-        else if (asked_frame_ == f.number) drop_next_ = true;
+        if (human_ != 0 && des_.weapon != 0 && des_hand_ == hand_)
+            hand_use::release(f, hand_, human_, des_, why, thrower_);
         designator_held_ = false;
-        tried_ = false;
         read(human_);
     }
 
     // The display of d linked to the human's hardpoint `parent` (the slot or
-    // the holding hand's palm).
+    // the holding hand's palm): spawns the single generic MC2VR Slot Display
+    // template and sets its model relation to the designator template's own
+    // ModelName hash (the LuaJunk_SpawnWithModel recipe).
     void show_display(const Display *d, uint32_t parent)
     {
         if (display_ != 0 && !display_alive()) {
             MC2VR_LOG("support: display %08X is gone (removed by the engine); forgotten", display_);
             display_ = 0;
+            display_model_ = 0;
         }
-        if (display_ != 0 && display_tmpl_ == d->tmpl) {
+        if (display_ != 0 && display_model_ == d->model) {
             if (link_parent(human_, display_) != parent) link_to(human_, display_, parent);
             return;
         }
         if (display_ != 0) remove_display("the selection changed");
         void *const world = g_World::get();
+        const uint32_t slot_tmpl = FUN_00672eb0(kDisplayTemplateName);
+        if (slot_tmpl == 0) {
+            if (!warned_template_) {
+                warned_template_ = true;
+                MC2VR_LOG("support: ERROR template \"MC2VR Slot Display\" (%08X) not found (mc2vr.wad stale?)",
+                          kDisplayTemplateName);
+            }
+            return;
+        }
         alignas(16) float m[16];
         if (world == nullptr || Object_GetHardpointWorldMatrix(human_, kSlotHardpoint, m) < 1) return;
         Pose pose{};
         Pose_SetIdentity(&pose, 0);
         math::store3(pose.pos, math::load3(m + 12));
         pose.serial++;
-        const uint32_t handle = World_SpawnObject(world, d->tmpl, &pose, 0);
+        const uint32_t handle = World_SpawnObject(world, slot_tmpl, &pose, 0);
         if (handle == 0) {
-            if (failed_tmpl_ != d->tmpl) {
-                failed_tmpl_ = d->tmpl;
-                MC2VR_LOG("support: ERROR spawn of display template %08X (%s) failed (mc2vr.wad stale?)", d->tmpl,
-                          d->designator);
+            if (failed_model_ != d->model) {
+                failed_model_ = d->model;
+                MC2VR_LOG("support: ERROR spawn of MC2VR Slot Display (%08X) for %s (model %08X) failed", slot_tmpl,
+                          d->designator, d->model);
             }
             return;
         }
-        failed_tmpl_ = 0;
+        failed_model_ = 0;
         if (uint8_t *so = find(g_Store_SceneObject, handle)) so[kSceneObjectFlags] |= kSceneObjectDynamic;
+        const uint32_t model = d->model;
+        Relation_Set(reinterpret_cast<const void *>(g_Rel_ObjectModel), handle, 0, 0, &model);
         link_to(human_, handle, parent);
         display_ = handle;
-        display_tmpl_ = d->tmpl;
         display_model_ = Object_GetModelHash(handle);
-        MC2VR_LOG("support: display %08X (template %08X, model %08X%s) for %s (%s, entry %d of %d) on %s", handle,
-                  d->tmpl, display_model_, display_model_ == 0 ? ": NO MODEL" : "", selected().name, d->designator,
-                  sel_ + 1, g_count, parent == kSlotHardpoint ? "HP_VR_Support" : "the holding palm");
+        MC2VR_LOG("support: display %08X (model %08X%s) for %s (%s, entry %d of %d) on %s", handle, display_model_,
+                  display_model_ == 0 ? ": NO MODEL" : "", selected().name, d->designator, sel_ + 1, g_count,
+                  parent == kSlotHardpoint ? "HP_VR_Support" : "the holding palm");
     }
 
     bool display_alive() const
@@ -493,24 +590,25 @@ private:
         if (display_alive()) {
             PhysicalLink_DetachChild(display_);
             Object_DestroyPickup(display_);
-            MC2VR_LOG("support: display %08X (template %08X) removed (%s)", display_, display_tmpl_, why);
+            MC2VR_LOG("support: display %08X (model %08X) removed (%s)", display_, display_model_, why);
         }
         display_ = 0;
-        display_tmpl_ = 0;
+        display_model_ = 0;
     }
 
     // One line on every change: the selection, the item, the designator.
     void note_state(const interaction::Frame &f, bool avail, bool equip)
     {
         const StoredEntry &e = selected();
-        const Snapshot s{sel_, g_count, des_.weapon, des_hand_, des_.projectile, avail, equip, hand_};
+        const uint32_t ref_hash = fnv1a_str(2166136261u, effective_refusal(e));
+        const Snapshot s{sel_, g_count, des_.weapon, des_hand_, des_.projectile, avail, equip, hand_, ref_hash};
         if (s == snap_) return;
         snap_ = s;
         MC2VR_LOG("support: %s%s | selection %d of %d \"%s\" (designator \"%s\", refused \"%s\") | support item %s | "
                   "designator %08X%s%s | frame %llu",
                   avail ? "available" : unavailable_why(f),
                   avail && !equip ? " (no designator equip now: Inventory_CanEquipTemporaryWeapon)" : "", sel_ + 1,
-                  g_count, e.name, e.designator, refusal(e),
+                  g_count, e.name, e.designator, effective_refusal(e),
                   hand_ < 0 ? "on the slot" : hand_ == interaction::kLeft ? "in the left hand" : "in the right hand",
                   des_.weapon,
                   des_.weapon == 0 ? "" : des_hand_ == interaction::kLeft ? " in the left hand" : " in the right hand",
@@ -518,21 +616,26 @@ private:
     }
 
     // The slot's prompt ("Grab <name>") and the held item's label
-    // ("<name>"): the selected entry; a refused entry adds why (no other
-    // display yet: the in-world GUI will carry it).
+    // ("<name>"): the selected entry; a refused entry adds why.
     const char *prompt_text(uint16_t kind, uint32_t, char *out, size_t n) const
     {
         if (kind != kSlot && kind != kLabel) return nullptr;
         const StoredEntry &e = selected();
-        const char *why = refusal(e);
+        const char *why = effective_refusal(e);
         snprintf(out, n, "%s%s%s%s%s", kind == kSlot ? "Grab " : "", e.name, why[0] != 0 ? " (" : "",
                  why[0] != 0 ? reason_text(why) : "", why[0] != 0 ? ")" : "");
         return out;
     }
 
-    // The label's target: the entry and whether it's refused, so a cycle or
-    // a refusal coming or going re-sends the text.
-    uint32_t label_target() const { return (uint32_t)(sel_ + 1) | (refusal(selected())[0] != 0 ? 0x10000u : 0u); }
+    // Hash of (name, refusal) so any name or refusal-reason change re-sends
+    // the HUD prompt text (interaction compares (provider, kind, target)).
+    uint32_t label_target() const
+    {
+        const StoredEntry &e = selected();
+        uint32_t h = fnv1a_str(2166136261u, e.name);
+        h = fnv1a_str(h ^ 0xffu, effective_refusal(e));
+        return h != 0 ? h : 1u;
+    }
 
     struct Snapshot {
         int sel = -2, count = -1;
@@ -541,26 +644,27 @@ private:
         uint32_t projectile = 0;
         bool avail = false, equip = false;
         int item_hand = -2;
+        uint32_t ref_hash = 0;
         bool operator==(const Snapshot &o) const
         {
             return sel == o.sel && count == o.count && designator == o.designator && hand == o.hand &&
-                   projectile == o.projectile && avail == o.avail && equip == o.equip && item_hand == o.item_hand;
+                   projectile == o.projectile && avail == o.avail && equip == o.equip && item_hand == o.item_hand &&
+                   ref_hash == o.ref_hash;
         }
     };
 
     uint32_t human_ = 0;
     int hand_ = -1;                 // the hand holding the support item, -1 = none (on the slot)
     bool designator_held_ = false;  // its designator was in that hand (its going ends the hold)
-    bool tried_ = false;            // the held display's activation was sent (not answered with a refusal)
-    uint64_t asked_frame_ = ~0ull;  // the frame it was sent (the script runs later in that frame)
-    bool drop_next_ = false;        // let go in that frame: the designator coming is removed
+    char activate_reason_[64] = ""; // refusal from Activate itself (separate from g_list[sel_].reason)
+    bool retry_on_clear_ = false;   // held display's list refusal cleared -> try Activate once
     int sel_ = 0;                   // the selection: an index into g_list
     char sel_name_[96] = "";        // and its entry's name (followed across list changes)
     weapons::Held des_;             // the designator (the hand record's support item)
     int des_hand_ = -1;             // and the hand holding it
     Snapshot snap_;
-    uint32_t display_ = 0, display_tmpl_ = 0, display_model_ = 0, failed_tmpl_ = 0;
-    bool warned_hardpoint_ = false;
+    uint32_t display_ = 0, display_model_ = 0, failed_model_ = 0;
+    bool warned_hardpoint_ = false, warned_template_ = false;
     body_slot::Thrower thrower_{"support"};
 };
 
@@ -572,6 +676,8 @@ interaction::Provider &interaction_provider() { return g_provider; }
 
 void on_list(const Entry *entries, int n)
 {
+    if (n < 0) n = 0;
+    if (n > kMaxEntries) n = kMaxEntries;
     StoredEntry list[kMaxEntries];
     for (int i = 0; i < n; i++) {
         copy(list[i].name, sizeof list[i].name, entries[i].name);
@@ -582,11 +688,12 @@ void on_list(const Entry *entries, int n)
     bool same = g_list_known && n == g_count;
     for (int i = 0; same && i < n; i++) same = list[i] == g_list[i];
     if (same) return;
+    const bool was_refused = g_provider.current_list_refused();
     for (int i = 0; i < n; i++) list[i].display = resolve_display(list[i].designator);
     for (int i = 0; i < n; i++) g_list[i] = list[i];
     g_count = n;
     g_list_known = true;
-    g_provider.on_list_changed();
+    g_provider.on_list_changed(was_refused);
     char text[640];
     size_t len = 0;
     text[0] = 0;
@@ -599,6 +706,20 @@ void on_list(const Entry *entries, int n)
     MC2VR_LOG("support: list of %d: %s", n, n > 0 ? text : "empty");
 }
 
-void on_activated(int hand, bool ok, const char *reason) { g_provider.on_activated(hand, ok, reason); }
+void on_activated(int hand, bool ok, const char *reason)
+{
+    if (g_active_reply == nullptr) return;
+    g_active_reply->received = true;
+    g_active_reply->hand = hand;
+    g_active_reply->script_ok = ok;
+    copy(g_active_reply->reason, sizeof g_active_reply->reason, reason);
+}
+
+void on_world_reset()
+{
+    g_count = 0;
+    g_list_known = false;
+    g_provider.reset_world();
+}
 
 } // namespace mc2vr::support_slot

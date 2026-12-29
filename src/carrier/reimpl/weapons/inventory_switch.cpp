@@ -4,6 +4,7 @@
 
 #include "game/weapons.hpp"
 #include "reimpl/weapons/inventory_draw.hpp"
+#include "reimpl/weapons/inventory_holster_done.hpp"
 #include "reimpl/weapons/weapon_trigger.hpp"
 #include "vr/weapons.hpp"
 
@@ -20,6 +21,23 @@ bool Inventory_SwitchPrimary(uint32_t human, uint32_t weapon)
     uint8_t &flags = inv[runtime_inventory::kFlags];
     if (flags & 8) return false;
     auto field = [inv](uintptr_t off) -> uint32_t & { return *reinterpret_cast<uint32_t *>(inv + off); };
+
+    // VR: the only switches that pass picker_locked are temporary-weapon
+    // removals (LuaAirstrike_RemoveDesignator, e.g. laser completion). Remove
+    // the temporary weapon directly without the picker's next-primary gate,
+    // other-hand busy block or pending-draw flag.
+    if (weapons::is_vr_player(human)) {
+        const uint32_t primary = field(runtime_inventory::kPrimary);
+        if ((flags & 6) != 0 || field(runtime_inventory::kNetAnimId) != 0 || primary == 0) return false;
+        if (weapon != 0 && primary == weapon) return true;
+        auto *rw = reinterpret_cast<RuntimeWeapon *>(
+            ComponentStore_FindData(reinterpret_cast<const void *>(g_Store_RuntimeWeapon), primary));
+        if (rw != nullptr && (rw->flags26 & 0x10) != 0)
+            reimpl::Weapon_ReleaseTrigger(primary, g_WeaponFloat_MinusOne::get(), 0);
+        reimpl::Inventory_OnHolsterDone(human, primary);
+        return field(runtime_inventory::kPrimary) != primary;
+    }
+
     const uint32_t busy = field(runtime_inventory::kBusyWeapon);
     if (busy != 0) {
         auto *rw = reinterpret_cast<RuntimeWeapon *>(

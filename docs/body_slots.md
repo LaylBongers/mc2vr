@@ -11,7 +11,7 @@ The VR gun slots over the shoulders are different: they hold guns, hidden, reach
 - **A hardpoint on the rig:** `assets/rigs/player_gear.toml` (a model_fragment included by all 16 player model files, [mod_assets.md](mod_assets.md#inheritance)) adds the hardpoints under `Bone_Hips`: `HP_VR_Secondary` at the front left of the belt, `HP_VR_Support` mirrored at the front right. Both are first guesses; they can be moved in the editor.
 - **The shown item:** one per slot, with two sources.
   - The secondary is an engine object docked there. Its template's `EquipmentDock` row names the hardpoint, and the stock visibility shows it.
-  - A designator doesn't exist before activation. The support slot shows a display prop instead: our template with the designator's model, linked to the hardpoint.
+  - A designator doesn't exist before activation. The support slot shows a display prop instead: a single generic `MC2VR Slot Display` template whose model is set from the designator template's stock `ModelName`, linked to the hardpoint.
 - **The interactable** (`body_slot::slot_item`): the slot's point, for a palm within 0.20 m, priority 15 (between a gun slot draw, 20, and a ground gun, 10), with a ring and a prompt.
 - **Holds are the hand record's:** a hand holds the item its [hand record](weapons.md#the-hand-record) names (`weapons::held`), with the item's projectile while it cooks; each slot takes its own source (secondary, support). The record is written when the hand takes the item (the secondary slot's grab and cycle, the reimplemented equip for the designator) and cleared when it lets go. The item's physical link to the palm (`body_slot::link_to`) is presentation, not the hold.
 - **Hold identity:** the core disarms a hand's fire when its hold changes ([interaction_input.md](interaction_input.md)). The hold is the item itself: the secondary (a cycle is a new item, so a new press), the designator; the support slot's display while no designator is out (its entry). Grabbing is the grip, not the trigger, so nothing carries a press across the display → designator change.
@@ -28,7 +28,7 @@ The hand's trigger (`HandInput::fire`) on what it holds: one dispatch on the ite
 - **Gun** (the flare and laser designators): the per-hand trigger module the VR guns use (`weapons::hand_trigger`: the stock RT block per hand, [weapons.md](weapons.md)). The reimplemented `Weapon_UpdateFire` fires along the barrel of a gun in a tracked hand (`weapons::barrel_aim`).
 - **Trigger:** a secondary detonates (`Player_DetonateTrigger`, [secondary_slot.md](secondary_slot.md#use)). The satellite designator does nothing yet ([support_slot.md](support_slot.md)).
 
-The dispatch reports what happened (pulled, thrown, fired, detonated); the slot does its own follow-up (the secondary goes back to the dock while its projectile cooks).
+The dispatch reports what happened (pulled, thrown, fired, detonated); the slot does its own follow-up (the secondary returns to its dock while its projectile cooks; the support slot hides the thrown designator weapon instance so it does not overlap the projectile in the palm).
 
 ### The by-hand throw (`body_slot::Thrower`)
 

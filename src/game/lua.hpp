@@ -92,6 +92,18 @@ inline constexpr Function<void(LuaState *L, int idx, const char *k)> lua_setfiel
 // Pushes a new table.
 inline constexpr Function<void(LuaState *L, int narr, int nrec)> lua_createtable{
     "lua_createtable", 0x0085de00u, {ESI, STK, STK}};
+// lua_getfield(L, idx, k): ESI = L, ECX = idx, EDI = k (C string). Pushes t[k].
+inline constexpr Function<void(LuaState *L, int idx, const char *k)> lua_getfield{
+    "lua_getfield", 0x0085dd40u, {ESI, ECX, EDI}};
+// lua_rawgeti(L, idx, n): EDI = L, ECX = idx, stack = n (caller-cleaned). Pushes t[n].
+inline constexpr Function<void(LuaState *L, int idx, int n)> lua_rawgeti{
+    "lua_rawgeti", 0x0085ddd0u, {EDI, ECX, STK}};
+// lua_objlen(L, idx): EDI = L, ECX = idx -> EAX length of string/table/userdata.
+inline constexpr Function<uint32_t(LuaState *L, int idx)> lua_objlen{
+    "lua_objlen", 0x0085daf0u, {EDI, ECX}};
+// lua_settop(L, idx): EAX = L, ECX = idx.
+inline constexpr Function<void(LuaState *L, int idx)> lua_settop{
+    "lua_settop", 0x0085d8a0u, {EAX, ECX}};
 
 // The script system's Lua state setup (FUN_005a2c30, cdecl(system)): the base
 // libraries, then every module of the registry 0x00dfc478 (bindings + init

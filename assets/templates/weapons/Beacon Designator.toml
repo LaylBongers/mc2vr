@@ -1,10 +1,6 @@
 kind = "template"
 inherits = "Beacon Designator"
 
-[VrSlotDisplay]
-DisplayTemplate = "MC2VR Beacon Designator Display"
-Placeholder = 0
-
 [VrWeapon]
 OneHanded = 0
 SupportEnd = 0.85

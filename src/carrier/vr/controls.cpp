@@ -269,8 +269,7 @@ void report_window()
     if (frames == 0) return;
     MC2VR_LOG("controls: frames=%u | move out of dead zone %u, answered on-foot reads %u | use presses %u, answered %u, "
               "withheld (claimed) %u "
-              "| sprint presses %u, answered %u, turned off %u | snap turns %u (taken %u, gated %u, %.0f deg) | right fire -> RT (right "
-              "hand: stock item) down %u",
+              "| sprint presses %u, answered %u, turned off %u | snap turns %u (taken %u, gated %u, %.0f deg)",
               frames, g_move_frames.exchange(0), g_move_answered.exchange(0), g_use_presses.exchange(0),
               g_use_answered.exchange(0), g_use_withheld.exchange(0), g_sprint_presses.exchange(0), g_sprint_answered.exchange(0), g_sprint_offs.exchange(0), g_snaps.exchange(0), g_snaps_taken.exchange(0), g_snaps_gated.exchange(0),
               g_snap_deg);

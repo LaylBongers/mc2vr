@@ -142,10 +142,11 @@ bool equip(uint32_t human, uint32_t weapon, uint8_t *link, Source source, int ha
     pose_identity(local);
     if (parent != 0) {
         hardpoint_local(u32(eq, equipment::kLocalHardpoint), weapon, local);
-        // VR: the player drawing a gun from an (invisible) slot shows it. The
-        // original never draws a hidden gun (its draws follow the stock
-        // visibility, which shows holstered guns), so it has no show here.
-        if (source == Source::kPlayer) show(Object_GetSceneInstance(weapon));
+        // VR: the player drawing a gun from an (invisible) slot — or a
+        // designator equipped into a VR hand — shows it. The original never
+        // draws a hidden gun (its draws follow the stock visibility, which
+        // shows holstered guns), so it has no show here.
+        if (source == Source::kPlayer || designator) show(Object_GetSceneInstance(weapon));
     } else {
         touch_static_guard();
         hide(Object_GetSceneInstance(weapon));
@@ -175,9 +176,18 @@ void Inventory_DrawWeapon(uint32_t weapon, uint32_t human, bool attach)
 {
     uint8_t *inv = find(g_Store_RuntimeInventory, human);
     if (inv == nullptr) return;
-    // VR: the player draws its guns itself; a pending draw ends here.
+    // VR: the player draws its guns itself; a pending draw ends here. If
+    // inv +0 is now empty (e.g. Inventory_RemoveTemporaryWeapon destroyed a
+    // thrown designator), re-elect the other hand's held gun as active.
     if (weapons::is_vr_player(human)) {
         inv[inv_::kFlags] &= 0xf9;
+        uint32_t &primary = u32(inv, inv_::kPrimary);
+        if (primary == 0) {
+            if (const uint32_t other = weapons::other_hand_gun(human, 0)) {
+                primary = other;
+                weapons::on_active_changed(human, 0, other, "temporary removed");
+            }
+        }
         return;
     }
     if (!ready(inv)) return;

@@ -4,7 +4,7 @@
 
 #include "game/weapons.hpp"
 #include "log.hpp"
-#include "reimpl/weapons/inventory_switch.hpp"
+#include "reimpl/weapons/inventory_holster_done.hpp"
 #include "reimpl/weapons/weapon_trigger.hpp"
 #include "vr/secondary_slot_engine.hpp"
 
@@ -91,21 +91,25 @@ void release(const interaction::Frame &f, int hand, uint32_t human, const weapon
 
 bool remove_designator(const interaction::Frame &f, uint32_t human, uint32_t designator, const char *why)
 {
-    if (designator == 0) return false;
-    weapons::let_go(human, designator);
+    if (designator == 0 || human == 0) return false;
+    const uint8_t *inv = ComponentStore_FindData(reinterpret_cast<const void *>(g_Store_RuntimeInventory), human);
+    const bool locked = inv == nullptr || (inv[runtime_inventory::kFlags] & 8) != 0;
+    if (locked) {
+        MC2VR_LOG("hand_use: designator %08X remove (%s) REFUSED: the inventory is locked | frame %llu", designator, why,
+                  (unsigned long long)f.number);
+        return false;
+    }
     const RuntimeWeapon *rw = runtime_weapon(designator);
     if (rw != nullptr && (rw->flags26 & 0x10) != 0)
         reimpl::Weapon_ReleaseTrigger(designator, g_WeaponFloat_MinusOne::get(), 0);
-    const uint8_t *inv = ComponentStore_FindData(reinterpret_cast<const void *>(g_Store_RuntimeInventory), human);
-    const bool locked = inv == nullptr || (inv[runtime_inventory::kFlags] & 8) != 0;
-    const bool ok = !locked && reimpl::Inventory_SwitchPrimary(human, 0);
-    const uint32_t active = inv != nullptr ? *reinterpret_cast<const uint32_t *>(inv + runtime_inventory::kPrimary) : 0;
+    reimpl::Inventory_OnHolsterDone(human, designator);
+    const bool gone = Relation_FindRecord(reinterpret_cast<const void *>(g_Rel_RuntimeEquipmentLink), designator, human) == nullptr;
+    if (gone) weapons::let_go(human, designator);
+    const uint32_t active = *reinterpret_cast<const uint32_t *>(inv + runtime_inventory::kPrimary);
     MC2VR_LOG("hand_use: designator %08X removed (%s): %s; inv +0 now %08X | frame %llu", designator, why,
-              locked ? "REFUSED: the inventory is locked"
-              : ok   ? "Inventory_SwitchPrimary ran"
-                     : "Inventory_SwitchPrimary REFUSED (busy or switching)",
-              active, (unsigned long long)f.number);
-    return ok;
+              gone ? "Inventory_OnHolsterDone ran" : "Inventory_OnHolsterDone REFUSED (busy)", active,
+              (unsigned long long)f.number);
+    return gone;
 }
 
 } // namespace mc2vr::hand_use

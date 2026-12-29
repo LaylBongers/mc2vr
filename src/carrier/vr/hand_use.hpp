@@ -41,11 +41,11 @@ Use use(const interaction::Frame &f, int hand, uint32_t human, const weapons::He
 void release(const interaction::Frame &f, int hand, uint32_t human, const weapons::Held &held, const char *why,
              body_slot::Thrower &thrower);
 
-// Airstrike.RemoveDesignator's work (LuaAirstrike_RemoveDesignator) on the
-// VR player's designator, which is the stock switch-away cancel: with the
-// inventory unlocked, a held trigger released, then Inventory_SwitchPrimary
-// (human, 0), which destroys the temporary link. The hand record is cleared
-// first, so a designator lingering through the switch's stow is in no hand.
+// Removes the VR player's designator (the stock switch-away cancel, instant):
+// with the inventory unlocked, a held trigger released, then
+// Inventory_OnHolsterDone(human, designator), which destroys the temporary
+// link immediately and re-elects the other hand's gun as inv +0 (no stow
+// animation, no next-primary gate, works while the other hand fires).
 // Nothing is paid; the support's entry stays. False if refused (logged).
 bool remove_designator(const interaction::Frame &f, uint32_t human, uint32_t designator, const char *why);
 

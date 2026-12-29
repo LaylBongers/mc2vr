@@ -36,9 +36,13 @@ void Inventory_OnHolsterDone(uint32_t human, uint32_t weapon)
     flags &= 0xfb;
     if (flags & 2) {
         flags &= 0xfd;
-        reimpl::Inventory_DrawPending(human);
-        u32(inv, runtime_inventory::kPrevPrimary) = weapon;
-        return;
+        if (!weapons::is_vr_player(human)) {
+            reimpl::Inventory_DrawPending(human);
+            u32(inv, runtime_inventory::kPrevPrimary) = weapon;
+            return;
+        }
+        // VR: Inventory_DrawPending doesn't draw for the VR player, so fall
+        // through to update inv +0 (re-elect the other hand's gun, or clear it).
     }
     // VR: only the unequipped gun leaves inv +0; the other hand's gun becomes active.
     if (!weapons::is_vr_player(human)) {
