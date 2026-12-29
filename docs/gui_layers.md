@@ -1,6 +1,6 @@
 # Widget render layers
 
-HUD widget subtrees that a script moves out of the head-locked HUD panel ([hud.md](hud.md)) into a layer of their own: a named render target that an in-world panel samples. First users: the ammo counters, one panel per held gun ([gun_panels.md](gun_panels.md)). Contract: `src/carrier/vr/gui_layers.hpp`. Since 2026-12-24.
+HUD widget subtrees that a script moves out of the head-locked HUD panel ([hud.md](hud.md)) into a layer of their own: a per-layer render target (`LayerSpec`: name, optional engine texture name, width×height, `needs_stencil`, `crop_to_root`) that either an in-world model material or `vr/ui_compositor` samples. First users: the ammo counters, one panel per held gun ([gun_panels.md](gun_panels.md)). Contract: `src/carrier/vr/gui_layers.hpp`. Since 2026-12-24; generalized to per-layer specs + Flash/Minimap support 2026-12-29.
 
 ## Tags (script, update thread)
 
@@ -12,9 +12,9 @@ HUD widget subtrees that a script moves out of the head-locked HUD panel ([hud.m
 ## Build (our `GuiMgr_DrawViewWidgets`, build thread)
 
 Reimplemented ([reimpl.md](reimpl.md)); RE on the Ghidra plate. While `gui_layers::active()` (= `hud::layout_16x9()`, the HMD in use) and some widget is tagged:
-- The stock walk resolves each drawn widget's layer; layered image / text / sprite widgets (types 1/2/7) are collected instead of drawn. A layered minimap (3) or flash (6) widget draws stock (logged once).
-- After the deferred passes, inside the table's critical section, per layer with widgets: slot 8 (own sort group), `g_PrimWriteCount` noted, the same batching over its widgets in draw-list order (fresh batch state), slot 9, write count noted, `on_layer_built(layer, first, end, root rect)`. The root rect is the tagged root's pixel rect through its vtbl `+0x20` (the walk's own getter; base: the cache at `+0x40`), in the HUD layout's pixels (1920×1080).
-- The records stay inside the HUD ranges; the render side (our `PgPrimitive_SubmitToGPU`, `vr/gui_layer_targets`) takes them out of the panel and the eye passes and draws them into each layer's target.
+- The stock walk resolves each drawn widget's layer; layered image, text, sprite, minimap (3), and flash (6) widgets are collected per layer instead of drawn in the stock walk. Unhandled widget types draw stock (logged once).
+- After the stock deferred passes, inside the table's critical section, per layer with widgets: `g_PrimWriteCount` noted, then its 2D widgets (fresh batch state), deferred `MinimapWidget_DrawBorder`, `FlashWidget` (`Widget_Draw(w, nullptr)`), and `MinimapWidget_Draw` are emitted in stock relative order, each in its own sort group (slot 8/9), write count noted, `on_layer_built(layer, first, end, root rect, has_stencil_widgets)`. The root rect is the tagged root's pixel rect through its vtbl `+0x20` (the walk's own getter; base: the cache at `+0x40`), in the HUD layout's pixels (1920×1080).
+- The records stay inside the HUD ranges; the render side (our `PgPrimitive_SubmitToGPU`, `vr/gui_layer_targets`) takes them out of the panel and the eye passes and draws them directly into each layer's target.
 
 ## Publish
 

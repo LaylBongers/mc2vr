@@ -18,8 +18,7 @@
 #include "log.hpp"
 #include "vr/render_outputs.hpp"
 #include "vr/render_size.hpp"
-#include "vr/reversed_z.hpp"
-#include "vr/view_rewrite.hpp"
+#include "vr/ui_compositor.hpp"
 
 namespace mc2vr::hud {
 
@@ -34,8 +33,6 @@ struct Range {
 };
 constexpr int kMaxRanges = 8;
 struct Ranges {
-    Range markers[kMaxRanges];
-    int n_markers;
     Range hud[kMaxRanges];
     int n_hud;
     bool layout_16x9;  // the HUD steps ran with the layer's screen
@@ -84,10 +81,6 @@ const void *g_published_base = nullptr;
 Ranges g_frame = {};
 bool g_active = false;
 bool g_drawn = false;  // the HUD target holds this frame's HUD
-// The last frame's eye poses: the panel is head-locked, so a tracking drop
-// (no pose this frame) keeps compositing with the last FOVs / IPD.
-vp_camera::EyePose g_last_eyes[2] = {};
-bool g_have_last_eyes = false;
 // The engine's viewport and screen constants around the HUD draw.
 D3DVIEWPORT9 g_saved_vp = {};
 float g_saved_consts_vs[4] = {}, g_saved_consts_ps[4] = {};
@@ -98,7 +91,7 @@ IDirect3DSurface9 *g_color = nullptr;  // level 0 of g_texture
 IDirect3DSurface9 *g_depth = nullptr;  // D24S8: the minimap's stencil mask
 
 // Window counters.
-uint64_t g_frames = 0, g_frames_layered = 0, g_composites = 0, g_failures = 0;
+uint64_t g_frames = 0, g_frames_layered = 0;
 
 void close_range(Range *ranges, int *n)
 {
@@ -130,10 +123,6 @@ bool parse_float(const char *value, float lo, float hi, float *out)
     return true;
 }
 
-struct QuadVertex {
-    float x, y, z, rhw, u, v;
-};
-
 } // namespace
 
 bool set_distance(const char *value)
@@ -148,16 +137,6 @@ bool set_size(const char *value)
     if (!parse_float(value, 10.0f, 120.0f, &g_size_deg)) return false;
     MC2VR_LOG("hud: hud_size=%.1f deg", g_size_deg);
     return true;
-}
-
-void begin_markers()
-{
-    g_open = game::g_PrimWriteCount::get();
-}
-
-void end_markers()
-{
-    close_range(g_building.markers, &g_building.n_markers);
 }
 
 bool layout_16x9()
@@ -298,15 +277,9 @@ void begin_frame()
     const void *const base = g_published_base;
     ReleaseSRWLockShared(&g_lock);
     g_drawn = false;
-    vp_camera::EyePose eyes[2];
-    if (view_rewrite::frame_eyes(eyes)) {
-        g_last_eyes[0] = eyes[0];
-        g_last_eyes[1] = eyes[1];
-        g_have_last_eyes = true;
-    }
     // A build laid out for the layer is drawn as the layer (at a mode switch
     // the one or two frames in between keep the stock path).
-    g_active = g_texture != nullptr && g_have_last_eyes && base == game::g_PrimitiveBase::get() &&
+    g_active = g_texture != nullptr && ui_compositor::ready() && base == game::g_PrimitiveBase::get() &&
                g_frame.n_hud > 0 && g_frame.layout_16x9;
     g_frames++;
     if (g_active) g_frames_layered++;
@@ -369,104 +342,10 @@ void end_draw()
     g_drawn = true;
 }
 
-void composite(uint32_t pass)
-{
-    if (!g_active || !g_drawn || (pass != 1 && pass != 2)) {
-        return;
-    }
-    const vp_camera::EyePose *const eyes = g_last_eyes;  // this frame's, or the last ones
-    IDirect3DDevice9 *const dev = render_outputs::device();
-    IDirect3DSurface9 *const front = render_outputs::front();
-    D3DSURFACE_DESC fd = {}, hd = {};
-    if (dev == nullptr || front == nullptr || FAILED(front->GetDesc(&fd)) ||
-        FAILED(g_color->GetDesc(&hd))) {
-        g_failures++;
-        return;
-    }
-
-    // A plane hud_distance ahead of the head, centered, hud_size wide, with
-    // the HUD target's aspect; seen by this eye at x = -+ipd/2. Eye canting
-    // is ignored (parallel displays).
-    const vp_camera::EyePose &eye = eyes[pass - 1];
-    const float dx = eyes[1].pos.x - eyes[0].pos.x, dy = eyes[1].pos.y - eyes[0].pos.y,
-                dz = eyes[1].pos.z - eyes[0].pos.z;
-    const float ipd = std::sqrt(dx * dx + dy * dy + dz * dz);
-    const float ex = pass == 1 ? -0.5f * ipd : 0.5f * ipd;
-    const float D = g_distance;
-    const float hw = D * std::tan(0.5f * g_size_deg * 3.14159265f / 180.0f);
-    const float hh = hw * (float)hd.Height / (float)hd.Width;
-    const float tl = std::tan(eye.fov_left), tr = std::tan(eye.fov_right);
-    const float tu = std::tan(eye.fov_up), td = std::tan(eye.fov_down);
-    const float W = (float)fd.Width, H = (float)fd.Height;
-    const float x0 = (((-hw - ex) / D) - tl) / (tr - tl) * W - 0.5f;
-    const float x1 = (((hw - ex) / D) - tl) / (tr - tl) * W - 0.5f;
-    const float y0 = (tu - hh / D) / (tu - td) * H - 0.5f;
-    const float y1 = (tu + hh / D) / (tu - td) * H - 0.5f;
-    const QuadVertex quad[4] = {
-        {x0, y0, 0.0f, 1.0f, 0.0f, 0.0f},
-        {x1, y0, 0.0f, 1.0f, 1.0f, 0.0f},
-        {x0, y1, 0.0f, 1.0f, 0.0f, 1.0f},
-        {x1, y1, 0.0f, 1.0f, 1.0f, 1.0f},
-    };
-
-    // Everything is restored afterwards: the state block covers the device
-    // state, the targets go back to what the engine's bind caches say (through
-    // the device hooks, so scene MSAA maps them again).
-    IDirect3DStateBlock9 *state = nullptr;
-    if (FAILED(dev->CreateStateBlock(D3DSBT_ALL, &state)) || state == nullptr) {
-        g_failures++;
-        return;
-    }
-    IDirect3DSurface9 *const engine_rt = game::g_CurRenderTarget::at(0);
-    IDirect3DSurface9 *const engine_ds = game::g_DepthStencilCache::get();
-
-    dev->SetRenderTarget(0, front);
-    dev->SetDepthStencilSurface(nullptr);
-    dev->BeginScene();
-    dev->SetVertexShader(nullptr);
-    dev->SetPixelShader(nullptr);
-    dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
-    dev->SetTexture(0, g_texture);
-    dev->SetTexture(1, nullptr);
-    dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
-    dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
-    dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
-    dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
-    dev->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
-    dev->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
-    dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
-    dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
-    dev->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
-    dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-    dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    dev->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
-    dev->SetRenderState(D3DRS_ZENABLE, FALSE);
-    dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
-    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
-    dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);  // premultiplied
-    dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
-    dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
-    dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
-    dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
-    dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-    dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
-    dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
-    dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
-    dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
-    dev->SetRenderState(D3DRS_LIGHTING, FALSE);
-    dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
-    dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
-    const HRESULT hr = dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(QuadVertex));
-    dev->EndScene();
-
-    if (engine_rt != nullptr) dev->SetRenderTarget(0, engine_rt);
-    dev->SetDepthStencilSurface(engine_ds);
-    state->Apply();
-    state->Release();
-    reversed_z::reassert();  // Apply restored device state past the vtable
-    if (SUCCEEDED(hr)) g_composites++;
-    else g_failures++;
-}
+IDirect3DTexture9 *texture() { return g_texture; }
+bool drawn() { return g_active && g_drawn; }
+float distance() { return g_distance; }
+float size_deg() { return g_size_deg; }
 
 void ensure(IDirect3DDevice9 *device)
 {
@@ -501,10 +380,10 @@ IDirect3DSurface9 *depth_surface()
 
 void report_window()
 {
-    MC2VR_LOG("hud: frames layered=%llu of %llu, composites=%llu, failures=%llu, layout=%s, relayouts=%llu",
-              (unsigned long long)g_frames_layered, (unsigned long long)g_frames, (unsigned long long)g_composites,
-              (unsigned long long)g_failures, layout_16x9() ? "16:9" : "stock", (unsigned long long)g_relayouts);
-    g_frames = g_frames_layered = g_composites = g_failures = 0;
+    MC2VR_LOG("hud: frames layered=%llu of %llu, layout=%s, relayouts=%llu",
+              (unsigned long long)g_frames_layered, (unsigned long long)g_frames,
+              layout_16x9() ? "16:9" : "stock", (unsigned long long)g_relayouts);
+    g_frames = g_frames_layered = 0;
 }
 
 } // namespace mc2vr::hud

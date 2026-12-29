@@ -8,10 +8,10 @@ How the player record dispatches control by situation (on foot, entering a vehic
 
   | mode (vtable) | `+0x38` | input mask `+0x3c` |
   |---|---|---|
-  | Pda (`0x00bce648`) | 24 | `0x0049ffe2`, or `0x0059ffe2` (+RT) while `+0x4a` = 0 |
+  | Pda (`0x00bce648`, satellite map) | 24 | `0x0049ffe2`, or `0x0059ffe2` (+RT) while `+0x4a` = 0 |
   | PDA-like, no static reference (`0x00bce540`) | 23 | `0x0049ffe2` |
   | Debug (`0x00bce598`) | 22 | `0x0049ffe2` |
-  | PdaMenu (`0x00bce5f0`) | 21 | its `+0x10/+0x14` |
+  | PdaMenu (`0x00bce5f0`, dialog/support menus) | 21 | its `+0x10/+0x14` (`0x007ffffe` dialog / `0x00101ffe` support) |
   | Binoculars (`0x00bce6f8`) | 20 | `0x007e1fee` / `0x006e1f6e` |
   | Null (`0x00bce858`) | 19 | `0x007ffffe` |
   | Script = cinematic (`0x00bce6a0`) | 18 | `0x007ffffe` |
@@ -33,7 +33,8 @@ Slots: `+0x04` UpdateControls, `+0x08` context offer (→ priority, out id/targe
 - **Each mode sees only the buttons it claims that no higher mode claimed.** Before each mode's calls `Player_FrameUpdate` writes the enable mask = mask(mode) & ~(union of the masks above). A mode with mask 0 inherits the previous mode's. While player `+0x244` (input enabled, `LuaPlayer_SetInputEnabled`) is 0, all low-dword bits count as claimed: no mode sees anything.
 - **Two passes per frame:** `Player_UpdateModeControls` (first; each mode's `+0x04` with the mask, high dword forced 0), then the offer/Update loop (mask recomputed, both dwords).
 - **On foot:** `PlayerModeOnFoot_UpdateControls` (`+0x04`) runs `ControllerPlayer_UpdateOnFoot` (the component at mode `+0x18`, vtable `0x00bce518` `+0x0c`, thiscall(component, human, binding, dt, x)). While player `+0x463` (`LuaPlayer_SetInPmc`) it also clears A, X, B, LT, LB, RT, RB, R3 (mask `0xff89fe3f`) for the call.
-- **Consequences:** cinematic mode leaves the on-foot controller id 0x19 only (Script claims 1–0x16); binoculars take RT/RB/Y; the PDA takes the sticks and Y, and RT only while `+0x4a` = 0; the PMC flag takes the combat buttons.
+- **Menu modes ([menus.md](menus.md)):** `PlayerModePdaMenu` (`player+0x1a4`) is constructed exclusively by `Player_SetPdaMenuMode` (mutated native behind `thunk_Player_SetPdaMenuMode`), called by the Lua globals `Lua_GuiSetDialogBoxMode` (`maskLo = 0x007ffffe`, `flag18 = 1` — Pause, PDA, NPC dialogs/shops/garage/transit) and `Lua_GuiSetSupportMenuMode` (`maskLo = 0x00101ffe`, `flag18 = 0` — Support Menu). `PlayerModePda` (`player+0x1a8`, `Player_SetPdaMapMode`) is used only for satellite airstrike targeting (`mrxsupportdesignatorsatellite`), not the PDA's Flash map tab.
+- **Consequences:** cinematic mode leaves the on-foot controller id 0x19 only (Script claims 1–0x16); binoculars take RT/RB/Y; satellite `PlayerModePda` takes the sticks and Y, and RT only while `+0x4a` = 0; `PlayerModePdaMenu` in dialog mode claims ids 1–0x16 (leaving START/BACK open); the PMC flag takes the combat buttons.
 - **Mod use:** the VR interaction stage runs at `Player_FrameUpdate` right after its prologue (`0x006a071b`), ahead of its early exits, and reads the base mode and its mask by the rule above ([../interaction.md](../interaction_stage.md#where)).
 
 ## Seats

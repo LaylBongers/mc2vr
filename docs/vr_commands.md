@@ -33,7 +33,7 @@ Snap turn in the first-person camera ([first_person_camera.md](first_person_came
 
 ## Not bound
 
-Jump, crouch, reload, melee, the PDA and the menu.
+Jump, crouch (physical only), reload and melee. (PDA, Pause/Escape, and menu navigation/confirm/back live in [menus.md](menus.md).)
 
 ## Log
 

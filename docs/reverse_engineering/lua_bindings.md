@@ -12,5 +12,5 @@ How the game's script modules map to engine functions. The other direction (C ca
   - `_GuiInternal`: widgets, image/text/sprite/flash/movie widgets, minimap, markers, PDA ([gui_widgets.md](gui_widgets.md));
   - `Gui`: objectives, `FindGuiLocation`, `GetReticlePosition`, the marker API;
   - `Graphics`: `SetScreenRatio` / `GetScreenRatio` (aspect mode `+0x2bc4`), `SetFovParams`, near/far, atmosphere.
-- Separate from the registry: the Lua standard libraries and Scaleform's ActionScript classes have their own `luaL_Reg`-shaped tables in `.rdata`, which aren't named.
+- Separate from the registry: the Lua standard libraries, Scaleform's ActionScript classes (which have their own `luaL_Reg`-shaped tables in `.rdata`, unnamed), and two SecuROM-registered Lua globals (`GuiSetDialogBoxMode` → `Lua_GuiSetDialogBoxMode`, `GuiSetSupportMenuMode` → `Lua_GuiSetSupportMenuMode`; [menus.md](menus.md)).
 - A binding is the way a script hands data or a request to C synchronously: it runs inside the calling script on the game thread, reads its arguments off the stack (`LuaArg_*`) and returns values. Our `Vr` module is registered the same way ([../mod_scripts.md](../mod_scripts.md)).

@@ -16,6 +16,7 @@
 #include "game/gui.hpp"
 #include "game/hud.hpp"
 #include "game/input.hpp"
+#include "game/menu.hpp"
 #include "game/player.hpp"
 #include "game/clouds.hpp"
 #include "game/render_cmd.hpp"
@@ -40,7 +41,10 @@
 #include "reimpl/camera/cam_human_update.hpp"
 #include "reimpl/camera/slot_settings.hpp"
 #include "reimpl/input/pad_masks.hpp"
+#include "reimpl/input/update_mouse.hpp"
 #include "reimpl/gui/draw_view_widgets.hpp"
+#include "reimpl/gui/movie_widget_draw.hpp"
+#include "reimpl/gui/widget_mouse_hit.hpp"
 #include "reimpl/hud/ammo_state.hpp"
 #include "reimpl/hud/hud_weapons_poll.hpp"
 #include "reimpl/hud/reticle_state.hpp"
@@ -114,6 +118,7 @@ const std::array kReplacements = {
     replace<game::PgMaterial_UnpackFlags, &reimpl::PgMaterial_UnpackFlags>(0x0084f133u),
     replace<game::Weapon_UpdateFire, &reimpl::Weapon_UpdateFire>(0x0051b084u),
     replace<game::PadState_UpdateMasks, &reimpl::PadState_UpdateMasks>(0x004fb3aau),
+    replace<game::Input_UpdateMouse, &reimpl::Input_UpdateMouse>(0x004fdb50u),
     replace<game::Player_SetContextAction, &reimpl::Player_SetContextAction>(0x006a0dcbu),
     replace<game::Player_UpdateAimRay, &reimpl::Player_UpdateAimRay>(0x006a2bceu),
     replace<game::HudWeapons_PollChanged, &reimpl::HudWeapons_PollChanged>(0x005f01a2u),
@@ -123,6 +128,8 @@ const std::array kReplacements = {
     replace<game::AmmoState_PollChanged, &reimpl::AmmoState_PollChanged>(0x005ee702u),
     replace<game::AmmoState_PublishVars, &reimpl::AmmoState_PublishVars>(0x005ee95fu),
     replace<game::GuiMgr_DrawViewWidgets, &reimpl::GuiMgr_DrawViewWidgets>(0x00619a84u),
+    replace<game::MovieWidget_Draw, &reimpl::MovieWidget_Draw>(0x006219c4u),
+    replace<game::Widget_CheckMouseHit, &reimpl::Widget_CheckMouseHit>(0x00627006u),
     replace<game::Inventory_SwitchPrimary, &reimpl::Inventory_SwitchPrimary>(0x00527b62u),
     replace<game::Inventory_SwitchSecondary, &reimpl::Inventory_SwitchSecondary>(0x00527ed8u),
     replace<game::Inventory_AttachToHardpoint, &reimpl::Inventory_AttachToHardpoint>(0x00527308u),

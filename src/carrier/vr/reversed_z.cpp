@@ -186,7 +186,7 @@ void restart(IDirect3DDevice9 *device)
 bool is_reversed_surface(IDirect3DSurface9 *surface)
 {
     return surface != nullptr && surface != game::render_shell()->shadowSurface && surface != hud::depth_surface() &&
-           surface != gui_layer_targets::depth_surface();  // 2D targets: standard depth
+           !gui_layer_targets::is_depth_surface(surface);  // 2D targets: standard depth
 }
 
 void on_device(IDirect3DDevice9 *device, DeviceServices services)

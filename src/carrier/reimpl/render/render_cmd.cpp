@@ -12,12 +12,17 @@
 #include "reimpl/render/render_cmd.hpp"
 #include "reimpl/render/shadow_surfaces.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 #include "game/dx9.hpp"
+#include "game/pg_primitive.hpp"
 #include "game/render_cmd.hpp"
 #include "game/render_shell.hpp"
 #include "debug/render_dump.hpp"
 #include "log.hpp"
 #include "vr/atlas_once.hpp"
+#include "vr/gui_layer_targets.hpp"
 #include "vr/view_rewrite.hpp"
 
 namespace mc2vr::reimpl {
@@ -106,7 +111,59 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
         }
         case RenderCmdOp::SetScreenConstants: {
             const auto &cmd = as<rcmd::SetScreenConstants>(c);
-            RenderCmd_SetScreenConstants(cmd.a1, cmd.a2, cmd.a3, cmd.a4, cmd.a5, cmd.a6, vs_ctx, ps_ctx);
+            const gui_layer_targets::ViewportMap *const lm = gui_layer_targets::active_viewport_map();
+            if (lm != nullptr) {
+                // VR: remap HUD-layout op-8 viewport (e.g. Scaleform BeginDisplay /
+                // EndDisplay) into the active layer target's letterbox rect, and keep
+                // Pg2D's InvViewport mapping layout pixels to the same target pixels.
+                const float scale_x = (float)lm->vp_w / lm->root_w;
+                const float scale_y = (float)lm->vp_h / lm->root_h;
+                const float fx1 = (float)lm->vp_x + ((float)cmd.a1 - lm->root_x1) * scale_x;
+                const float fy1 = (float)lm->vp_y + ((float)cmd.a2 - lm->root_y1) * scale_y;
+                const float fx2 = (float)lm->vp_x + ((float)(cmd.a1 + cmd.a3) - lm->root_x1) * scale_x;
+                const float fy2 = (float)lm->vp_y + ((float)(cmd.a2 + cmd.a4) - lm->root_y1) * scale_y;
+                int32_t mx1 = std::max(lm->vp_x, (int32_t)std::lround(fx1));
+                int32_t my1 = std::max(lm->vp_y, (int32_t)std::lround(fy1));
+                int32_t mx2 = std::min(lm->vp_x + lm->vp_w, (int32_t)std::lround(fx2));
+                int32_t my2 = std::min(lm->vp_y + lm->vp_h, (int32_t)std::lround(fy2));
+                if (mx2 <= mx1) {
+                    mx1 = lm->vp_x;
+                    mx2 = lm->vp_x + 1;
+                }
+                if (my2 <= my1) {
+                    my1 = lm->vp_y;
+                    my2 = lm->vp_y + 1;
+                }
+                const uint32_t mw = (uint32_t)(mx2 - mx1);
+                const uint32_t mh = (uint32_t)(my2 - my1);
+                RenderCmd_SetScreenConstants((uint32_t)mx1, (uint32_t)my1, mw, mh, cmd.a5, cmd.a6, nullptr, nullptr);
+                float *const vs = const_cast<float *>(reinterpret_cast<const float *>(g_ScreenConstsVS::ptr()));
+                float *const ps = const_cast<float *>(reinterpret_cast<const float *>(g_ScreenConstsPS::ptr()));
+                vs[0] = 2.0f * scale_x / (float)mw;
+                vs[1] = -2.0f * scale_y / (float)mh;
+                vs[2] = ((float)(lm->vp_x - mx1) - lm->root_x1 * scale_x) * (2.0f / (float)mw) - 1.0f;
+                vs[3] = ((float)(lm->vp_y - my1) - lm->root_y1 * scale_y) * (-2.0f / (float)mh) + 1.0f;
+                ps[0] = lm->root_w;
+                ps[1] = lm->root_h;
+                ps[2] = 1.0f / lm->root_w;
+                ps[3] = 1.0f / lm->root_h;
+                if (vs_ctx != nullptr) {
+                    const auto *tech = static_cast<const Technique *>(vs_ctx);
+                    if (tech->screenConsts.count != 0) {
+                        Dx9_SetVertexShaderConstantF(&tech->screenConsts, g_ScreenConstsVS::ptr());
+                    }
+                }
+                if (ps_ctx != nullptr) {
+                    const auto *pass = static_cast<const EffectPass *>(ps_ctx);
+                    if (pass->screenConsts.count != 0) {
+                        Dx9_SetPixelShaderConstantF(&pass->screenConsts, g_ScreenConstsPS::ptr());
+                    }
+                }
+                g_LastTechnique::set(nullptr);
+                g_LastPass::set(nullptr);
+            } else {
+                RenderCmd_SetScreenConstants(cmd.a1, cmd.a2, cmd.a3, cmd.a4, cmd.a5, cmd.a6, vs_ctx, ps_ctx);
+            }
             break;
         }
         case RenderCmdOp::SetClipPlane: {
@@ -139,7 +196,13 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
             break;
         case RenderCmdOp::Clear: {
             const auto &cmd = as<rcmd::Clear>(c);
-            const HRESULT hr = thunk_Dx9_Clear_Direct(0, nullptr, cmd.flags, cmd.color, 1.0f, 0);
+            DWORD flags = cmd.flags;
+            const gui_layer_targets::ViewportMap *const lm = gui_layer_targets::active_viewport_map();
+            if (lm != nullptr && !lm->has_depth) {
+                flags &= ~(D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL);
+                if (flags == 0) break;
+            }
+            const HRESULT hr = thunk_Dx9_Clear_Direct(0, nullptr, flags, cmd.color, 1.0f, 0);
             if (Dx9_CheckHResult(hr, s_OdinWin32SourcePath::ptr(), 0x9a7)) {
                 RenderCmd_DumpTargets_Debug(hr);
             }

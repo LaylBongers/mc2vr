@@ -29,6 +29,7 @@
 #include "vr/render_outputs.hpp"
 #include "vr/render_size.hpp"
 #include "vr/reversed_z.hpp"
+#include "vr/ui_compositor.hpp"
 #include "vr/view_rewrite.hpp"
 
 namespace mc2vr::device {
@@ -572,7 +573,8 @@ void hook_device(IDirect3DDevice9 *device)
     // with it which bloom passes are ours (hooks/bloom_targets.hpp).
     hooks::bloom_targets::on_device(g_device);
     hooks::linear_scene::on_device(&create_ps_direct, &set_ps_direct);
-    grab_rings::on_device();  // the old device's shaders, if any
+    grab_rings::on_device();     // the old device's shaders, if any
+    ui_compositor::on_device();  // the UI overlay compositor's shaders, if any
     // Reversed-Z: SetRenderState / Clear translated at the device, ahead of the
     // debug censuses' slots (they then see the game's logical values).
     hooks::depth_state::install(g_device);

@@ -37,6 +37,7 @@
 #include "vr/hud.hpp"
 #include "vr/occlusion_queries.hpp"
 #include "vr/reversed_z.hpp"
+#include "vr/ui_stage.hpp"
 #include "vr/world_markers.hpp"
 #include "vr/view_rewrite.hpp"
 #include "vr/xr_session.hpp"
@@ -622,9 +623,9 @@ void submit_pass(uint32_t pass)
     LtiRenderer_EndSubmit(render_shell());
     end_view_type();
     g_InRenderFrame::set(0);
-    grab_rings::draw(pass);  // on top of the world, under the HUD panel
-    hud::composite(pass);  // after EndSubmit: menus StretchRect main -> front there
-    view_fade::draw(pass);  // over everything, the HUD panel too
+    grab_rings::draw(pass);  // on top of the world, under the UI overlays
+    ui_stage::draw(pass);    // after EndSubmit: menus StretchRect main -> front there
+    view_fade::draw(pass);   // over everything, the UI overlays too
 }
 
 } // namespace
@@ -646,7 +647,8 @@ void PgPrimitive_SubmitToGPU()
     occlusion_queries::on_submit_begin();  // the per-eye occlusion-query ring
     const xr_session::Frame xr = xr_session::begin_frame();  // xrWaitFrame, xrBeginFrame, views
     const xr_session::ViewState *rendered = eye_replay::begin_left_pass(xr);
-    hud::begin_frame();  // after the frame's pose is set
+    ui_stage::begin_frame();  // refreshes eye poses & STAGE->LOCAL for HUD + overlays
+    hud::begin_frame();       // after ui_stage: needs compositor ready()
     gui_layer_targets::begin_frame();  // after the HUD's: checked against its ranges
     world_markers::begin_frame();
     submit_pass(1);

@@ -37,4 +37,4 @@ The engine publishes named vars and then an event that the widgets' `EventHandle
 
 ## OPEN
 
-- The other `mrxguihud*` modules aren't read yet (read: the support menu, [support_menu.md](support_menu.md)); the same route (layout → module handlers → engine event vars) applies.
+- The other `mrxguihud*` modules aren't read yet (read: the support menu, [support_menu.md](support_menu.md); the shell, pause, PDA and NPC/shop/garage menus and `MrxGuiBase` focus stack, [menus.md](menus.md)); the same route (layout → module handlers → engine event vars) applies.

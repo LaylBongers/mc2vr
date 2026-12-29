@@ -22,6 +22,8 @@
 #include "vr/full_body.hpp"
 #include "vr/interaction.hpp"
 #include "vr/tracking.hpp"
+#include "vr/ui_pointer.hpp"
+#include "vr/vr_menu.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::interaction {
@@ -319,7 +321,7 @@ void on_player_update(uint8_t *player)
     const ModeRead modes = read_modes(player);
     note_situation(modes, f.number);
     f.situation = g_detail.situation;
-    f.enabled = enabled_actions();
+    f.enabled = (vr_menu::interactive() || ui_pointer::active()) ? 0 : enabled_actions();
     f.gating = g_gating[0] != 0 ? g_gating : nullptr;
     // The VR player (player 0's character) while its hands follow the
     // controllers (VR-only: the body is posed from the trackers).

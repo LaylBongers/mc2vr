@@ -30,6 +30,9 @@
 #include "game/addresses.h"
 #include "hooks/site.hpp"
 #include "vr/hud.hpp"
+#include "vr/ui_compositor.hpp"
+#include "vr/ui_pointer.hpp"
+#include "vr/vr_menu.hpp"
 #include "vr/adaptation.hpp"
 #include "vr/atlas_once.hpp"
 #include "vr/msaa.hpp"
@@ -257,6 +260,9 @@ void report_window()
     pacing::report_window();
     msaa::report_window();
     hud::report_window();
+    ui_compositor::report_window();
+    ui_pointer::report_window();
+    vr_menu::report_window();
     gui_layer_targets::report_window();
     world_markers::report_window();
     gui_census::report_window();

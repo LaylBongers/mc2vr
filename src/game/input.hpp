@@ -40,6 +40,7 @@ struct PadState {
 static_assert(offsetof(PadState, pressed) == 0x20 && offsetof(PadState, held) == 0x28 &&
               offsetof(PadState, released) == 0x30 && sizeof(PadState) == 0x80);
 
+using g_PadStates = GlobalArray<PadState, 0x014a2840u, 4>;
 using g_PadAnyInput = Global<uint8_t, 0x014a2830u>;      // set by Input_FrameUpdate when any pad byte 1..0x19 is nonzero
 using g_PadInputActive = Global<uint8_t, 0x014a281cu>;   // latched: pad input seen
 using g_PadInputDevice = Global<uint32_t, 0x014a2818u>;  // 0 none, 1 / 2 (by the object below's +0x3b4)

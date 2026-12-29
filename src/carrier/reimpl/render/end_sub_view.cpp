@@ -32,13 +32,11 @@ void RenderShell_EndSubView(uint32_t phase, uint32_t view)
     // ---- 2. world markers 0x62ee63-0x62ee7e ----
     const bool hud_on = DAT_01174cdc::get()[kHudEnabledFlag] != 0;
     auto context = []() { return *reinterpret_cast<void **>(g_GuiMgr::get() + kHudContext); };
-    hud::begin_markers();
     if (hud_on) {
         if (void *const ctx = context()) {
             Hud_DrawWorldMarkers(ctx, view);
         }
     }
-    hud::end_markers();
 
     // ---- 3-6. the HUD and the GUI 0x62ee83-0x62eeb9 ----
     hud::begin_hud();

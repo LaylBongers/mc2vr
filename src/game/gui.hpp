@@ -34,7 +34,9 @@ struct Widget {
     void **vtbl;              // +0x00
     uint8_t x04[0x0c];
     int32_t type;             // +0x10 kWidget*
-    uint8_t x14[4];
+    uint8_t highlighted;      // +0x14 set by Widget_CheckMouseHit
+    uint8_t highlightable;    // +0x15 SetWidgetHighlightable (vtbl +0x3c)
+    uint8_t x16[2];
     int32_t uId;              // +0x18 index in the table's +0x44
     uint32_t view;            // +0x1c
     uint8_t visible;          // +0x20 (vtbl +0x58)
@@ -52,7 +54,8 @@ struct Widget {
     WidgetListNode drawNode;  // +0x100 in the table's draw list
     uint8_t x10c[0x130 - 0x10c];
 };
-static_assert(offsetof(Widget, type) == 0x10 && offsetof(Widget, uId) == 0x18 && offsetof(Widget, view) == 0x1c &&
+static_assert(offsetof(Widget, type) == 0x10 && offsetof(Widget, highlighted) == 0x14 &&
+              offsetof(Widget, highlightable) == 0x15 && offsetof(Widget, uId) == 0x18 && offsetof(Widget, view) == 0x1c &&
               offsetof(Widget, visible) == 0x20 && offsetof(Widget, flag21) == 0x21 &&
               offsetof(Widget, pixelRect) == 0x40 && offsetof(Widget, rgba) == 0x50 &&
               offsetof(Widget, asleep) == 0x64 && offsetof(Widget, skipDraw) == 0xe0 &&
@@ -87,6 +90,10 @@ inline Widget *widget_by_uid(const GuiWidgetTable *table, int32_t uid)
 inline constexpr Method<void(Widget *w, void *screenInfo)> Widget_Draw{"Widget vtbl +0x04 (Draw)", 0x04, {ECX, STK}};
 // Returns &w->pixelRect in the base (0x00974d20).
 inline constexpr Method<const float *(Widget *w)> Widget_GetPixelRect{"Widget vtbl +0x20 (pixel rect)", 0x20, {ECX}};
+// Returns width / height in 640x480 design units (base: designRect x2-x1 / y2-y1;
+// TextWidget overrides to measure glyph runs / line count).
+inline constexpr Method<float(Widget *w)> Widget_GetWidth{"Widget vtbl +0x30 (width)", 0x30, {ECX}, RET_ST0};
+inline constexpr Method<float(Widget *w)> Widget_GetHeight{"Widget vtbl +0x34 (height)", 0x34, {ECX}, RET_ST0};
 // Returns &w->rgba in the base (0x0061af10).
 inline constexpr Method<const float *(Widget *w)> Widget_GetColor{"Widget vtbl +0x4c (colour)", 0x4c, {ECX}};
 // Returns w->visible in the base (0x0061af20).
@@ -108,5 +115,10 @@ inline constexpr Method<void(void *shell)> LtiRenderer_EndSortGroup{"LtiRenderer
 // GuiMgr_DrawView. Reimplemented: reimpl/gui/draw_view_widgets.hpp.
 inline constexpr Function<void(GuiWidgetTable *table, uint32_t view, void *screenInfo)> GuiMgr_DrawViewWidgets{
     "GuiMgr_DrawViewWidgets", 0x006196a0u, {STK, STK, STK}, Pops{0xc}};
+
+// Widget_CheckMouseHit (0x00626f40..0x00627005): thiscall(Widget *w, void *screenInfo),
+// ret 4; update thread, from GuiWidgetTable_Update. Reimplemented: reimpl/gui/widget_mouse_hit.hpp.
+inline constexpr Function<void(Widget *w, void *screenInfo)> Widget_CheckMouseHit{
+    "Widget_CheckMouseHit", 0x00626f40u, {ECX, STK}, Pops{4}};
 
 } // namespace mc2vr::game

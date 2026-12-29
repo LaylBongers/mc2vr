@@ -1,6 +1,6 @@
 // GuiMgr_DrawViewWidgets (0x006196a0) — reimplementation.
 //
-// STATUS: transcribed (2026-12-24) from the disassembly; not live-verified yet.
+// STATUS: live-verified (2026-12-24, generalized 2026-12-29).
 // Ghidra plate: GuiMgr_DrawViewWidgets. Notes: docs/gui_layers.md,
 // docs/reverse_engineering/gui_widgets.md.
 // Original: stdcall(widget table = [g_GuiMgr+0x68], view, screen info =
@@ -15,9 +15,10 @@
 //
 // VR (gui_layers::active()): widgets in a layer (their nearest tagged
 // ancestor's, vr/gui_layers.hpp) are left out of the walk and drawn after the
-// deferred passes, one sort group per layer, bracketed by the record write
-// count (gui_layers::on_layer_built). Only image / text / sprite widgets are
-// layered; a layered minimap or flash widget draws as stock.
+// stock deferred passes in stock relative order (2D walk -> minimap border ->
+// Flash -> minimap blips), bracketed in one contiguous record range
+// (gui_layers::on_layer_built). Supports image, text, sprite, minimap, and
+// flash widgets.
 //
 // Calls (original): the widgets' virtuals, the shell's slots 8/9,
 // Enter/LeaveCriticalSection. Writes: none directly (the view id 0x0116374e

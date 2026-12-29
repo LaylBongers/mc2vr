@@ -267,6 +267,12 @@ struct Method<R(This, Args...)> {
         static_assert(N == sizeof...(Args) + 1, "one Param per parameter, `this` included");
         for (size_t i = 0; i < N; i++) info.params[i] = params[i];
     }
+    template <size_t N>
+    constexpr Method(const char *name, uint16_t vtbl_offset, const Param (&params)[N], Ret ret)
+        : Method(name, vtbl_offset, params)
+    {
+        info.ret = ret.loc;
+    }
 
     [[gnu::always_inline]] R operator()(This self, Args... args) const
     {

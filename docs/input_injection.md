@@ -14,6 +14,7 @@ The actions live on the game's session, synced on the frame thread each frame wi
 | `move` "Move" | hand-agnostic, two-axis (`tracking::Command`) | left thumbstick / left trackpad / — |
 | `turn` "Turn (snap)" | hand-agnostic, two-axis | right thumbstick / right trackpad / — |
 | `sprint` "Sprint (click: run until you stop)" | hand-agnostic | left thumbstick click / left trackpad click / — |
+| `menu` "PDA (short) / Pause (long) / Menu back" | hand-agnostic | left B (Touch: left Y) / right trackpad click / — |
 
 Hand-agnostic actions have no subaction paths, so the runtime may bind them to either hand. The grip and aim poses are separate pose actions.
 
@@ -25,6 +26,7 @@ The engine's own chain: device read → preset (in-engine rebinding) → logical
 - **Game commands** (`move`, `sprint`, and `use` from the hands' `primary`): answers to the engine's binding queries at the call sites where the query already means that command, under the same gate the query applies to the pad ([vr_commands.md](vr_commands.md)).
 - **Snap turn** (`turn`): the first-person camera, which owns the view's yaw ([first_person_camera.md](first_person_camera.md)).
 - **No pad binding for fire:** each hand's fire fires what that hand holds (a VR slot gun, a body slot's item: [weapons.md](weapons.md#two-hands-open), [body_slots.md](body_slots.md#use)); RT would make the stock controller also pull inv `+0`'s trigger.
+- **Menus** ([menus.md](menus.md)): while an interactive menu is active, `vr/vr_menu.cpp` merges `move` (left stick), right `primary` (Confirm A), and `menu` (Back B) into pad 0 inside `PadState_UpdateMasks`, and injects laser-pointer mouse/trigger clicks after `Input_UpdateMouse`. Outside menus, `menu` short-presses `BACK` (PDA) and long-presses `START` (Pause).
 - **Gamepad buttons that don't fit VR** stay bound (other modes, e.g. the PDA, read the same pad); their weapon decisions are refused in reimplemented functions instead: the picker (RB, D-pad right) in `Inventory_SwitchPrimary`, the Y pickup in `Player_SetContextAction` ([weapons.md](weapons.md#engine-mapping-plan-from-the-static-re)).
 
 ## Mechanics

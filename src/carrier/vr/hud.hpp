@@ -23,9 +23,8 @@
 //     carrier-owned kLayoutW x kLayoutH target (transparent, own
 //     depth-stencil for the minimap's stencil mask) with that size's viewport
 //     and pixel-to-clip constants; pass 2 skips them.
-//   - Composite: after each pass the HUD texture is drawn into that eye's
-//     image as a plane at hud_distance metres, hud_size degrees wide, centered
-//     ahead of the head (head-locked), from the eye's FOV and the IPD.
+//   - Compositing is performed by vr/ui_compositor (either head-locked at
+//     hud_distance / hud_size or anchored as a vertical STAGE menu panel).
 // The world markers stay in the eye images (they depth-test against the scene).
 #pragma once
 
@@ -69,8 +68,6 @@ void on_screen_setup();
 uint32_t eye_scale_bits(uint32_t index);
 
 // ---- build side (RenderShell_EndSubView) ----
-void begin_markers();
-void end_markers();
 // Around the HUD steps (records the layout the build ran with).
 void begin_hud();
 void end_hud();
@@ -88,8 +85,11 @@ bool is_hud_record(uint32_t index);
 // Around drawing the HUD records into the HUD target (pass 1).
 void begin_draw();
 void end_draw();
-// After a pass: the HUD into this pass's eye image (1 = LEFT, 2 = RIGHT).
-void composite(uint32_t pass);
+// Read accessors for vr/ui_compositor (render thread).
+IDirect3DTexture9 *texture();
+bool drawn();
+float distance();
+float size_deg();
 
 // ---- lifecycle (vr/render_outputs) ----
 void ensure(IDirect3DDevice9 *device);

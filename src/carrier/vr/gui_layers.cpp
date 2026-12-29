@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 
 #include "game/gui.hpp"
@@ -17,8 +18,12 @@ namespace mc2vr::gui_layers {
 
 namespace {
 
-constexpr const char *kNames[kCount] = {"", "gun_left", "gun_right"};
-constexpr const char *kTextureNames[kCount] = {"", "mc2vr_gun_left", "mc2vr_gun_right"};
+constexpr LayerSpec kSpecs[kCount] = {
+    // name,       texture_name,       width, height, needs_stencil, crop_to_root
+    {"",           nullptr,            0,     0,      false,         false},  // kNone
+    {"gun_left",   "mc2vr_gun_left",   512,   256,    false,         true},   // kGunLeft
+    {"gun_right",  "mc2vr_gun_right",  512,   256,    false,         true},   // kGunRight
+};
 
 // ---- tags ----
 // One tag per entry, packed so the build thread reads it in one atomic load
@@ -69,23 +74,23 @@ uint32_t g_publishes = 0, g_layer_builds[kCount] = {};
 
 } // namespace
 
+const LayerSpec &spec(Layer layer)
+{
+    return layer < kCount ? kSpecs[layer] : kSpecs[kNone];
+}
+
 Layer layer_by_name(const char *name)
 {
     if (name == nullptr) return kNone;
     for (int i = kNone + 1; i < kCount; i++) {
-        if (std::strcmp(name, kNames[i]) == 0) return (Layer)i;
+        if (std::strcmp(name, kSpecs[i].name) == 0) return (Layer)i;
     }
     return kNone;
 }
 
 const char *layer_name(Layer layer)
 {
-    return layer < kCount ? kNames[layer] : "?";
-}
-
-const char *texture_name(Layer layer)
-{
-    return layer < kCount ? kTextureNames[layer] : "";
+    return layer < kCount ? kSpecs[layer].name : "?";
 }
 
 bool active()
@@ -149,7 +154,7 @@ bool any_tags()
     return g_tag_end.load(std::memory_order_acquire) > 0;
 }
 
-void on_layer_built(Layer layer, uint32_t first, uint32_t end, const Rect &root)
+void on_layer_built(Layer layer, uint32_t first, uint32_t end, const Rect &root, bool has_stencil_widgets)
 {
     if (layer == kNone || layer >= kCount) return;
     if (g_built[layer]) {
@@ -164,13 +169,13 @@ void on_layer_built(Layer layer, uint32_t first, uint32_t end, const Rect &root)
         return;
     }
     g_built[layer] = true;
-    g_building[layer] = Published{first, end, root};
+    g_building[layer] = Published{first, end, root, has_stencil_widgets};
     g_layer_builds[layer]++;
     static int logged[kCount] = {};
     if (logged[layer] < 3) {
         logged[layer]++;
-        MC2VR_LOG("gui_layers: %s built: records [%u, %u), root rect (%.1f, %.1f)-(%.1f, %.1f)", layer_name(layer),
-                  first, end, root.x1, root.y1, root.x2, root.y2);
+        MC2VR_LOG("gui_layers: %s built: records [%u, %u), root rect (%.1f, %.1f)-(%.1f, %.1f)%s", layer_name(layer),
+                  first, end, root.x1, root.y1, root.x2, root.y2, has_stencil_widgets ? " [stencil]" : "");
     }
 }
 
@@ -189,9 +194,18 @@ void on_publish()
     const uint64_t now = GetTickCount64();
     if (g_window_start == 0) g_window_start = now;
     if (now - g_window_start >= 10000) {
-        if (any_tags() || g_layer_builds[kGunLeft] != 0 || g_layer_builds[kGunRight] != 0) {
-            MC2VR_LOG("gui_layers: publishes=%u, built %s=%u %s=%u, tags=%d, active=%d", g_publishes,
-                      kNames[kGunLeft], g_layer_builds[kGunLeft], kNames[kGunRight], g_layer_builds[kGunRight],
+        bool any_built = false;
+        for (int i = kNone + 1; i < kCount; i++) {
+            if (g_layer_builds[i] != 0) any_built = true;
+        }
+        if (any_tags() || any_built) {
+            char detail[256] = "";
+            int pos = 0;
+            for (int i = kNone + 1; i < kCount && pos < (int)sizeof detail - 32; i++) {
+                pos += std::snprintf(detail + pos, sizeof detail - (size_t)pos, " %s=%u", kSpecs[i].name,
+                                     g_layer_builds[i]);
+            }
+            MC2VR_LOG("gui_layers: publishes=%u, built%s, tags=%d, active=%d", g_publishes, detail,
                       g_tag_end.load(std::memory_order_relaxed), active() ? 1 : 0);
         }
         g_window_start = now;

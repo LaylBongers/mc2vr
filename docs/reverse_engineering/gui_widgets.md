@@ -18,9 +18,12 @@ Each `Create*` binding constructs one class. The class names come from the bindi
 
 **Slots:**
 - `+0x04` Draw, `+0x08` per-frame Update.
-- `+0x10` SetDesignRect, `+0x1c` GetDesignRect, `+0x20` pixel rect, `+0x24` SetRect.
+- `+0x10` SetDesignRect, `+0x1c` GetDesignRect, `+0x20` `Widget_GetPixelRect`, `+0x24` SetRect, `+0x30`/`+0x34` `Widget_GetWidth`/`Widget_GetHeight` (base: 640×480 design rect width/height; `TextWidget_GetWidth`/`TextWidget_GetHeight` measure glyph runs / line count in 640×480 design units).
+- `+0x3c` `GetWidgetHighlightable` (`widget+0x15`), `+0x44` `Widget_CheckMouseHit` (gated by `g_UiMouseEnabled`, updates `g_HoveredWidgetId`; [menus.md](menus.md)).
 - `+0x5c` screen-changed hook (TextWidget's caches the UI scale), `+0x70` `Widget_CorrectForResolution`.
 - MinimapWidget adds `+0x7c` `MinimapWidget_DrawBorder`.
+- `FlashWidget` holds SWF name (`+0x130`), `GFxMovieView*` (`+0x1e0`), load state (`+0x1e8`), FSCommand Lua table (`+0x1f8`, `FlashWidget_OnFsCommand`), queued pad inputs (`+0x3a0/+0x420`, drained by `FlashWidget_ProcessInputQueue`), and analog stick slots (`+0x4a4..+0x4b5`). `FlashWidget_Update` calls `NotifyMouseState(g_MousePosX, g_MousePosY, g_MouseButtonMask)` every frame unconditionally once loaded.
+- `MovieWidget_Play` caches its laid-out pixel rect (`widget+0x40`) into `g_BinkOverlaySlot0Rect`; `MovieWidget_Draw` draws the decoded Bink frame via `Bink_DrawSlot` (`Bink_DrawOverlays` only decodes frames; [menus.md](menus.md#rendering-notes-flashwidget-and-moviewidget)).
 
 ## Layout
 
@@ -35,7 +38,8 @@ Each `Create*` binding constructs one class. The class names come from the bindi
 
 ## GUI manager
 
-- `mgr = g_GuiMgr` (`[0x01174fb0]`).
+- `mgr = g_GuiMgr` (`[0x01174fb0]`, constructed by `GuiMgr_ctor`).
+- `+0x04` GUI enabled, `+0x0c/+0x0d` `bGuiPaused` / pending pause (when paused, `GuiWidgetTable_Update` updates only widgets with `+0x62` `SetWidgetIgnoresPause`, and `GuiMgr_PumpPausedInput` runs instead of the normal event pump), `+0x24/+0x28/+0x2c` loading-screen widgets, `+0x5c` Lua event queue (`GuiMgr_QueueLuaEvent`, cap 0x40).
 - `+0x60` screen info: `+0` view-count cache, `+4/+8` W/H floats, `+0xc` aspect mode. Written by `GuiMgr_OnScreenResize` (mutated entry; body `GuiMgr_OnScreenResize_Body`) at OnScreenResize, which also queues the Lua `NewScreenWidth/Height/...` event.
 - `+0x68` widget table: `+0x44` array, `+0x4c` last index.
 - `GuiMgr_Update` runs per frame on the update thread. `GuiMgr_DrawView` → `GuiMgr_DrawViewWidgets` draws one view's widgets on the build thread (`RenderShell_EndSubView` step 6).

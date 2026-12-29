@@ -17,6 +17,7 @@
 #include "vr/interaction.hpp"
 #include "vr/interaction_game.hpp"
 #include "vr/tracking.hpp"
+#include "vr/vr_menu.hpp"
 
 namespace mc2vr::controls {
 
@@ -138,6 +139,10 @@ bool set_snap_turn(const char *value)
 
 void on_pad_bytes(game::PadState *pad)
 {
+    if (vr_menu::interactive()) {
+        g_sample = Sample{};
+        return;
+    }
     uint8_t *player = game::Player_GetByIndex(0);
     if (player == nullptr || *reinterpret_cast<uint32_t *>(player + game::player::kHuman) == 0) {
         g_sample = Sample{};

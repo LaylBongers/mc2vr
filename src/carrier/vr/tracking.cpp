@@ -228,6 +228,7 @@ constexpr CommandInfo kCommandInfo[kCommands] = {
     {"move", "Move", XR_ACTION_TYPE_VECTOR2F_INPUT},
     {"turn", "Turn (snap)", XR_ACTION_TYPE_VECTOR2F_INPUT},
     {"sprint", "Sprint (click: run until you stop)", XR_ACTION_TYPE_FLOAT_INPUT},
+    {"menu", "PDA (short) / Pause (long) / Menu back", XR_ACTION_TYPE_FLOAT_INPUT},
 };
 
 // Binding suggestions. Every profile binds the same pose inputs; each
@@ -244,27 +245,31 @@ struct Profile {
 // trigger. Primary: the lower face button (Touch: left X, right A; Index: A;
 // Vive: the menu button).
 // Move: the left thumbstick (Vive: trackpad); turn: the right one; sprint:
-// the left thumbstick click (Vive: the left trackpad click).
+// the left thumbstick click (Vive: the left trackpad click); menu: left B
+// (Touch: left Y; Vive: right trackpad click).
 const Profile kProfiles[] = {
     {"/interaction_profiles/valve/index_controller",
      {{"/input/squeeze/value", "/input/squeeze/value"},
       {"/input/trigger/value", "/input/trigger/value"},
       {"/input/a/click", "/input/a/click"}},
-     {"/user/hand/left/input/thumbstick", "/user/hand/right/input/thumbstick", "/user/hand/left/input/thumbstick/click"}},
+     {"/user/hand/left/input/thumbstick", "/user/hand/right/input/thumbstick", "/user/hand/left/input/thumbstick/click",
+      "/user/hand/left/input/b/click"}},
     {"/interaction_profiles/oculus/touch_controller",
      {{"/input/squeeze/value", "/input/squeeze/value"},
       {"/input/trigger/value", "/input/trigger/value"},
       {"/input/x/click", "/input/a/click"}},
-     {"/user/hand/left/input/thumbstick", "/user/hand/right/input/thumbstick", "/user/hand/left/input/thumbstick/click"}},
+     {"/user/hand/left/input/thumbstick", "/user/hand/right/input/thumbstick", "/user/hand/left/input/thumbstick/click",
+      "/user/hand/left/input/y/click"}},
     {"/interaction_profiles/htc/vive_controller",
      {{"/input/squeeze/click", "/input/squeeze/click"},
       {"/input/trigger/value", "/input/trigger/value"},
       {"/input/menu/click", "/input/menu/click"}},
-     {"/user/hand/left/input/trackpad", "/user/hand/right/input/trackpad", "/user/hand/left/input/trackpad/click"}},
+     {"/user/hand/left/input/trackpad", "/user/hand/right/input/trackpad", "/user/hand/left/input/trackpad/click",
+      "/user/hand/right/input/trackpad/click"}},
     // The spec's fallback, every runtime has it.
     {"/interaction_profiles/khr/simple_controller",
      {{nullptr, nullptr}, {"/input/select/click", "/input/select/click"}, {nullptr, nullptr}},
-     {nullptr, nullptr, nullptr}},
+     {nullptr, nullptr, nullptr, nullptr}},
 };
 
 XrPath hand_input(int hand, const char *input)
@@ -444,6 +449,22 @@ uint32_t read_latest(Sample *out, uint32_t n)
 bool located_at(int64_t display_time, Located *out)
 {
     return find_located(display_time, out) == 1;
+}
+
+bool latest_located(Located *out)
+{
+    for (int attempt = 0; attempt < 8; attempt++) {
+        const uint32_t w1 = g_located_written.load(std::memory_order_acquire);
+        if (w1 == 0) return false;
+        const Located l = g_located[(w1 - 1) % kLocatedRing];
+        std::atomic_thread_fence(std::memory_order_acquire);
+        const uint32_t w2 = g_located_written.load(std::memory_order_relaxed);
+        if (w2 - (w1 - 1) < kLocatedRing) {
+            *out = l;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool tracking_in_local(Pose *out)

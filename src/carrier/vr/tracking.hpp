@@ -96,6 +96,10 @@ inline constexpr uint32_t kLocatedRing = 32;  // slots; the newest 31 frames are
 // older than kLocatedRing frames).
 bool located_at(int64_t display_time, Located *out);
 
+// Any thread: the most recently published located frame (no wait). False before
+// the first frame is located.
+bool latest_located(Located *out);
+
 // Any thread: the tracking space's pose in the session's LOCAL space (the
 // render space, docs/camera.md), located every frame at its display time:
 // p_local = rot · p_tracking + pos. False if not located in the last second.
@@ -133,8 +137,11 @@ float action(Action a, int hand);
 //     snap turn reads x;
 //   - kSprint: run; a click latches it, as the game's own L3 does, until
 //     stopping or raising the weapon; x = 0..1 (the left stick click; Vive:
-//     the left trackpad click).
-enum class Command : uint32_t { kMove, kTurn, kSprint, kCount };
+//     the left trackpad click);
+//   - kMenu: left controller B (Touch: left Y; Vive: right trackpad click):
+//     outside a menu, short press opens PDA and long press opens Pause; inside
+//     a menu, press backs out / exits.
+enum class Command : uint32_t { kMove, kTurn, kSprint, kMenu, kCount };
 struct Vec2 {
     float x = 0.0f, y = 0.0f;
 };

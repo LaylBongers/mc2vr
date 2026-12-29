@@ -117,6 +117,10 @@ constexpr int kMaxDepth = 32;     // parent chain guard
 struct LayerList {
     Widget *widgets[kMaxLayered];
     int n;
+    int32_t flash[kMaxFlash];
+    int n_flash;
+    int32_t minimaps[kMaxMinimaps];
+    int n_minimaps;
     Widget *root;  // the tagged ancestor of the first widget
 };
 
@@ -135,7 +139,8 @@ gui_layers::Layer layer_of(Widget *w, Widget **root)
 
 bool layerable(int32_t type)
 {
-    return type == game::kWidgetImage || type == game::kWidgetText || type == game::kWidgetSprite;
+    return type == game::kWidgetImage || type == game::kWidgetText || type == game::kWidgetSprite ||
+           type == game::kWidgetFlash || type == game::kWidgetMinimap;
 }
 
 void draw_deferred(game::GuiWidgetTable *table, const int32_t *uids, int n, void (*draw)(Widget *, void *),
@@ -167,6 +172,8 @@ void GuiMgr_DrawViewWidgets(game::GuiWidgetTable *table, uint32_t view, void *sc
     if (layering) {
         for (LayerList &l : s_layers) {
             l.n = 0;
+            l.n_flash = 0;
+            l.n_minimaps = 0;
             l.root = nullptr;
         }
     }
@@ -194,14 +201,21 @@ void GuiMgr_DrawViewWidgets(game::GuiWidgetTable *table, uint32_t view, void *sc
                                       l.root->uId);
                         }
                     }
-                    if (l.n < kMaxLayered) {
-                        l.widgets[l.n++] = w;
+                    if (w->type == game::kWidgetFlash) {
+                        if (l.n_flash < kMaxFlash) l.flash[l.n_flash++] = w->uId;
                     } else {
-                        static bool logged = false;
-                        if (!logged) {
-                            logged = true;
-                            MC2VR_LOG("gui_layers: layer %s has more than %d widgets; the rest aren't drawn",
-                                      gui_layers::layer_name(layer), kMaxLayered);
+                        if (w->type == game::kWidgetMinimap && l.n_minimaps < kMaxMinimaps) {
+                            l.minimaps[l.n_minimaps++] = w->uId;
+                        }
+                        if (l.n < kMaxLayered) {
+                            l.widgets[l.n++] = w;
+                        } else {
+                            static bool logged = false;
+                            if (!logged) {
+                                logged = true;
+                                MC2VR_LOG("gui_layers: layer %s has more than %d widgets; the rest aren't drawn",
+                                          gui_layers::layer_name(layer), kMaxLayered);
+                            }
                         }
                     }
                     continue;
@@ -209,8 +223,8 @@ void GuiMgr_DrawViewWidgets(game::GuiWidgetTable *table, uint32_t view, void *sc
                 static bool logged = false;
                 if (!logged) {
                     logged = true;
-                    MC2VR_LOG("gui_layers: widget uId %d (type %d) in layer %s draws as stock (only image, "
-                              "text and sprite widgets are layered)", w->uId, w->type, gui_layers::layer_name(layer));
+                    MC2VR_LOG("gui_layers: widget uId %d (type %d) in layer %s draws as stock", w->uId, w->type,
+                              gui_layers::layer_name(layer));
                 }
             }
         }
@@ -232,19 +246,41 @@ void GuiMgr_DrawViewWidgets(game::GuiWidgetTable *table, uint32_t view, void *sc
     draw_deferred(table, flash, nFlash, [](Widget *w, void *) { game::Widget_Draw(w, nullptr); }, nullptr);
     draw_deferred(table, minimaps, nMinimaps, [](Widget *w, void *si) { game::Widget_Draw(w, si); }, screenInfo);
 
-    // VR: each layer's widgets in draw-list order, in a sort group of its own.
+    // VR: each layer's widgets in stock relative order (2D walk -> minimap
+    // border -> Flash -> minimap blips), bracketed in one contiguous record range.
     if (layering) {
         for (int layer = gui_layers::kNone + 1; layer < gui_layers::kCount; layer++) {
             const LayerList &l = s_layers[layer];
-            if (l.n == 0) continue;
-            begin_sort_group();
+            if (l.n == 0 && l.n_flash == 0 && l.n_minimaps == 0) continue;
             const uint32_t first = game::g_PrimWriteCount::get();
-            Batch lb;
-            for (int i = 0; i < l.n; i++) lb.add(l.widgets[i], screenInfo);
-            end_sort_group();
+            if (l.n > 0) {
+                begin_sort_group();
+                Batch lb;
+                for (int i = 0; i < l.n; i++) lb.add(l.widgets[i], screenInfo);
+                end_sort_group();
+            }
+            if (l.n_minimaps > 0) {
+                begin_sort_group();
+                draw_deferred(table, l.minimaps, l.n_minimaps,
+                              [](Widget *w, void *si) { game::MinimapWidget_DrawBorder(w, si); }, screenInfo);
+                end_sort_group();
+            }
+            if (l.n_flash > 0) {
+                begin_sort_group();
+                draw_deferred(table, l.flash, l.n_flash,
+                              [](Widget *w, void *) { game::Widget_Draw(w, nullptr); }, nullptr);
+                end_sort_group();
+            }
+            if (l.n_minimaps > 0) {
+                begin_sort_group();
+                draw_deferred(table, l.minimaps, l.n_minimaps,
+                              [](Widget *w, void *si) { game::Widget_Draw(w, si); }, screenInfo);
+                end_sort_group();
+            }
             const uint32_t end = game::g_PrimWriteCount::get();
             const float *const r = game::Widget_GetPixelRect(l.root);
-            gui_layers::on_layer_built((gui_layers::Layer)layer, first, end, gui_layers::Rect{r[0], r[1], r[2], r[3]});
+            gui_layers::on_layer_built((gui_layers::Layer)layer, first, end, gui_layers::Rect{r[0], r[1], r[2], r[3]},
+                                       l.n_flash > 0 || l.n_minimaps > 0);
         }
     }
     LeaveCriticalSection(&table->cs);

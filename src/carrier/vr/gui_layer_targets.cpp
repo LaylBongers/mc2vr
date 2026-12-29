@@ -6,6 +6,7 @@
 #include <d3d9.h>
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 #include "game/dx9.hpp"
@@ -14,7 +15,6 @@
 #include "game/render_cmd.hpp"
 #include "game/render_shell.hpp"
 #include "game/texture.hpp"
-#include "hooks/device.hpp"
 #include "log.hpp"
 #include "vr/gui_layers.hpp"
 #include "vr/hud.hpp"
@@ -25,25 +25,25 @@ namespace mc2vr::gui_layer_targets {
 namespace {
 
 using gui_layers::kCount;
-using gui_layers::kTargetH;
-using gui_layers::kTargetW;
+using gui_layers::Layer;
+using gui_layers::LayerSpec;
 
-// The scratch target: the HUD layout at up to this scale (the root rect is
-// drawn at min(target fit, this) and copied 1:1 when the fit is reachable).
-constexpr uint32_t kScratchScale = 2;
-constexpr uint32_t kScratchW = hud::kLayoutW * kScratchScale, kScratchH = hud::kLayoutH * kScratchScale;
-constexpr uint32_t kMaxLayerRecords = 512;
+constexpr uint32_t kMaxLayerRecords = 1024;
 
 struct Target {
-    game::TextureRegistryEntry *entry = nullptr;  // found/created once, kept for the process
-    IDirect3DTexture9 *texture = nullptr;  // the entry's view.texture holds this reference
-    IDirect3DSurface9 *surface = nullptr;  // level 0 (own reference)
-    bool dirty = false;  // shows something (or undefined contents): cleared before it may go stale
+    game::TextureRegistryEntry *entry = nullptr;  // found/created once for texture-backed layers
+    IDirect3DTexture9 *texture = nullptr;         // the entry's view.texture holds this reference (when registered)
+    IDirect3DSurface9 *surface = nullptr;         // level 0 (own reference)
+    IDirect3DSurface9 *depth = nullptr;           // D24S8 when spec.needs_stencil is true
+    bool dirty = false;                           // shows something (or undefined contents): cleared before stale
+    bool drawn_this_frame = false;
 };
 Target g_targets[kCount];  // [kNone] unused
-IDirect3DTexture9 *g_scratch_tex = nullptr;
-IDirect3DSurface9 *g_scratch = nullptr;  // level 0
-IDirect3DSurface9 *g_scratch_depth = nullptr;  // D24S8: a widget's stencil mask
+bool g_targets_ready = false;
+
+// Active viewport remap during draw() (render thread only).
+ViewportMap g_active_map{};
+bool g_have_active_map = false;
 
 // This frame (render thread).
 gui_layers::Published g_frame[kCount] = {};
@@ -55,22 +55,12 @@ uint32_t g_record_count[kCount] = {};
 uint64_t g_frames = 0, g_drawn[kCount] = {}, g_records_drawn[kCount] = {}, g_clears = 0, g_stale = 0,
          g_overflow = 0, g_failures = 0;
 
-const char *layer_label(uint32_t l)
-{
-    return gui_layers::layer_name((gui_layers::Layer)l);
-}
-
-// The engine's registration of a runtime-made texture (PgLtiRendererPc_SetupRenderTargets'
-// ColorBufferCopy / DepthBufferCopy / ColorBuffer, the water and bloom targets), at the same
-// point: after the setup's DynamicTextureTable_Init, which (re)initializes the table's lock
-// and empties the table. Before the first setup that lock is uninitialized (entering it
-// hangs: the white-screen boot of 2026-12-24), and a later setup drops earlier entries, so
-// the table entry is added on every setup; the registry entry and the shell's reference
-// (the entry is never unloaded) are taken once.
 void register_entry(uint32_t l)
 {
+    const LayerSpec &sp = gui_layers::spec((Layer)l);
+    if (sp.texture_name == nullptr || sp.texture_name[0] == '\0') return;  // overlay-only layer
     Target &t = g_targets[l];
-    const char *const name = gui_layers::texture_name((gui_layers::Layer)l);
+    const char *const name = sp.texture_name;
     void *const registry = game::g_TextureRegistry::get();
     const uint32_t hash = game::Lti_LazyNameHash(name);
     const uint64_t key = game::texture_key(hash);
@@ -96,8 +86,6 @@ void register_entry(uint32_t l)
               (void *)t.entry, (unsigned)t.entry->kind, (unsigned)t.entry->dynamicIndex);
 }
 
-// The texture into the entry's view, as the SetupRenderTargets tail writes its targets
-// (no entry before the first setup: on_setup_done attaches then).
 void attach(Target &t)
 {
     if (t.entry == nullptr || t.texture == nullptr) return;
@@ -109,23 +97,10 @@ void attach(Target &t)
 
 void clear_target(Target &t, IDirect3DDevice9 *dev)
 {
+    if (t.surface == nullptr) return;
     if (FAILED(dev->ColorFill(t.surface, nullptr, 0x00000000))) g_failures++;
     t.dirty = false;
     g_clears++;
-}
-
-RECT scaled_rect(const gui_layers::Rect &r, float sx, float sy, LONG w, LONG h)
-{
-    RECT out;
-    out.left = (LONG)std::floor(r.x1 * sx);
-    out.top = (LONG)std::floor(r.y1 * sy);
-    out.right = (LONG)std::ceil(r.x2 * sx);
-    out.bottom = (LONG)std::ceil(r.y2 * sy);
-    if (out.left < 0) out.left = 0;
-    if (out.top < 0) out.top = 0;
-    if (out.right > w) out.right = w;
-    if (out.bottom > h) out.bottom = h;
-    return out;
 }
 
 // Collects each layer's records in the sorted list's order (painter's order).
@@ -154,32 +129,37 @@ bool collect()
 
 void ensure(IDirect3DDevice9 *device)
 {
-    if (device == nullptr) return;
-    if (g_scratch != nullptr) return;
-    HRESULT hr = device->CreateTexture(kScratchW, kScratchH, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
-                                       D3DPOOL_DEFAULT, &g_scratch_tex, nullptr);
-    if (SUCCEEDED(hr)) hr = g_scratch_tex->GetSurfaceLevel(0, &g_scratch);
-    if (SUCCEEDED(hr)) {
-        hr = device->CreateDepthStencilSurface(kScratchW, kScratchH, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0, FALSE,
-                                               &g_scratch_depth, nullptr);
-    }
+    if (device == nullptr || g_targets_ready) return;
+    HRESULT hr = D3D_OK;
     for (uint32_t l = 1; l < kCount && SUCCEEDED(hr); l++) {
+        const LayerSpec &sp = gui_layers::spec((Layer)l);
+        if (sp.width == 0 || sp.height == 0) continue;
         Target &t = g_targets[l];
-        hr = device->CreateTexture(kTargetW, kTargetH, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT,
+        hr = device->CreateTexture(sp.width, sp.height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT,
                                    &t.texture, nullptr);
         if (SUCCEEDED(hr)) hr = t.texture->GetSurfaceLevel(0, &t.surface);
+        if (SUCCEEDED(hr) && sp.needs_stencil) {
+            hr = device->CreateDepthStencilSurface(sp.width, sp.height, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0, FALSE,
+                                                   &t.depth, nullptr);
+        }
         if (SUCCEEDED(hr)) {
             attach(t);
             t.dirty = true;  // undefined contents
             clear_target(t, device);
+        } else {
+            fatal("gui_layer_targets: create layer '%s' target %ux%u (stencil=%d) failed hr=%08lx", sp.name, sp.width,
+                  sp.height, sp.needs_stencil ? 1 : 0, (unsigned long)hr);
         }
     }
-    if (FAILED(hr)) {
-        fatal("gui_layer_targets: create layer targets (%ux%u, scratch %ux%u) failed hr=%08lx", kTargetW, kTargetH,
-              kScratchW, kScratchH, (unsigned long)hr);
+    g_targets_ready = true;
+    char summary[256] = "";
+    int pos = 0;
+    for (uint32_t l = 1; l < kCount && pos < (int)sizeof summary - 48; l++) {
+        const LayerSpec &sp = gui_layers::spec((Layer)l);
+        pos += std::snprintf(summary + pos, sizeof summary - (size_t)pos, "%s%s=%ux%u%s", l > 1 ? ", " : "", sp.name,
+                             sp.width, sp.height, sp.needs_stencil ? "+D24S8" : "");
     }
-    MC2VR_LOG("gui_layer_targets: created %u layer targets %ux%u (scratch %ux%u)", (unsigned)(kCount - 1), kTargetW,
-              kTargetH, kScratchW, kScratchH);
+    MC2VR_LOG("gui_layer_targets: created %u direct layer targets (%s)", (unsigned)(kCount - 1), summary);
 }
 
 void on_setup_done(IDirect3DDevice9 *device)
@@ -197,23 +177,27 @@ void on_reset_before()
     for (uint32_t l = 1; l < kCount; l++) {
         Target &t = g_targets[l];
         if (t.entry != nullptr) t.entry->view.texture = nullptr;  // as LtiRenderer_ReleaseRenderTargets
+        if (t.depth != nullptr) t.depth->Release();
         if (t.surface != nullptr) t.surface->Release();
         if (t.texture != nullptr) t.texture->Release();
+        t.depth = nullptr;
         t.surface = nullptr;
         t.texture = nullptr;
         t.dirty = false;
+        t.drawn_this_frame = false;
     }
-    if (g_scratch != nullptr) g_scratch->Release();
-    if (g_scratch_tex != nullptr) g_scratch_tex->Release();
-    if (g_scratch_depth != nullptr) g_scratch_depth->Release();
-    g_scratch = g_scratch_depth = nullptr;
-    g_scratch_tex = nullptr;
+    g_targets_ready = false;
     g_frame_valid = false;
+    g_have_active_map = false;
 }
 
-IDirect3DSurface9 *depth_surface()
+bool is_depth_surface(IDirect3DSurface9 *surface)
 {
-    return g_scratch_depth;
+    if (surface == nullptr) return false;
+    for (uint32_t l = 1; l < kCount; l++) {
+        if (g_targets[l].depth == surface) return true;
+    }
+    return false;
 }
 
 void begin_frame()
@@ -222,9 +206,10 @@ void begin_frame()
     gui_layers::published(published);
     g_frames++;
     g_frame_valid = false;
-    const bool usable = g_scratch != nullptr && hud::active();
+    const bool usable = g_targets_ready && hud::active();
     for (uint32_t l = 0; l < kCount; l++) {
         g_frame[l] = {};
+        g_targets[l].drawn_this_frame = false;
         if (l == gui_layers::kNone || published[l].first >= published[l].end) continue;
         // The layer's records are part of the HUD's (its emission runs inside the
         // HUD steps): a range outside the HUD's belongs to another list.
@@ -249,7 +234,7 @@ bool is_layer_record(uint32_t index)
 bool draw(void (*enter_view_type)(), void (*submit)(uint32_t index))
 {
     IDirect3DDevice9 *const dev = render_outputs::device();
-    if (dev == nullptr || g_scratch == nullptr) return false;
+    if (dev == nullptr || !g_targets_ready) return false;
     const bool any = g_frame_valid && collect();
     if (!any) {
         for (uint32_t l = 1; l < kCount; l++) {
@@ -258,8 +243,9 @@ bool draw(void (*enter_view_type)(), void (*submit)(uint32_t index))
         return false;
     }
 
-    // The engine's targets, viewport and screen constants, restored afterwards
-    // (through the engine's wrappers, so its bind caches stay right).
+    // The engine's targets, viewport, half-res gate, and screen constants,
+    // restored afterwards (through the engine's wrappers so its bind caches
+    // stay right).
     IDirect3DSurface9 *const engine_rt = game::g_CurRenderTarget::at(0);
     IDirect3DSurface9 *const engine_ds = game::g_DepthStencilCache::get();
     D3DVIEWPORT9 saved_vp = {};
@@ -267,9 +253,9 @@ bool draw(void (*enter_view_type)(), void (*submit)(uint32_t index))
     float saved_vs[4], saved_ps[4];
     std::memcpy(saved_vs, game::g_ScreenConstsVS::ptr(), sizeof saved_vs);
     std::memcpy(saved_ps, game::g_ScreenConstsPS::ptr(), sizeof saved_ps);
+    const uint8_t saved_half_res = game::g_HalfResPassAllowed::get();
+    game::g_HalfResPassAllowed::set(0);
 
-    game::Dx9_SetRenderTarget(0, g_scratch);
-    game::Dx9_SetDepthStencilSurface(g_scratch_depth, 0);
     // Coverage into a transparent target: alpha accumulates as a + dst*(1-a),
     // so the result composites premultiplied (as the HUD target, vr/hud.cpp).
     dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, TRUE);
@@ -281,67 +267,85 @@ bool draw(void (*enter_view_type)(), void (*submit)(uint32_t index))
     float *const vs = const_cast<float *>(reinterpret_cast<const float *>(game::g_ScreenConstsVS::ptr()));
     float *const ps = const_cast<float *>(reinterpret_cast<const float *>(game::g_ScreenConstsPS::ptr()));
     for (uint32_t l = 1; l < kCount; l++) {
+        const LayerSpec &sp = gui_layers::spec((Layer)l);
         Target &t = g_targets[l];
         const uint32_t n = g_record_count[l];
-        const gui_layers::Rect &root = g_frame[l].root;
-        const float rw = root.x2 - root.x1, rh = root.y2 - root.y1;
-        if (n == 0 || !(rw >= 1.0f && rh >= 1.0f)) {
-            if (n != 0) g_failures++;  // a degenerate root rect
+        if (t.surface == nullptr || n == 0) {
             if (t.dirty) clear_target(t, dev);
             continue;
         }
-        // The layout at scale s from the viewport origin; the root's rect of it
-        // is then copied into the target.
-        float s = std::fmin((float)kTargetW / rw, (float)kTargetH / rh);
-        if (s > (float)kScratchScale) s = (float)kScratchScale;
-        UINT vp_w = (UINT)std::lround(hud::kLayoutW * s), vp_h = (UINT)std::lround(hud::kLayoutH * s);
-        if (vp_w > kScratchW) vp_w = kScratchW;
-        if (vp_h > kScratchH) vp_h = kScratchH;
-        // Op 8 for the scaled viewport, then the pixel-to-clip constants back to
-        // the layout's size (VS {2/W, -2/H, ., 1}, PS {W, 1/W, H, 1/H}): layout
-        // pixels land at s x. The records carry no op 8 of their own; the
-        // constants reach the shaders on the next technique/pass change.
-        game::RenderCmd_SetScreenConstants(0, 0, vp_w, vp_h, saved_vp.MinZ, saved_vp.MaxZ, nullptr, nullptr);
-        constexpr float kW = (float)hud::kLayoutW, kH = (float)hud::kLayoutH;
-        vs[0] = 2.0f / kW;
-        vs[1] = -2.0f / kH;
-        ps[0] = kW;
-        ps[1] = 1.0f / kW;
-        ps[2] = kH;
-        ps[3] = 1.0f / kH;
-        game::g_LastTechnique::set(nullptr);
-        game::g_LastPass::set(nullptr);
-
-        const RECT src = scaled_rect(root, (float)vp_w / kW, (float)vp_h / kH, (LONG)vp_w, (LONG)vp_h);
-        if (src.right <= src.left || src.bottom <= src.top) {
-            g_failures++;  // the root lies outside the layout
+        const gui_layers::Rect src = sp.crop_to_root
+                                         ? g_frame[l].root
+                                         : gui_layers::Rect{0.0f, 0.0f, (float)hud::kLayoutW, (float)hud::kLayoutH};
+        const float rw = src.x2 - src.x1, rh = src.y2 - src.y1;
+        if (!(rw >= 1.0f && rh >= 1.0f)) {
+            g_failures++;  // degenerate root rect
             if (t.dirty) clear_target(t, dev);
             continue;
         }
-        const D3DRECT clear_rect = {src.left, src.top, src.right, src.bottom};
-        dev->Clear(1, &clear_rect, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0x00000000, 1.0f, 0);
-        for (uint32_t i = 0; i < n; i++) submit(g_records[l][i]);
+        if (g_frame[l].has_stencil_widgets && !sp.needs_stencil) {
+            static bool warned[kCount] = {};
+            if (!warned[l]) {
+                warned[l] = true;
+                MC2VR_LOG("gui_layer_targets: layer '%s' drew Flash/Minimap widgets without needs_stencil=true "
+                          "(stencil masks skipped)", sp.name);
+            }
+        }
 
-        // The root's rect into the target: aspect kept, centered (letterbox).
-        const float sw = (float)(src.right - src.left), sh = (float)(src.bottom - src.top);
-        const float f = std::fmin((float)kTargetW / sw, (float)kTargetH / sh);
-        const LONG dw = (LONG)std::lround(sw * f), dh = (LONG)std::lround(sh * f);
-        RECT dst;
-        dst.left = ((LONG)kTargetW - dw) / 2;
-        dst.top = ((LONG)kTargetH - dh) / 2;
-        dst.right = dst.left + dw;
-        dst.bottom = dst.top + dh;
-        if (FAILED(dev->ColorFill(t.surface, nullptr, 0x00000000))) g_failures++;
-        const bool exact = dw == (LONG)sw && dh == (LONG)sh;
-        if (device::stretch_surfaces(g_scratch, &src, t.surface, &dst, exact ? D3DTEXF_POINT : D3DTEXF_LINEAR)) {
-            g_drawn[l]++;
-            g_records_drawn[l] += n;
-        } else {
+        // Bind the layer's own target and depth-stencil directly; SetRenderTarget
+        // resets the D3D viewport to full (0, 0, sp.width, sp.height), so Clear
+        // clears the whole target including any letterbox borders.
+        game::Dx9_SetRenderTarget(0, t.surface);
+        game::Dx9_SetDepthStencilSurface(t.depth, 0);
+        const DWORD clear_flags = D3DCLEAR_TARGET | (t.depth != nullptr ? (D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL) : 0);
+        if (FAILED(dev->Clear(0, nullptr, clear_flags, 0x00000000, 1.0f, 0))) {
             g_failures++;
         }
+
+        // Aspect-preserved centered letterbox viewport inside (sp.width, sp.height).
+        // Hardware viewport clipping trims anything overflowing src (e.g. long text).
+        const float fit = std::fmin((float)sp.width / rw, (float)sp.height / rh);
+        int32_t vp_w = (int32_t)std::lround(rw * fit);
+        int32_t vp_h = (int32_t)std::lround(rh * fit);
+        if (vp_w < 1) vp_w = 1;
+        if (vp_h < 1) vp_h = 1;
+        if (vp_w > (int32_t)sp.width) vp_w = (int32_t)sp.width;
+        if (vp_h > (int32_t)sp.height) vp_h = (int32_t)sp.height;
+        const int32_t vp_x = ((int32_t)sp.width - vp_w) / 2;
+        const int32_t vp_y = ((int32_t)sp.height - vp_h) / 2;
+
+        // Set D3D viewport to the letterbox rect, then write Pg2D's InvViewport
+        // (scale + offset: pos.xy * InvViewport.xy + InvViewport.zw) so src maps
+        // directly to [-1, 1] x [+1, -1] of this viewport.
+        game::RenderCmd_SetScreenConstants((uint32_t)vp_x, (uint32_t)vp_y, (uint32_t)vp_w, (uint32_t)vp_h,
+                                           saved_vp.MinZ, saved_vp.MaxZ, nullptr, nullptr);
+        const float sx = 2.0f / rw;
+        const float sy = -2.0f / rh;
+        vs[0] = sx;
+        vs[1] = sy;
+        vs[2] = -1.0f - src.x1 * sx;
+        vs[3] = +1.0f - src.y1 * sy;
+        ps[0] = rw;
+        ps[1] = rh;
+        ps[2] = 1.0f / rw;
+        ps[3] = 1.0f / rh;
+        game::g_LastTechnique::set(nullptr);
+        game::g_LastPass::set(nullptr);
+        game::g_LastExecuteStream::set(nullptr);
+
+        g_active_map = ViewportMap{src.x1, src.y1, rw, rh, vp_x, vp_y, vp_w, vp_h, t.depth != nullptr};
+        g_have_active_map = true;
+        for (uint32_t i = 0; i < n; i++) submit(g_records[l][i]);
+        g_have_active_map = false;
+
         t.dirty = true;
+        t.drawn_this_frame = true;
+        g_drawn[l]++;
+        g_records_drawn[l] += n;
     }
 
+    g_have_active_map = false;
+    game::g_HalfResPassAllowed::set(saved_half_res);
     dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
     dev->SetRenderState(D3DRS_SRCBLENDALPHA, D3DBLEND_ONE);
     dev->SetRenderState(D3DRS_DESTBLENDALPHA, D3DBLEND_ZERO);
@@ -353,16 +357,36 @@ bool draw(void (*enter_view_type)(), void (*submit)(uint32_t index))
     std::memcpy(ps, saved_ps, sizeof saved_ps);
     game::g_LastTechnique::set(nullptr);
     game::g_LastPass::set(nullptr);
+    game::g_LastExecuteStream::set(nullptr);
     return true;
+}
+
+const ViewportMap *active_viewport_map()
+{
+    return g_have_active_map ? &g_active_map : nullptr;
+}
+
+IDirect3DTexture9 *texture(Layer layer)
+{
+    return layer < kCount ? g_targets[layer].texture : nullptr;
+}
+
+bool drawn(Layer layer)
+{
+    return layer < kCount && g_targets[layer].drawn_this_frame;
 }
 
 void report_window()
 {
-    MC2VR_LOG("gui_layer_targets: frames=%llu | %s drawn=%llu records=%llu | %s drawn=%llu records=%llu | "
-              "clears=%llu stale=%llu overflow=%llu failures=%llu",
-              (unsigned long long)g_frames, layer_label(1), (unsigned long long)g_drawn[1],
-              (unsigned long long)g_records_drawn[1], layer_label(2), (unsigned long long)g_drawn[2],
-              (unsigned long long)g_records_drawn[2], (unsigned long long)g_clears, (unsigned long long)g_stale,
+    char detail[512] = "";
+    int pos = 0;
+    for (uint32_t l = 1; l < kCount && pos < (int)sizeof detail - 64; l++) {
+        pos += std::snprintf(detail + pos, sizeof detail - (size_t)pos, " | %s drawn=%llu records=%llu",
+                             gui_layers::layer_name((Layer)l), (unsigned long long)g_drawn[l],
+                             (unsigned long long)g_records_drawn[l]);
+    }
+    MC2VR_LOG("gui_layer_targets: frames=%llu%s | clears=%llu stale=%llu overflow=%llu failures=%llu",
+              (unsigned long long)g_frames, detail, (unsigned long long)g_clears, (unsigned long long)g_stale,
               (unsigned long long)g_overflow, (unsigned long long)g_failures);
     g_frames = g_clears = g_stale = g_overflow = g_failures = 0;
     for (uint32_t l = 0; l < kCount; l++) g_drawn[l] = g_records_drawn[l] = 0;

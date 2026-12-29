@@ -10,8 +10,9 @@ How XInput becomes the logical button state the game queries. Static; per-addres
 - **Frame flow:** `Input_FrameUpdate` (FramePipeline `0x004c9702`) runs:
   1. `Input_PollDevices`: XInput into the raw pad records (stride 0x390, XINPUT_STATE at `+0x35c`);
   2. `PadState_ReadDevice`: the bytes, id i ← binding byte `pad[0x374 + T[i]]`, `T` at `0x00b92a10`, presets at `0x00cf1720 + n*0x19` (XInput preset n = 9, inferred). This is where in-engine rebinding acts;
-  3. the any-input flag `g_PadAnyInput` (`0x014a2830`): any of ids 1..0x19 nonzero, computed only while `0x014a26fc` is set. Read only by `Input_FrameUpdate` and `PadState_UpdateMasks`, where a press without it unlatches the input device (`g_PadInputDevice` = 0);
-  4. `PadState_UpdateMasks` (ESI = pad state, one call site `0x004fb723`): masks from the bytes. Reimplemented ([../reimpl.md](../reimpl.md)).
+  3. `Input_MergeKbdMouseToPad`: on its first call per frame (pad 0), ORs DirectInput keyboard and mouse buttons (menu binding slice `0x19..0x22` while `g_MouseInput+0x18 == 2`) into pad 0's logical bytes `0..0x19` and forwards direct PC text input to Flash ([menus.md](menus.md));
+  4. the any-input flag `g_PadAnyInput` (`0x014a2830`): any of ids 1..0x19 nonzero, computed only while `0x014a26fc` is set. Read only by `Input_FrameUpdate` and `PadState_UpdateMasks`, where a press without it unlatches the input device (`g_PadInputDevice` = 0);
+  5. `PadState_UpdateMasks` (ESI = pad state, one call site `0x004fb723`): masks from the bytes. Reimplemented ([../reimpl.md](../reimpl.md)).
 
 ## Binding queries
 
@@ -43,7 +44,7 @@ How XInput becomes the logical button state the game queries. Static; per-addres
 | 0x16 | R3 | |
 | 0x14 | RT | fire |
 | 0x15 | RB | weapon switch |
-| 0x17 / 0x18 | START / BACK | — / PDA |
+| 0x17 / 0x18 | START / BACK | Pause menu (`GameFlowInGame_CheckPauseStart`) / PDA (`TogglePDA` in `Player_FrameUpdate` when `g_PdaOnSelect != 0`); [menus.md](menus.md) |
 | 0x19 | — (unbound on the XInput presets) | held: the move stick's forward axis × 0.4 (a keyboard walk key) |
 
 ## OPEN

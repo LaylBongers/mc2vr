@@ -27,6 +27,7 @@ inline constexpr uintptr_t kModes = 0x04;       // PlayerMode*: the mode list, h
 inline constexpr uintptr_t kBindingMask = 0x48;  // u32: the binding's (+0x38) enable mask, low dword (+0x4c the high one)
 inline constexpr uintptr_t kInputEnabled = 0x244;// u8: LuaPlayer_SetInputEnabled; 0 = no mode sees any low-dword id
 inline constexpr uintptr_t kInPmc = 0x463;       // u8: LuaPlayer_SetInPmc; the on-foot controls drop the combat ids (kPmcKeep)
+inline constexpr uintptr_t kPdaMenuMode = 0x1a4; // PlayerModePdaMenu* while dialog/support menu mode is pushed, else 0
 inline constexpr uintptr_t kCinematicMode = 0x1b4;// PlayerModeScript* while in cinematic mode (Player_SetCinematicMode), else 0
 // The aim ray (Player_UpdateAimRay; docs/reverse_engineering/player_input.md#aim-ray).
 inline constexpr uintptr_t kViewIndex = 0x2c;    // i32: own camera-table slot - 3 (while +0x58 is set)
@@ -66,6 +67,7 @@ inline constexpr uintptr_t kNullVtbl = 0x00bce858u;
 inline constexpr uintptr_t kScriptVtbl = 0x00bce6a0u;   // cinematic mode (Player_SetCinematicMode)
 inline constexpr uintptr_t kSubscription = 0x0c;   // PlayerModeVehicle's event subscription (not the vehicle: docs/reverse_engineering/player_modes.md)
 inline constexpr uintptr_t kSeatController = 0x14; // ControllerPlayer*: PlayerModeVehicle's seat controller (VehicleSeatController_Create)
+inline constexpr uintptr_t kPdaMenuDialogFlag = 0x18; // u8 on PlayerModePdaMenu: 1 = Lua_GuiSetDialogBoxMode (menus), 0 = Lua_GuiSetSupportMenuMode
 // The ids PlayerModeOnFoot_UpdateControls keeps while player +0x463 (in the
 // PMC): all but A, X, B, LT, LB, RT, RB, R3 (ANDed into the binding's mask
 // for the controller's call, restored after).

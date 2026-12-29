@@ -62,6 +62,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/resources/frontend_packages.cpp
     reimpl/terrain/quadtree_walk.cpp
     reimpl/input/pad_masks.cpp
+    reimpl/input/update_mouse.cpp
     reimpl/ai/track_pose.cpp
     reimpl/physics/frame_step.cpp
     reimpl/physics/human_commands.cpp
@@ -78,6 +79,8 @@ add_library(mc2vr_carrier SHARED
     reimpl/weapons/lua_disable_weapons.cpp
     reimpl/weapons/lua_get_all_weapons.cpp
     reimpl/gui/draw_view_widgets.cpp
+    reimpl/gui/movie_widget_draw.cpp
+    reimpl/gui/widget_mouse_hit.cpp
     reimpl/hud/ammo_state.cpp
     reimpl/hud/hud_weapons_poll.cpp
     reimpl/hud/reticle_state.cpp
@@ -116,6 +119,10 @@ add_library(mc2vr_carrier SHARED
     vr/gui_layers.cpp
     vr/gui_layer_targets.cpp
     vr/hud.cpp
+    vr/ui_compositor.cpp
+    vr/ui_pointer.cpp
+    vr/ui_stage.cpp
+    vr/vr_menu.cpp
     vr/hud_timing.cpp
     vr/msaa.cpp
     vr/occlusion_queries.cpp
@@ -167,6 +174,10 @@ mc2vr_hlsl(mc2vr_carrier hooks/LinearEncodeFP.hlsl ENTRY main PROFILE ps_2_0 SYM
 # The grab indicator rings (vr/grab_rings.hpp): the carrier's own.
 mc2vr_hlsl(mc2vr_carrier vr/GrabRing.hlsl ENTRY vs_main PROFILE vs_3_0 SYMBOL GrabRingVP)
 mc2vr_hlsl(mc2vr_carrier vr/GrabRing.hlsl ENTRY ps_main PROFILE ps_3_0 SYMBOL GrabRingFP)
+# The stereo 3D UI panel & controller laser beam (vr/ui_compositor.cpp).
+mc2vr_hlsl(mc2vr_carrier vr/UiPanel.hlsl ENTRY vs_main PROFILE vs_3_0 SYMBOL UiPanelVP)
+mc2vr_hlsl(mc2vr_carrier vr/UiPanel.hlsl ENTRY ps_panel PROFILE ps_3_0 SYMBOL UiPanelFP)
+mc2vr_hlsl(mc2vr_carrier vr/UiPanel.hlsl ENTRY ps_beam PROFILE ps_3_0 SYMBOL UiBeamFP)
 
 # Reimplemented shaders (reimpl/shaders/, docs/shaders.md): HLSL compiled at
 # build time into generated/shaders/<name>.h (cmake/hlsl.cmake). At most two

@@ -34,14 +34,22 @@ enum Layer : uint8_t {
     kCount = 3,
 };
 
+// Static per-layer target descriptor. Adding a new VR UI layer (e.g. a wrist
+// minimap or handheld PDA) adds an enum value above and one row in kSpecs.
+struct LayerSpec {
+    const char *name;          // script name ("gun_left")
+    const char *texture_name;  // engine texture registry name ("mc2vr_gun_left"), or nullptr for overlay-only
+    uint32_t width;            // render target width in pixels
+    uint32_t height;           // render target height in pixels
+    bool needs_stencil;        // allocate a D24S8 depth-stencil (needed for Flash / Minimap stencil masks)
+    bool crop_to_root;         // true: letterbox tagged root rect into target; false: full 1920x1080 layout
+};
+
+const LayerSpec &spec(Layer layer);
+
 // "gun_left" / "gun_right" -> the layer; anything else (incl. "" and null) -> kNone.
 Layer layer_by_name(const char *name);
 const char *layer_name(Layer layer);
-// The engine texture name the layer's render target is registered under:
-// "mc2vr_gun_left" / "mc2vr_gun_right" (hashed with the engine's name hash).
-const char *texture_name(Layer layer);
-// The layer's render target size in pixels (2:1, the panel model's aspect).
-inline constexpr uint32_t kTargetW = 512, kTargetH = 256;
 
 // Layers are active while the HUD layer is (hud::layout_16x9: the HMD in use).
 // Inactive: tags are kept but ignored, every widget draws as stock.
@@ -63,9 +71,10 @@ struct Rect {
     float x1, y1, x2, y2;
 };
 // The layer's records of this build are [first, end) (write counts around its
-// emission), and its root's cached pixel rect (the tagged widget's +0x40..).
+// emission), its root's cached pixel rect (the tagged widget's +0x40..), and
+// whether any Flash / Minimap widget was emitted into it.
 // Called once per layer per build that emitted any widget of it.
-void on_layer_built(Layer layer, uint32_t first, uint32_t end, const Rect &root);
+void on_layer_built(Layer layer, uint32_t first, uint32_t end, const Rect &root, bool has_stencil_widgets = false);
 // PgPrimitive_PublishFrame return: this build's ranges go with the list just
 // published; layers without a call since the last publish publish empty.
 void on_publish();
@@ -74,6 +83,7 @@ void on_publish();
 struct Published {
     uint32_t first = 0, end = 0;  // [first, end) record indices; empty if first == end
     Rect root{};
+    bool has_stencil_widgets = false;
 };
 // The ranges published with the list being drawn (a snapshot: call once per
 // frame, before pass 1, and use the copy for both passes).
