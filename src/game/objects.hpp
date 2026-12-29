@@ -26,12 +26,14 @@ using g_World = Global<void *, 0x01175108u>;
 inline constexpr Function<uint32_t(void *world, uint32_t tmpl, const Pose *pose, uint32_t flags)> World_SpawnObject{
     "World_SpawnObject", 0x006745b0u, {ECX, STK, STK, STK}};
 
-// A template by its name's hash (Lti_LazyNameHash, game::bone_name_hash): EAX = hash -> the
-// template handle (the id World_SpawnObject takes), 0 = none. LuaAirstrike_EquipDesignator
-// resolves its template-name argument through it (0x005ad4bf: EAX = the LuaArg hash, the result
-// goes to Inventory_EquipTemporaryWeapon as the template); 52 callers. Plaintext entry with a
-// SecuROM-relocated body (jmp 0x004fd3b2).
-inline constexpr Function<uint32_t(uint32_t name_hash)> FUN_00672eb0{"FUN_00672eb0", 0x00672eb0u, {EAX}};
+// Template_FindByNameHash: walks the Name relation (0x00df5bd8) by name hash
+// (Lti_LazyNameHash, game::bone_name_hash) in EAX and returns the first
+// negative (template) parent handle (the id World_SpawnObject takes), or 0.
+// LuaAirstrike_EquipDesignator and LuaJunk_SpawnWithModel resolve template
+// names through it; 52 callers. Plaintext entry with gate 0x004fd3b2 -> body
+// 0x00672ec0.
+inline constexpr Function<uint32_t(uint32_t name_hash)> Template_FindByNameHash{
+    "Template_FindByNameHash", 0x00672eb0u, {EAX}};
 
 // An object's model: record = the model's name hash (Relation_Set(rel,
 // handle, 0, 0, &hash); Relation_GetRecordOrDefault reads it, 0 = none). No

@@ -35,6 +35,6 @@ From the W8's STAM (byte code read from the data; handler bodies partly in `.sec
 
 ## OPEN
 
-- Template `6A5C2678` (not a `0x8000xxxx` id: resolved by `FUN_00672eb0`) and how the debris gets the car's model.
+- Template `6A5C2678` (not a `0x8000xxxx` id: resolved by `Template_FindByNameHash`) and how the debris gets the car's model.
 - The PHY2 fixup (`0x025075b0`) and the EEEE records' role.
 - Whether the door controller survives detachment (the car keeps the bone; the debris draws it).

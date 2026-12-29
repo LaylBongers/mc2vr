@@ -56,7 +56,7 @@ Display resolve_display(const char *designator)
     Display d;
     snprintf(d.designator, sizeof d.designator, "%s", designator != nullptr ? designator : "");
     if (d.designator[0] == 0) return d;
-    const uint32_t des_tmpl = FUN_00672eb0(bone_name_hash(d.designator));
+    const uint32_t des_tmpl = Template_FindByNameHash(bone_name_hash(d.designator));
     if (des_tmpl == 0) {
         MC2VR_LOG("support: ERROR designator \"%s\" names no template: not offered", d.designator);
         return d;
@@ -542,7 +542,7 @@ private:
         }
         if (display_ != 0) remove_display("the selection changed");
         void *const world = g_World::get();
-        const uint32_t slot_tmpl = FUN_00672eb0(kDisplayTemplateName);
+        const uint32_t slot_tmpl = Template_FindByNameHash(kDisplayTemplateName);
         if (slot_tmpl == 0) {
             if (!warned_template_) {
                 warned_template_ = true;

@@ -231,7 +231,7 @@ bool call_module(const char *module, const char *function, const float *args, in
         return false;
     }
     // Reset the call state's stack to base before pushing, as the engine's
-    // by-name callers do (FUN_005a14f0 / FUN_0059dd60).
+    // by-name callers do (Script_PrepareCallState / Script_ResetCallStack).
     game::lua_settop(L, 0);
     if (game::lua_checkstack(nargs, L) == 0) {
         MC2VR_LOG("script_api: %s.%s not called: no Lua stack room", module, function);

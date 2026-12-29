@@ -28,7 +28,8 @@ void on_lua_state_ready(game::LuaState *L);
 
 // Module.Func(args...) by name, the engine's channel for telling a script
 // module something (docs/reverse_engineering/script_calls.md): resets the
-// by-name call state's stack (as FUN_005a14f0 / FUN_0059dd60 do), pushes the
+// by-name call state's stack (as Script_PrepareCallState /
+// Script_ResetCallStack do), pushes the
 // number arguments and runs Script_CallModuleFunction synchronously
 // (bDeferrable = 0, as Player_FrameUpdate does). Game thread, only after the
 // script state exists, never from inside a Lua binding call. Logged; false =

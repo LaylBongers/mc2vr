@@ -19,7 +19,7 @@ A [body slot](body_slots.md) for the player's supports: stockpiled airstrikes, s
 
 ## Engine → script calls
 
-`script_api::call_module` ([mod_scripts.md](mod_scripts.md)) calls `Script_CallModuleFunction` ([script_calls.md](reverse_engineering/script_calls.md)) synchronously (`bDeferrable = 0`) from `Player_FrameUpdate`, resetting the call state stack first (`lua_settop(L, 0)`, matching engine callers such as `FUN_005a14f0` / `FUN_0059dd60`). Because activation is synchronous:
+`script_api::call_module` ([mod_scripts.md](mod_scripts.md)) calls `Script_CallModuleFunction` ([script_calls.md](reverse_engineering/script_calls.md)) synchronously (`bDeferrable = 0`) from `Player_FrameUpdate`, resetting the call state stack first (`lua_settop(L, 0)`, matching engine callers via `Script_PrepareCallState` / `Script_ResetCallStack`). Because activation is synchronous:
 - `weapons::expect_temporary(human, hand)` is scoped strictly around the `Activate` call;
 - the designator is equipped and in the hand before `activate()` / `press()` returns, with no cross-frame waiting state.
 
@@ -27,7 +27,7 @@ A [body slot](body_slots.md) for the player's supports: stockpiled airstrikes, s
 
 - **Hardpoint:** `HP_VR_Support` in `assets/rigs/player_gear.toml` ([body_slots.md](body_slots.md#the-slot)), under `Bone_Hips`, front right.
 - **Generic display template:** `assets/templates/support_slot/MC2VR Slot Display.toml` (`8000F00E`, `ModelName` only). No per-designator shadow templates and no custom VR component are needed:
-  - `support_slot` resolves each designator template by name hash (`FUN_00672eb0`, as `Airstrike.EquipDesignator` does) and reads its stock model hash directly via `Object_GetModelHash(des_tmpl)` (`g_Rel_ObjectModel`).
+  - `support_slot` resolves each designator template by name hash (`Template_FindByNameHash`, as `Airstrike.EquipDesignator` does) and reads its stock model hash directly via `Object_GetModelHash(des_tmpl)` (`g_Rel_ObjectModel`).
   - Unsupported trigger-class designators (the Satellite Designator, whose flat PDA satellite view is not yet in VR) are detected via the engine's `g_Store_WeaponTrigger` component on the template and shown as placeholders (cycled through, not activated).
   - Spawning the display follows the `LuaJunk_SpawnWithModel` recipe: `World_SpawnObject` on `MC2VR Slot Display`, `SceneObject +0x1a |= kSceneObjectDynamic`, then `Relation_Set(g_Rel_ObjectModel, handle, 0, 0, &model_hash)` before linking to `HP_VR_Support` or the holding palm. Stock designator modules (`MrxSupportDesignatorSmoke` / `Flare` / `Laser`) preload their models at world `Init` via `Pg.LoadAsset`.
 
