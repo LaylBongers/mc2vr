@@ -33,6 +33,6 @@ PgPrimitive_SubmitToGPU (0x00855690, entered via vtable slot03 = RenderFrameTime
 
 ## Open
 
-- `0x0117560c` — precache gate flag (if 0 while precache requested, frame bails early); semantics unexplored.
+- `g_PrecacheSmokeDone` (`0x0117560c`) — precache smoke-test gate flag (if 0 while precache requested, frame bails early).
 - `DAT_017d1818` / `DAT_017d2a94` — vtable'd singletons used by the type-8/9 passes (surface/rect providers); unidentified.
 - The two frame-preamble hash keys (`0x5e84ea6d`, `0x16085a8d`, both with low dword `0xf011157a`) — presumed the two named world views; reverse the name strings if a registry-writer is found.

@@ -224,7 +224,7 @@ using g_PgPrimitiveScratchRecord = Global<uint32_t, 0x01163700u>;        // 0 = 
 using g_SuppressPresent = Global<uint8_t, 0x011755c3u>;
 using g_CurPassObject = Global<uint32_t, 0x0117561cu>;
 using g_LastRecViewFlags = Global<uint16_t, 0x00ce7d20u>;  // 0xff = none
-using DAT_00ce7d24 = Global<uint16_t, 0x00ce7d24u>;        // reset together with g_LastRecViewFlags
+using g_LastMaterialBlendMode = Global<uint16_t, 0x00ce7d24u>;  // reset together with g_LastRecViewFlags
 using g_RenderCfg_MotionBlur = Global<uint8_t, 0x00dfb363u>;  // Mercs2.ini [Render] MotionBlur -> EffectPass.blurAndTint.x
 // Zeroed at each submit start; roles unknown.
 using DAT_01163764 = Global<uint32_t, 0x01163764u>;
@@ -235,7 +235,7 @@ using DAT_00ff36fc = Global<uint32_t, 0x00ff36fcu>;
 
 // Precache rendering (asset warm-up frames at load).
 using g_PrecacheRequested = Global<uint8_t, 0x0117560fu>;
-using DAT_0117560c = Global<uint8_t, 0x0117560cu>;         // precache allowed
+using g_PrecacheSmokeDone = Global<uint8_t, 0x0117560cu>;  // precache smoke-test complete / precache allowed
 using g_PrecacheStarted = Global<uint8_t, 0x0117560eu>;
 using g_PrecacheComplete = Global<uint8_t, 0x0117560du>;
 using g_PrecacheDisplayIndex = Global<uint32_t, 0x01175610u>;

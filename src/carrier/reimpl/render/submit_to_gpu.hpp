@@ -34,7 +34,7 @@
 //
 // Writes directly: g_InRenderFrame, g_NameHash_PgPrimitiveSubmitToGPU, the
 // precache globals, g_SuppressPresent, g_CurPassObject, g_LastRecViewFlags,
-// DAT_00ce7d24, DAT_01163764/011697c8/0116376c/011697c0/00ff36fc, the
+// g_LastMaterialBlendMode, DAT_01163764/011697c8/0116376c/011697c0/00ff36fc, the
 // draw-state cache (game/pg_primitive.hpp), g_CurViewType, g_HalfResPassActive.
 #pragma once
 

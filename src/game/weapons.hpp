@@ -237,13 +237,14 @@ inline constexpr Function<bool(uint32_t weapon)> Weapon_CanFire{"Weapon_CanFire"
 // the slot 0x024db1dc (file value 0x017bdca8); Weapon_PullTrigger's native body
 // loads g_Store_RuntimeInventory from the slot 0x024ddbc8 (file value 0, filled
 // lazily by SecuROM: never read such a slot from our code, use the store).
-// Index of a handle in the table at 0x00df8160 (ESI), EAX = -1, stack handle;
-// < 0 = none. The handle is then (*0x00df8154)[(*0x00df8174)[index]].
+// Index of a child handle in g_Rel_RuntimePhysicalLink_ChildTable (ESI),
+// EAX = -1, stack handle; < 0 = none. Parent handle is then
+// g_Rel_RuntimePhysicalLink_Parents[g_Rel_RuntimePhysicalLink_ChildSlots[index]].
 inline constexpr Function<int(const void *table, int32_t start, uint32_t handle)> PoseStore_HandleToSlot{
     "PoseStore_HandleToSlot", 0x00648d10u, {ESI, EAX, STK}};
-inline constexpr uintptr_t g_Table_00df8160 = 0x00df8160u;
-using g_Table_00df8154 = Global<const uint32_t *, 0x00df8154u>;  // its handles, by row
-using g_Table_00df8174 = Global<const int32_t *, 0x00df8174u>;   // its rows, by index
+inline constexpr uintptr_t g_Rel_RuntimePhysicalLink_ChildTable = 0x00df8160u;
+using g_Rel_RuntimePhysicalLink_Parents = Global<const uint32_t *, 0x00df8154u>;    // parent handles, by row
+using g_Rel_RuntimePhysicalLink_ChildSlots = Global<const int32_t *, 0x00df8174u>;  // row indices, by slot
 inline constexpr uintptr_t g_Store_017bb9a8 = 0x017bb9a8u;  // thrown weapons' template (+4 == -1: infinite)
 inline constexpr uintptr_t g_Rel_InfiniteAmmo = 0x00df8b10u;
 // A reload is possible: EAX = weapon -> AL.

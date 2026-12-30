@@ -56,11 +56,12 @@ bool Weapon_CanFire(uint32_t weapon)
     const auto *sub_store = reinterpret_cast<const void *>(g_Store_WeaponSubLink);
     if (const uint8_t *sub = ComponentStore_FindData(sub_store, weapon)) {
         if (u32(sub, 4) != u32(sub, 8)) {
-            const int index = PoseStore_HandleToSlot(reinterpret_cast<const void *>(g_Table_00df8160), -1, weapon);
+            const int index =
+                PoseStore_HandleToSlot(reinterpret_cast<const void *>(g_Rel_RuntimePhysicalLink_ChildTable), -1, weapon);
             uint32_t handle = 0;
             if (index >= 0) {
-                const uint32_t row = (*reinterpret_cast<const uint32_t *const *>(0x00df8174u))[index];
-                handle = (*reinterpret_cast<const uint32_t *const *>(0x00df8154u))[row];
+                const int32_t row = g_Rel_RuntimePhysicalLink_ChildSlots::get()[index];
+                handle = g_Rel_RuntimePhysicalLink_Parents::get()[row];
             }
             weapon = FUN_004d54b0(reinterpret_cast<const void *>(g_Rel_RuntimePhysicalLink), u32(sub, 4), handle);
         }

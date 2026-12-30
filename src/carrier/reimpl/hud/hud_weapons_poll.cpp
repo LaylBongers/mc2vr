@@ -40,8 +40,9 @@ bool HudWeapons_PollChanged(game::ReticleState *self, uint32_t, uint32_t)
     const uint32_t owner = self->owner;
     uint32_t current, holstered = 0, secondary;
 
-    const int slot = game::PoseStore_HandleToSlot(reinterpret_cast<const void *>(game::g_Table_00df7458), -1, owner);
-    if (slot >= 0 && game::g_Table_00df744c::get()[game::g_Table_00df746c::get()[slot]] != 0) {
+    const int slot =
+        game::PoseStore_HandleToSlot(reinterpret_cast<const void *>(game::g_Rel_RiderLink_ChildTable), -1, owner);
+    if (slot >= 0 && game::g_Rel_RiderLink_Parents::get()[game::g_Rel_RiderLink_ChildSlots::get()[slot]] != 0) {
         const uint8_t *inv = inventory(owner);
         current = inv != nullptr ? u32(inv, kObject08) : 0;
         secondary = 0;

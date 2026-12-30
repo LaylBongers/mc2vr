@@ -32,17 +32,17 @@ inline constexpr uint32_t kIntro = 0xb8cb300cu;
 // Dedicated menu globals.
 using g_PauseFlashWidget = Global<void *, 0x01174f4cu>;    // Pause FlashWidget* (SetFlashPauseMenu)
 using g_PdaActivePlayer = Global<void *, 0x01175120u>;     // Player* while PDA is open (SetPlayerPDAWidget)
-using g_PdaRegisteredWidget = Global<Widget *, 0x017baa90u>;  // active PDA FlashWidget* (LuaGuiInternal_RegisterForPdaUpdate 0x005bc720 -> FUN_0060cd10, cleared by FUN_0060cc7a)
+using g_PdaRegisteredWidget = Global<Widget *, 0x017baa90u>;  // active PDA FlashWidget* (LuaGuiInternal_RegisterForPdaUpdate 0x005bc720 -> PdaMap_Register, cleared by PdaMap_Unregister_Body)
 using g_WorldPaused = Global<uint8_t, 0x01174a8du>;        // world dt pause flag
-using g_SoundSystem = Global<uint8_t *, 0x01174f7cu>;      // SoundSystem* (0x01537668; GameFlowPause/Pda_OnEnter, FUN_005fa900)
+using g_SoundSystem = Global<uint8_t *, 0x01174f7cu>;      // SoundSystem* (0x01537668; GameFlowPause/Pda_OnEnter, SoundSystem_Update)
 using g_UiMouseEnabled = Global<uint8_t, 0x01174f2fu>;     // Shell / ChangeShellState cursor & 2D hover gate
 using g_ActivePadIndex = Global<int32_t, 0x01174a6cu>;     // active pad 0..3 (-1 on disconnect)
 inline constexpr uint32_t kPlayerPdaWidgetId = 0x390u;     // SetPlayerPDAWidget root widget uId
 
 namespace sound_system {
-inline constexpr uintptr_t kPaused = 0x30;        // uint8: world audio paused (FUN_005fab90)
+inline constexpr uintptr_t kPaused = 0x30;        // uint8: world audio paused (SoundSystem_SetWorldPaused)
 inline constexpr uintptr_t kPausedByFlow = 0x31;  // uint8: audio paused by zero world dt while armed
-inline constexpr uintptr_t kPauseOnZeroDt = 0x32; // uint8: armed by GameFlowPause/Pda_OnEnter; FUN_005fa900 pauses on dt<=0 and unpauses+clears on dt>0
+inline constexpr uintptr_t kPauseOnZeroDt = 0x32; // uint8: armed by GameFlowPause/Pda_OnEnter; SoundSystem_Update pauses on dt<=0 and unpauses+clears on dt>0
 }  // namespace sound_system
 
 // Win32 / Scaleform / 2D-widget mouse globals (1920x1080 HUD layout space in VR).
@@ -65,9 +65,10 @@ inline constexpr uintptr_t kButtonLmb = 0x30;          // uint8: 0=up, 1=just pr
 inline constexpr uintptr_t kCursorVisible = 0x88;      // int32: requested Win32 hardware cursor visibility
 }  // namespace mouse_input
 
-// Bink overlay slots (4 x 0x16c at 0x017c54f0; MovieWidget_Play / Bink_DrawSlot).
+// Bink overlay slots (4 x 0x16c at g_BinkOverlaySlots 0x017c54f0; MovieWidget_Play / Bink_DrawSlot).
+inline constexpr uintptr_t g_BinkOverlaySlots = 0x017c54f0u;
 namespace bink_slot {
-inline constexpr uintptr_t kBase = 0x017c54f0u;
+inline constexpr uintptr_t kBase = g_BinkOverlaySlots;
 inline constexpr uintptr_t kStride = 0x16cu;
 inline constexpr uint32_t kCount = 4;
 inline constexpr uintptr_t kHandle = 0x08;       // uint32 movie handle (matched against MovieWidget +0x138)

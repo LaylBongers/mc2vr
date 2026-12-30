@@ -86,9 +86,10 @@ uint32_t collect_query(uint8_t *player, float *out)
 // The object the character rides in, else the character (the raycast's ignore).
 uint32_t ray_ignore(uint32_t human)
 {
-    const int idx = PoseStore_HandleToSlot(reinterpret_cast<const void *>(g_Table_00df8160), -1, human);
+    const int idx =
+        PoseStore_HandleToSlot(reinterpret_cast<const void *>(g_Rel_RuntimePhysicalLink_ChildTable), -1, human);
     uint32_t ride = 0;
-    if (idx >= 0) ride = g_Table_00df8154::get()[g_Table_00df8174::get()[idx]];
+    if (idx >= 0) ride = g_Rel_RuntimePhysicalLink_Parents::get()[g_Rel_RuntimePhysicalLink_ChildSlots::get()[idx]];
     return ride != 0 ? ride : human;
 }
 

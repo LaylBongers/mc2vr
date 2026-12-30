@@ -50,7 +50,7 @@ void publish_lock_on(GuiVarTable *t, const ReticleState *self)
 {
     const uint8_t *lock = find(g_Store_WeaponLockOn, self->current);
     if (lock == nullptr || at<int32_t>(lock, 0) == 3) return;
-    uint8_t **record = Relation_GetRecordOrDefault(reinterpret_cast<const void *>(g_Rel_00df8b90), self->x20);
+    uint8_t **record = Relation_GetRecordOrDefault(reinterpret_cast<const void *>(g_Rel_Players), self->x20);
     if (*record == nullptr) {
         GuiVarTable_SetNumber(t, "nMaxLockOnRadius", 3.0f);
         return;

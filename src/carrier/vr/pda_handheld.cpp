@@ -173,7 +173,7 @@ void unpause_pda_world()
     if (game::g_WorldPaused::get() != 0) {
         game::g_WorldPaused::set(0);
         if (uint8_t *const sound = game::g_SoundSystem::get()) {
-            // GameFlowPda_OnEnter arms +0x32 so FUN_005fa900 pauses world audio on
+            // GameFlowPda_OnEnter arms +0x32 so SoundSystem_Update pauses world audio on
             // dt <= 0 and unpauses + clears +0x32 on dt > 0. Clear +0x32 only if
             // audio has not already been paused (+0x30/+0x31 == 0) so we neither
             // leave a stale arm after closing PDA nor strand already-paused audio.
@@ -516,9 +516,11 @@ uint32_t attach_root(uint32_t handle)
     using namespace game;
     uint32_t cur = handle;
     for (int hop = 0; hop < 16; hop++) {
-        const int slot = PoseStore_HandleToSlot(reinterpret_cast<const void *>(g_Table_00df8160), -1, cur);
+        const int slot =
+            PoseStore_HandleToSlot(reinterpret_cast<const void *>(g_Rel_RuntimePhysicalLink_ChildTable), -1, cur);
         if (slot < 0) break;
-        const uint32_t parent = g_Table_00df8154::get()[g_Table_00df8174::get()[slot]];
+        const uint32_t parent =
+            g_Rel_RuntimePhysicalLink_Parents::get()[g_Rel_RuntimePhysicalLink_ChildSlots::get()[slot]];
         if (parent == 0 || parent == cur) break;
         cur = parent;
     }

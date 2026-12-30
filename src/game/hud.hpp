@@ -116,7 +116,7 @@ using g_OffscreenPulseTexHash = Global<uint32_t, 0x00ed9fa4u>;
 // +0xc Reticle_UpdateState, +0x10 the deleting destructor).
 struct ReticleState {
     uint8_t x00[0x20];
-    uint32_t x20;        // +0x20 key into the relation 0x00df8b90 (Reticle_UpdateState's lock-on radius; role unknown)
+    uint32_t x20;        // +0x20 key into g_Rel_Players (0x00df8b90; Reticle_UpdateState's lock-on radius)
     uint32_t owner;      // +0x24 the human whose weapons the HUD shows
     uint32_t current;    // +0x28 the current gun
     uint32_t holstered;  // +0x2c
@@ -134,12 +134,12 @@ inline constexpr uint8_t kReticleDirtyCurrent = 1, kReticleDirtyHolstered = 2, k
 // Reimplemented (reimpl/hud/hud_weapons_poll.hpp).
 inline constexpr Function<bool(ReticleState *self, uint32_t a, uint32_t b)> HudWeapons_PollChanged{
     "HudWeapons_PollChanged", 0x005f0080u, {ECX, STK, STK}, Pops{8}};
-// The table HudWeapons_PollChanged looks the owner up in (PoseStore_HandleToSlot's
-// ESI) and its row arrays: an owner whose row is set shows inventory +8 as its
-// current gun (role unknown; the ride table at 0x00df8160 has the same shape).
-inline constexpr uintptr_t g_Table_00df7458 = 0x00df7458u;
-using g_Table_00df744c = Global<const uint32_t *, 0x00df744cu>;
-using g_Table_00df746c = Global<const int32_t *, 0x00df746cu>;
+// RiderLink child lookup table (PoseStore_HandleToSlot's ESI) and its row
+// arrays: an owner seated in a RiderLink row shows inventory +8 as its
+// current gun (same shape as g_Rel_RuntimePhysicalLink_ChildTable).
+inline constexpr uintptr_t g_Rel_RiderLink_ChildTable = 0x00df7458u;
+using g_Rel_RiderLink_Parents = Global<const uint32_t *, 0x00df744cu>;
+using g_Rel_RiderLink_ChildSlots = Global<const int32_t *, 0x00df746cu>;
 
 // Reticle_UpdateState (0x005f01b0..0x005f04e5, vtable slot +0xc): thiscall
 // (ECX = state; stack = the event's &L, an unread word), ret 8. Publishes the
@@ -154,7 +154,7 @@ inline constexpr Function<void(ReticleState *self, LuaState *const *lua, uint32_
 // ReticleState +0x20, the degrees-to-radians constant (a .data global).
 inline constexpr uintptr_t g_Store_WeaponUi = 0x017bba48u;
 inline constexpr uintptr_t g_Store_WeaponLockOn = 0x017bd618u;
-inline constexpr uintptr_t g_Rel_00df8b90 = 0x00df8b90u;
+inline constexpr uintptr_t g_Rel_Players = 0x00df8b90u;
 using g_DegToRad = Global<float, 0x00df57d8u>;
 // tan(x) from the sine table (cdecl(x) -> XMM0).
 inline constexpr Function<float(float x)> Float_TanTable{"Float_TanTable", 0x00491110u, {STK}, RET_XMM0};
@@ -272,7 +272,7 @@ inline constexpr Function<void(void *observer, uint32_t slot, uint32_t gun, int3
 using g_KeyboardLcd = Global<void *, 0x00ed2b14u>;
 // The sub-weapon chain relation the vehicle path walks (Relation_FindRecord;
 // a record's +4 = the next key).
-inline constexpr uintptr_t g_Rel_00df6e08 = 0x00df6e08u;
+inline constexpr uintptr_t g_Rel_WeaponCoupling = 0x00df6e08u;
 // lua_pushstring(L, s): ESI = L, cdecl s (null: nil).
 inline constexpr Function<void(LuaState *L, const char *s)> lua_pushstring{"lua_pushstring", 0x0085dc10u, {ESI, STK}};
 // Replaces the key/value pairs on the stack (count, -1: all above base) with

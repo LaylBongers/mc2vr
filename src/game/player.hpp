@@ -213,9 +213,10 @@ inline constexpr Function<uint32_t(uint8_t *player, float min_dist)> Player_Scan
 inline constexpr Function<bool(uint8_t *player, uint32_t target, void *record)> Player_ValidateAimTarget{
     "Player_ValidateAimTarget", 0x006a23c0u, {STK, STK, STK}};
 inline constexpr uintptr_t g_Store_017bd848 = 0x017bd848u;
-// The object a character rides in: PoseStore_HandleToSlot's index (weapons.hpp) ->
-// (*0x00df8154)[(*0x00df8174)[index]].
-using g_Table_00df8154 = Global<const uint32_t *, 0x00df8154u>;
-using g_Table_00df8174 = Global<const int32_t *, 0x00df8174u>;
+// The object a character rides in: PoseStore_HandleToSlot's index in
+// g_Rel_RuntimePhysicalLink_ChildTable (weapons.hpp) ->
+// g_Rel_RuntimePhysicalLink_Parents[g_Rel_RuntimePhysicalLink_ChildSlots[index]].
+using g_Rel_RuntimePhysicalLink_Parents = Global<const uint32_t *, 0x00df8154u>;
+using g_Rel_RuntimePhysicalLink_ChildSlots = Global<const int32_t *, 0x00df8174u>;
 
 }  // namespace mc2vr::game

@@ -142,7 +142,7 @@ void reset_after_view_type(uint8_t vt)
     g_LastMaterialIdx::set(0xffff);
     g_LastPass::set(nullptr);
     g_LastRecViewFlags::set(0xff);
-    DAT_00ce7d24::set(0xff);
+    g_LastMaterialBlendMode::set(0xff);
     g_CurPassObject::set(0);
     prof_gpu::on_view_type(vt);
 }
@@ -176,7 +176,7 @@ bool frame_prologue()  // 0x8556a7-0x855754
         return false;
     }
     if (g_PrecacheRequested::get() != 0) {
-        if (DAT_0117560c::get() == 0) {
+        if (g_PrecacheSmokeDone::get() == 0) {
             return false;
         }
         g_PrecacheStarted::set(1);
@@ -254,7 +254,7 @@ void submit_record(PgPrimitive *rec, bool draw = true)
         g_LastPass::set(nullptr);
         g_CurRTWriteMask::set(4);
         g_LastRecViewFlags::set(0xff);
-        DAT_00ce7d24::set(0xff);
+        g_LastMaterialBlendMode::set(0xff);
         g_CurPassObject::set(0);
     }
     reimpl::RenderShell_SetViewType(rec->viewType);  // reimplemented (the depth copy's clear)
@@ -529,7 +529,7 @@ void frame_start()
     g_SuppressPresent::set(0);
     RenderShell_ResetDrawStateCache(reinterpret_cast<void *>(kDrawStateCacheBlock));
     g_LastRecViewFlags::set(0xff);
-    DAT_00ce7d24::set(0xff);
+    g_LastMaterialBlendMode::set(0xff);
     g_CurPassObject::set(0);
     DAT_01163764::set(0);
     DAT_011697c8::set(0);

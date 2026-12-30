@@ -40,7 +40,7 @@ How C++ can reach a character's parts and its animated pose. Mapped statically 2
 
 ## Frame order (game thread, `InGameShellState_FramePipeline`)
 
-1. `AnimSystem_FrameUpdate` (`0x004c990c`): three animation task queues, then `AnimSystem_PostUpdate`, which applies `RuntimeHeadLookAt`.
+1. `AnimSystem_FrameUpdate` (`0x004c990c`): three animation task queues (`AnimSystem_SubmitUpdateTasks` `0x00695550` gathers active objects via `AnimSystem_GatherActiveObjects` `0x00694d00` and shares the per-frame block ring `0x014b6e6c`), then `AnimSystem_PostUpdate`, which applies `RuntimeHeadLookAt`.
 2. `CameraTable_FillLoop` (`0x004c993a`): camera updates and the `g_CameraTable` fill.
 3. Render packet build.
 
@@ -49,7 +49,6 @@ So the pose and the head look-at are computed before the camera reads its target
 ## OPEN
 
 - Whether `AnimSystem_PoseTask` ever runs on a worker thread (it checks a TLS thread index). In the 2026-11-11 run it was always the update thread; a controller of ours should not assume that.
-- `RenderQueue_SubmitFrameStats` (`0x00695550`, named earlier) sits in the animation module, calls the animated-object gatherer `FUN_00694d00`, and shares the per-frame block ring `0x014b6e6c` with `AnimSystem_FrameUpdate`. Its "profiler stats" name is suspect; re-check it.
 - Character → skeleton name map / pose pointer: runtime `+0xc` → `+0x30` = pose record `{name map, published bones}` ([skeleton.md](skeleton.md#skeleton-havok-55)); the path from a game object handle to its runtime object hasn't been read.
 - Player stance: the `Human` Lua module (21 entries) has no crouch/stance API, but the physics has crouch capsules and the camera modifier crouch tuning ([human_physics.md](human_physics.md#stances)), and the player has a crouch-zoom aim mode in stock gameplay. How it's entered (input, state machine) is unexplored.
 - Who writes the skinning palette (`BoneMatrixArray`, [view_context_records.md](view_context_records.md)). Its layout and consumers are known, and the node-matrix rebuild from the published bones drops scale as well ([object_visibility.md](object_visibility.md#skinning-palette)).

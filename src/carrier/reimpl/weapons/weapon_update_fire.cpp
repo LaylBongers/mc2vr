@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "game/camera.hpp"
+#include "game/hud.hpp"
 #include "reimpl/weapons/weapon_scatter.hpp"
 #include "reimpl/weapons/weapon_trigger.hpp"
 #include "vr/weapons.hpp"
@@ -202,7 +203,7 @@ void Weapon_UpdateFire(RuntimeWeapon *rw, uint32_t weapon, float dt)
 
     const uint8_t *player_rec = nullptr;
     if (rw->player != 0) {
-        player_rec = *Relation_GetRecordOrDefault(reinterpret_cast<const void *>(0x00df8b90u), rw->player);
+        player_rec = *Relation_GetRecordOrDefault(reinterpret_cast<const void *>(g_Rel_Players), rw->player);
     }
     if ((rw->flags26 & 0xc) == 0xc) {
         const uint8_t *mount = find(g_Store_WeaponMount, weapon);

@@ -32,11 +32,13 @@ const RuntimeWeapon *runtime_weapon(uint32_t gun)
     return reinterpret_cast<const RuntimeWeapon *>(find(g_Store_RuntimeWeapon, gun));
 }
 
-// The handle in a row of the table at 0x00df8160 (the ride table), 0 = none.
+// The parent handle in g_Rel_RuntimePhysicalLink_ChildTable (the ride table), 0 = none.
 uint32_t ride_row(uint32_t handle)
 {
-    const int index = PoseStore_HandleToSlot(reinterpret_cast<const void *>(g_Table_00df8160), -1, handle);
-    return index >= 0 ? g_Table_00df8154::get()[g_Table_00df8174::get()[index]] : 0;
+    const int index =
+        PoseStore_HandleToSlot(reinterpret_cast<const void *>(g_Rel_RuntimePhysicalLink_ChildTable), -1, handle);
+    return index >= 0 ? g_Rel_RuntimePhysicalLink_Parents::get()[g_Rel_RuntimePhysicalLink_ChildSlots::get()[index]]
+                      : 0;
 }
 
 // The HUD's clip size of a gun (its WeaponProjectileBase); unchanged without one.
@@ -202,8 +204,8 @@ bool AmmoState_PollChanged(AmmoState *self, uint32_t, uint32_t)
     int32_t explosives_current = -1, explosives_stored = -1;
 
     // The primary.
-    const int slot = PoseStore_HandleToSlot(reinterpret_cast<const void *>(g_Table_00df7458), -1, owner);
-    if (slot >= 0 && g_Table_00df744c::get()[g_Table_00df746c::get()[slot]] != 0) {
+    const int slot = PoseStore_HandleToSlot(reinterpret_cast<const void *>(g_Rel_RiderLink_ChildTable), -1, owner);
+    if (slot >= 0 && g_Rel_RiderLink_Parents::get()[g_Rel_RiderLink_ChildSlots::get()[slot]] != 0) {
         // An owner with a row: inventory +8, with the clips of the weapons
         // linked to it on its ride.
         const uint8_t *inv = find(g_Store_RuntimeInventory, owner);
@@ -222,7 +224,7 @@ bool AmmoState_PollChanged(AmmoState *self, uint32_t, uint32_t)
                 const uint32_t row = reinterpret_cast<const uint32_t *const *>(it.index_list + 0x14)[0][it.index];
                 if (reinterpret_cast<const uint32_t *const *>(it.rel + 0x60)[0][row] == gun) {
                     const uint32_t key = reinterpret_cast<const uint32_t *const *>(it.rel + 0x6c)[0][row];
-                    const auto *rel = reinterpret_cast<const void *>(g_Rel_00df6e08);
+                    const auto *rel = reinterpret_cast<const void *>(g_Rel_WeaponCoupling);
                     for (auto *node = static_cast<const uint8_t *>(Relation_FindRecord(rel, key, ride)); node != nullptr;
                          node = static_cast<const uint8_t *>(Relation_FindRecord(rel, at<uint32_t>(node, 4), ride))) {
                         const uint32_t sub = FUN_004d54b0(reinterpret_cast<const void *>(g_Rel_RuntimePhysicalLink),
