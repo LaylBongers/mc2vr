@@ -698,7 +698,8 @@ RigidModelSpec rigid_model(const Asset &a, const fs::path &glb_dir, const std::o
             throw AssetError(where(a, "materials." + key) + ": `blender_material` missing");
         if (!bm->is_string())
             throw AssetError(where(a, "materials." + key) + ": `blender_material`: a string");
-        by_blender[bm->s] = key;
+        if (!by_blender.emplace(bm->s, key).second)
+            throw AssetError(where(a, "materials." + key) + ": duplicate `blender_material` " + toml_string(bm->s));
     }
     std::vector<std::optional<std::string>> used;
     for (const auto &p : prims)
@@ -719,29 +720,42 @@ RigidModelSpec rigid_model(const Asset &a, const fs::path &glb_dir, const std::o
         throw AssetError(where(a) + ": " + source + ": Blender material(s) " + l +
                          "] not drawn by any of its [materials.*] (`blender_material`)");
     }
-    if (keys.size() != 1)
-        throw AssetError(where(a) + ": " + source + ": " + std::to_string(keys.size()) +
-                         " engine materials; one per model for now (docs/mod_assets.md OPEN)");
-    std::string key = *keys.begin();
-    Bytes material_bytes;
-    try {
-        material_bytes = material(key, *mats->get(key), game_data);
-    } catch (const AssetError &err) {
-        throw AssetError(where(a) + ": " + err.what());
+    if (keys.empty())
+        throw AssetError(where(a) + ": " + source + ": no engine materials");
+    // Canonical deterministic order: `keys` is sorted, matching `a.materials` key order.
+    std::vector<Bytes> materials_bytes;
+    std::map<std::string, std::uint32_t> key_index;
+    materials_bytes.reserve(keys.size());
+    for (const std::string &key : keys) {
+        key_index[key] = std::uint32_t(materials_bytes.size());
+        try {
+            materials_bytes.push_back(material(key, *mats->get(key), game_data));
+        } catch (const AssetError &err) {
+            throw AssetError(where(a) + ": " + err.what());
+        }
     }
+    // Group primitives by material index so each part's vertex indices stay contiguous.
     RigidMesh mesh;
-    for (const auto &p : prims) {
-        long long base = (long long)mesh.verts.size();
-        std::size_t n = std::min({p.positions.size(), p.uvs.size(), p.normals.size()});
-        for (std::size_t i = 0; i < n; i++)
-            mesh.verts.push_back({axes_gltf_to_engine(p.positions[i]), p.uvs[i], axes_gltf_to_engine(p.normals[i])});
-        for (const auto &t : p.triangles)
-            mesh.tris.push_back({base + t[0], base + t[1], base + t[2]});
+    mesh.parts.resize(materials_bytes.size());
+    for (std::size_t mi = 0; mi < materials_bytes.size(); mi++)
+        mesh.parts[mi].material = std::uint32_t(mi);
+    for (std::size_t mi = 0; mi < materials_bytes.size(); mi++) {
+        for (const auto &p : prims) {
+            if (key_index.at(by_blender.at(*p.material)) != mi)
+                continue;
+            long long base = (long long)mesh.verts.size();
+            std::size_t n = std::min({p.positions.size(), p.uvs.size(), p.normals.size()});
+            for (std::size_t i = 0; i < n; i++)
+                mesh.verts.push_back({axes_gltf_to_engine(p.positions[i]), p.uvs[i], axes_gltf_to_engine(p.normals[i])});
+            for (const auto &t : p.triangles)
+                mesh.parts[mi].tris.push_back({base + t[0], base + t[1], base + t[2]});
+        }
     }
-    for (const Tri &t : mesh.tris)
-        for (long long i : t)
-            if (i < 0 || i >= (long long)mesh.verts.size())
-                throw AssetError(glb.string() + ": a triangle index out of range");
+    for (const RigidPart &part : mesh.parts)
+        for (const Tri &t : part.tris)
+            for (long long i : t)
+                if (i < 0 || i >= (long long)mesh.verts.size())
+                    throw AssetError(glb.string() + ": a triangle index out of range");
     // [nodes.<name>]: new hardpoints, as a model override's (parent, offset, rotation), `parent` optional
     // (omitted or the asset's name: the model's one node, named after the asset).
     std::vector<rigs::Hardpoint> hardpoints;
@@ -796,14 +810,14 @@ RigidModelSpec rigid_model(const Asset &a, const fs::path &glb_dir, const std::o
         for (double &x : hp.offset)
             x *= scale;   // the model's uniform scale: the point stays on the scaled mesh
     }
-    return {a.name, mesh.scaled(scale), material_bytes, std::move(hardpoints)};
+    return {a.name, mesh.scaled(scale), std::move(materials_bytes), std::move(hardpoints)};
 }
 
 }  // namespace
 
 Model build_rigid(const RigidModelSpec &spec)
 {
-    Model m = build_model(spec.name, spec.mesh, spec.material);
+    Model m = build_model(spec.name, spec.mesh, spec.materials);
     try {
         rigs::append_hardpoints(m, spec.hardpoints);
     } catch (const rigs::RigError &err) {

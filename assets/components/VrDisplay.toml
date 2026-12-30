@@ -1,0 +1,32 @@
+kind = "component"
+doc = "On a diegetic VR display prop template (e.g. MC2VR PDA). Identifies the screen and grip hardpoints on the prop's model, its physical screen size in meters, and whether the VR pointer can interact with it."
+
+[[fields]]
+default = "HP_VR_Screen"
+doc = "Hardpoint on the display's own model at the centre of the screen face (+X right, +Y up, +Z out of screen)."
+name = "ScreenHardpoint"
+type = "hash"
+
+[[fields]]
+default = "HP_VR_Grip"
+doc = "Hardpoint on the display's own model aligned onto the holder's hand hardpoint (inverse of this node's rest is the local attach pose)."
+name = "GripHardpoint"
+type = "hash"
+
+[[fields]]
+default = 0.192
+doc = "Physical width of the display's screen in meters."
+name = "ScreenWidth"
+type = "float"
+
+[[fields]]
+default = 0.108
+doc = "Physical height of the display's screen in meters."
+name = "ScreenHeight"
+type = "float"
+
+[[fields]]
+default = 1
+doc = "Whether the VR UI pointer can aim at and click on this display."
+name = "Interactive"
+type = "bool"

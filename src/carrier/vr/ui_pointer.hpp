@@ -35,6 +35,7 @@ struct Surface {
     float half_h = 0.5625f;        // metres
     // Mapped pixel rect in the 1920x1080 HUD layout space (u=0..1 -> x1..x2, v=0..1 -> y1..y2).
     float gui_x1 = 0.0f, gui_y1 = 0.0f, gui_x2 = 1920.0f, gui_y2 = 1080.0f;
+    uint8_t hand_mask = 0x3;       // bit 0 = left hand, bit 1 = right hand (default both)
 };
 
 struct HandResult {

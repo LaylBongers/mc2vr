@@ -17,6 +17,15 @@
 
 namespace mc2vr::vr_components {
 
+// VrDisplay: on a diegetic VR display prop template (e.g. MC2VR PDA).
+struct VrDisplay {
+    std::uint32_t screen_hardpoint;   // ScreenHardpoint, default HP_VR_Screen
+    std::uint32_t grip_hardpoint;     // GripHardpoint, default HP_VR_Grip
+    float screen_width;               // ScreenWidth (meters), default 0.192
+    float screen_height;              // ScreenHeight (meters), default 0.108
+    std::int32_t interactive;         // Interactive, default 1
+};
+
 // VrSeat: on a seat template (a SeatLink child). Its hips are the vehicle model's hardpoint
 // HP_VR_SeatHips_<seat hardpoint> (vr/seat_view.cpp).
 struct VrSeat {
@@ -40,10 +49,14 @@ struct VrWeapon {
     float support_end;         // SupportEnd, default 0.85
 };
 
-// The registered types, in registration order.
-enum class Type : std::size_t { VrSeat, VrSteeringWheel, VrWeapon, Count };
+// The registered types, in registration order (alphabetical, matching assets/components/*.toml).
+enum class Type : std::size_t { VrDisplay, VrSeat, VrSteeringWheel, VrWeapon, Count };
 template <class Row>
 struct TypeOf;
+template <>
+struct TypeOf<VrDisplay> {
+    static constexpr Type value = Type::VrDisplay;
+};
 template <>
 struct TypeOf<VrSeat> {
     static constexpr Type value = Type::VrSeat;

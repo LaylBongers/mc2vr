@@ -558,6 +558,16 @@ function HandleVrInitializationEvent(oWidget, tEvent)
 
 	Vr.SetWidgetLayer(oWidget.BasicData.uId, "support")
 	_InitCommonWidgets(oWidget)
+	_InitVrSquishPoints(oWidget)
+
+	local tChildren = oWidget:GetChildren()
+	local oVrResources = tChildren[4]
+	oWidget.CustomData.oVrResources = oVrResources
+	if oVrResources then
+		local tResChildren = oVrResources:GetChildren()
+		oWidget.CustomData.oVrCashText = tResChildren[3]
+		oWidget.CustomData.oVrFuelText = tResChildren[5]
+	end
 
 	oWidget.CustomData.bScrolling = false
 	oWidget.CustomData.nTime = 0
@@ -2645,50 +2655,111 @@ function _VrPopulateSlots(oWidget, oMenu, tCycle, nCycleIndex)
 	end
 end
 
+function _InitVrSquishPoints(oWidget)
+	local tDisplay = oWidget.CustomData.tDisplayList
+	for i = 1, #tDisplay do
+		local tData = tDisplay[i].CustomData
+		local tSubs = { tData.oIcon, tData.oIconBg, tData.oBorder, tData.oOrbit, tData.oStatus }
+		for j = 1, #tSubs do
+			local oSub = tSubs[j]
+			local tSubData = oSub.CustomData
+			tSubData.nVrCollapsedPoint = oSub:AddAnimationPoint({
+				x = tSubData.nOriginMidX,
+				y = tSubData.nOriginMidY,
+				x2 = tSubData.nOriginMidX,
+				y2 = tSubData.nOriginMidY,
+				TranslucencyLevel = 0,
+			})
+			tSubData.nVrExpandedPoint = oSub:AddAnimationPoint({
+				x = tSubData.nOriginX1,
+				y = tSubData.nOriginY1,
+				x2 = tSubData.nOriginX2,
+				y2 = tSubData.nOriginY2,
+				TranslucencyLevel = 255,
+			})
+		end
+	end
+end
+
+function _VrFormatCash(nAmount)
+	local nVal = math.floor(tonumber(nAmount) or 0)
+	local sSign = ""
+	if nVal < 0 then
+		sSign = "-"
+		nVal = -nVal
+	end
+	local sDigits = string.format("%.0f", nVal)
+	local nLen = string.len(sDigits)
+	local sOut = ""
+	for i = 1, nLen do
+		if i > 1 and 0 == ((nLen - i + 1) % 3) then
+			sOut = sOut .. ","
+		end
+		sOut = sOut .. string.sub(sDigits, i, i)
+	end
+	return sSign .. "$" .. sOut
+end
+
+function _VrUpdateResources(oWidget)
+	local oCashText = oWidget.CustomData.oVrCashText
+	if oCashText then
+		oCashText:SetText(_VrFormatCash(MrxPmc.GetCashQty()))
+	end
+	local oFuelText = oWidget.CustomData.oVrFuelText
+	if oFuelText then
+		local nFuel = math.floor(tonumber(MrxPmc.GetFuelQty()) or 0)
+		oFuelText:SetText(string.format("%.0f", nFuel))
+	end
+end
+
 function _VrSnapItemOrigin(oItem)
 	local tData = oItem.CustomData
 	oItem:AnimateToPoint(tData.nOriginPoint, 0, true)
 	tData.oIconBg:SetVisible(true)
-	tData.oBorder:SetTranslucency(255)
-	tData.oOrbit:SetTranslucency(255)
 	_SnapRect(tData.oIcon, nil, nil)
 	_SnapRect(tData.oIconBg, nil, nil)
 	_SnapRect(tData.oBorder, nil, nil)
 	_SnapRect(tData.oOrbit, nil, nil)
 	_SnapRect(tData.oStatus, nil, nil)
+	tData.oIcon:SetTranslucency(255)
+	tData.oIconBg:SetTranslucency(255)
+	tData.oBorder:SetTranslucency(255)
+	tData.oOrbit:SetTranslucency(255)
 end
 
 function _VrSetupItemPrev(oItem)
 	local tData = oItem.CustomData
 	oItem:AnimateToPoint(tData.nNextPoint, 0, true)
 	tData.oIconBg:SetVisible(true)
-	tData.oBorder:SetTranslucency(255)
-	tData.oOrbit:SetTranslucency(255)
 	_SnapRect(tData.oIcon, tData.oIcon.CustomData.nFlipNextEndWidth, tData.oIcon.CustomData.nFlipNextEndHeight)
 	_SnapRect(tData.oIconBg, tData.oIconBg.CustomData.nFlipNextEndWidth, tData.oIconBg.CustomData.nFlipNextEndHeight)
 	_SnapRect(tData.oBorder, tData.oBorder.CustomData.nNextWidth, tData.oBorder.CustomData.nNextHeight)
 	_SnapRect(tData.oOrbit, tData.oOrbit.CustomData.nNextWidth, tData.oOrbit.CustomData.nNextHeight)
 	_SnapRect(tData.oStatus, tData.oStatus.CustomData.nNextWidth, tData.oStatus.CustomData.nNextHeight)
+	tData.oIcon:SetTranslucency(255)
+	tData.oIconBg:SetTranslucency(255)
+	tData.oBorder:SetTranslucency(255)
+	tData.oOrbit:SetTranslucency(255)
 end
 
 function _VrSetupItemNext(oItem)
 	local tData = oItem.CustomData
 	oItem:AnimateToPoint(tData.nPrevPoint, 0, true)
 	tData.oIconBg:SetVisible(true)
-	tData.oBorder:SetTranslucency(255)
-	tData.oOrbit:SetTranslucency(255)
 	_SnapRect(tData.oIcon, tData.oIcon.CustomData.nFlipPrevEndWidth, tData.oIcon.CustomData.nFlipPrevEndHeight)
 	_SnapRect(tData.oIconBg, tData.oIconBg.CustomData.nFlipPrevEndWidth, tData.oIconBg.CustomData.nFlipPrevEndHeight)
 	_SnapRect(tData.oBorder, tData.oBorder.CustomData.nPrevWidth, tData.oBorder.CustomData.nPrevHeight)
 	_SnapRect(tData.oOrbit, tData.oOrbit.CustomData.nPrevWidth, tData.oOrbit.CustomData.nPrevHeight)
 	_SnapRect(tData.oStatus, tData.oStatus.CustomData.nPrevWidth, tData.oStatus.CustomData.nPrevHeight)
+	tData.oIcon:SetTranslucency(255)
+	tData.oIconBg:SetTranslucency(255)
+	tData.oBorder:SetTranslucency(255)
+	tData.oOrbit:SetTranslucency(255)
 end
 
 function _VrSetupSquish(oItem, bEntering, bTop)
 	local tData = oItem.CustomData
 	tData.oIconBg:SetVisible(true)
-	tData.oBorder:SetTranslucency(255)
-	tData.oOrbit:SetTranslucency(255)
 	if bEntering then
 		oItem:SetVisible(false)
 		if bTop then
@@ -2696,16 +2767,58 @@ function _VrSetupSquish(oItem, bEntering, bTop)
 		else
 			oItem:AnimateToPoint(tData.nSquishBottom, 0, true)
 		end
-		_SnapRect(tData.oIcon, tData.oIcon.CustomData.nExitWidth, nil)
-		_SnapRect(tData.oIconBg, tData.oIconBg.CustomData.nExitWidth, nil)
+		tData.oIcon:AnimateToPoint(tData.oIcon.CustomData.nVrCollapsedPoint, 0, true)
+		tData.oIconBg:AnimateToPoint(tData.oIconBg.CustomData.nVrCollapsedPoint, 0, true)
+		tData.oBorder:AnimateToPoint(tData.oBorder.CustomData.nVrCollapsedPoint, 0, true)
+		tData.oOrbit:AnimateToPoint(tData.oOrbit.CustomData.nVrCollapsedPoint, 0, true)
+		tData.oStatus:AnimateToPoint(tData.oStatus.CustomData.nVrCollapsedPoint, 0, true)
 	else
 		oItem:AnimateToPoint(tData.nOriginPoint, 0, true)
-		_SnapRect(tData.oIcon, tData.oIcon.CustomData.nOriginalWidth, nil)
-		_SnapRect(tData.oIconBg, tData.oIconBg.CustomData.nOriginalWidth, nil)
+		tData.oIcon:AnimateToPoint(tData.oIcon.CustomData.nVrExpandedPoint, 0, true)
+		tData.oIconBg:AnimateToPoint(tData.oIconBg.CustomData.nVrExpandedPoint, 0, true)
+		tData.oBorder:AnimateToPoint(tData.oBorder.CustomData.nVrExpandedPoint, 0, true)
+		tData.oOrbit:AnimateToPoint(tData.oOrbit.CustomData.nVrExpandedPoint, 0, true)
+		if tData.oStatus.CustomData.bInUse then
+			tData.oStatus:AnimateToPoint(tData.oStatus.CustomData.nVrExpandedPoint, 0, true)
+		else
+			_SnapRect(tData.oStatus, nil, nil)
+			tData.oStatus:SetTranslucency(0)
+			tData.oStatus:SetVisible(false)
+		end
 	end
-	_SnapRect(tData.oBorder, nil, nil)
-	_SnapRect(tData.oOrbit, nil, nil)
-	_SnapRect(tData.oStatus, nil, nil)
+end
+
+function _VrTriggerSquish(oItem, nTime, bEntering, bTop)
+	local tData = oItem.CustomData
+	if bEntering then
+		oItem:SetVisible(true)
+		oItem:AnimateToPoint(tData.nOriginPoint, nTime, true)
+		tData.oIcon:AnimateToPoint(tData.oIcon.CustomData.nVrExpandedPoint, nTime, true)
+		tData.oIconBg:AnimateToPoint(tData.oIconBg.CustomData.nVrExpandedPoint, nTime, true)
+		tData.oBorder:AnimateToPoint(tData.oBorder.CustomData.nVrExpandedPoint, nTime, true)
+		tData.oOrbit:AnimateToPoint(tData.oOrbit.CustomData.nVrExpandedPoint, nTime, true)
+		if tData.oStatus.CustomData.bInUse then
+			tData.oStatus:SetVisible(true)
+			tData.oStatus:AnimateToPoint(tData.oStatus.CustomData.nVrExpandedPoint, nTime, true)
+		else
+			_SnapRect(tData.oStatus, nil, nil)
+			tData.oStatus:SetTranslucency(0)
+			tData.oStatus:SetVisible(false)
+		end
+	else
+		if bTop then
+			oItem:AnimateToPoint(tData.nSquishTop, nTime, true)
+		else
+			oItem:AnimateToPoint(tData.nSquishBottom, nTime, true)
+		end
+		tData.oIcon:AnimateToPoint(tData.oIcon.CustomData.nVrCollapsedPoint, nTime, true)
+		tData.oIconBg:AnimateToPoint(tData.oIconBg.CustomData.nVrCollapsedPoint, nTime, true)
+		tData.oBorder:AnimateToPoint(tData.oBorder.CustomData.nVrCollapsedPoint, nTime, true)
+		tData.oOrbit:AnimateToPoint(tData.oOrbit.CustomData.nVrCollapsedPoint, nTime, true)
+		if tData.oStatus.CustomData.bInUse then
+			tData.oStatus:AnimateToPoint(tData.oStatus.CustomData.nVrCollapsedPoint, nTime, true)
+		end
+	end
 end
 
 function _VrApplyIdleSlotVisibility(oWidget, nCount)
@@ -2779,6 +2892,7 @@ function _VrShowImmediate(oWidget, oMenu, tCycle, nCycleIndex, bSpinBullets)
 
 	local tSelected = tCycle[nCycleIndex]
 	_UpdateDisplayedTextForItem(oWidget, tSelected.oItem, _sVrReason)
+	_VrUpdateResources(oWidget)
 	_UpdateClockIconForSupport(oWidget, tSelected.oItem and tSelected.oItem.oSupport, false, _VrFixText)
 
 	local oFrame = oWidget.CustomData.oFrame
@@ -2821,6 +2935,7 @@ function _VrStartScroll(oWidget, oMenu, tCycle, nCycleIndex, nScrollDir)
 
 	local tSelected = tCycle[nCycleIndex]
 	_UpdateDisplayedTextForItem(oWidget, tSelected.oItem, _sVrReason)
+	_VrUpdateResources(oWidget)
 
 	oWidget.CustomData.oUpArrowBg:SetTranslucency(255)
 	oWidget.CustomData.oDownArrowBg:SetTranslucency(255)
@@ -2937,7 +3052,7 @@ function _VrHandleUpdateForScroll(oWidget, nDeltaTime)
 	local tDisplay = oWidget.CustomData.tDisplayList
 	if oWidget.CustomData.nScrollDir > 0 then
 		if _PassedPoint(nPrevTime, nNewTime, nFrame * 4) then
-			tDisplay[4]:TriggerSquish(nFrame * 10, true, false)
+			_VrTriggerSquish(tDisplay[4], nFrame * 10, true, false)
 		end
 		if _PassedPoint(nPrevTime, nNewTime, nFrame * 5) then
 			tDisplay[3]:TriggerPrev(nFrame * 10)
@@ -2946,11 +3061,11 @@ function _VrHandleUpdateForScroll(oWidget, nDeltaTime)
 			tDisplay[2]:TriggerPrev(nFrame * 10)
 		end
 		if _PassedPoint(nPrevTime, nNewTime, nFrame * 7) then
-			tDisplay[1]:TriggerSquish(nFrame * 10, false, true)
+			_VrTriggerSquish(tDisplay[1], nFrame * 9, false, true)
 		end
 	else
 		if _PassedPoint(nPrevTime, nNewTime, nFrame * 4) then
-			tDisplay[2]:TriggerSquish(nFrame * 10, true, true)
+			_VrTriggerSquish(tDisplay[2], nFrame * 10, true, true)
 		end
 		if _PassedPoint(nPrevTime, nNewTime, nFrame * 5) then
 			tDisplay[3]:TriggerNext(nFrame * 10)
@@ -2959,7 +3074,7 @@ function _VrHandleUpdateForScroll(oWidget, nDeltaTime)
 			tDisplay[4]:TriggerNext(nFrame * 10)
 		end
 		if _PassedPoint(nPrevTime, nNewTime, nFrame * 7) then
-			tDisplay[5]:TriggerSquish(nFrame * 10, false, false)
+			_VrTriggerSquish(tDisplay[5], nFrame * 9, false, false)
 		end
 	end
 
@@ -3023,6 +3138,7 @@ function _VrRefreshVisible(oWidget, bHaltClock)
 
 	local tSelected = tCycle[nCycleIndex]
 	_UpdateDisplayedTextForItem(oWidget, tSelected.oItem, _sVrReason)
+	_VrUpdateResources(oWidget)
 	_ResizeFrame(oWidget.CustomData.oFrame)
 	_VrUpdateStatusPulses(oWidget, #tCycle)
 

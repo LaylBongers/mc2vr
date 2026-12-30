@@ -33,18 +33,20 @@ enum Layer : uint8_t {
     kGunRight = 2,   // the right hand's gun panel
     kSecondary = 3,  // the held secondary item's panel
     kSupport = 4,    // the held support item's panel
-    kCount = 5,
+    kPda = 5,        // the handheld PDA screen (engine texture "mc2vr_pda")
+    kCount = 6,
 };
 
 // Static per-layer target descriptor. Adding a new VR UI layer (e.g. a wrist
 // minimap or handheld PDA) adds an enum value above and one row in kSpecs.
 struct LayerSpec {
     const char *name;          // script name ("gun_left")
-    const char *texture_name;  // engine texture registry name ("mc2vr_gun_left"), or nullptr for overlay-only
+    const char *texture_name;  // engine texture registry name (for modeled diegetic layers), or nullptr for compositor-only
     uint32_t width;            // render target width in pixels
     uint32_t height;           // render target height in pixels
     bool needs_stencil;        // allocate a D24S8 depth-stencil (needed for Flash / Minimap stencil masks)
     bool crop_to_root;         // true: letterbox tagged root rect into target; false: full 1920x1080 layout
+    bool on_demand;            // true: only emit when its bit is set in wanted_mask; false: always emit when tagged
 };
 
 const LayerSpec &spec(Layer layer);
@@ -68,13 +70,14 @@ Layer own_layer(uint32_t uid, const void *widget);
 bool any_tags();
 
 // ---- on-demand wanted mask (update thread -> build thread) ----
-// Bitmask (bit 1u << layer) of texture-backed layers that currently have a live
-// in-world panel sampling them (driven by hand_panels::on_frame). Unwanted
-// texture-backed layers are still suppressed from the head-locked HUD walk, but
-// skip layer emission in GuiMgr_DrawViewWidgets so their render targets stay idle.
+// Bitmask (bit 1u << layer) of on-demand layers that currently have a live
+// in-world panel sampling them (driven by hand_panels and pda_handheld).
+// Unwanted on-demand layers are still suppressed from the head-locked HUD walk,
+// but skip layer emission in GuiMgr_DrawViewWidgets so their render targets stay idle.
 void set_wanted_mask(uint32_t mask);
-// Build thread: true for overlay-only layers (texture_name == nullptr) and for
-// texture-backed layers whose bit is set in the wanted mask; false for kNone/invalid.
+void set_layer_wanted(Layer layer, bool wanted);
+// Build thread: true for always-on layers (!on_demand) and for on-demand
+// layers whose bit is set in the wanted mask; false for kNone/invalid.
 bool layer_wanted(Layer layer);
 
 // ---- build side (our GuiMgr_DrawViewWidgets, build thread) ----

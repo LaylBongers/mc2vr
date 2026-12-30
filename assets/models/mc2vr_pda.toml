@@ -1,0 +1,25 @@
+kind = "rigid_model"
+source = "pda.blend"
+
+[materials.mc2vr_pda_body]
+blender_material = "pda_body"
+colours = [0.45, 0.48, 0.52, 0.15, 0.15, 0.15, 0.45, 0.48, 0.52, 0.0, 0.0, 0.0]
+flags = ["cast_shadow"]
+shader = "PgDiffFP"
+surface = "None"
+textures = ["global_veh_civilian_interior"]
+
+[materials.mc2vr_pda_screen]
+blender_material = "pda_screen"
+colours = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+flags = ["alpha_blend", "premultiplied"]
+shader = "PgDiffEmisFP"
+surface = "None"
+textures = ["mc2vr_pda", "mc2vr_pda"]
+
+[nodes]
+HP_VR_Screen.offset = [0.0, 0.0, 0.022]
+
+[nodes.HP_VR_Grip]
+offset = [-0.19026, -0.03225, -0.01401]
+rotation = [-39.550000000000004, -179.6993, -2.8575]

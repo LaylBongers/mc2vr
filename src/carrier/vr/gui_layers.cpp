@@ -19,12 +19,13 @@ namespace mc2vr::gui_layers {
 namespace {
 
 constexpr LayerSpec kSpecs[kCount] = {
-    // name,       texture_name,       width, height, needs_stencil, crop_to_root
-    {"",           nullptr,            0,     0,      false,         false},  // kNone
-    {"gun_left",   "mc2vr_gun_left",   512,   256,    false,         true},   // kGunLeft
-    {"gun_right",  "mc2vr_gun_right",  512,   256,    false,         true},   // kGunRight
-    {"secondary",  "mc2vr_secondary",  512,   256,    false,         true},   // kSecondary
-    {"support",    "mc2vr_support",    1024,  512,    false,         true},   // kSupport
+    // name,       texture_name, width, height, needs_stencil, crop_to_root, on_demand
+    {"",           nullptr,      0,     0,      false,         false,        false},  // kNone
+    {"gun_left",   nullptr,      512,   256,    false,         true,         true},   // kGunLeft
+    {"gun_right",  nullptr,      512,   256,    false,         true,         true},   // kGunRight
+    {"secondary",  nullptr,      512,   256,    false,         true,         true},   // kSecondary
+    {"support",    nullptr,      1024,  512,    false,         true,         true},   // kSupport
+    {"pda",        "mc2vr_pda",  1280,  720,    true,          false,        true},   // kPda
 };
 
 // ---- tags ----
@@ -163,10 +164,21 @@ void set_wanted_mask(uint32_t mask)
     g_wanted_mask.store(mask, std::memory_order_release);
 }
 
+void set_layer_wanted(Layer layer, bool wanted)
+{
+    if (layer == kNone || layer >= kCount) return;
+    const uint32_t bit = 1u << static_cast<uint32_t>(layer);
+    if (wanted) {
+        g_wanted_mask.fetch_or(bit, std::memory_order_release);
+    } else {
+        g_wanted_mask.fetch_and(~bit, std::memory_order_release);
+    }
+}
+
 bool layer_wanted(Layer layer)
 {
     if (layer == kNone || layer >= kCount) return false;
-    if (spec(layer).texture_name == nullptr) return true;
+    if (!spec(layer).on_demand) return true;
     return (g_wanted_mask.load(std::memory_order_acquire) & (1u << static_cast<uint32_t>(layer))) != 0;
 }
 

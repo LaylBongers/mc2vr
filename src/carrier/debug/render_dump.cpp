@@ -14,6 +14,7 @@
 #include "vr/steering_wheel.hpp"
 #include "vr/steering_wheel_object.hpp"
 #include "vr/hand_panels.hpp"
+#include "vr/pda_handheld.hpp"
 #include "vr/gui_layer_targets.hpp"
 #include "vr/view_fade.hpp"
 #include "vr/cull_frustum.hpp"
@@ -300,6 +301,7 @@ void report_window()
     steering_wheel::report_window();
     steering_wheel_object::report_window();
     hand_panels::report_window();
+    pda_handheld::report_window();
     view_fade::report_window();
     reversed_z::report_window();
     render_size::report_window();

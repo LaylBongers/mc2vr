@@ -8,6 +8,7 @@
 #include "vr/steering_wheel.hpp"
 #include "vr/steering_wheel_object.hpp"
 #include "vr/hand_panels.hpp"
+#include "vr/pda_handheld.hpp"
 #include "vr/interaction_game.hpp"
 
 #include <cstdint>
@@ -356,6 +357,8 @@ void on_player_update(uint8_t *player)
     steering_wheel_object::on_frame();
     // The held guns' and hands' in-world panels (the widget layers).
     hand_panels::on_frame();
+    // The handheld left-hand PDA (model, kPda widget layer, backdrop suppression).
+    pda_handheld::on_frame();
 }
 
 bool on_context_action(const uint8_t *player, int *id, uint32_t *target, char *text, size_t text_size, bool *resend)

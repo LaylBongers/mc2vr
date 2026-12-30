@@ -6,7 +6,7 @@ The render side of the widget layers ([gui_layers.md](gui_layers.md)): one textu
 
 The engine's own pattern for runtime-made textures (ColorBufferCopy, DepthBufferCopy, ColorBuffer in `PgLtiRendererPc_SetupRenderTargets`; water, bloom). Plates: `ResourceRegistry_FindOrCreateResident`, `DynamicTextureTable_Add`, `TextureRegistry_FindOrCreateAddRef`, the setup tail at `0x0074a76e`.
 
-- Only layers with a non-null `LayerSpec::texture_name` (`mc2vr_gun_left` `512×256`, `mc2vr_gun_right` `512×256`, `mc2vr_secondary` `512×256`, `mc2vr_support` `1024×512`) are registered; overlay-only layers skip registration.
+- Only layers with a non-null `LayerSpec::texture_name` are registered — currently `pda` (`mc2vr_pda`, `1280×720+D24S8` for the handheld PDA model, [menus.md](menus.md#handheld-pda)). Compositor-sampled layers (`gun_left` `512×256`, `gun_right` `512×256`, `secondary` `512×256`, `support` `1024×512`; `texture_name = nullptr`) skip engine texture registration and are read directly by `vr/ui_stage` via `texture()` / `drawn()`.
 - Key `{Lti_LazyNameHash(name), 0xf011157a}` (`game::texture_key`).
 - `ResourceRegistry_FindOrCreateResident` (EAX = `g_TextureRegistry`): state 4, resident, never streamed. An entry a material created earlier as missing (state 3) is converted.
 - `+0x18 = 1`, `DynamicTextureTable_Add` → `+0x50`, `samplerFlags |= 6` (clamp U/V).
@@ -35,7 +35,7 @@ The engine's own pattern for runtime-made textures (ColorBufferCopy, DepthBuffer
 
 ## Logs
 
-- Per setup: `gui_layer_targets: registered '<name>' (hash …) entry … state … dyn index …`; and `created N direct layer targets (gun_left=512x256, gun_right=512x256, secondary=512x256, support=1024x512)` on every (re)creation.
+- Per setup: `gui_layer_targets: registered '<name>' (hash …) entry … state … dyn index …`; and `created 5 direct layer targets (gun_left=512x256, gun_right=512x256, secondary=512x256, support=1024x512, pda=1280x720+D24S8)` on every (re)creation.
 - 10 s: `gui_layer_targets: frames=… | <layer> drawn=… records=… | clears=… stale=… overflow=… failures=…`. Failures count degenerate root rects and failed clears. Overflow counts records past 1024 per layer.
 
 ## OPEN

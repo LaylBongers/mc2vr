@@ -2,13 +2,17 @@
 // docs/menus.md, docs/hud.md).
 //
 // Renders any number of premultiplied-alpha 2D UI textures as perspective-
-// correct 3D stereo quads in OpenXR eye space (either head-locked VIEW space
-// or anchored STAGE space), each with an optional anti-aliased cursor dot,
-// followed by optional STAGE-space controller laser beam ribbons.
+// correct 3D stereo quads in OpenXR eye space (head-locked VIEW space or
+// anchored STAGE space) or in game world space (Space::World, optionally
+// hardware depth-tested against the reversed-Z MSAA scene depth buffer), each
+// with an optional anti-aliased cursor dot, followed by optional STAGE-space
+// controller laser beam ribbons.
 //
-// Projects directly from OpenXR eye poses + tracking_in_local, so it has no
-// 3D scene-camera dependency (works in Main Menu, Loading, Pause, PDA, and
-// live gameplay). Render thread only.
+// Space::View and Space::Stage project directly from OpenXR eye poses +
+// tracking_in_local, so they have no 3D scene-camera dependency (working in
+// Main Menu, Loading, Pause, PDA, and live gameplay). Space::World projects
+// through view_rewrite::pass_eye_camera() so in-world diegetic quads lock to
+// scene geometry and depth-test cleanly against the world. Render thread only.
 #pragma once
 
 #include <windows.h>
@@ -25,7 +29,8 @@ inline constexpr int kMaxBeams = 2;
 
 enum class Space : uint8_t {
     View,   // head-locked ahead of the viewer (distance, half_w, half_h)
-    Stage,  // world/stage-space 3D quad (center, right, up, half_w, half_h)
+    Stage,  // stage-space 3D quad (center, right, up, half_w, half_h)
+    World,  // game world-space 3D quad via pass_eye_camera (optional depth_test & one_sided)
 };
 
 struct OverlayQuad {
@@ -33,15 +38,19 @@ struct OverlayQuad {
     Space space = Space::View;
     // Space::View:
     float distance = 1.5f;
-    // Space::Stage:
+    // Space::Stage & Space::World:
     math::Vec3 center{};
     math::Vec3 right{1, 0, 0};
     math::Vec3 up{0, 1, 0};
-    // Both:
+    // All spaces:
     float half_w = 0.78f;
     float half_h = 0.44f;
+    // Space::World:
+    bool depth_test = false;  // depth-test (read-only) against scene depth (reversed-Z)
+    bool one_sided = false;   // backface-cull so only front face (cross(right, up) toward viewer) draws
     // Optional shader-drawn pointer dot in [0, 1] UV space.
     bool has_cursor = false;
+    bool cursor_only = false;  // skip sampling texture (may be nullptr); draw only the cursor dot
     float cursor_u = 0.5f;
     float cursor_v = 0.5f;
     bool trigger_down = false;

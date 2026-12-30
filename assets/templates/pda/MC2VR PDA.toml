@@ -1,0 +1,17 @@
+kind = "template"
+id = "8000F011"
+
+[[EquipmentDock]]
+LocalHardpoint = "HP_VR_Grip"
+RemoteHardpoint = "FA761573"
+priority = 1.0
+
+[ModelName]
+Model = "mc2vr_pda"
+
+[VrDisplay]
+GripHardpoint = "HP_VR_Grip"
+Interactive = 1
+ScreenHardpoint = "HP_VR_Screen"
+ScreenHeight = 0.162
+ScreenWidth = 0.288

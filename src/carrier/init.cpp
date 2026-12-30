@@ -47,6 +47,7 @@
 #include "vr/poser_link.hpp"
 #include "vr/player_calibration.hpp"
 #include "vr/hand_panels.hpp"
+#include "vr/pda_handheld.hpp"
 #include "vr/xr_session.hpp"
 #include "reimpl/render/sampler_states.hpp"
 #include "reimpl/render/shadow_surfaces.hpp"
@@ -254,6 +255,11 @@ static void load_conf()
         } else if (strcmp(key, "gun_panel_up") == 0) {
             if (!hand_panels::set_up(value)) {
                 MC2VR_LOG("conf: gun_panel_up=%s not recognized (metres, -0.3..0.3)", value);
+            }
+        } else if (strcmp(key, "pda_mode") == 0) {
+            // Handheld left-hand PDA vs tethered vertical screen (vr/pda_handheld.hpp).
+            if (!pda_handheld::set_mode(value)) {
+                MC2VR_LOG("conf: pda_mode=%s not recognized (use handheld|screen)", value);
             }
         } else if (strcmp(key, "player_eye_height") == 0) {
             // The player's standing eye height (vr/player_calibration.hpp).

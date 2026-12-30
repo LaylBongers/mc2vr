@@ -70,12 +70,13 @@ Value load_toml(const fs::path &path);
 // Parses TOML text (for tests and the editor).
 Value parse_toml(const std::string &text, const std::string &name = "<string>");
 
-// A rigid model ready to build: engine name, mesh, serialized material, and the asset's `[nodes.<name>]`
-// hardpoints (offsets scaled with the model's `scale`; `parent` the model's one node unless another of them).
+// A rigid model ready to build: engine name, mesh, serialized materials (in canonical key order),
+// and the asset's `[nodes.<name>]` hardpoints (offsets scaled with the model's `scale`; `parent`
+// the model's one node unless another of them).
 struct RigidModelSpec {
     std::string name;
     RigidMesh mesh;
-    Bytes material;
+    std::vector<Bytes> materials;
     std::vector<rigs::Hardpoint> hardpoints;
 };
 // build_model + the spec's hardpoints appended (AssetError on a bad parent).

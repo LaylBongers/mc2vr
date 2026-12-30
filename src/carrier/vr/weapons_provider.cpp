@@ -15,6 +15,7 @@
 #include "vr/body_zones.hpp"
 #include "vr/interaction.hpp"
 #include "vr/interaction_game.hpp"
+#include "vr/pda_handheld.hpp"
 #include "vr/support_grip.hpp"
 #include "vr/vec_math.hpp"
 #include "vr/weapons.hpp"
@@ -497,7 +498,7 @@ bool has_two_hand_grip(uint32_t gun)
 
 bool two_hand_grip(TwoHandGrip *out)
 {
-    if (!g_support.on) return false;
+    if (!g_support.on || pda_handheld::active()) return false;
     const int mh = 1 - g_support.hand;
     const uint32_t human = tracked_human();
     if (human == 0 || gun_in_hand(human, mh) != g_support.gun) return false;

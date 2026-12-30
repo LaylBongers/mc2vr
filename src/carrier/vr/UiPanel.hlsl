@@ -32,11 +32,11 @@ VsOut vs_main(VsIn i)
 }
 
 sampler2D hudTex : register(s0);
-float4 cursorParams : register(c0);  // xy = uv, z = active (>0.5), w = trigger down (>0.5)
+float4 cursorParams : register(c0);  // xy = uv, z = active (>0.5; >1.5 = cursor-only, skip hudTex), w = trigger down (>0.5)
 
 float4 ps_panel(VsOut i) : COLOR
 {
-    float4 col = tex2D(hudTex, i.uv);
+    float4 col = cursorParams.z > 1.5 ? float4(0.0, 0.0, 0.0, 0.0) : tex2D(hudTex, i.uv);
     if (cursorParams.z > 0.5) {
         // Aspect-corrected distance in 16:9 UV units (1.0 = full panel height).
         const float2 diff = (i.uv - cursorParams.xy) * float2(16.0 / 9.0, 1.0);

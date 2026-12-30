@@ -1034,6 +1034,7 @@ void on_pose(uint32_t handle, bc::PoseView &v)
     g_stage.frame = now;
     g_stage.stage_to_world = math::normalized(wq * P);
     g_stage.scale = scale;
+    g_stage.eye_world = in.world_t + rotate(wq, out.eye);
     g_stage.head.pos = head.pos;
     g_stage.head.rot = head.rot;
     g_stage.head.flags = tracking::kValid;

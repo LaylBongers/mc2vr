@@ -81,6 +81,7 @@ struct StageFrame {
     uint64_t frame = 0;          // hooks::frame_count() it was posed on
     math::Quat stage_to_world;   // W · P: a STAGE direction -> world
     float scale = 1.0f;          // the playspace scale k (character metres per player metre)
+    math::Vec3 eye_world{};      // world-space position of posed out.eye (standing & seated)
     tracking::Pose head;         // STAGE, the HMD the camera renders
     tracking::Pose grip[2];      // STAGE, located for the head's display time (flags as located)
 };

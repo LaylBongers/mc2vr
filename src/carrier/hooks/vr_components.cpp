@@ -38,6 +38,13 @@ struct TypeSpec {
     size_t field_count;
 };
 
+constexpr FieldSpec kVrDisplayFields[] = {
+    {"ScreenHardpoint", false, game::bone_name_hash("HP_VR_Screen"), offsetof(vc::VrDisplay, screen_hardpoint)},
+    {"GripHardpoint", false, game::bone_name_hash("HP_VR_Grip"), offsetof(vc::VrDisplay, grip_hardpoint)},
+    {"ScreenWidth", true, std::bit_cast<uint32_t>(0.192f), offsetof(vc::VrDisplay, screen_width)},
+    {"ScreenHeight", true, std::bit_cast<uint32_t>(0.108f), offsetof(vc::VrDisplay, screen_height)},
+    {"Interactive", false, 1, offsetof(vc::VrDisplay, interactive)},
+};
 constexpr FieldSpec kVrSeatFields[] = {
     {"HasHips", false, 1, offsetof(vc::VrSeat, has_hips)},
 };
@@ -58,6 +65,7 @@ constexpr TypeSpec spec(const char *name, const FieldSpec (&fields)[N])
 }
 constexpr size_t kCount = static_cast<size_t>(vc::Type::Count);
 constexpr TypeSpec kTypes[kCount] = {
+    spec<vc::VrDisplay>("VrDisplay", kVrDisplayFields),
     spec<vc::VrSeat>("VrSeat", kVrSeatFields),
     spec<vc::VrSteeringWheel>("VrSteeringWheel", kVrSteeringWheelFields),
     spec<vc::VrWeapon>("VrWeapon", kVrWeaponFields),

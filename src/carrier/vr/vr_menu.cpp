@@ -12,6 +12,7 @@
 #include "game/player.hpp"
 #include "log.hpp"
 #include "vr/hud.hpp"
+#include "vr/pda_handheld.hpp"
 #include "vr/render_size.hpp"
 #include "vr/tracking.hpp"
 #include "vr/ui_pointer.hpp"
@@ -362,7 +363,8 @@ void update_panel(float dt, ULONGLONG now_ms)
     const bool hmd = render_size::hmd_in_use();
     const MenuKind prev_kind = g_kind;
     const MenuKind kind = hmd ? detect_kind() : MenuKind::None;
-    const bool panel_on = kind != MenuKind::None;
+    const bool handheld_pda = kind == MenuKind::Pda && pda_handheld::active();
+    const bool panel_on = kind != MenuKind::None && !handheld_pda;
     const bool inter = is_interactive_kind(kind);
 
     if (kind != prev_kind) {
@@ -374,10 +376,12 @@ void update_panel(float dt, ULONGLONG now_ms)
     Panel p{};
     p.kind = kind;
     p.active = panel_on;
-    p.interactive = inter;
+    p.interactive = panel_on && inter;
 
-    if (panel_on) {
+    if (kind != MenuKind::None) {
         g_frames_active.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (panel_on) {
         tracking::Located loc{};
         if (tracking::latest_located(&loc)) {
             update_anchor(loc.pose[tracking::kHead], dt, now_ms);

@@ -64,7 +64,7 @@ struct HandHit {
     float u = 0.5f, v = 0.5f;
 };
 
-HandHit raycast_hand(const tracking::Pose &aim)
+HandHit raycast_hand(const tracking::Pose &aim, int hand)
 {
     HandHit best;
     if ((aim.flags & tracking::kValid) != tracking::kValid) return best;
@@ -74,11 +74,12 @@ HandHit raycast_hand(const tracking::Pose &aim)
 
     for (int i = 0; i < g_surface_count; i++) {
         const Surface &s = g_surfaces[i];
+        if ((s.hand_mask & (1u << hand)) == 0) continue;
         const Vec3 normal = -s.forward;
         const float denom = math::dot(best.dir, normal);
         if (denom >= -1e-4f) continue;
         const float t = math::dot(s.center - best.origin, normal) / denom;
-        if (!(t > 0.05f && t < 12.0f) || t >= best.t) continue;
+        if (!(t > 0.02f && t < 12.0f) || t >= best.t) continue;
         const Vec3 h = best.origin + best.dir * t;
         const Vec3 rel = h - s.center;
         const float u = math::dot(rel, s.right) / (2.0f * s.half_w) + 0.5f;
@@ -177,7 +178,7 @@ bool update(float dt, ULONGLONG now_ms)
             trig_pressed[h] = g_trigger_down[h] && !was;
         }
 
-        hits[h] = raycast_hand(loc.pose[aim_idx[h]]);
+        hits[h] = raycast_hand(loc.pose[aim_idx[h]], h);
         HandResult &hr = res.hand[h];
         hr.has_ray = hits[h].valid_pose;
         hr.hit = hits[h].hit;
