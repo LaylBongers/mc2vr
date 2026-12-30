@@ -6,7 +6,7 @@ The render side of the widget layers ([gui_layers.md](gui_layers.md)): one textu
 
 The engine's own pattern for runtime-made textures (ColorBufferCopy, DepthBufferCopy, ColorBuffer in `PgLtiRendererPc_SetupRenderTargets`; water, bloom). Plates: `ResourceRegistry_FindOrCreateResident`, `DynamicTextureTable_Add`, `TextureRegistry_FindOrCreateAddRef`, the setup tail at `0x0074a76e`.
 
-- Only layers with a non-null `LayerSpec::texture_name` (e.g. `mc2vr_gun_left` / `mc2vr_gun_right`) are registered; overlay-only layers skip registration.
+- Only layers with a non-null `LayerSpec::texture_name` (`mc2vr_gun_left` `512×256`, `mc2vr_gun_right` `512×256`, `mc2vr_secondary` `512×256`, `mc2vr_support` `1024×512`) are registered; overlay-only layers skip registration.
 - Key `{Lti_LazyNameHash(name), 0xf011157a}` (`game::texture_key`).
 - `ResourceRegistry_FindOrCreateResident` (EAX = `g_TextureRegistry`): state 4, resident, never streamed. An entry a material created earlier as missing (state 3) is converted.
 - `+0x18 = 1`, `DynamicTextureTable_Add` → `+0x50`, `samplerFlags |= 6` (clamp U/V).
@@ -30,12 +30,12 @@ The engine's own pattern for runtime-made textures (ColorBufferCopy, DepthBuffer
   - Set `g_ScreenConstsVS` (`InvViewport`) directly using `Pg2D`'s scale+offset terms (`pos.xy * InvViewport.xy + InvViewport.zw`): `{2/rw, -2/rh, -1 - 2*x1/rw, +1 + 2*y1/rh}`, and drop `g_LastTechnique` / `g_LastPass` / `g_LastExecuteStream` so records upload it.
   - Publish `active_viewport_map()` while submitting the layer's records: `reimpl/render/render_cmd.cpp` remaps `RenderCmdOp::SetScreenConstants` (op 8, e.g. Scaleform `BeginDisplay` / `EndDisplay`) from HUD layout space into the target's letterbox rect and keeps `InvViewport` aligned for subsequent 2D draws (`MinimapWidget_Draw` blips), and masks Z/stencil clear flags in op 15 if `!has_depth`.
   - Afterwards restore RT/DS (through engine wrappers), viewport, `g_HalfResPassAllowed`, screen constants, and caches. The caller leaves the view type and repeats the frame-start reset.
-- A layer target that shows something is cleared as soon as its layer has nothing this frame (empty range, inactive, monitor mode), so nothing stale shows.
+- A layer target that shows something is cleared once (`dirty` → `false`) as soon as its layer has nothing this frame (unwanted via `gui_layers::layer_wanted`, empty range, inactive, monitor mode), and then skips RT binds, clears, and draws on every subsequent idle frame until wanted again.
 - Layer depth surfaces are standard depth (`reversed_z::is_reversed_surface` exempts them via `gui_layer_targets::is_depth_surface`).
 
 ## Logs
 
-- Per setup: `gui_layer_targets: registered '<name>' (hash …) entry … state … dyn index …`; and `created N direct layer targets (gun_left=512x256, ...)` on every (re)creation.
+- Per setup: `gui_layer_targets: registered '<name>' (hash …) entry … state … dyn index …`; and `created N direct layer targets (gun_left=512x256, gun_right=512x256, secondary=512x256, support=1024x512)` on every (re)creation.
 - 10 s: `gui_layer_targets: frames=… | <layer> drawn=… records=… | clears=… stale=… overflow=… failures=…`. Failures count degenerate root rects and failed clears. Overflow counts records past 1024 per layer.
 
 ## OPEN

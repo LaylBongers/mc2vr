@@ -46,7 +46,7 @@
 #include "vr/pacing.hpp"
 #include "vr/poser_link.hpp"
 #include "vr/player_calibration.hpp"
-#include "vr/gun_panels.hpp"
+#include "vr/hand_panels.hpp"
 #include "vr/xr_session.hpp"
 #include "reimpl/render/sampler_states.hpp"
 #include "reimpl/render/shadow_surfaces.hpp"
@@ -243,16 +243,16 @@ static void load_conf()
                 MC2VR_LOG("conf: snap_turn_deg=%s not recognized (degrees, 10..90)", value);
             }
         } else if (strcmp(key, "gun_panel_back") == 0) {
-            // The held guns' panels, from the muzzle (vr/gun_panels.hpp).
-            if (!gun_panels::set_back(value)) {
+            // The held guns' panels, from the muzzle (vr/hand_panels.hpp).
+            if (!hand_panels::set_back(value)) {
                 MC2VR_LOG("conf: gun_panel_back=%s not recognized (metres, -0.3..1.0)", value);
             }
         } else if (strcmp(key, "gun_panel_side") == 0) {
-            if (!gun_panels::set_side(value)) {
+            if (!hand_panels::set_side(value)) {
                 MC2VR_LOG("conf: gun_panel_side=%s not recognized (metres, -0.3..0.3)", value);
             }
         } else if (strcmp(key, "gun_panel_up") == 0) {
-            if (!gun_panels::set_up(value)) {
+            if (!hand_panels::set_up(value)) {
                 MC2VR_LOG("conf: gun_panel_up=%s not recognized (metres, -0.3..0.3)", value);
             }
         } else if (strcmp(key, "player_eye_height") == 0) {

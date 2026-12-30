@@ -1,0 +1,5 @@
+kind = "template"
+id = "8000F00F"
+
+[ModelName]
+Model = "mc2vr_secondary_panel"

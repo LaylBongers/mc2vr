@@ -20,7 +20,7 @@
 //     the engine's texture registry under texture_name(layer), like the
 //     engine's own ColorBufferCopy (vr/gui_layer_targets).
 //   - World (update thread): panel models from mc2vr.wad name those textures
-//     and are attached to the held guns (vr/gun_panels).
+//     and are attached to held guns or hands (vr/hand_panels).
 #pragma once
 
 #include <cstdint>
@@ -29,9 +29,11 @@ namespace mc2vr::gui_layers {
 
 enum Layer : uint8_t {
     kNone = 0,
-    kGunLeft = 1,   // the left hand's gun panel
-    kGunRight = 2,  // the right hand's gun panel
-    kCount = 3,
+    kGunLeft = 1,    // the left hand's gun panel
+    kGunRight = 2,   // the right hand's gun panel
+    kSecondary = 3,  // the held secondary item's panel
+    kSupport = 4,    // the held support item's panel
+    kCount = 5,
 };
 
 // Static per-layer target descriptor. Adding a new VR UI layer (e.g. a wrist
@@ -47,7 +49,7 @@ struct LayerSpec {
 
 const LayerSpec &spec(Layer layer);
 
-// "gun_left" / "gun_right" -> the layer; anything else (incl. "" and null) -> kNone.
+// "gun_left" / "gun_right" / "secondary" / "support" -> the layer; anything else (incl. "" and null) -> kNone.
 Layer layer_by_name(const char *name);
 const char *layer_name(Layer layer);
 
@@ -64,6 +66,16 @@ void set_widget_layer(uint32_t uid, const void *widget, Layer layer);
 Layer own_layer(uint32_t uid, const void *widget);
 // Whether any widget is tagged (the build skips the parent walks otherwise).
 bool any_tags();
+
+// ---- on-demand wanted mask (update thread -> build thread) ----
+// Bitmask (bit 1u << layer) of texture-backed layers that currently have a live
+// in-world panel sampling them (driven by hand_panels::on_frame). Unwanted
+// texture-backed layers are still suppressed from the head-locked HUD walk, but
+// skip layer emission in GuiMgr_DrawViewWidgets so their render targets stay idle.
+void set_wanted_mask(uint32_t mask);
+// Build thread: true for overlay-only layers (texture_name == nullptr) and for
+// texture-backed layers whose bit is set in the wanted mask; false for kNone/invalid.
+bool layer_wanted(Layer layer);
 
 // ---- build side (our GuiMgr_DrawViewWidgets, build thread) ----
 // A pixel rect in the HUD layer's layout space (hud::kLayoutW x kLayoutH).

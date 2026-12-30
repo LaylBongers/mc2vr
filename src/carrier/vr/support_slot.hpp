@@ -56,6 +56,13 @@ namespace mc2vr::support_slot {
 
 interaction::Provider &interaction_provider();
 
+// ---- read-only hold state (update thread) ----
+// The hand currently holding either a support designator or display prop
+// (0 = left, 1 = right), or -1 when nothing from the support slot is held.
+int held_hand();
+// True when a held support designator currently has a live (cooking) projectile.
+bool has_live_projectile();
+
 // ---- the script side (vr/script_api; the Lua thread = the update thread) ----
 inline constexpr int kMaxEntries = 32;
 // One entry of the menu's list: its name and icon, the designator template

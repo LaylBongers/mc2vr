@@ -51,9 +51,9 @@ What it covers: the last grenade thrown (cycles on after the release), a C4 thro
 - The slot's claim ([body_slots.md](body_slots.md#cycle-the-holding-hands-use-button)): for the hand holding a secondary.
 - A taken press: the slot's cycle, `Inventory_SwitchSecondary(human, 0)` (the D-pad's stock cycle: the inv `+4` / `+0x10` / `+0x14` rotation, the detonator in turn), repeated (at most once per owned secondary) until the selection is available: our addition, the stock cycle doesn't skip. The hand holding the old selection takes the new one. Refused while a projectile is in a hand.
 
-### Prompts
+### Prompts & in-world HUD
 
-The held item has no release preview; its label is its name tag, "[name]" ([interaction_prompts.md](interaction_prompts.md#what-a-prompt-says)).
+Hovering an empty hand over the docked belt item shows `"Grab <name>"` ([interaction_prompts.md](interaction_prompts.md#what-a-prompt-says)). The held item has no release preview and no status-text label; while held (and not cooking a projectile), its icon, ammo count (or live C4 detonator target count via `ExplosivesStoredAmmo`), and localized name (`uNewCurrentExplosiveGuid`) appear on the in-world `secondary` hand panel (`Explosives VR`, [hand_panels.md](hand_panels.md)).
 
 The aim indicator is the body slots' ([body_slots.md](body_slots.md#the-by-hand-throw-body_slotthrower)).
 
@@ -70,4 +70,5 @@ The aim indicator is the body slots' ([body_slots.md](body_slots.md#the-by-hand-
 
 - One hardpoint serves all items, so a per-item offset would go on the item side (the slot's place: [body_slots.md](body_slots.md#open)).
 - Two hands: a gun's trigger held in the other hand refuses the pull (the by-hand throw needs inv `+0x20`, the original's rule); a cooking projectile no longer blocks the other hand's gun (the per-hand busy rule takes any item a VR hand holds, [weapons.md](weapons.md#the-hand-record)): live check; fire disabled by the game while cooking (binoculars) throws it (the release edge).
+- In-world secondary HUD (`Explosives VR` on the `secondary` hand panel, [hand_panels.md](hand_panels.md)): built 2026-12-30, awaiting live verification.
 - The proximity mine: its own dock row (the hardpoint is shared).

@@ -1,6 +1,5 @@
--- MrxGuiHudSupportMenu: transcription of the stock Mercenaries 2 GUI script (vz.wad
--- resident block), with the VR changes in `-- mc2vr {` regions. Stripped of them
--- it compiles to the stock code (mc2vr_packager check-scripts).
+-- MrxGuiHudSupportMenu: HUD support menu module (originally from vz.wad resident
+-- block).
 
 import("MrxGuiBase")
 import("MrxPmc")
@@ -8,14 +7,18 @@ import("MrxGuiManager")
 
 import("MrxSupport")
 import("MrxSupportManager")
--- mc2vr {
 -- Shared support trigger rules and the VR support slot's script side
 -- (docs/support_slot.md): owns CanTrigger and TriggerItem (used by both this
 -- menu and VR) and is notified when the widget initialises or its list changes.
 import("MrxVrSupport")
--- mc2vr }
 
 _knFrame = 0.02222222276031971
+_knVrFrameMaxEndX = 310
+
+_oVrHud = nil
+_bVrVisible = false
+_nVrStockIndex = 1
+_sVrReason = ""
 
 function AddItem(oSupportMenu, tData)
 	local oSupport = tData.oSupport
@@ -131,9 +134,8 @@ function _AddItemToInternalList(oSupportMenu, tData)
 
 	tData.bAlreadyAdded = true
 
-	-- mc2vr {
 	MrxVrSupport.OnMenuChanged(oSupportMenu)
-	-- mc2vr }
+	_OnVrDataChanged()
 end
 
 function RemoveItem(oSupportMenu, sItemName, bDontNetSync)
@@ -183,9 +185,8 @@ function RemoveItem(oSupportMenu, sItemName, bDontNetSync)
 		oSupportMenu:SetVisible(false)
 	end
 
-	-- mc2vr {
 	MrxVrSupport.OnMenuChanged(oSupportMenu)
-	-- mc2vr }
+	_OnVrDataChanged()
 end
 
 function RemoveAll(oSupportMenu)
@@ -197,9 +198,8 @@ function RemoveAll(oSupportMenu)
 		oSupportMenu:Close()
 	end
 
-	-- mc2vr {
 	MrxVrSupport.OnMenuChanged(oSupportMenu)
-	-- mc2vr }
+	_OnVrDataChanged()
 end
 
 function Trigger(oSupportMenu)
@@ -212,46 +212,9 @@ function Trigger(oSupportMenu)
 
 	local oSupport = oItem.oSupport
 
-	-- mc2vr {
 	if MrxVrSupport.CanTrigger(oSupport, oSupportMenu.CustomData.bShootingGalleryMode) then
 		return
 	end
-	-- mc2vr stock
-	-- local nFuelCost = oSupport:GetFuelCost()
-	-- local nFuelRemaining = MrxPmc.GetFuelQty()
-	-- if nFuelCost and nFuelRemaining < nFuelCost and not oSupport.bUnrestrictedByFuel then
-	-- 	return
-	-- end
-
-	-- local sSupportName = oSupport:GetSupportName()
-
-	-- local nFreeCount = MrxPmc.GetFreebieQty(sSupportName)
-	-- if nFreeCount then
-	-- 	if nFreeCount < 1 then
-	-- 		local nCashCost = oSupport:GetCashCost()
-	-- 		if not nCashCost then
-	-- 			return
-	-- 		end
-	-- 		local nCashRemaining = MrxPmc.GetCashQty()
-	-- 		if nCashRemaining < nCashCost then
-	-- 			return
-	-- 		end
-	-- 	end
-	-- else
-	-- 	local nSupportRemaining = MrxPmc.GetSupportQty(sSupportName)
-	-- 	if nSupportRemaining and nSupportRemaining < 1 then
-	-- 		return
-	-- 	end
-
-	-- 	if oSupportMenu.CustomData.bShootingGalleryMode then
-	-- 		return
-	-- 	end
-	-- end
-
-	-- if oSupport:GetDenialCondition() then
-	-- 	return
-	-- end
-	-- mc2vr }
 
 	if not oSupport:ShouldSuppressIconAnimationOnDirectUse() then
 		local oGunAmmoCounter = MrxGuiBase.GetWidgetByNameAndOwner("Current Gun", oSupportMenu:GetOwner())
@@ -435,86 +398,47 @@ end
 
 function SetShootingGalleryMode(oSupportMenu, bEnabled)
 	oSupportMenu.CustomData.bShootingGalleryMode = bEnabled
-	-- mc2vr {
 	MrxVrSupport.OnMenuChanged(oSupportMenu)
-	-- mc2vr }
+	_OnVrDataChanged()
 end
 
-function HandleInitializationEvent(oWidget, tEvent)
+function _InitCommonWidgets(oWidget)
 	local tChildren = oWidget:GetChildren()
 
-	oWidget.CustomData.nMaxDisplayItems = table.getn(tChildren[2]:GetChildren())
 	local oDisplay = tChildren[2]:GetChildren()
+	local nMaxDisplayItems = table.getn(oDisplay)
+	oWidget.CustomData.nMaxDisplayItems = nMaxDisplayItems
 	oDisplay[1]:SetTranslucency(0)
-	oDisplay[oWidget.CustomData.nMaxDisplayItems]:SetTranslucency(0)
-
-	local nDisplayX, nDisplayY, nDisplayX2 = oDisplay[1]:GetLocation()
+	oDisplay[nMaxDisplayItems]:SetTranslucency(0)
 
 	local nIndex = 1
-	while nIndex <= oWidget.CustomData.nMaxDisplayItems do
-		local nX1, nY1, nX2 = oDisplay[nIndex]:GetLocation()
-		oDisplay[nIndex].CustomData.nAddPoint = oDisplay[nIndex]:AddAnimationPoint({ x = nX1, x2 = nX2 })
+	while nIndex <= nMaxDisplayItems do
 		oDisplay[nIndex].CustomData.oBackground = oDisplay[nIndex]:GetChildren()[1]
 		oDisplay[nIndex].CustomData.oIcon = oDisplay[nIndex]:GetChildren()[2]
 		nIndex = nIndex + 1
 	end
 
 	nIndex = 1
-	local nTranslucency = 255
-	while nIndex <= oWidget.CustomData.nMaxDisplayItems do
+	while nIndex <= nMaxDisplayItems do
 		_SetupItemAnimationPoints(nIndex, oDisplay)
 		nIndex = nIndex + 1
 	end
 
-	local oItem = nil
 	nIndex = 1
-	while nIndex <= oWidget.CustomData.nMaxDisplayItems do
-		oItem = oDisplay[nIndex]
-		MrxGuiBase.PushWidgetToFront(oItem.CustomData.oIcon)
+	while nIndex <= nMaxDisplayItems do
+		MrxGuiBase.PushWidgetToFront(oDisplay[nIndex].CustomData.oIcon)
 		nIndex = nIndex + 1
 	end
 
 	nIndex = 1
-	while nIndex <= oWidget.CustomData.nMaxDisplayItems do
-		oItem = oDisplay[nIndex]
-		MrxGuiBase.PushWidgetToFront(oItem.CustomData.oStatus)
+	while nIndex <= nMaxDisplayItems do
+		MrxGuiBase.PushWidgetToFront(oDisplay[nIndex].CustomData.oStatus)
 		nIndex = nIndex + 1
 	end
 
 	oWidget.CustomData.tDisplayList = oDisplay
 	oWidget.CustomData.oCursor = tChildren[3]
 	oWidget.CustomData.nSelectedDisplayIndex = 3
-	oWidget.CustomData.nSelectedItemIndex = 0
-	oWidget.CustomData.nNumberOfItems = 0
-	oWidget.CustomData.tItemList = {}
-	oWidget.CustomData.tPendingItemQueue = {}
-	oWidget.CustomData.bAddItemInProgress = false
-	oWidget.CustomData.nItemSpacing = 43
-	oWidget.CustomData.nDisplayX, oWidget.CustomData.nDisplayY = tChildren[2]:GetLocation()
-	oWidget.CustomData.nDisplayPoint = tChildren[2]:AddAnimationPoint({ x = oWidget.CustomData.nDisplayX, y = oWidget.CustomData.nDisplayY })
-	oWidget.CustomData.nBufferedInput = 0
-	oWidget.CustomData.bConfirmEntered = nil
-
-	oWidget._SetDisplayInformation = _SetDisplayInformation
-	oWidget._ScrollUp = _ScrollUp
-	oWidget._ScrollDown = _ScrollDown
-	oWidget:_SetDisplayInformation()
-
-	oWidget.SetCash = SetCash
-	oWidget.SetFuel = SetFuel
-
-	oWidget.Open = Open
-	oWidget.Close = Close
-	oWidget.Trigger = Trigger
-	oWidget.AddItem = AddItem
-	oWidget.RemoveItem = RemoveItem
-	oWidget.RemoveAll = RemoveAll
-	oWidget.SetShootingGalleryMode = SetShootingGalleryMode
-
-	oWidget:SetEventHandler("ControllerInput", HandleInputEvent)
-	oWidget:SetEventHandler("GuiGameStateChange", _HandleGameStateChangeEvent)
-	oWidget:SetVisible(false)
-	oWidget.CustomData.bEnabled = false
 
 	-- Scroll arrows.
 	local tBackdropChildren = tChildren[1]:GetChildren()[1]:GetChildren()
@@ -567,16 +491,103 @@ function HandleInitializationEvent(oWidget, tEvent)
 
 	oFrame.CustomData.oSupportNameText = oWidget.CustomData.oSupportNameText
 
+	-- Clock cooldown overlay.
 	oWidget.CustomData.oClockIcon = tChildren[3]:GetChildren()[3]
 	oWidget.CustomData.oClockIcon:SetVisible(false)
+end
+
+function HandleInitializationEvent(oWidget, tEvent)
+	_InitCommonWidgets(oWidget)
+
+	local tChildren = oWidget:GetChildren()
+	local oDisplay = oWidget.CustomData.tDisplayList
+	local nIndex = 1
+	while nIndex <= oWidget.CustomData.nMaxDisplayItems do
+		local nX1, nY1, nX2 = oDisplay[nIndex]:GetLocation()
+		oDisplay[nIndex].CustomData.nAddPoint = oDisplay[nIndex]:AddAnimationPoint({ x = nX1, x2 = nX2 })
+		nIndex = nIndex + 1
+	end
+
+	oWidget.CustomData.nSelectedItemIndex = 0
+	oWidget.CustomData.nNumberOfItems = 0
+	oWidget.CustomData.tItemList = {}
+	oWidget.CustomData.tPendingItemQueue = {}
+	oWidget.CustomData.bAddItemInProgress = false
+	oWidget.CustomData.nItemSpacing = 43
+	oWidget.CustomData.nDisplayX, oWidget.CustomData.nDisplayY = tChildren[2]:GetLocation()
+	oWidget.CustomData.nDisplayPoint = tChildren[2]:AddAnimationPoint({ x = oWidget.CustomData.nDisplayX, y = oWidget.CustomData.nDisplayY })
+	oWidget.CustomData.nBufferedInput = 0
+	oWidget.CustomData.bConfirmEntered = nil
+
+	oWidget._SetDisplayInformation = _SetDisplayInformation
+	oWidget._ScrollUp = _ScrollUp
+	oWidget._ScrollDown = _ScrollDown
+	oWidget:_SetDisplayInformation()
+
+	oWidget.SetCash = SetCash
+	oWidget.SetFuel = SetFuel
+
+	oWidget.Open = Open
+	oWidget.Close = Close
+	oWidget.Trigger = Trigger
+	oWidget.AddItem = AddItem
+	oWidget.RemoveItem = RemoveItem
+	oWidget.RemoveAll = RemoveAll
+	oWidget.SetShootingGalleryMode = SetShootingGalleryMode
+
+	oWidget:SetEventHandler("ControllerInput", HandleInputEvent)
+	oWidget:SetEventHandler("GuiGameStateChange", _HandleGameStateChangeEvent)
+	oWidget:SetVisible(false)
+	oWidget.CustomData.bEnabled = false
 
 	local oAddAnimation = InitAddWidget(51, 246, 47, oWidget:GetOwner())
 	MrxGuiManager.AddWidgetToHud(oWidget:GetOwner(), oAddAnimation, true)
 	oWidget.CustomData.oAddAnim = oAddAnimation
 
-	-- mc2vr {
 	MrxVrSupport.Attach(oWidget)
-	-- mc2vr }
+end
+
+-- VR support selector HUD ("Support Menu VR" on the "support" layer). Never
+-- claims control focus, never registers ControllerInput or GuiGameStateChange,
+-- never touches money/fuel widgets or oAddAnim, and never blocks input.
+function HandleVrInitializationEvent(oWidget, tEvent)
+	_oVrHud = oWidget
+	_bVrVisible = false
+	_nVrStockIndex = 1
+	_sVrReason = ""
+
+	Vr.SetWidgetLayer(oWidget.BasicData.uId, "support")
+	_InitCommonWidgets(oWidget)
+
+	oWidget.CustomData.bScrolling = false
+	oWidget.CustomData.nTime = 0
+	oWidget.CustomData.nIdleTime = 0
+	oWidget.CustomData.nScrollDir = 0
+	oWidget.CustomData.oUpArrow:SetVisible(false)
+	oWidget.CustomData.oDownArrow:SetVisible(false)
+	oWidget.CustomData.oFrame.CustomData.nMaxEndX = _knVrFrameMaxEndX
+
+	oWidget:SetVisible(false)
+end
+
+function _GetSupportDenial(oSupport, bShootingGalleryMode)
+	if not oSupport then
+		return nil
+	end
+
+	local nStock = MrxPmc.GetSupportQty(oSupport:GetSupportName())
+	local nFreebies = MrxPmc.GetFreebieQty(oSupport:GetSupportName())
+	local nFuelCost = oSupport:GetFuelCost()
+
+	if not nFreebies and bShootingGalleryMode then
+		return "disabled"
+	elseif nFuelCost and nFuelCost > MrxPmc.GetFuelQty() and not oSupport.bUnrestrictedByFuel then
+		return "fuel"
+	elseif nStock and nStock < 1 then
+		return "zero"
+	else
+		return oSupport:GetDenialCondition()
+	end
 end
 
 function _SetDisplayInformation(oWidget)
@@ -614,25 +625,8 @@ function _SetDisplayInformation(oWidget)
 		tDisplayList[nDisplayIndex].CustomData.sIcon = tItemList[nRealIndex].sIcon
 		tDisplayList[nDisplayIndex].CustomData.sLitIcon = tItemList[nRealIndex].sLitIcon
 
-		local oStatus = tDisplayList[nDisplayIndex].CustomData.oStatus
-		if tItemList[nRealIndex].oSupport then
-			local sDenial
-			local nStock = MrxPmc.GetSupportQty(tItemList[nRealIndex].oSupport:GetSupportName())
-			local nFreebies = MrxPmc.GetFreebieQty(tItemList[nRealIndex].oSupport:GetSupportName())
-
-			if not nFreebies and oWidget.CustomData.bShootingGalleryMode then
-				sDenial = "disabled"
-			elseif tItemList[nRealIndex].oSupport:GetFuelCost() > MrxPmc.GetFuelQty() and not tItemList[nRealIndex].oSupport.bUnrestrictedByFuel then
-				sDenial = "fuel"
-			elseif nStock and nStock < 1 then
-				sDenial = "zero"
-			else
-				sDenial = tItemList[nRealIndex].oSupport:GetDenialCondition()
-			end
-			tDisplayList[nDisplayIndex]:SetStatus(sDenial)
-		else
-			tDisplayList[nDisplayIndex]:SetStatus(nil)
-		end
+		tDisplayList[nDisplayIndex]:SetStatus(
+			_GetSupportDenial(tItemList[nRealIndex].oSupport, oWidget.CustomData.bShootingGalleryMode))
 
 		nDisplayIndex = nDisplayIndex + 1
 		nItemIndex = nItemIndex + 1
@@ -794,20 +788,7 @@ function CreateInternalListItem(tData)
 end
 
 function TriggerItem(oSupport)
-	-- mc2vr {
 	return MrxVrSupport.TriggerItem(oSupport, true)
-	-- mc2vr stock
-	-- if not oSupport or not oSupport.Create or not oSupport.Commence then
-	-- 	return
-	-- end
-	--
-	-- local oNewSupport = oSupport:Create(oSupport.uOwner)
-	-- oNewSupport:SetSupportName(oSupport:GetSupportName())
-	-- oNewSupport:SetFuelCost(oSupport:GetFuelCost())
-	-- oNewSupport:SetCashCost(oSupport:GetCashCost())
-	--
-	-- return oNewSupport:Commence(true)
-	-- mc2vr }
 end
 
 function UpdateDisplayText(oWidget, bHalt)
@@ -828,11 +809,38 @@ function _UpdateDisplayedText(oWidget)
 
 	ASSERT(tData)
 
+	_UpdateDisplayedTextForItem(oWidget, tData, nil)
+end
+
+function _UpdateDisplayedTextForItem(oWidget, tData, sVrReason)
 	local oSupport = tData.oSupport
 
-	oWidget.CustomData.oSupportNameText:SetText(tData.sName)
+	oWidget.CustomData.oSupportNameText:SetText(tData.sName or "")
 
-	local sDenialCondition = oSupport and oSupport:GetDenialCondition()
+	if sVrReason and "" ~= sVrReason then
+		local sText = sVrReason
+		if "satellite not in VR yet" == sVrReason then
+			sText = "VR Satellite TBD"
+		elseif "refused" == sVrReason or "no designator equipped" == sVrReason then
+			sText = "Not Available"
+		end
+		oWidget.CustomData.oFuelCostIcon:SetTranslucency(0)
+		oWidget.CustomData.oFuelCostText:SetTranslucency(0)
+		oWidget.CustomData.oStockpileText:SetColor(255, 64, 64)
+		oWidget.CustomData.oStockpileText:SetText(sText)
+		oWidget.CustomData.oDesignator:SetText("")
+		return
+	end
+
+	if not oSupport then
+		oWidget.CustomData.oFuelCostIcon:SetTranslucency(0)
+		oWidget.CustomData.oFuelCostText:SetTranslucency(0)
+		oWidget.CustomData.oStockpileText:SetText("")
+		oWidget.CustomData.oDesignator:SetText("")
+		return
+	end
+
+	local sDenialCondition = oSupport:GetDenialCondition()
 	if sDenialCondition and ("[pda.support.denied.rearming]" == string.lower(sDenialCondition)
 		or "[Generic.Attitudes.Hostile]" == sDenialCondition) then
 		oWidget.CustomData.oFuelCostIcon:SetTranslucency(0)
@@ -918,24 +926,28 @@ end
 function _UpdateClockIcon(oWidget, bHalt)
 	local tData = oWidget.CustomData.tItemList[oWidget.CustomData.nSelectedItemIndex]
 	ASSERT(tData)
-	local oSupport = tData.oSupport
-	oWidget.CustomData.oClockIcon:SetVisible(false)
+	_UpdateClockIconForSupport(oWidget, tData.oSupport, bHalt, _FixText)
+end
+
+function _UpdateClockIconForSupport(oWidget, oSupport, bHalt, fFixCallback)
+	local oClockIcon = oWidget.CustomData.oClockIcon
+	oClockIcon:SetVisible(false)
 	if oSupport and oSupport.GetElapsedCooldownTime then
 		local nElapsedTime, nTotalTime = oSupport:GetElapsedCooldownTime()
 		if nElapsedTime and nTotalTime and nElapsedTime < nTotalTime then
-			oWidget.CustomData.oClockIcon:SetVisible(true)
+			oClockIcon:SetVisible(true)
 
 			if nTotalTime > 0 then
-				oWidget.CustomData.oClockIcon:SetClockAnimation(nElapsedTime, nTotalTime)
+				oClockIcon:SetClockAnimation(nElapsedTime, nTotalTime)
 				if not bHalt then
-					oWidget.CustomData.oClockIcon:SetClockAnimationCallback(_FixText, { oWidget })
+					oClockIcon:SetClockAnimationCallback(fFixCallback, { oWidget })
 				end
 			end
 		else
-			oWidget.CustomData.oClockIcon:SetClockAnimationCallback(nil, nil)
+			oClockIcon:SetClockAnimationCallback(nil, nil)
 		end
 	else
-		oWidget.CustomData.oClockIcon:SetClockAnimationCallback(nil, nil)
+		oClockIcon:SetClockAnimationCallback(nil, nil)
 	end
 end
 
@@ -951,25 +963,8 @@ function _UpdateStatusDisplay(oSupportMenu)
 	while nDisplayIndex <= #tDisplayList do
 		nRealIndex = WrapIndex(nItemIndex, oSupportMenu.CustomData.nNumberOfItems)
 
-		local oStatus = tDisplayList[nDisplayIndex].CustomData.oStatus
-		if tItemList[nRealIndex].oSupport then
-			local sDenial
-			local nStock = MrxPmc.GetSupportQty(tItemList[nRealIndex].oSupport:GetSupportName())
-			local nFreebies = MrxPmc.GetFreebieQty(tItemList[nRealIndex].oSupport:GetSupportName())
-
-			if not nFreebies and oSupportMenu.CustomData.bShootingGalleryMode then
-				sDenial = "disabled"
-			elseif tItemList[nRealIndex].oSupport:GetFuelCost() > MrxPmc.GetFuelQty() and not tItemList[nRealIndex].oSupport.bUnrestrictedByFuel then
-				sDenial = "fuel"
-			elseif nStock and nStock < 1 then
-				sDenial = "zero"
-			else
-				sDenial = tItemList[nRealIndex].oSupport:GetDenialCondition()
-			end
-			tDisplayList[nDisplayIndex]:SetStatus(sDenial)
-		else
-			tDisplayList[nDisplayIndex]:SetStatus(nil)
-		end
+		tDisplayList[nDisplayIndex]:SetStatus(
+			_GetSupportDenial(tItemList[nRealIndex].oSupport, oSupportMenu.CustomData.bShootingGalleryMode))
 
 		nDisplayIndex = nDisplayIndex + 1
 		nItemIndex = nItemIndex + 1
@@ -1000,9 +995,12 @@ function HandleUpdateForIdle(oWidget, nDeltaTime)
 	end
 end
 
-function _FrameClosed(oFrame)
+function _ResizeFrame(oFrame)
 	local nEndX = oFrame.CustomData.oSupportNameText:GetLocation()
 	nEndX = nEndX + math.max(oFrame.CustomData.oSupportNameText:GetWidth(), 140)
+	if oFrame.CustomData.nMaxEndX then
+		nEndX = math.min(nEndX, oFrame.CustomData.nMaxEndX)
+	end
 
 	local nX = oFrame.CustomData.tFramePieces[2]:GetLocation()
 	oFrame.CustomData.tFramePieces[2]:SetLocation(nX, nil, nEndX)
@@ -1010,7 +1008,10 @@ function _FrameClosed(oFrame)
 	local nY
 	nX, nY = oFrame.CustomData.tFramePieces[3]:GetLocation()
 	oFrame.CustomData.tFramePieces[3]:SetLocation(nEndX, nY)
+end
 
+function _FrameClosed(oFrame)
+	_ResizeFrame(oFrame)
 	oFrame:SetVisible(false)
 end
 
@@ -1344,6 +1345,7 @@ function _SetupItemAnimationPoints(nIndex, tDisplayList)
 	-- Status
 	oStatus.CustomData.nFadeInPoint = oStatus:AddAnimationPoint({ TranslucencyLevel = 255 })
 	oStatus.CustomData.nFadeOutPoint = oStatus:AddAnimationPoint({ TranslucencyLevel = 0 })
+	oStatus.CustomData.bPulsing = false
 	oStatus:SetVisible(false)
 	oStatus:SetTranslucency(0)
 	local oNextStatus, oPrevStatus
@@ -1434,9 +1436,16 @@ function _SetUpFlipPoints(oWidget, oPrev, oNext)
 	local nWidth = nX2 - nX1
 	local nHeight = nY2 - nY1
 
+	tData.nOriginX1 = nX1
+	tData.nOriginY1 = nY1
+	tData.nOriginX2 = nX2
+	tData.nOriginY2 = nY2
+	tData.nOriginMidX = (nX1 + nX2) / 2
+	tData.nOriginMidY = (nY1 + nY2) / 2
+	tData.nOriginRectPoint = oWidget:AddAnimationPoint({ x = nX1, y = nY1, x2 = nX2, y2 = nY2 })
 	tData.nScalePoint = oWidget:AddAnimationPoint({ x = nX1, y = nY1, x2 = nX2, y2 = nY2 })
-	tData.nOriginalWidth = nX2 - nX1
-	tData.nOriginalHeight = nY2 - nY1
+	tData.nOriginalWidth = nWidth
+	tData.nOriginalHeight = nHeight
 
 	if oPrev then
 		local nPrevX1, nPrevY1, nPrevX2, nPrevY2 = oPrev:GetLocation()
@@ -1468,10 +1477,15 @@ end
 
 function _SetUpScaledPoints(oWidget, oPrev, oNext)
 	local nX1, nY1, nX2, nY2 = oWidget:GetLocation()
-	local nMidX = (nX2 + nX1) / 2
-	local nMidY = (nY2 + nY1) / 2
+	local tData = oWidget.CustomData
 
-	tData = oWidget.CustomData
+	tData.nOriginX1 = nX1
+	tData.nOriginY1 = nY1
+	tData.nOriginX2 = nX2
+	tData.nOriginY2 = nY2
+	tData.nOriginMidX = (nX1 + nX2) / 2
+	tData.nOriginMidY = (nY1 + nY2) / 2
+	tData.nOriginRectPoint = oWidget:AddAnimationPoint({ x = nX1, y = nY1, x2 = nX2, y2 = nY2 })
 	tData.nScalePoint = oWidget:AddAnimationPoint({ x = nX1, y = nY1, x2 = nX2, y2 = nY2 })
 	tData.nOriginalWidth = nX2 - nX1
 	tData.nOriginalHeight = nY2 - nY1
@@ -1489,6 +1503,34 @@ function _SetUpScaledPoints(oWidget, oPrev, oNext)
 	end
 
 	oWidget.ScaleTo = _ScaleTo
+end
+
+-- Snap a sub-widget directly to a rect centered on its original midpoint via
+-- AnimateToPoint(nScalePoint, 0, true), cancelling any in-flight ScaleTo
+-- animation/callback chain with zero center drift and zero SetLocation race.
+function _SnapRect(oWidget, nWidth, nHeight)
+	local tData = oWidget.CustomData
+	local nNewX1 = tData.nOriginX1
+	local nNewY1 = tData.nOriginY1
+	local nNewX2 = tData.nOriginX2
+	local nNewY2 = tData.nOriginY2
+
+	if nWidth then
+		nNewX1 = tData.nOriginMidX - nWidth / 2
+		nNewX2 = tData.nOriginMidX + nWidth / 2
+	end
+	if nHeight then
+		nNewY1 = tData.nOriginMidY - nHeight / 2
+		nNewY2 = tData.nOriginMidY + nHeight / 2
+	end
+
+	oWidget:SetAnimationPoint(tData.nScalePoint, {
+		x = nNewX1,
+		y = nNewY1,
+		x2 = nNewX2,
+		y2 = nNewY2,
+	})
+	oWidget:AnimateToPoint(tData.nScalePoint, 0, true)
 end
 
 function _ScaleTo(oWidget, nWidth, nHeight, nTime, bImmediate, fCallback, tCallbackData)
@@ -2392,4 +2434,613 @@ function _NewAddStepInitial3(oIconBg, oText, oIcon, oIconFrame, oAdd)
 	oText:AnimateToPoint(oText.CustomData.nShowPoint, nAnimTime, true)
 	oIcon:AnimateToPoint(oIcon.CustomData.nShowPoint, nAnimTime, true)
 	oIconFrame:AnimateToPoint(oIconFrame.CustomData.nShowPoint, nAnimTime, true)
+end
+
+-- =============================================================================
+-- VR Support HUD ("Support Menu VR" on the "support" layer)
+-- Driven by vr/support_slot.cpp via SyncVr(nVisible, nStockIndex, nScrollDir,
+-- sVrReason), reading the stock "Support Menu" item list read-only and reusing
+-- the shared slot/animation/descriptor/frame/bullet helpers above.
+-- =============================================================================
+
+function SyncVr(nVisible, nStockIndex, nScrollDir, sVrReason)
+	local bOk, sError = pcall(_SyncVr, nVisible, nStockIndex, nScrollDir, sVrReason)
+	if not bOk then
+		Vr.Log("MrxGuiHudSupportMenu.SyncVr: " .. tostring(sError))
+	end
+end
+
+function _OnVrDataChanged()
+	if not _oVrHud or not _bVrVisible or not Vr.IsActive() then
+		return
+	end
+	if _oVrHud.CustomData.bScrolling then
+		return
+	end
+	local bOk, sError = pcall(_VrRefreshVisible, _oVrHud, false)
+	if not bOk then
+		Vr.Log("MrxGuiHudSupportMenu._OnVrDataChanged: " .. tostring(sError))
+	end
+end
+
+function _SyncVr(nVisible, nStockIndex, nScrollDir, sVrReason)
+	local oWidget = _oVrHud
+	if not oWidget then
+		return
+	end
+
+	if not nVisible or 0 == nVisible or not Vr.IsActive() then
+		_VrHide(oWidget)
+		return
+	end
+
+	_nVrStockIndex = nStockIndex or 1
+	_sVrReason = "string" == type(sVrReason) and sVrReason or ""
+
+	local oMenu, tCycle, nCycleIndex = _VrResolveSelection(_nVrStockIndex)
+	if not oMenu or #tCycle < 1 then
+		_VrHide(oWidget)
+		return
+	end
+
+	local bWasVisible = _bVrVisible
+	_bVrVisible = true
+	oWidget:SetVisible(true)
+
+	local nDir = nScrollDir or 0
+	if bWasVisible and 0 ~= nDir and #tCycle > 1 then
+		_VrStartScroll(oWidget, oMenu, tCycle, nCycleIndex, nDir)
+	else
+		_VrShowImmediate(oWidget, oMenu, tCycle, nCycleIndex, not bWasVisible)
+	end
+end
+
+function _VrHide(oWidget)
+	_bVrVisible = false
+	oWidget.CustomData.bScrolling = false
+	oWidget.CustomData.nTime = 0
+	oWidget.CustomData.nIdleTime = 0
+	oWidget:SetEventHandler("GuiUpdate", nil)
+
+	local tDisplay = oWidget.CustomData.tDisplayList
+	for i = 1, #tDisplay do
+		_VrSnapItemOrigin(tDisplay[i])
+		local oStatus = tDisplay[i].CustomData.oStatus
+		oStatus.CustomData.bPulsing = false
+		_HaltStatusPulse(oStatus, false)
+		oStatus:SetVisible(false)
+	end
+
+	local oFrame = oWidget.CustomData.oFrame
+	oFrame:AnimateToPoint(oFrame.CustomData.nOriginPoint, 0, true)
+
+	local oClockIcon = oWidget.CustomData.oClockIcon
+	oClockIcon:SetVisible(false)
+	oClockIcon:SetClockAnimationCallback(nil, nil)
+
+	oWidget:SetVisible(false)
+end
+
+function _VrGetStockMenu()
+	local uPlayer = Player.GetLocalPlayer()
+	if not uPlayer then
+		return nil
+	end
+	local oMenu = MrxGuiBase.GetWidgetByNameAndOwner("Support Menu", uPlayer)
+	if not oMenu or not oMenu.CustomData or not oMenu.CustomData.tItemList then
+		return nil
+	end
+	return oMenu
+end
+
+function _VrResolveSelection(nStockIndex)
+	local oMenu = _VrGetStockMenu()
+	if not oMenu then
+		return nil, {}, 1
+	end
+
+	local tData = oMenu.CustomData
+	local nTotal = tData.nNumberOfItems or #tData.tItemList
+	local uCharacter = Player.GetCharacter(oMenu:GetOwner())
+	local tCycle = {}
+	local tStockToCycle = {}
+
+	for nIndex = 1, nTotal do
+		local oItem = tData.tItemList[nIndex]
+		local oSupport = oItem and oItem.oSupport
+		if oSupport and nil ~= MrxVrSupport.DesignatorOf(oSupport, uCharacter) then
+			table.insert(tCycle, {
+				oItem = oItem,
+				nStockIndex = nIndex,
+			})
+			tStockToCycle[nIndex] = #tCycle
+		end
+	end
+
+	if #tCycle == 0 then
+		for nIndex = 1, nTotal do
+			local oItem = tData.tItemList[nIndex]
+			if oItem then
+				table.insert(tCycle, {
+					oItem = oItem,
+					nStockIndex = nIndex,
+				})
+				tStockToCycle[nIndex] = #tCycle
+			end
+		end
+	end
+
+	if #tCycle == 0 then
+		return oMenu, tCycle, 1
+	end
+
+	local nCycleIndex = tStockToCycle[nStockIndex]
+	if not nCycleIndex then
+		if nStockIndex and nStockIndex >= 1 and nStockIndex <= #tCycle then
+			nCycleIndex = nStockIndex
+		else
+			nCycleIndex = 1
+		end
+	end
+
+	return oMenu, tCycle, nCycleIndex
+end
+
+function _VrGetItemStatus(oSupport, uCharacter, bShootingGalleryMode, bIsSelected)
+	if not oSupport then
+		return nil
+	end
+
+	if "Satellite Designator" == MrxVrSupport.DesignatorOf(oSupport, uCharacter) then
+		return "disabled"
+	end
+
+	local sDenial = _GetSupportDenial(oSupport, bShootingGalleryMode)
+	if not sDenial and bIsSelected and _sVrReason and "" ~= _sVrReason then
+		sDenial = "disabled"
+	end
+
+	return sDenial
+end
+
+function _VrPopulateSlots(oWidget, oMenu, tCycle, nCycleIndex)
+	local tDisplay = oWidget.CustomData.tDisplayList
+	local nCount = #tCycle
+	local uCharacter = Player.GetCharacter(oMenu:GetOwner())
+	local bShootingGallery = oMenu.CustomData.bShootingGalleryMode
+
+	if nCount == 1 then
+		local oItem = tCycle[1].oItem
+		local oSlot = tDisplay[3]
+		if oItem.sIcon then
+			oSlot.CustomData.oIcon:SetTexture(oItem.sIcon)
+			oSlot.CustomData.oIcon:SetVisible(true)
+		else
+			oSlot.CustomData.oIcon:SetVisible(false)
+		end
+		oSlot:SetStatus(_VrGetItemStatus(oItem.oSupport, uCharacter, bShootingGallery, true))
+
+		for i = 1, #tDisplay do
+			if i ~= 3 then
+				tDisplay[i]:SetStatus(nil)
+			end
+		end
+		return
+	end
+
+	local nHalf = math.floor(oWidget.CustomData.nMaxDisplayItems / 2)
+	local nItemIndex = nCycleIndex - nHalf
+	for nDisplayIndex = 1, #tDisplay do
+		local nRealIndex = WrapIndex(nItemIndex, nCount)
+		local oItem = tCycle[nRealIndex].oItem
+		local oSlot = tDisplay[nDisplayIndex]
+		if oItem.sIcon then
+			oSlot.CustomData.oIcon:SetTexture(oItem.sIcon)
+			oSlot.CustomData.oIcon:SetVisible(true)
+		else
+			oSlot.CustomData.oIcon:SetVisible(false)
+		end
+		oSlot:SetStatus(_VrGetItemStatus(oItem.oSupport, uCharacter, bShootingGallery, 3 == nDisplayIndex))
+		nItemIndex = nItemIndex + 1
+	end
+end
+
+function _VrSnapItemOrigin(oItem)
+	local tData = oItem.CustomData
+	oItem:AnimateToPoint(tData.nOriginPoint, 0, true)
+	tData.oIconBg:SetVisible(true)
+	tData.oBorder:SetTranslucency(255)
+	tData.oOrbit:SetTranslucency(255)
+	_SnapRect(tData.oIcon, nil, nil)
+	_SnapRect(tData.oIconBg, nil, nil)
+	_SnapRect(tData.oBorder, nil, nil)
+	_SnapRect(tData.oOrbit, nil, nil)
+	_SnapRect(tData.oStatus, nil, nil)
+end
+
+function _VrSetupItemPrev(oItem)
+	local tData = oItem.CustomData
+	oItem:AnimateToPoint(tData.nNextPoint, 0, true)
+	tData.oIconBg:SetVisible(true)
+	tData.oBorder:SetTranslucency(255)
+	tData.oOrbit:SetTranslucency(255)
+	_SnapRect(tData.oIcon, tData.oIcon.CustomData.nFlipNextEndWidth, tData.oIcon.CustomData.nFlipNextEndHeight)
+	_SnapRect(tData.oIconBg, tData.oIconBg.CustomData.nFlipNextEndWidth, tData.oIconBg.CustomData.nFlipNextEndHeight)
+	_SnapRect(tData.oBorder, tData.oBorder.CustomData.nNextWidth, tData.oBorder.CustomData.nNextHeight)
+	_SnapRect(tData.oOrbit, tData.oOrbit.CustomData.nNextWidth, tData.oOrbit.CustomData.nNextHeight)
+	_SnapRect(tData.oStatus, tData.oStatus.CustomData.nNextWidth, tData.oStatus.CustomData.nNextHeight)
+end
+
+function _VrSetupItemNext(oItem)
+	local tData = oItem.CustomData
+	oItem:AnimateToPoint(tData.nPrevPoint, 0, true)
+	tData.oIconBg:SetVisible(true)
+	tData.oBorder:SetTranslucency(255)
+	tData.oOrbit:SetTranslucency(255)
+	_SnapRect(tData.oIcon, tData.oIcon.CustomData.nFlipPrevEndWidth, tData.oIcon.CustomData.nFlipPrevEndHeight)
+	_SnapRect(tData.oIconBg, tData.oIconBg.CustomData.nFlipPrevEndWidth, tData.oIconBg.CustomData.nFlipPrevEndHeight)
+	_SnapRect(tData.oBorder, tData.oBorder.CustomData.nPrevWidth, tData.oBorder.CustomData.nPrevHeight)
+	_SnapRect(tData.oOrbit, tData.oOrbit.CustomData.nPrevWidth, tData.oOrbit.CustomData.nPrevHeight)
+	_SnapRect(tData.oStatus, tData.oStatus.CustomData.nPrevWidth, tData.oStatus.CustomData.nPrevHeight)
+end
+
+function _VrSetupSquish(oItem, bEntering, bTop)
+	local tData = oItem.CustomData
+	tData.oIconBg:SetVisible(true)
+	tData.oBorder:SetTranslucency(255)
+	tData.oOrbit:SetTranslucency(255)
+	if bEntering then
+		oItem:SetVisible(false)
+		if bTop then
+			oItem:AnimateToPoint(tData.nSquishTop, 0, true)
+		else
+			oItem:AnimateToPoint(tData.nSquishBottom, 0, true)
+		end
+		_SnapRect(tData.oIcon, tData.oIcon.CustomData.nExitWidth, nil)
+		_SnapRect(tData.oIconBg, tData.oIconBg.CustomData.nExitWidth, nil)
+	else
+		oItem:AnimateToPoint(tData.nOriginPoint, 0, true)
+		_SnapRect(tData.oIcon, tData.oIcon.CustomData.nOriginalWidth, nil)
+		_SnapRect(tData.oIconBg, tData.oIconBg.CustomData.nOriginalWidth, nil)
+	end
+	_SnapRect(tData.oBorder, nil, nil)
+	_SnapRect(tData.oOrbit, nil, nil)
+	_SnapRect(tData.oStatus, nil, nil)
+end
+
+function _VrApplyIdleSlotVisibility(oWidget, nCount)
+	local tDisplay = oWidget.CustomData.tDisplayList
+	if nCount <= 1 then
+		tDisplay[1]:SetVisible(false)
+		tDisplay[1]:SetTranslucency(0)
+		tDisplay[2]:SetVisible(false)
+		tDisplay[2]:SetTranslucency(0)
+		tDisplay[3]:SetVisible(true)
+		tDisplay[3]:SetTranslucency(255)
+		tDisplay[4]:SetVisible(false)
+		tDisplay[4]:SetTranslucency(0)
+		tDisplay[5]:SetVisible(false)
+		tDisplay[5]:SetTranslucency(0)
+
+		oWidget.CustomData.oUpArrowBg:SetVisible(false)
+		oWidget.CustomData.oDownArrowBg:SetVisible(false)
+		oWidget.CustomData.oUpArrow:SetVisible(false)
+		oWidget.CustomData.oDownArrow:SetVisible(false)
+	else
+		tDisplay[1]:SetVisible(false)
+		tDisplay[1]:SetTranslucency(0)
+		tDisplay[2]:SetVisible(true)
+		tDisplay[2]:SetTranslucency(255)
+		tDisplay[3]:SetVisible(true)
+		tDisplay[3]:SetTranslucency(255)
+		tDisplay[4]:SetVisible(true)
+		tDisplay[4]:SetTranslucency(255)
+		tDisplay[5]:SetVisible(false)
+		tDisplay[5]:SetTranslucency(0)
+
+		oWidget.CustomData.oUpArrowBg:SetTranslucency(255)
+		oWidget.CustomData.oDownArrowBg:SetTranslucency(255)
+		oWidget.CustomData.oUpArrowBg:SetVisible(true)
+		oWidget.CustomData.oDownArrowBg:SetVisible(true)
+		oWidget.CustomData.oUpArrow:SetVisible(false)
+		oWidget.CustomData.oDownArrow:SetVisible(false)
+	end
+end
+
+function _VrUpdateStatusPulses(oWidget, nCount)
+	local tDisplay = oWidget.CustomData.tDisplayList
+	for i = 1, #tDisplay do
+		local bSlotShown = (1 == nCount and 3 == i) or (nCount > 1 and i >= 2 and i <= 4)
+		local oStatus = tDisplay[i].CustomData.oStatus
+		if bSlotShown and oStatus.CustomData.bInUse then
+			oStatus:SetVisible(true)
+			if not oStatus.CustomData.bPulsing then
+				oStatus.CustomData.bPulsing = true
+				_StartStatusPulse(oStatus)
+			end
+		else
+			oStatus.CustomData.bPulsing = false
+			_HaltStatusPulse(oStatus, false)
+			oStatus:SetVisible(false)
+		end
+	end
+end
+
+function _VrShowImmediate(oWidget, oMenu, tCycle, nCycleIndex, bSpinBullets)
+	local tDisplay = oWidget.CustomData.tDisplayList
+	for i = 1, #tDisplay do
+		_VrSnapItemOrigin(tDisplay[i])
+	end
+
+	_VrPopulateSlots(oWidget, oMenu, tCycle, nCycleIndex)
+	_VrApplyIdleSlotVisibility(oWidget, #tCycle)
+
+	oWidget.CustomData.oCursor:SetVisible(true)
+
+	local tSelected = tCycle[nCycleIndex]
+	_UpdateDisplayedTextForItem(oWidget, tSelected.oItem, _sVrReason)
+	_UpdateClockIconForSupport(oWidget, tSelected.oItem and tSelected.oItem.oSupport, false, _VrFixText)
+
+	local oFrame = oWidget.CustomData.oFrame
+	_ResizeFrame(oFrame)
+	oFrame:SetVisible(true)
+	oFrame:AnimateToPoint(oFrame.CustomData.nOriginPoint, 0, true)
+
+	oWidget.CustomData.oDescripters:SetVisible(true)
+	_VrUpdateStatusPulses(oWidget, #tCycle)
+
+	local oBulletRing = oWidget.CustomData.oBulletRing
+	oBulletRing:SetVisible(true)
+	if bSpinBullets then
+		oBulletRing:SetTranslucency(0)
+		oBulletRing:AnimateToPoint(oBulletRing.CustomData.nFadeInPoint, _knFrame * 15, true)
+		local i = 1
+		while i <= 5 do
+			local oBullet = oBulletRing:GetChildren()[i]
+			if oBullet then
+				oBullet:SetVisible(true)
+			end
+			oBulletRing:AnimateBullet(i, _knFrame * 15, 270, 0, 1, false)
+			i = i + 1
+		end
+	else
+		oBulletRing:AnimateToPoint(oBulletRing.CustomData.nFadeInPoint, 0, true)
+	end
+
+	oWidget.CustomData.bScrolling = false
+	oWidget.CustomData.nTime = 0
+	oWidget.CustomData.nIdleTime = 0
+	oWidget:SetEventHandler("GuiUpdate", _VrHandleUpdateForIdle)
+end
+
+function _VrStartScroll(oWidget, oMenu, tCycle, nCycleIndex, nScrollDir)
+	local tDisplay = oWidget.CustomData.tDisplayList
+
+	_VrPopulateSlots(oWidget, oMenu, tCycle, nCycleIndex)
+	oWidget.CustomData.oCursor:SetVisible(true)
+
+	local tSelected = tCycle[nCycleIndex]
+	_UpdateDisplayedTextForItem(oWidget, tSelected.oItem, _sVrReason)
+
+	oWidget.CustomData.oUpArrowBg:SetTranslucency(255)
+	oWidget.CustomData.oDownArrowBg:SetTranslucency(255)
+	oWidget.CustomData.oUpArrowBg:SetVisible(true)
+	oWidget.CustomData.oDownArrowBg:SetVisible(true)
+
+	if nScrollDir > 0 then
+		-- Forward scroll (matches stock _ScrollDown: items move upward).
+		tDisplay[1]:SetVisible(true)
+		tDisplay[2]:SetVisible(true)
+		tDisplay[3]:SetVisible(true)
+		tDisplay[4]:SetVisible(true)
+		tDisplay[5]:SetVisible(false)
+
+		tDisplay[1]:SetTranslucency(255)
+		tDisplay[2]:SetTranslucency(255)
+		tDisplay[3]:SetTranslucency(255)
+		tDisplay[4]:SetTranslucency(255)
+		tDisplay[5]:SetTranslucency(0)
+
+		for i = 1, 4 do
+			local oStatus = tDisplay[i].CustomData.oStatus
+			oStatus.CustomData.bPulsing = false
+			if oStatus.CustomData.bInUse then
+				oStatus:SetVisible(true)
+				_HaltStatusPulse(oStatus, true)
+			else
+				_HaltStatusPulse(oStatus, false)
+				oStatus:SetVisible(false)
+			end
+		end
+		tDisplay[5].CustomData.oStatus.CustomData.bPulsing = false
+		_HaltStatusPulse(tDisplay[5].CustomData.oStatus, false)
+		tDisplay[5].CustomData.oStatus:SetVisible(false)
+
+		_VrSetupSquish(tDisplay[4], true, false)
+		_VrSetupItemPrev(tDisplay[3])
+		_VrSetupItemPrev(tDisplay[2])
+		_VrSetupSquish(tDisplay[1], false, true)
+		_VrSnapItemOrigin(tDisplay[5])
+
+		local oArrow = oWidget.CustomData.oUpArrow
+		oArrow:SetVisible(true)
+		oArrow:AnimateToPoint(oArrow.CustomData.nFadeInPoint, 0, true)
+		oArrow:AnimateToPoint(oArrow.CustomData.nFadeOutPoint, _knFrame * 5, false)
+		oWidget.CustomData.oDownArrow:SetVisible(false)
+	else
+		-- Reverse scroll (matches stock _ScrollUp: items move downward).
+		tDisplay[1]:SetVisible(false)
+		tDisplay[2]:SetVisible(true)
+		tDisplay[3]:SetVisible(true)
+		tDisplay[4]:SetVisible(true)
+		tDisplay[5]:SetVisible(true)
+
+		tDisplay[1]:SetTranslucency(0)
+		tDisplay[2]:SetTranslucency(255)
+		tDisplay[3]:SetTranslucency(255)
+		tDisplay[4]:SetTranslucency(255)
+		tDisplay[5]:SetTranslucency(255)
+
+		tDisplay[1].CustomData.oStatus.CustomData.bPulsing = false
+		_HaltStatusPulse(tDisplay[1].CustomData.oStatus, false)
+		tDisplay[1].CustomData.oStatus:SetVisible(false)
+		for i = 2, 5 do
+			local oStatus = tDisplay[i].CustomData.oStatus
+			oStatus.CustomData.bPulsing = false
+			if oStatus.CustomData.bInUse then
+				oStatus:SetVisible(true)
+				_HaltStatusPulse(oStatus, true)
+			else
+				_HaltStatusPulse(oStatus, false)
+				oStatus:SetVisible(false)
+			end
+		end
+
+		_VrSnapItemOrigin(tDisplay[1])
+		_VrSetupSquish(tDisplay[2], true, true)
+		_VrSetupItemNext(tDisplay[3])
+		_VrSetupItemNext(tDisplay[4])
+		_VrSetupSquish(tDisplay[5], false, false)
+
+		local oArrow = oWidget.CustomData.oDownArrow
+		oArrow:SetVisible(true)
+		oArrow:AnimateToPoint(oArrow.CustomData.nFadeInPoint, 0, true)
+		oArrow:AnimateToPoint(oArrow.CustomData.nFadeOutPoint, _knFrame * 5, false)
+		oWidget.CustomData.oUpArrow:SetVisible(false)
+	end
+
+	oWidget.CustomData.oDescripters:SetVisible(false)
+	local oFrame = oWidget.CustomData.oFrame
+	oFrame:AnimateToPoint(oFrame.CustomData.nClosePoint, _knFrame * 5, true, _FrameClosed, {})
+
+	oWidget.CustomData.oClockIcon:SetVisible(false)
+	oWidget.CustomData.oClockIcon:SetClockAnimationCallback(nil, nil)
+
+	oWidget.CustomData.nTime = 0
+	oWidget.CustomData.nScrollDir = nScrollDir > 0 and 1 or -1
+	oWidget.CustomData.bScrolling = true
+	oWidget:SetEventHandler("GuiUpdate", _VrHandleUpdateForScroll)
+
+	Sound.CueSound(0, "ui_HUD_Support_Scroll")
+end
+
+function _VrHandleUpdateForScroll(oWidget, nDeltaTime)
+	if not nDeltaTime or not _bVrVisible then
+		return
+	end
+
+	local nFrame = _knFrame
+	local nPrevTime = oWidget.CustomData.nTime or 0
+	local nNewTime = nPrevTime + nDeltaTime
+	oWidget.CustomData.nTime = nNewTime
+
+	local tDisplay = oWidget.CustomData.tDisplayList
+	if oWidget.CustomData.nScrollDir > 0 then
+		if _PassedPoint(nPrevTime, nNewTime, nFrame * 4) then
+			tDisplay[4]:TriggerSquish(nFrame * 10, true, false)
+		end
+		if _PassedPoint(nPrevTime, nNewTime, nFrame * 5) then
+			tDisplay[3]:TriggerPrev(nFrame * 10)
+		end
+		if _PassedPoint(nPrevTime, nNewTime, nFrame * 6) then
+			tDisplay[2]:TriggerPrev(nFrame * 10)
+		end
+		if _PassedPoint(nPrevTime, nNewTime, nFrame * 7) then
+			tDisplay[1]:TriggerSquish(nFrame * 10, false, true)
+		end
+	else
+		if _PassedPoint(nPrevTime, nNewTime, nFrame * 4) then
+			tDisplay[2]:TriggerSquish(nFrame * 10, true, true)
+		end
+		if _PassedPoint(nPrevTime, nNewTime, nFrame * 5) then
+			tDisplay[3]:TriggerNext(nFrame * 10)
+		end
+		if _PassedPoint(nPrevTime, nNewTime, nFrame * 6) then
+			tDisplay[4]:TriggerNext(nFrame * 10)
+		end
+		if _PassedPoint(nPrevTime, nNewTime, nFrame * 7) then
+			tDisplay[5]:TriggerSquish(nFrame * 10, false, false)
+		end
+	end
+
+	if _PassedPoint(nPrevTime, nNewTime, nFrame * 12) then
+		local oFrame = oWidget.CustomData.oFrame
+		_ResizeFrame(oFrame)
+		oFrame:SetVisible(true)
+		oFrame:AnimateToPoint(oFrame.CustomData.nOriginPoint, nFrame * 5, true,
+			_VrFrameAnimationCompleteCallback, { oWidget })
+
+		oWidget.CustomData.nTime = 0
+		oWidget.CustomData.nIdleTime = 0
+		oWidget:SetEventHandler("GuiUpdate", _VrHandleUpdateForIdle)
+	end
+end
+
+function _VrFrameAnimationCompleteCallback(oFrame, oWidget)
+	if not _bVrVisible or oWidget ~= _oVrHud then
+		return
+	end
+
+	oWidget.CustomData.bScrolling = false
+	oWidget.CustomData.oDescripters:SetVisible(true)
+
+	local tDisplay = oWidget.CustomData.tDisplayList
+	tDisplay[1]:SetVisible(false)
+	tDisplay[1]:SetTranslucency(0)
+	tDisplay[5]:SetVisible(false)
+	tDisplay[5]:SetTranslucency(0)
+
+	_VrRefreshVisible(oWidget, false)
+end
+
+function _VrHandleUpdateForIdle(oWidget, nDeltaTime)
+	if not nDeltaTime or not _bVrVisible then
+		return
+	end
+
+	oWidget.CustomData.nIdleTime = (oWidget.CustomData.nIdleTime or 0) + nDeltaTime
+	if oWidget.CustomData.nIdleTime > 0.5 then
+		oWidget.CustomData.nIdleTime = 0
+		if not oWidget.CustomData.bScrolling then
+			_VrRefreshVisible(oWidget, false)
+		end
+	end
+end
+
+function _VrRefreshVisible(oWidget, bHaltClock)
+	if not _bVrVisible or not Vr.IsActive() then
+		return
+	end
+
+	local oMenu, tCycle, nCycleIndex = _VrResolveSelection(_nVrStockIndex)
+	if not oMenu or #tCycle < 1 then
+		_VrHide(oWidget)
+		return
+	end
+
+	_VrPopulateSlots(oWidget, oMenu, tCycle, nCycleIndex)
+	_VrApplyIdleSlotVisibility(oWidget, #tCycle)
+
+	local tSelected = tCycle[nCycleIndex]
+	_UpdateDisplayedTextForItem(oWidget, tSelected.oItem, _sVrReason)
+	_ResizeFrame(oWidget.CustomData.oFrame)
+	_VrUpdateStatusPulses(oWidget, #tCycle)
+
+	if bHaltClock or not oWidget.CustomData.oClockIcon:GetVisible() then
+		_UpdateClockIconForSupport(oWidget, tSelected.oItem and tSelected.oItem.oSupport, bHaltClock, _VrFixText)
+	end
+end
+
+function _VrFixText(oWidget)
+	Event.Create(Event.TimerRelative, { 0.1 }, _VrOnFixTextTimer, { oWidget })
+end
+
+function _VrOnFixTextTimer(oWidget)
+	if not _bVrVisible or oWidget ~= _oVrHud then
+		return
+	end
+	if oWidget.CustomData.bScrolling then
+		return
+	end
+	_VrRefreshVisible(oWidget, true)
 end

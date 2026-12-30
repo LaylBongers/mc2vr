@@ -9,7 +9,7 @@ How scripts subscribe to engine and script events and how the engine fires the c
 
 ## Subscribe and fire
 
-- `Event.Create(type, tFilter, fCallback, tArgs)` / `CreatePersistent` → `LuaEvent_CreateCommon`: refs the callback and args, and `ScriptEventMgr_FindOrCreatePublisher` makes one publisher object per subscription (init from the filter, e.g. `{player, 'rtrigger', 'press', true}` for `Button`, `{'mpPlayerJoin'}` for `ScriptEvent`). `Event.Delete` drops it. The HUD's var-publishing objects are these publishers ([../gun_panels.md](../gun_panels.md)).
+- `Event.Create(type, tFilter, fCallback, tArgs)` / `CreatePersistent` → `LuaEvent_CreateCommon`: refs the callback and args, and `ScriptEventMgr_FindOrCreatePublisher` makes one publisher object per subscription (init from the filter, e.g. `{player, 'rtrigger', 'press', true}` for `Button`, `{'mpPlayerJoin'}` for `ScriptEvent`). `Event.Delete` drops it. The HUD's var-publishing objects are these publishers ([../hand_panels.md](../hand_panels.md)).
 - `ScriptEventMgr_Update` (from `ScriptSystem_Update`, once a frame): per bucket, it reads the engine queue that feeds it (e.g. `EventQueue12/16/28/36`) and offers each record to each subscription: vtable `+8` test, `+0xc` publish (sets the event vars), then the callback through `ScriptRef_Call`. A one-shot subscription is released after it fires.
 - So engine events reach scripts one frame-step later, on the game thread, in `ScriptSystem_Update`. The engine has no event type for mod-defined requests.
 

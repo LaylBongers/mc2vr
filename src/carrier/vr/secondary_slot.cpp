@@ -37,7 +37,6 @@ constexpr int kClaimPriority = 10;  // the holding hand's use button (as the sup
 enum Kind : uint16_t {
     kDocked = 1,  // interactable: the docked secondary; prompt: grab it
     kHeld,        // hold: a secondary in the hand (or its projectile)
-    kLabel,       // label (the held item's): its name tag
     kCycle,       // claim (use): the next secondary
 };
 
@@ -99,7 +98,6 @@ public:
             const HandHold &hh = st_.hold[h];
             if (hh.item == 0) continue;
             out.hold(h, kHeld, hh.item);
-            out.label(h, kLabel, hh.item);
             // That hand's use button cycles the secondaries while it holds one.
             body_slot::claim_use(out, h, kCycle, hh.item, kClaimPriority);
             // The aim indicator: where the throw would go now.
@@ -327,10 +325,6 @@ private:
         if (name != 0) snprintf(item, sizeof item, " [0x%08X]", name);
         switch (kind) {
         case kDocked: snprintf(out, n, "Grab%s", item); return out;
-        case kLabel:
-            if (name == 0) return nullptr;
-            snprintf(out, n, "[0x%08X]", name);
-            return out;
         default: return nullptr;
         }
     }

@@ -99,6 +99,7 @@ bool HudWeapons_PollChanged(game::ReticleState *self, uint32_t, uint32_t)
     const bool applies = weapons::hud_hand_guns(owner, guns);
     if (applies != state->hands_applies || guns[0] != state->hand_gun[0] || guns[1] != state->hand_gun[1]) {
         self->dirty |= game::kReticleDirtyCurrent;
+        if (applies != state->hands_applies) self->dirty |= game::kReticleDirtySecondary;
         state->hands_applies = applies;
         state->hand_gun[0] = guns[0];
         state->hand_gun[1] = guns[1];

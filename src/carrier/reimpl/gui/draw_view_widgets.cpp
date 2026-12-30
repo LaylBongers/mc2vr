@@ -246,10 +246,11 @@ void GuiMgr_DrawViewWidgets(game::GuiWidgetTable *table, uint32_t view, void *sc
     draw_deferred(table, flash, nFlash, [](Widget *w, void *) { game::Widget_Draw(w, nullptr); }, nullptr);
     draw_deferred(table, minimaps, nMinimaps, [](Widget *w, void *si) { game::Widget_Draw(w, si); }, screenInfo);
 
-    // VR: each layer's widgets in stock relative order (2D walk -> minimap
+    // VR: each wanted layer's widgets in stock relative order (2D walk -> minimap
     // border -> Flash -> minimap blips), bracketed in one contiguous record range.
     if (layering) {
         for (int layer = gui_layers::kNone + 1; layer < gui_layers::kCount; layer++) {
+            if (!gui_layers::layer_wanted((gui_layers::Layer)layer)) continue;
             const LayerList &l = s_layers[layer];
             if (l.n == 0 && l.n_flash == 0 && l.n_minimaps == 0) continue;
             const uint32_t first = game::g_PrimWriteCount::get();

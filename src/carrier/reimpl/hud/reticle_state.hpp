@@ -2,7 +2,7 @@
 //
 // STATUS: transcribed (2026-12-24) from the disassembly; not live-verified yet.
 // Ghidra plate: Reticle_UpdateState. Notes: docs/hud.md "Reticle",
-// docs/gun_panels.md "Per-hand data", docs/reverse_engineering/gui_scripts.md.
+// docs/hand_panels.md "Per-hand data", docs/reverse_engineering/gui_scripts.md.
 // Original: slot +0xc of the reticle state (game::ReticleState), thiscall
 // (state; the event's &L, an unread word), ret 8. Publishes what
 // HudWeapons_PollChanged marked dirty as the GuiWeaponEquippedUpdate vars:
@@ -17,7 +17,9 @@
 // against the stock +0x28..+0x30 (one publisher per script subscription,
 // game/hud.hpp "script event publishers").
 //
-// VR: while per-hand data applies (the object's hands, as
+// VR: the secondary dirty branch also publishes uNewCurrentExplosiveGuid
+// (the secondary weapon's handle, for the VR secondary panel's weapon name).
+// While per-hand data applies (the object's hands, as
 // HudWeapons_PollChanged read them: the HMD in use, the VR player's HUD),
 // every event also carries uLeftHandGun / uLeftHandGunGuid
 // / uRightHandGun / uRightHandGunGuid: each hand's gun as uNewCurrentGun /

@@ -26,14 +26,27 @@ namespace mc2vr::script_api {
 // and resets world-scoped script consumers.
 void on_lua_state_ready(game::LuaState *L);
 
+// A typed argument for call_module (number or C string).
+struct CallArg {
+    enum class Kind : uint8_t { kNumber, kString };
+    Kind kind;
+    float number = 0.0f;
+    const char *string = nullptr;
+
+    static CallArg num(float v) { return CallArg{Kind::kNumber, v, nullptr}; }
+    static CallArg str(const char *s) { return CallArg{Kind::kString, 0.0f, s != nullptr ? s : ""}; }
+};
+
 // Module.Func(args...) by name, the engine's channel for telling a script
 // module something (docs/reverse_engineering/script_calls.md): resets the
 // by-name call state's stack (as Script_PrepareCallState /
-// Script_ResetCallStack do), pushes the
-// number arguments and runs Script_CallModuleFunction synchronously
-// (bDeferrable = 0, as Player_FrameUpdate does). Game thread, only after the
-// script state exists, never from inside a Lua binding call. Logged; false =
-// not called (no state yet, the module not loaded, no such function).
+// Script_ResetCallStack do), pushes the arguments and runs
+// Script_CallModuleFunction synchronously (bDeferrable = 0, as
+// Player_FrameUpdate does). Game thread, only after the script state exists,
+// never from inside a Lua binding call. Failures are always logged; pass
+// log_success = false for frequent state-sync calls. False = not called (no
+// state yet, the module not loaded, no such function).
 bool call_module(const char *module, const char *function, const float *args, int nargs);
+bool call_module(const char *module, const char *function, const CallArg *args, int nargs, bool log_success = true);
 
 } // namespace mc2vr::script_api

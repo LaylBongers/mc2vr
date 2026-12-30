@@ -131,7 +131,7 @@ add_library(mc2vr_carrier SHARED
     vr/seat_view.cpp
     vr/steering_wheel.cpp
     vr/steering_wheel_object.cpp
-    vr/gun_panels.cpp
+    vr/hand_panels.cpp
     vr/head_hide.cpp
     vr/view_fade.cpp
     vr/poser_link.cpp

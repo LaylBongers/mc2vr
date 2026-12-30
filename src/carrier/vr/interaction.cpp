@@ -135,13 +135,6 @@ public:
         rh.held = {provider, kind, id};
         rh.release = prompt_kind != 0 ? Prompt{provider, prompt_kind, prompt_target} : Prompt{};
     }
-    void label(int hand, uint16_t label_kind, uint32_t label_target) override
-    {
-        if (discard || hand < 0 || hand >= kHands) return;
-        Result::Hand &rh = g_result.hand[hand];
-        if (rh.held.provider != provider || label_kind == 0) return;  // only on its own hold
-        rh.label = Prompt{provider, label_kind, label_target};
-    }
     void suspend(uint8_t hands, Suspension why, const char *text) override
     {
         if (discard || why == Suspension::kNone) return;
@@ -199,7 +192,6 @@ void gather(const Frame &f)
     for (Result::Hand &rh : g_result.hand) {
         rh.held = Hold{};
         rh.release = Prompt{};
-        rh.label = Prompt{};
         rh.suspended = Suspend{};
         rh.candidate = -1;
         rh.aim = Aim{};
@@ -696,7 +688,7 @@ void step(const Frame &in, Provider *const *providers, int n)
         Prompt p;
         if (!grab_blocked(f, h)) {
             if (!rh.held.empty()) {
-                p = rh.release.none() ? rh.label : rh.release;
+                p = rh.release;
             } else if (rh.candidate >= 0 && g_result.items[rh.candidate].prompt) {
                 const Interactable &it = g_result.items[rh.candidate];
                 p = {it.provider, it.kind, it.id};

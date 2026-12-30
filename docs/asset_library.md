@@ -34,7 +34,7 @@ Modules:
 | `models` | `ModelSchema` (`stock_model`: the Q3 base file, its ASET slots and a split model's higher-quality files, read once), `build_override` → `ModelOverride{stock, data, split}` (our base file and the byte copies of the stock Q2..Q0 files the package's blocks and the editor's preview use), `stock_models` |
 | `components` | the `component` kind: `ComponentDef` (fields in row order, their type, default, enum values; `check` a template's value), `component_def(asset)`, `component_defs(assets)` (name order) ([mod_assets.md](mod_assets.md#vr-components)) |
 | `templates` | `World` (with the mod's own component types from their definitions, `World(data, component_defs(assets))`: [mod_assets.md](mod_assets.md#vr-components)), `Comp` (`Comp::mod`: its definition for ours; `Comp::field(hash)`: a schm field; `Field::width` / `bit` / `byte` / `order` decode its offset; `link()`, `field_hash(name)` / `field_name(hash, names)`: the authored names, a link row's `child`), `TemplateSchema`, `template_ref` (a template Name or id as written → the id), `build_world` |
-| `scripts` | LuaQ chunk parse (local and upvalue names kept, line info dropped), INFO / DEPS, script files, `strip_vr` |
+| `scripts` | LuaQ chunk parse (local and upvalue names kept, line info dropped), INFO / DEPS, script files |
 | `package` | `build_package` (the `build` command as a call), `verify_wad`, `exe_names` |
 
 ## Data model (for the editor and the launcher)

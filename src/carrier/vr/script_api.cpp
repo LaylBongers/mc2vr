@@ -44,9 +44,9 @@ int Vr_IsHandAimed(game::LuaState *L)
 }
 
 // Vr.SetWidgetLayer(uId, sLayer): moves the widget's subtree into a render
-// layer ("gun_left" / "gun_right"; "" or nil: back to the HUD) (vr/gui_layers,
-// docs/gui_layers.md). uId as the GUI bindings take it (light userdata, read
-// and resolved like LuaGuiInternal_SetWidgetVisible). No results.
+// layer ("gun_left" / "gun_right" / "secondary" / "support"; "" or nil: back
+// to the HUD) (vr/gui_layers, docs/gui_layers.md). uId as the GUI bindings
+// take it (light userdata, read and resolved like LuaGuiInternal_SetWidgetVisible). No results.
 int Vr_SetWidgetLayer(game::LuaState *L)
 {
     void *const *const lua = reinterpret_cast<void *const *>(&L);
@@ -221,7 +221,7 @@ void on_lua_state_ready(game::LuaState *L)
               (unsigned)(sizeof(kVr) / sizeof(kVr[0])), (void *)L);
 }
 
-bool call_module(const char *module, const char *function, const float *args, int nargs)
+bool call_module(const char *module, const char *function, const CallArg *args, int nargs, bool log_success)
 {
     uint8_t *const system = game::g_ScriptSystem::get();
     game::LuaState *L =
@@ -237,17 +237,41 @@ bool call_module(const char *module, const char *function, const float *args, in
         MC2VR_LOG("script_api: %s.%s not called: no Lua stack room", module, function);
         return false;
     }
-    for (int i = 0; i < nargs; i++) push_number(L, args[i]);
-    const bool called = game::Script_CallModuleFunction(game::Lti_LazyNameHash(module), function, &L, nargs, 0, 0);
-    char list[64] = "";
-    size_t len = 0;
-    for (int i = 0; i < nargs && len < sizeof list; i++) {
-        const int m = snprintf(list + len, sizeof list - len, "%s%g", i > 0 ? ", " : "", (double)args[i]);
-        if (m > 0) len += (size_t)m;
+    for (int i = 0; i < nargs; i++) {
+        if (args[i].kind == CallArg::Kind::kString) {
+            game::lua_pushstring(L, args[i].string != nullptr ? args[i].string : "");
+        } else {
+            push_number(L, args[i].number);
+        }
     }
-    MC2VR_LOG("script_api: %s.%s(%s) %s", module, function, list,
-              called ? "ran" : "NOT CALLED (module not loaded or no such function)");
+    const bool called = game::Script_CallModuleFunction(game::Lti_LazyNameHash(module), function, &L, nargs, 0, 0);
+    if (!called || log_success) {
+        char list[128] = "";
+        size_t len = 0;
+        for (int i = 0; i < nargs && len < sizeof list; i++) {
+            int m = 0;
+            if (args[i].kind == CallArg::Kind::kString) {
+                m = snprintf(list + len, sizeof list - len, "%s\"%s\"", i > 0 ? ", " : "",
+                             args[i].string != nullptr ? args[i].string : "");
+            } else {
+                m = snprintf(list + len, sizeof list - len, "%s%g", i > 0 ? ", " : "", (double)args[i].number);
+            }
+            if (m > 0) len += (size_t)m;
+        }
+        MC2VR_LOG("script_api: %s.%s(%s) %s", module, function, list,
+                  called ? "ran" : "NOT CALLED (module not loaded or no such function)");
+    }
     return called;
+}
+
+bool call_module(const char *module, const char *function, const float *args, int nargs)
+{
+    constexpr int kMaxInline = 16;
+    if (nargs < 0) nargs = 0;
+    if (nargs > kMaxInline) nargs = kMaxInline;
+    CallArg buf[kMaxInline];
+    for (int i = 0; i < nargs; i++) buf[i] = CallArg::num(args[i]);
+    return call_module(module, function, buf, nargs, true);
 }
 
 } // namespace mc2vr::script_api

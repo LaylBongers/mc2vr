@@ -138,6 +138,7 @@ void Reticle_UpdateState(ReticleState *self, LuaState *const *lua, uint32_t)
         } else {
             GuiVarTable_SetNumber(&t, "uNewCurrentExplosive", 0.0f);
         }
+        set_light_userdata(&t, "uNewCurrentExplosiveGuid", self->secondary);
     }
 
     // VR: the hands' guns, on every event while per-hand data applies.

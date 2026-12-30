@@ -9,6 +9,7 @@
 
 #include "game/weapons.hpp"
 #include "log.hpp"
+#include "reimpl/weapons/inventory_secondary.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::reimpl {
@@ -253,6 +254,10 @@ bool AmmoState_PollChanged(AmmoState *self, uint32_t, uint32_t)
         }
     }
 
+    // VR: read per-hand state once for both the explosive trigger count and
+    // the per-hand gun comparison below.
+    const PerHand hands = read_per_hand(self->owner);
+
     // The explosive (not while riding).
     {
         const uint8_t *inv = find(g_Store_RuntimeInventory, self->owner);
@@ -293,6 +298,10 @@ bool AmmoState_PollChanged(AmmoState *self, uint32_t, uint32_t)
                     }
                     KeyboardLcd_ShowAmmo(observer, 1, explosive, explosives_current, explosive_clip, explosives_stored);
                 }
+                if (hands.applies && game::weapon_class(*rw) == game::WeaponClass::kTrigger) {
+                    explosives_stored = reimpl::Secondary_TriggerTargets(self->owner, explosive);
+                    explosives_current = 0;
+                }
             }
         }
     }
@@ -317,7 +326,6 @@ bool AmmoState_PollChanged(AmmoState *self, uint32_t, uint32_t)
     // VR: per-hand data, compared with what this publisher last published
     // (also a change when only it changed).
     AmmoStateVr *state = vr(self);
-    const PerHand hands = read_per_hand(self->owner);
     const bool hands_changed = !(hands == state->hands);
     if (hands_changed) {
         state->hands = hands;

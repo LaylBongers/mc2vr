@@ -1,6 +1,4 @@
--- MrxGuiHudLayout2: transcription of the stock Mercenaries 2 HUD layout (vz.wad
--- guilayouts block), with the VR changes in `-- mc2vr {` regions. Stripped of them
--- it compiles to the stock code (mc2vr_packager check-scripts).
+-- MrxGuiHudLayout2: HUD layout tables (originally from vz.wad guilayouts block).
 
 LocalWidgetList = {}
 
@@ -3488,7 +3486,6 @@ LocalWidgetList[19] = {
 	},
 }
 
--- mc2vr {
 -- A gun counter for each gun the VR player holds, each on its hand's in-world gun panel:
 -- 'Guns' is the right hand's, 'Guns Left' (below) the left hand's. MrxGuiHudAmmoCountersNew
 -- tells them apart by the root's name. Hidden until that module shows it, while the HMD
@@ -3515,7 +3512,55 @@ end
 local tGunsLeft = _VrCopyWidget(LocalWidgetList[4], " Left")
 tGunsLeft.visible = 0
 LocalWidgetList[#LocalWidgetList + 1] = tGunsLeft
--- mc2vr }
+
+-- Secondary ammo panel for VR: a copy of 'Explosives' with a 2:1 root rect (132 x 66)
+-- and a weapon name line below the icon/frame, drawn into the 'secondary' layer while the
+-- HMD is in use. Stock 'Explosives' stays untouched for flat play and by-name lookups.
+local tExplosivesVr = _VrCopyWidget(LocalWidgetList[3], " VR")
+tExplosivesVr.visible = 0
+tExplosivesVr.HorizontalAnchor = "left"
+tExplosivesVr.VerticalAnchor = "top"
+tExplosivesVr.x1 = 38
+tExplosivesVr.y1 = 38
+tExplosivesVr.x2 = 170
+tExplosivesVr.y2 = 104
+tExplosivesVr.Children[#tExplosivesVr.Children + 1] = {
+	name = "explosivename VR",
+	x1 = 44, y1 = 88, x2 = 166, y2 = 104,
+	RedLevel = 255, GreenLevel = 255, BlueLevel = 255, TranslucencyLevel = 255,
+	HorizontalAnchor = "left", VerticalAnchor = "top",
+	visible = 1,
+	container = false,
+	WidgetType = "text",
+	text = " ",
+	font = "english_18",
+	scale = 1,
+	Justification = "left",
+	EventHandlerFile = "",
+	EventHandlers = {},
+	EventHandlerNames = {},
+	Children = {},
+}
+LocalWidgetList[#LocalWidgetList + 1] = tExplosivesVr
+
+-- Support selector panel for VR: a copy of 'Support Menu' with a fixed 280 x 142 (2:1)
+-- root rect covering all children and the widened framing bar without clipping, drawn
+-- into the 'support' layer while the HMD is in use. Stock 'Support Menu' stays untouched
+-- for flat play and list ownership.
+local tSupportMenuVr = _VrCopyWidget(LocalWidgetList[6], " VR")
+tSupportMenuVr.visible = 0
+tSupportMenuVr.x1 = 44
+tSupportMenuVr.y1 = 198
+tSupportMenuVr.x2 = 324
+tSupportMenuVr.y2 = 340
+tSupportMenuVr.EventHandlerFile = "mrxguihudsupportmenu"
+tSupportMenuVr.EventHandlers = {
+	GuiInitialization = mrxguihudsupportmenu.HandleVrInitializationEvent,
+}
+tSupportMenuVr.EventHandlerNames = {
+	GuiInitialization = "HandleVrInitializationEvent",
+}
+LocalWidgetList[#LocalWidgetList + 1] = tSupportMenuVr
 
 if import then
 	import("MrxGuiBase")

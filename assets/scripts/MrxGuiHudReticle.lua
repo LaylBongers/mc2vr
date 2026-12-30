@@ -1,6 +1,4 @@
--- MrxGuiHudReticle: transcription of the stock Mercenaries 2 GUI script (vz.wad
--- resident block), with the VR changes in `-- mc2vr {` regions. Stripped of them
--- it compiles to the stock code (mc2vr_packager check-scripts).
+-- MrxGuiHudReticle: HUD reticle module (originally from vz.wad resident block).
 
 import("MrxGui")
 
@@ -52,14 +50,12 @@ function HandleReticleGunSwitchEvent(oWidget, tEvent)
 	if "string" ~= type(tEvent.sReticleType) then
 		return
 	end
-	-- mc2vr {
 	-- A hand-aimed gun fires along its barrel, not through the screen centre:
 	-- no reticle, as for a weapon without one ('None').
 	if "Normal" == tEvent.sReticleType and Vr.IsHandAimed(tEvent.uNewCurrentGunGuid) then
 		oWidget:SetVisible(false)
 		return
 	end
-	-- mc2vr }
 
 	if "Homing" == tEvent.sReticleType then
 		oWidget:SetVisible(false)

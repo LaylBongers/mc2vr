@@ -18,7 +18,9 @@
 // MrxGuiHudReticle.lua) asks Vr.IsHandAimed when it handles that event.
 // Per-hand data (weapons::hud_hand_guns: the HMD in use, the VR player's
 // HUD): a change of either hand's gun (or per-hand data starting or stopping)
-// marks the current gun changed too, so a full event goes out;
+// marks the current gun changed too, so a full event goes out; when per-hand
+// data starts or stops it also marks the secondary changed so both stock
+// Explosives and Explosives VR refresh visibility, icon, and name.
 // Reticle_UpdateState (reimpl/hud/reticle_state.hpp) publishes the hands'
 // guns. The last seen hand-aim state and hands are the object's VR members
 // (ReticleStateVr, our ReticleState_Create), compared like the stock fields.

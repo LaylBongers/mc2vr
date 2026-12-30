@@ -77,7 +77,6 @@ enum Kind : uint16_t {
     kSlot = 1,      // interactable: the slot (its display)
     kDisplayHold,   // hold: the display in the hand (id: the entry, 1-based): refused or placeholder
     kDesignator,    // hold: the designator in the hand (id: the weapon)
-    kLabel,         // label (the held item's): the entry's name (target: hash of name + refusal)
     kCycle,         // claim (use): the next entry
 };
 
@@ -162,6 +161,7 @@ public:
             }
             remove_display("hands inactive");
             clear_hold_state();
+            sync_hud(0);
             return;
         }
         if (human_ != 0 && human_ != f.character) {
@@ -195,13 +195,11 @@ public:
             if (des_.weapon != 0) {
                 const bool live = des_.projectile != 0;
                 out.hold(h, kDesignator, des_.weapon);
-                out.label(h, kLabel, label_target());
                 if (!live) body_slot::claim_use(out, h, kCycle, des_.weapon, kClaimPriority);
                 if (weapon_class(des_.weapon) == static_cast<int>(WeaponClass::kThrown))
                     thrower_.aim(f, out, h, des_.weapon, live ? des_.projectile : des_.weapon);
             } else {
                 out.hold(h, kDisplayHold, (uint32_t)sel_ + 1);
-                out.label(h, kLabel, label_target());
                 body_slot::claim_use(out, h, kCycle, (uint32_t)sel_ + 1, kClaimPriority);
             }
         }
@@ -213,6 +211,8 @@ public:
         else remove_display(!avail         ? "support unavailable"
                             : d == nullptr ? "the selection has no designator"
                                            : "a designator is out");
+
+        sync_hud(0);
 
         // The slot, at its hardpoint, while support is available, the
         // designator could be equipped now, and nothing is out or held.
@@ -227,7 +227,7 @@ public:
             }
             return;
         }
-        out.add(body_slot::slot_item(f, kSlot, label_target(), kPriority, math::load3(m + 12), kReach));
+        out.add(body_slot::slot_item(f, kSlot, slot_target(), kPriority, math::load3(m + 12), kReach));
     }
 
     // The hand takes the support item: calls the selection up synchronously
@@ -245,6 +245,7 @@ public:
                   interaction::hand_name(hand), e.name, sel_ + 1, g_count, e.designator, ref[0] != 0 ? ", refused: " : "",
                   ref, (unsigned long long)f.number);
         if (ref[0] == 0 && reimpl::Inventory_CanEquipTemporaryWeapon(human_)) activate_now(f);
+        sync_hud(0);
     }
 
     void release(const interaction::Frame &f, int hand, const interaction::Hold &hold) override
@@ -252,6 +253,7 @@ public:
         if ((hold.kind != kDisplayHold && hold.kind != kDesignator) || hand_ != hand) return;
         let_go(f, "released");
         clear_hold_state();
+        sync_hud(0);
         MC2VR_LOG("support: %s hand let go of the support item | frame %llu", interaction::hand_name(hand),
                   (unsigned long long)f.number);
     }
@@ -269,6 +271,8 @@ public:
             // secondary slot returns its weapon to the hip dock instead).
             if (uint8_t *inst = Object_GetSceneInstance(des_.weapon))
                 *reinterpret_cast<uint16_t *>(inst + kInstanceFlags) |= 1;
+            read(human_);
+            sync_hud(0);
         }
         return u == hand_use::Use::kPulled || u == hand_use::Use::kThrown;
     }
@@ -297,6 +301,7 @@ public:
                   interaction::hand_name(c.hand), e.name, sel_ + 1, g_count, was + 1, e.designator,
                   ref[0] != 0 ? ", refused: " : "", ref, (unsigned long long)f.number);
         if (ref[0] == 0 && reimpl::Inventory_CanEquipTemporaryWeapon(human_)) activate_now(f);
+        sync_hud(sel_ != was ? 1 : 0);
         return true;
     }
 
@@ -361,10 +366,15 @@ public:
         sel_ = 0;
         sel_name_[0] = 0;
         snap_ = Snapshot{};
+        hud_visible_ = false;
+        hud_sel_ = -1;
+        hud_reason_hash_ = 0;
         clear_hold_state();
     }
 
     bool current_list_refused() const { return sel_ >= 0 && sel_ < g_count && list_refusal(g_list[sel_])[0] != 0; }
+    int held_hand() const { return hand_; }
+    bool has_live_projectile() const { return hand_ >= 0 && des_.weapon != 0 && des_.projectile != 0; }
 
 private:
     void clear_hold_state()
@@ -615,21 +625,21 @@ private:
                   des_.projectile != 0 ? " (projectile live)" : "", (unsigned long long)f.number);
     }
 
-    // The slot's prompt ("Grab <name>") and the held item's label
-    // ("<name>"): the selected entry; a refused entry adds why.
+    // The slot's prompt ("Grab <name>"): the selected entry; a refused entry
+    // adds why.
     const char *prompt_text(uint16_t kind, uint32_t, char *out, size_t n) const
     {
-        if (kind != kSlot && kind != kLabel) return nullptr;
+        if (kind != kSlot) return nullptr;
         const StoredEntry &e = selected();
         const char *why = effective_refusal(e);
-        snprintf(out, n, "%s%s%s%s%s", kind == kSlot ? "Grab " : "", e.name, why[0] != 0 ? " (" : "",
+        snprintf(out, n, "Grab %s%s%s%s", e.name, why[0] != 0 ? " (" : "",
                  why[0] != 0 ? reason_text(why) : "", why[0] != 0 ? ")" : "");
         return out;
     }
 
     // Hash of (name, refusal) so any name or refusal-reason change re-sends
-    // the HUD prompt text (interaction compares (provider, kind, target)).
-    uint32_t label_target() const
+    // the belt-slot HUD prompt text (interaction compares (provider, kind, target)).
+    uint32_t slot_target() const
     {
         const StoredEntry &e = selected();
         uint32_t h = fnv1a_str(2166136261u, e.name);
@@ -653,6 +663,40 @@ private:
         }
     };
 
+    // Synchronizes the VR Support HUD (MrxGuiHudSupportMenu.SyncVr) on state changes
+    // (visibility, selected stock index, VR-specific refusal reason, or scroll).
+    // Never called from inside a Lua binding (only from update/activate/release/press/hold_update).
+    void sync_hud(int scroll_dir)
+    {
+        const bool want_visible = hand_ >= 0 && !has_live_projectile();
+        const int sel_1based = sel_ + 1;
+        const StoredEntry &e = selected();
+        const Display *d = display_of(e);
+        const char *vr_reason = (d != nullptr && d->placeholder) ? "satellite not in VR yet"
+                                : activate_reason_[0] != 0        ? activate_reason_
+                                                                  : "";
+        const uint32_t reason_hash = fnv1a_str(2166136261u, vr_reason);
+
+        if (!want_visible && !hud_visible_) return;
+        if (want_visible == hud_visible_ && sel_1based == hud_sel_ && reason_hash == hud_reason_hash_ &&
+            scroll_dir == 0) {
+            return;
+        }
+
+        const script_api::CallArg args[4] = {
+            script_api::CallArg::num(want_visible ? 1.0f : 0.0f),
+            script_api::CallArg::num((float)sel_1based),
+            script_api::CallArg::num((float)scroll_dir),
+            script_api::CallArg::str(vr_reason),
+        };
+        const bool called = script_api::call_module("MrxGuiHudSupportMenu", "SyncVr", args, 4, false);
+        if (called || !want_visible) {
+            hud_visible_ = want_visible;
+            hud_sel_ = sel_1based;
+            hud_reason_hash_ = reason_hash;
+        }
+    }
+
     uint32_t human_ = 0;
     int hand_ = -1;                 // the hand holding the support item, -1 = none (on the slot)
     bool designator_held_ = false;  // its designator was in that hand (its going ends the hold)
@@ -663,6 +707,9 @@ private:
     weapons::Held des_;             // the designator (the hand record's support item)
     int des_hand_ = -1;             // and the hand holding it
     Snapshot snap_;
+    bool hud_visible_ = false;      // last synced MrxGuiHudSupportMenu.SyncVr state
+    int hud_sel_ = -1;
+    uint32_t hud_reason_hash_ = 0;
     uint32_t display_ = 0, display_model_ = 0, failed_model_ = 0;
     bool warned_hardpoint_ = false, warned_template_ = false;
     body_slot::Thrower thrower_{"support"};
@@ -673,6 +720,9 @@ Provider g_provider;
 } // namespace
 
 interaction::Provider &interaction_provider() { return g_provider; }
+
+int held_hand() { return g_provider.held_hand(); }
+bool has_live_projectile() { return g_provider.has_live_projectile(); }
 
 void on_list(const Entry *entries, int n)
 {

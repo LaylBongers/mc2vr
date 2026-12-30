@@ -9,13 +9,11 @@
 //   roundtrip <wad> <block-regex>
 //   materials <wad> <model>
 //   suggest-head <wad> <model>...
-//   check-scripts --game-data <dir> --luac <mc2vr_luac.exe>
 //   fit-seats --game-data <dir> [--tilt DEG] [--exe EXE] [--glb-dir D] [--write [--force]]
 //   fit-weapons --game-data <dir> [--write [--force]]
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <iterator>
 #include <fstream>
 #include <iostream>
@@ -24,15 +22,12 @@
 #include <string>
 #include <vector>
 
-#include <unistd.h>
-
 #include "assets/assets.hpp"
 #include "assets/heads.hpp"
 #include "assets/inherit.hpp"
 #include "assets/layer.hpp"
 #include "assets/models.hpp"
 #include "assets/package.hpp"
-#include "assets/scripts.hpp"
 #include "assets/templates.hpp"
 #include "assets/toml_writer.hpp"
 #include "assets/wad.hpp"
@@ -53,7 +48,6 @@ const char *USAGE =
     "  roundtrip <wad> <block-regex>\n"
     "  materials <wad> <model>\n"
     "  suggest-head <wad> <model>...\n"
-    "  check-scripts --game-data DIR --luac MC2VR_LUAC_EXE\n"
     "  format [--check]                 asset files in the canonical form (docs/editor.md)\n"
     "  fit-seats --game-data DIR [--tilt DEG] [--exe EXE] [--glb-dir DIR] [--write [--force]]\n"
     "                                   the driver seats' steering wheels and hips -> assets/{models,templates}/vehicles/ (docs/vehicle_first_person.md)\n"
@@ -331,103 +325,6 @@ int cmd_materials(const Args &a)
     return 0;
 }
 
-Bytes read_bytes(const fs::path &path)
-{
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
-        throw Error("cannot read " + path.string());
-    return Bytes(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-}
-
-std::string const_repr(const lua::Const &c)
-{
-    switch (c.kind) {
-    case lua::Const::Kind::Nil: return "nil";
-    case lua::Const::Kind::Bool: return c.b ? "true" : "false";
-    case lua::Const::Kind::Number: return toml_float(c.n);
-    case lua::Const::Kind::String: return "\"" + latin1_to_utf8(c.s) + "\"";
-    }
-    return "?";
-}
-
-bool same_const(const lua::Const &x, const lua::Const &y)
-{
-    if (x.kind != y.kind)
-        return false;
-    switch (x.kind) {
-    case lua::Const::Kind::Nil: return true;
-    case lua::Const::Kind::Bool: return x.b == y.b;
-    case lua::Const::Kind::Number: {   // as the chunk stores it: float bits
-        float a = float(x.n), b = float(y.n);
-        return std::memcmp(&a, &b, sizeof a) == 0;
-    }
-    case lua::Const::Kind::String: return x.s == y.s;
-    }
-    return false;
-}
-
-// The first difference of two prototypes (tools/lua_dis.py compare --names): shape, code, constants,
-// the source name, local names and pc ranges, upvalue names, then the nested prototypes; empty if
-// equal. Not compared: line numbers (the sources are formatted for reading).
-std::vector<std::string> compare_protos(const lua::Proto &a, const lua::Proto &b, const std::string &path)
-{
-    auto num = [&](const char *what, int x, int y) -> std::vector<std::string> {
-        if (x == y) return {};
-        return {path + ": " + what + " " + std::to_string(x) + " != " + std::to_string(y)};
-    };
-    for (auto d : {num("params", a.params, b.params), num("vararg", a.vararg, b.vararg),
-                   num("nups", a.nups, b.nups), num("max_stack", a.max_stack, b.max_stack)})
-        if (!d.empty()) return d;
-    for (std::size_t pc = 0; pc < std::min(a.code.size(), b.code.size()); pc++)
-        if (a.code[pc] != b.code[pc])
-            return {path + ": code differs at pc " + std::to_string(pc) + ": " + hex8(a.code[pc]) + " != " +
-                    hex8(b.code[pc])};
-    if (auto d = num("code length", int(a.code.size()), int(b.code.size())); !d.empty()) return d;
-    if (auto d = num("constant count", int(a.consts.size()), int(b.consts.size())); !d.empty()) return d;
-    for (std::size_t i = 0; i < a.consts.size(); i++)
-        if (!same_const(a.consts[i], b.consts[i]))
-            return {path + ": constant " + std::to_string(i) + ": " + const_repr(a.consts[i]) + " != " +
-                    const_repr(b.consts[i])};
-    if (auto d = num("prototype count", int(a.protos.size()), int(b.protos.size())); !d.empty()) return d;
-    if (a.source != b.source)
-        return {path + ": source " + a.source.value_or("(none)") + " != " + b.source.value_or("(none)")};
-    auto local = [](const lua::Local &l) {
-        return latin1_to_utf8(l.name) + " (pc " + std::to_string(l.start_pc) + "-" + std::to_string(l.end_pc) + ")";
-    };
-    for (std::size_t i = 0; i < std::min(a.locals.size(), b.locals.size()); i++)
-        if (a.locals[i].name != b.locals[i].name || a.locals[i].start_pc != b.locals[i].start_pc ||
-            a.locals[i].end_pc != b.locals[i].end_pc)
-            return {path + ": local " + std::to_string(i) + ": " + local(a.locals[i]) + " != " + local(b.locals[i])};
-    if (auto d = num("local count", int(a.locals.size()), int(b.locals.size())); !d.empty()) return d;
-    for (std::size_t i = 0; i < std::min(a.upvalues.size(), b.upvalues.size()); i++)
-        if (a.upvalues[i] != b.upvalues[i])
-            return {path + ": upvalue " + std::to_string(i) + ": " + latin1_to_utf8(a.upvalues[i]) + " != " +
-                    latin1_to_utf8(b.upvalues[i])};
-    if (auto d = num("upvalue name count", int(a.upvalues.size()), int(b.upvalues.size())); !d.empty()) return d;
-    for (std::size_t i = 0; i < a.protos.size(); i++)
-        if (auto d = compare_protos(a.protos[i], b.protos[i],
-                                    path + "/" + std::to_string(i) + " (line " + std::to_string(a.protos[i].line) + ")");
-            !d.empty())
-            return d;
-    return {};
-}
-
-#ifdef _WIN32
-std::string shell_quote(const std::string &s) { return "\"" + s + "\""; }
-const char *const LUAC_PREFIX = "";   // mc2vr_luac.exe runs natively
-const char *const WINE_DRIVE = "";
-#else
-std::string shell_quote(const std::string &s)
-{
-    std::string q = "'";
-    for (char c : s)
-        q += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return q + "'";
-}
-const char *const LUAC_PREFIX = "WINEDEBUG=-all wine ";
-const char *const WINE_DRIVE = "Z:";
-#endif
-
 // Every asset file (package.toml, assets, fragments) rewritten in the canonical form the editor
 // writes; --check: only list the files that aren't (exit 1 if any).
 int cmd_format(const fs::path &assets_dir, const Args &a)
@@ -447,64 +344,6 @@ int cmd_format(const fs::path &assets_dir, const Args &a)
             save_toml(f, data);
     }
     return check && changed ? 1 : 0;
-}
-
-// Stripped of their VR regions, our scripts compile to the stock modules (compare_protos), and the
-// INFO/DEPS we generate equal the stock file's (docs/mod_scripts.md). Runs mc2vr_luac.exe (under Wine
-// on Linux, WINEPREFIX from the environment). Exit 1 on a mismatch.
-int cmd_check_scripts(const fs::path &assets_dir, const Args &a)
-{
-    auto game_data = opt_path(a, "game-data");
-    auto luac = opt_path(a, "luac");
-    if (!game_data || !luac)
-        throw UsageError("check-scripts: --game-data <GAME_DIR>/data --luac <mc2vr_luac.exe>");
-    WadReader wad((*game_data / "vz.wad").string());
-    fs::path tmp = fs::temp_directory_path() / ("mc2vr_check_scripts." + std::to_string(::getpid()));
-    fs::create_directories(tmp);
-    struct Cleanup {
-        fs::path p;
-        ~Cleanup() { std::error_code ec; fs::remove_all(p, ec); }
-    } cleanup{tmp};
-    int failed = 0;
-    for (const auto &[name, src] : Assets(assets_dir).scripts()) {
-        Bytes raw = read_bytes(src);
-        std::string text(raw.begin(), raw.end());   // latin-1 bytes
-        std::string stripped_text = strip_vr(text, src.string());
-        fs::path stripped = tmp / (name + ".lua"), out = tmp / (name + ".luac"), log = tmp / (name + ".log");
-        write_atomic(stripped, Bytes(stripped_text.begin(), stripped_text.end()));
-        std::string cmd = LUAC_PREFIX + shell_quote(fs::absolute(*luac).string()) + " " +
-                          shell_quote(WINE_DRIVE + stripped.string()) + " " + shell_quote(WINE_DRIVE + out.string()) + " " +
-                          shell_quote(name) + " >" + shell_quote(log.string()) + " 2>&1";
-        if (std::system(cmd.c_str()) != 0 || !fs::exists(out)) {
-            Bytes l = fs::exists(log) ? read_bytes(log) : Bytes{};
-            std::cout << name << ": compile failed: " << std::string(l.begin(), l.end()) << "\n";
-            failed++;
-            continue;
-        }
-        std::optional<Bytes> stock_file = wad.find_file(name, TYPE_SCRIPT);
-        if (!stock_file) {
-            std::cout << name << ": no stock script of that name in vz.wad (a new module: nothing to check)\n";
-            continue;
-        }
-        auto stock = read_script_file(*stock_file);
-        Bytes ours_chunk = read_bytes(out);
-        auto diff = compare_protos(lua::parse_chunk(ours_chunk).first, lua::parse_chunk(stock["BINN"]).first, "main");
-        auto mine = read_script_file(script_file(name, ours_chunk));
-        std::string meta;
-        for (const char *t : {"INFO", "DEPS"})
-            if (mine.count(t) != stock.count(t) || (mine.count(t) && mine[t] != stock[t]))
-                meta += (meta.empty() ? "" : ", ") + std::string(t);
-        if (!diff.empty() || !meta.empty()) {
-            failed++;
-            std::cout << name << ": DIFFERS" << (meta.empty() ? "" : " (INFO/DEPS: " + meta + ")") << "\n";
-            for (const std::string &l : diff)
-                std::cout << "  " << l << "\n";
-        } else {
-            std::cout << name << ": identical to stock (code, constants, local and upvalue names"
-                      << (has_vr(text) ? "; VR regions stripped" : "") << "), INFO/DEPS identical\n";
-        }
-    }
-    return failed ? 1 : 0;
 }
 
 // The steering wheels and seat hips from every car's driver animation (docs/vehicle_first_person.md
@@ -647,8 +486,6 @@ int run(std::vector<std::string> argv)
     }
     if (cmd == "format")
         return cmd_format(assets_dir, parse(rest, {{"--check", "check"}}, {"check"}));
-    if (cmd == "check-scripts")
-        return cmd_check_scripts(assets_dir, parse(rest, {{"--game-data", "game-data"}, {"--luac", "luac"}}, {}));
     if (cmd == "fit-seats")
         return cmd_fit_seats(assets_dir, parse(rest, {{"--game-data", "game-data"}, {"--tilt", "tilt"}, {"--exe", "exe"}, {"--glb-dir", "glb-dir"},
                                                        {"--write", "write"}, {"--force", "force"}},

@@ -10,12 +10,9 @@ How the hands' prompt reaches the game's context-action UI ([interaction.md](int
 
 ## What a prompt says
 
-- **Grip actions only where the outcome varies:** an empty hand's candidate, or a holding hand's release preview (`Publisher::hold`'s prompt) where letting go depends on where the hand is. The guns' prompts per situation: [weapons.md](weapons.md#intent-prompt). A body-slot item always goes back to its slot (a live projectile drops), so it has no release preview.
-- **Otherwise the held item's label** (`Publisher::label`): what it is, by name ("[name]", the support entry's name and a refusal reason). It's what tells a cycled body-slot item apart (several supports share one designator model). The context-action UI is the only text display for now; the in-world GUI will carry labels.
+- **Grip actions only where the outcome varies:** an empty hand's candidate (including hovering a body-slot belt item, `"Grab <name>"`), or a holding hand's release preview (`Publisher::hold`'s prompt) where letting go depends on where the hand is. The guns' prompts per situation: [weapons.md](weapons.md#intent-prompt). A body-slot item always goes back to its slot (a live projectile drops), so it has no release preview; while held, its in-world `secondary` or `support` panel carries its identity and status ([hand_panels.md](hand_panels.md)).
 - Other buttons' actions (the trigger, the use button) get no text.
-
-Verdict 2026-12-29: the support and secondary slots had put trigger hints ("Trigger: throw", "Release trigger: throw") and the entry's name into the release-preview slot; after the support activation moved to the grab, every cycled entry read "Trigger: throw" and the selection couldn't be seen. The labels split off from the release preview then.
 
 ## OPEN
 
-- In-world labels drawn by the ring renderer at the grab point or the hand, so the VR prompts and labels don't compete with the game's slot.
+- In-world grab prompts drawn by the ring renderer at the grab point or the hand, so VR prompts don't compete with the game's context-action slot.

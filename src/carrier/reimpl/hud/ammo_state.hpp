@@ -3,7 +3,7 @@
 //
 // STATUS: transcribed (2026-12-24) from the disassembly; not live-verified yet.
 // Ghidra plates: AmmoState_PollChanged, AmmoState_PublishVars. Notes:
-// docs/gun_panels.md "Per-hand data", docs/reverse_engineering/gui_scripts.md.
+// docs/hand_panels.md "Per-hand data", docs/reverse_engineering/gui_scripts.md.
 // Originals: slots +8 / +0xc of the GuiAmmoUpdate publisher (game::AmmoState),
 // thiscall, ret 8. The poll reads the owner's primary (the runtime inventory's
 // gun in hand, else Inventory_PickNextPrimary; in the mounted / row case
@@ -25,8 +25,11 @@
 // values, per-hand data starting or stopping), so the event goes out again;
 // the publish adds
 // LeftHand/RightHand CurrentAmmo / StoredAmmo / ClipSize for each hand holding
-// a gun (scaled like the Primary* vars). The script's per-hand counters read
-// them (assets/scripts/MrxGuiHudAmmoCountersNew.lua).
+// a gun (scaled like the Primary* vars). For a trigger-class secondary (e.g.
+// the C4 Detonator), ExplosivesStoredAmmo carries Secondary_TriggerTargets
+// (with ExplosivesCurrentAmmo = 0) while per-hand data applies. The script's
+// per-hand and secondary VR counters read them
+// (assets/scripts/MrxGuiHudAmmoCountersNew.lua).
 //
 // Calls (original): PoseStore_HandleToSlot, ComponentStore_Find,
 // Inventory_PickNextPrimary (thunk, lazily patched native), RelationIter_Begin

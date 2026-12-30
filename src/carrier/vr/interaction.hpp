@@ -195,10 +195,6 @@ public:
     // Hand h holds the provider's (kind, id); prompt_kind != 0: releasing it
     // now would do (prompt_kind, prompt_target) (the release preview).
     virtual void hold(int hand, uint16_t kind, uint32_t id, uint16_t prompt_kind = 0, uint32_t prompt_target = 0) = 0;
-    // Hand h's held object (this provider's, published by hold) is
-    // (label_kind, label_target): what it is, shown while there's no release
-    // preview (no other display yet: the in-world GUI will carry it).
-    virtual void label(int hand, uint16_t label_kind, uint32_t label_target) = 0;
     // The hands in the mask can't interact now. Several reasons for one hand:
     // the first provider's wins.
     virtual void suspend(uint8_t hands, Suspension why, const char *text) = 0;
@@ -275,9 +271,8 @@ struct Result {
         Suspend suspended;      // the hand's suspension
         Hold held;
         Prompt release;         // the held object's release preview (none while suspended or grab is disabled)
-        Prompt label;           // the held object's label (Publisher::label)
         int candidate = -1;     // items[] index: what a grab would activate (empty hand), -1 = none
-        Prompt prompt;          // the hand's prompt (candidate's, or the held object's release, else its label)
+        Prompt prompt;          // the hand's prompt (candidate's, or the held object's release preview)
         Aim aim;                // the held object's release (the aim indicator); off while suspended
     } hand[kHands];
     struct ButtonState {

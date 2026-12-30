@@ -23,6 +23,8 @@ constexpr LayerSpec kSpecs[kCount] = {
     {"",           nullptr,            0,     0,      false,         false},  // kNone
     {"gun_left",   "mc2vr_gun_left",   512,   256,    false,         true},   // kGunLeft
     {"gun_right",  "mc2vr_gun_right",  512,   256,    false,         true},   // kGunRight
+    {"secondary",  "mc2vr_secondary",  512,   256,    false,         true},   // kSecondary
+    {"support",    "mc2vr_support",    1024,  512,    false,         true},   // kSupport
 };
 
 // ---- tags ----
@@ -61,6 +63,8 @@ const game::GuiWidgetTable *widget_table()
 }
 
 // ---- build / publish ----
+std::atomic<uint32_t> g_wanted_mask{0};
+
 Published g_building[kCount] = {};
 bool g_built[kCount] = {};
 
@@ -152,6 +156,18 @@ Layer own_layer(uint32_t uid, const void *widget)
 bool any_tags()
 {
     return g_tag_end.load(std::memory_order_acquire) > 0;
+}
+
+void set_wanted_mask(uint32_t mask)
+{
+    g_wanted_mask.store(mask, std::memory_order_release);
+}
+
+bool layer_wanted(Layer layer)
+{
+    if (layer == kNone || layer >= kCount) return false;
+    if (spec(layer).texture_name == nullptr) return true;
+    return (g_wanted_mask.load(std::memory_order_acquire) & (1u << static_cast<uint32_t>(layer))) != 0;
 }
 
 void on_layer_built(Layer layer, uint32_t first, uint32_t end, const Rect &root, bool has_stencil_widgets)

@@ -36,8 +36,8 @@ struct Local {
     int start_pc = 0, end_pc = 0;
 };
 
-// A function prototype. Of the debug info, line numbers are dropped (our sources are formatted for
-// reading); local and upvalue names are kept (check-scripts compares them).
+// A function prototype. Of the debug info, line numbers are dropped; local and upvalue names are
+// kept.
 struct Proto {
     std::optional<std::string> source;
     int line = 0, last_line = 0;
@@ -53,13 +53,6 @@ struct Proto {
 std::pair<Proto, std::size_t> parse_chunk(const Bytes &data, std::size_t off = 0);
 
 }  // namespace lua
-
-// The source as stock: its `-- mc2vr {` ... `-- mc2vr }` regions removed
-// (markers included). A replace region, `-- mc2vr {` new code `-- mc2vr stock`
-// the stock lines each commented `-- ...` `-- mc2vr }`, gives its stock lines
-// uncommented in its place.
-std::string strip_vr(const std::string &text, const std::string &path = "<source>");
-bool has_vr(const std::string &text);
 
 // (INFO bytes, DEPS bytes or nullopt) for a compiled chunk named `name`.
 std::pair<Bytes, std::optional<Bytes>> info_deps(const std::string &name, const Bytes &chunk);

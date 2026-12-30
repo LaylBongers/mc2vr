@@ -18,6 +18,7 @@
 #include "reimpl/weapons/inventory_holster_done.hpp"
 #include "reimpl/weapons/weapon_trigger.hpp"
 #include "vr/full_body.hpp"
+#include "vr/hand_panels.hpp"
 #include "vr/interaction.hpp"
 #include "vr/render_size.hpp"
 #include "vr/vec_math.hpp"
@@ -1099,6 +1100,7 @@ void on_before_attachments()
         Window s;
         if (g_window.take(&s)) log_window(s);
     }
+    hand_panels::on_before_attachments();
     const uint32_t human = tracked_human();
     if (human == 0) return;
     Pose pose{};

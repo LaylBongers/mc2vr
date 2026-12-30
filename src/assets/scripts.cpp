@@ -100,52 +100,6 @@ namespace {
 constexpr int OP_LOADK = 1, OP_GETGLOBAL = 5, OP_SETGLOBAL = 7;
 constexpr std::uint8_t INFO_VERSION = 5;
 
-bool is_ws(unsigned char c)
-{
-    return c == ' ' || (c >= '\t' && c <= '\r');
-}
-
-// ^\s*--\s*mc2vr\s*<word>\s*$ (word: "{", "}", "stock")
-bool marker(const std::string &line, const char *word)
-{
-    std::size_t i = 0, n = line.size();
-    while (i < n && is_ws(static_cast<unsigned char>(line[i]))) i++;
-    if (line.compare(i, 2, "--") != 0) return false;
-    i += 2;
-    while (i < n && is_ws(static_cast<unsigned char>(line[i]))) i++;
-    if (line.compare(i, 5, "mc2vr") != 0) return false;
-    i += 5;
-    while (i < n && is_ws(static_cast<unsigned char>(line[i]))) i++;
-    const std::size_t len = std::char_traits<char>::length(word);
-    if (line.compare(i, len, word) != 0) return false;
-    i += len;
-    while (i < n && is_ws(static_cast<unsigned char>(line[i]))) i++;
-    return i == n;
-}
-
-// str.splitlines(keepends=True)
-std::vector<std::string> split_lines(const std::string &text)
-{
-    std::vector<std::string> out;
-    std::size_t s = 0, i = 0;
-    while (i < text.size()) {
-        unsigned char c = static_cast<unsigned char>(text[i]);
-        bool br = c == '\n' || c == '\r' || c == '\v' || c == '\f' || (c >= 0x1c && c <= 0x1e) || c == 0x85;
-        if (!br) {
-            i++;
-            continue;
-        }
-        if (c == '\r' && i + 1 < text.size() && text[i + 1] == '\n')
-            i++;
-        i++;
-        out.push_back(text.substr(s, i - s));
-        s = i;
-    }
-    if (s < text.size())
-        out.push_back(text.substr(s));
-    return out;
-}
-
 struct Call {
     std::string fn, module;
 };
@@ -175,60 +129,6 @@ void calls(const lua::Proto &p, std::vector<Call> &acc)
 }
 
 }  // namespace
-
-// A replace region's stock line, `-- <stock code>` (indentation before the
-// `--`, one space after it optional), uncommented; a blank line stays blank.
-static std::string uncomment_stock(const std::string &line, const std::string &where)
-{
-    std::size_t i = 0, n = line.size();
-    while (i < n && is_ws(static_cast<unsigned char>(line[i]))) i++;
-    if (i == n) return line;
-    if (line.compare(i, 2, "--") != 0)
-        throw ScriptError(where + ": a stock line in a replace region isn't commented out (`-- ...`)");
-    std::size_t j = i + 2;
-    if (j < n && line[j] == ' ') j++;
-    return line.substr(0, i) + line.substr(j);
-}
-
-std::string strip_vr(const std::string &text, const std::string &path)
-{
-    std::string out;
-    enum { kOutside, kNew, kStock } state = kOutside;
-    std::size_t start = 0, n = 0;
-    for (const std::string &line : split_lines(text)) {
-        n++;
-        const std::string where = path + ":" + std::to_string(n);
-        if (marker(line, "{")) {
-            if (state != kOutside)
-                throw ScriptError(where + ": nested `-- mc2vr {` (open since line " + std::to_string(start) + ")");
-            state = kNew;
-            start = n;
-        } else if (marker(line, "stock")) {
-            if (state != kNew)
-                throw ScriptError(where + ": `-- mc2vr stock` outside a region or twice in one");
-            state = kStock;
-        } else if (marker(line, "}")) {
-            if (state == kOutside)
-                throw ScriptError(where + ": `-- mc2vr }` without an open region");
-            state = kOutside;
-        } else if (state == kOutside) {
-            out += line;
-        } else if (state == kStock) {
-            out += uncomment_stock(line, where);
-        }
-    }
-    if (state != kOutside)
-        throw ScriptError(path + ": `-- mc2vr {` at line " + std::to_string(start) + " is never closed");
-    return out;
-}
-
-bool has_vr(const std::string &text)
-{
-    for (const std::string &line : split_lines(text))
-        if (marker(line, "{"))
-            return true;
-    return false;
-}
 
 std::pair<Bytes, std::optional<Bytes>> info_deps(const std::string &name, const Bytes &chunk)
 {

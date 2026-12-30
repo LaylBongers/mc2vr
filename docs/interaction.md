@@ -44,7 +44,7 @@ Notes: [interaction_providers.md](interaction_providers.md) (the provider contra
   - `suspended` (reason and text);
   - `held` (provider, kind, id) and `release` (its preview; none while suspended or grab is disabled);
   - `candidate` (an `items[]` index: what a grab would activate now);
-  - `prompt` (the candidate's, or the release preview, else the held object's label);
+  - `prompt` (the candidate's, or the release preview);
   - `aim` (the held object's release, for the aim indicator; off while suspended).
 - **Buttons** (`button[b]`): `down`, `claimed` + `claim` (the winning one this frame), `taken` (the current press is the claimer's, press through release), `prompt` (the claim's, shown beside the hands' prompt).
 - **Shown prompt:** `prompt` and `prompt_hand`, the newest of the two hands' prompts.

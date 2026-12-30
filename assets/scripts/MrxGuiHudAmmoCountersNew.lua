@@ -1,6 +1,5 @@
--- MrxGuiHudAmmoCountersNew: transcription of the stock Mercenaries 2 GUI script
--- (vz.wad resident block), with the VR changes in `-- mc2vr {` regions. Stripped of
--- them it compiles to the stock code (mc2vr_packager check-scripts).
+-- MrxGuiHudAmmoCountersNew: HUD ammo counter module (originally from vz.wad
+-- resident block).
 
 import("MrxGuiBase")
 
@@ -14,7 +13,6 @@ function Min(nA, nB)
 	end
 end
 
--- mc2vr {
 -- One gun counter per hand while the HMD is in use: the HUD layout's root 'Guns' is the
 -- right hand's, its copy 'Guns Left' the left hand's (MrxGuiHudLayout2). Each draws into
 -- its hand's gun panel layer and reads its hand's vars, which the engine publishes beside
@@ -77,21 +75,20 @@ function _VrHandEvent(oWidget, tEvent)
 	return tHandEvent
 end
 
--- The left hand's counter exists for its gun panel only: without the HMD the layers are
--- ignored and it would draw over the stock counter, so it stays hidden. True if hidden.
+-- VR-only counters ('Guns Left', 'Explosives VR') stay hidden while the HMD is off so they
+-- don't draw over the flat HUD; stock 'Explosives' stays hidden while the HMD is on because
+-- 'Explosives VR' replaces it on the 'secondary' layer. Returns true if hidden.
 function _VrKeepHidden(oWidget)
-	if "Left" == oWidget.CustomData.sVrHand and not Vr.IsActive() then
+	if (oWidget.CustomData.bVrOnly and not Vr.IsActive()) or
+		(oWidget.CustomData.bVrHideInVr and Vr.IsActive()) then
 		oWidget:SetVisible(false)
 		return true
 	end
 	return false
 end
--- mc2vr }
 
 function HandleCurrentGunAmmoUpdateEvent(oWidget, tEvent)
-	-- mc2vr {
 	tEvent = _VrHandEvent(oWidget, tEvent)
-	-- mc2vr }
 	if "number" == type(tEvent.PrimaryCurrentAmmo) and
 		tEvent.PrimaryCurrentAmmo ~= -1 and
 		"number" == type(tEvent.PrimaryClipSize) and
@@ -145,9 +142,7 @@ function _PulseToNeutral(oWidget, nSpeed)
 end
 
 function HandleCurrentGunClipSizeUpdateEvent(oWidget, tEvent)
-	-- mc2vr {
 	tEvent = _VrHandEvent(oWidget, tEvent)
-	-- mc2vr }
 	if "number" == type(tEvent.PrimaryClipSize) and
 		tEvent.PrimaryClipSize ~= -1 and
 		tEvent.PrimaryClipSize ~= 0 then
@@ -158,9 +153,7 @@ function HandleCurrentGunClipSizeUpdateEvent(oWidget, tEvent)
 end
 
 function HandleStoredGunAmmoUpdateEvent(oWidget, tEvent)
-	-- mc2vr {
 	tEvent = _VrHandEvent(oWidget, tEvent)
-	-- mc2vr }
 	if "number" == type(tEvent.PrimaryStoredAmmo) and
 		tEvent.PrimaryStoredAmmo ~= -1 and
 		"number" == type(tEvent.PrimaryClipSize) and
@@ -173,9 +166,7 @@ function HandleStoredGunAmmoUpdateEvent(oWidget, tEvent)
 end
 
 function HandleUnreloadableGunAmmoUpdateEvent(oWidget, tEvent)
-	-- mc2vr {
 	tEvent = _VrHandEvent(oWidget, tEvent)
-	-- mc2vr }
 	if tEvent.PrimaryCurrentAmmo and tEvent.PrimaryClipSize then
 		if -1 ~= tEvent.PrimaryCurrentAmmo and -1 == tEvent.PrimaryClipSize then
 			oWidget:SetText(tEvent.PrimaryCurrentAmmo)
@@ -219,14 +210,12 @@ function HandleExplosivesAmmoUpdateEvent(oWidget, tEvent)
 end
 
 function HandleTopLevelUpdateEvent(oWidget, nDeltaTime)
-	-- mc2vr {
 	-- A fade-out timer armed while the HMD was off (the shows since are untimed) must not
 	-- run out on the gun panel once it's back on: disarm it instead.
 	if oWidget.CustomData.sVrLayer and Vr.IsActive() then
 		oWidget:SetEventHandler("GuiUpdate", nil)
 		return
 	end
-	-- mc2vr }
 	if oWidget.CustomData.nVisibilityTime > 0 then
 		oWidget.CustomData.nRemainingVisibleTime = oWidget.CustomData.nRemainingVisibleTime - nDeltaTime
 		if oWidget.CustomData.nRemainingVisibleTime <= 0 then
@@ -244,9 +233,7 @@ function HandleTopLevelUpdateEvent(oWidget, nDeltaTime)
 end
 
 function HandleTopLevelGunAmmoUpdateEvent(oWidget, tEvent)
-	-- mc2vr {
 	tEvent = _VrHandEvent(oWidget, tEvent)
-	-- mc2vr }
 	if ("number" == type(tEvent.PrimaryStoredAmmo) and
 			tEvent.PrimaryStoredAmmo ~= -1 and
 			tEvent.PrimaryStoredAmmo ~= oWidget.CustomData.nCachedStoredAmmo) or
@@ -294,21 +281,26 @@ function HandleTopLevelInitialization(oWidget, tEvent)
 	end
 
 	_SetUpFadeBehavior(oWidget)
-	-- mc2vr {
-	-- Each gun counter is drawn on its hand's in-world gun panel (a no-op without the
-	-- HMD). Root 'Explosives' shares this handler and stays on the HUD.
+
+	-- Each VR panel counter is drawn on its in-world layer (a no-op without the HMD).
+	-- Stock 'Explosives' stays on the flat HUD and hides while the HMD is in use.
 	if "Guns" == oWidget.BasicData.name then
 		oWidget.CustomData.sVrHand = "Right"
 		oWidget.CustomData.sVrLayer = "gun_right"
 	elseif "Guns Left" == oWidget.BasicData.name then
 		oWidget.CustomData.sVrHand = "Left"
 		oWidget.CustomData.sVrLayer = "gun_left"
+		oWidget.CustomData.bVrOnly = true
+	elseif "Explosives VR" == oWidget.BasicData.name then
+		oWidget.CustomData.sVrLayer = "secondary"
+		oWidget.CustomData.bVrOnly = true
+	elseif "Explosives" == oWidget.BasicData.name then
+		oWidget.CustomData.bVrHideInVr = true
 	end
 	if oWidget.CustomData.sVrLayer then
 		Vr.SetWidgetLayer(oWidget.BasicData.uId, oWidget.CustomData.sVrLayer)
-		_VrKeepHidden(oWidget)
 	end
-	-- mc2vr }
+	_VrKeepHidden(oWidget)
 end
 
 function _SetSuppressAnimation(oWidget, bSuppress)
@@ -336,11 +328,9 @@ function HandleExplosiveShowEvent(oWidget, tEvent)
 end
 
 function _ShowForDuration(oWidget, nDuration)
-	-- mc2vr {
 	if _VrKeepHidden(oWidget) then
 		return
 	end
-	-- mc2vr }
 	if not oWidget.CustomData.bHaveWeapon then
 		return
 	end
@@ -350,13 +340,11 @@ function _ShowForDuration(oWidget, nDuration)
 			oWidget.CustomData.nCachedClipAmmo <= 0) then
 		nDuration = -1
 	end
-	-- mc2vr {
 	-- On the gun panel the counter stays up while the HMD is in use, as for a low
 	-- clip: no fade-out timer. Without the HMD the next show is timed again.
 	if oWidget.CustomData.sVrLayer and Vr.IsActive() then
 		nDuration = -1
 	end
-	-- mc2vr }
 
 	oWidget.CustomData.oCounter:SetTranslucency(255)
 	oWidget.CustomData.oCounter:AnimateToPoint(oWidget.CustomData.nVisiblePoint, 0, true)
@@ -378,10 +366,8 @@ function _ShowForDuration(oWidget, nDuration)
 end
 
 function HandleGunSwitchEvent(oWidget, tEvent)
-	-- mc2vr {
 	tEvent = _VrHandEvent(oWidget, tEvent)
 	_VrKeepHidden(oWidget)
-	-- mc2vr }
 	if tEvent.uNewCurrentGun then
 		if "string" == type(tEvent.uNewCurrentGun) or "userdata" == type(tEvent.uNewCurrentGun) then
 			oWidget.CustomData.bHaveWeapon = true
@@ -415,9 +401,30 @@ function HandleExplosiveSwitchEvent(oWidget, tEvent)
 	if tEvent.uNewCurrentExplosive then
 		if "string" == type(tEvent.uNewCurrentExplosive) or "userdata" == type(tEvent.uNewCurrentExplosive) then
 			oWidget.CustomData.bHaveWeapon = true
-			_ShowForDuration(oWidget)
 		else
 			oWidget.CustomData.bHaveWeapon = false
+		end
+	end
+	if _VrKeepHidden(oWidget) then
+		return
+	end
+	if tEvent.uNewCurrentExplosive then
+		if oWidget.CustomData.bHaveWeapon then
+			_ShowForDuration(oWidget)
+			local oName = oWidget.CustomData.oName
+			if oName and tEvent.uNewCurrentExplosiveGuid then
+				oName:SetText(Object.GetLocalizedName(tEvent.uNewCurrentExplosiveGuid) or " ")
+				oName:AnimateToPoint(oName.CustomData.nVisiblePoint, 0, true)
+			end
+		else
+			local oName = oWidget.CustomData.oName
+			if oName then
+				oName:SetText(" ")
+				oName:AnimateToPoint(oName.CustomData.nFadePoint, 0, true)
+			end
+			if oWidget.CustomData.bVrOnly then
+				oWidget:SetVisible(false)
+			end
 		end
 	end
 end
@@ -584,9 +591,7 @@ function _AnimateNext(oWidget, nIndex)
 end
 
 function HandleGunSwitchForAnimation(oWidget, tEvent)
-	-- mc2vr {
 	tEvent = _VrHandEvent(oWidget, tEvent)
-	-- mc2vr }
 	if tEvent.uNewCurrentGun then
 		if oWidget.CustomData.bSuppress then
 			oWidget.CustomData.bSuppress = false
@@ -615,6 +620,11 @@ function _BeginWeaponSwitchAnimation(oWidget, uNewWeapon)
 	local tChildren = oWidget:GetChildren()
 
 	if oWidget.CustomData.bAnimating then
+		if "userdata" == type(uNewWeapon) or "string" == type(uNewWeapon) then
+			local tElements = tChildren[1]:GetChildren()
+			tElements[2]:SetVisible(true)
+			tElements[4]:SetVisible(true)
+		end
 		if oWidget.CustomData.nTime >= 0.2 then
 			oWidget.CustomData.uNewWeapon = uNewWeapon
 			_PerformIconSwitchAnimation(tChildren[1]:GetChildren()[1], oWidget.CustomData.uNewWeapon)
