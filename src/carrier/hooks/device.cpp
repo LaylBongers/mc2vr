@@ -24,7 +24,6 @@
 #include "vr/device_params.hpp"
 #include "vr/eye_replay.hpp"
 #include "vr/grab_rings.hpp"
-#include "vr/hud_timing.hpp"
 #include "vr/msaa.hpp"
 #include "vr/render_outputs.hpp"
 #include "vr/render_size.hpp"
@@ -221,9 +220,6 @@ HRESULT __stdcall present_hook(IDirect3DDevice9 *self, const RECT *src, const RE
             on_engine_running();
         }
     }
-
-    // HUD timing: Present is a per-frame phase sample point.
-    hud_timing::on_present();
 
     // 10s call-pattern report — the runtime pinning evidence: Present /
     // EndScene / BeginScene counts must track the FrameTick frame count 1:1.

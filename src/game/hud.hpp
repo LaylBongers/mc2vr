@@ -22,14 +22,91 @@ constexpr uintptr_t kHudContext = 0x6c;
 // The depth-tested world icons (vehicle entry, pickups, objectives).
 inline constexpr Function<void(void *ctx, uint32_t view)> Hud_DrawWorldMarkers{"Hud_DrawWorldMarkers", 0x0060f610u,
                                                                                {STK, STK}};
-inline constexpr Function<void(void *ctx, uint32_t view)> Hud_DrawOffscreenIndicators{"Hud_DrawOffscreenIndicators", 0x0060fe20u, {STK, STK}};
+// Off-screen / objective indicators (RenderShell_EndSubView step 4,
+// 0x0060fe20..0x006105dd, stdcall ret 8). Reimplemented:
+// reimpl/hud/offscreen_indicators.hpp.
+inline constexpr Function<void(void *ctx, uint32_t view)> Hud_DrawOffscreenIndicators{
+    "Hud_DrawOffscreenIndicators", 0x0060fe20u, {STK, STK}, Pops{8}};
 inline constexpr Function<void(uint32_t view)> Bink_DrawOverlays{"Bink_DrawOverlays", 0x00709890u, {STK}};
-// Caches the current view's W/H as the GUI screen info ([mgr+0x60]+4/+8) and,
-// if they changed, queues the Lua NewScreenWidth/Height event (Ghidra plate).
-// mgr = g_GuiMgr; `ret 4`.
-inline constexpr Function<void(uint8_t *mgr)> GuiMgr_OnScreenResize{"GuiMgr_OnScreenResize", 0x00609ef0u, {STK}};
 // The GUI (-> mrxgui manager -> Scaleform).
 inline constexpr Function<void(uint8_t *esi, uint32_t view)> GuiMgr_DrawView{"GuiMgr_DrawView", 0x00609d80u, {ESI, STK}};
+
+// ---- off-screen / objective indicators (Hud_DrawOffscreenIndicators 0x0060fe20,
+// Hud_IndicatorNdcToPixels 0x00612800) ----
+
+// One double-buffered off-screen indicator entry (0x68 bytes); paired in
+// OffscreenIndicatorSlot (0xd0 stride) starting at ctx + 0x3020.
+struct OffscreenIndicator {
+    float worldPos[3];      // +0x00
+    uint32_t x0c;           // +0x0c (read by Hud_IndicatorNdcToPixels, unused)
+    float quat[4];          // +0x10 OBB orientation
+    float color[3];         // +0x20 RGB (alpha computed from distance fade)
+    float pulseColor[3];    // +0x2c RGB for pulse ring (flag bit 0)
+    float halfSize;         // +0x38 base half-size in 640x480 design units
+    float fadeInnerDist;    // +0x3c distance where alpha starts fading from 1
+    float fadeOuterDist;    // +0x40 distance where alpha reaches 0
+    float clampRadiusSq;    // +0x44 > 0: clamp Y to screen edge when XZ dist^2 <= this
+    uint32_t iconTexHash;   // +0x48 main icon texture hash
+    float aabb[6];          // +0x4c local OBB min[3], max[3] (flag bit 1)
+    uint32_t flags;         // +0x64 bit 0 pulse ring, bit 1 OBB corner brackets, bit 2 2D XZ fade dist
+};
+static_assert(offsetof(OffscreenIndicator, quat) == 0x10 && offsetof(OffscreenIndicator, color) == 0x20 &&
+              offsetof(OffscreenIndicator, pulseColor) == 0x2c && offsetof(OffscreenIndicator, halfSize) == 0x38 &&
+              offsetof(OffscreenIndicator, fadeInnerDist) == 0x3c &&
+              offsetof(OffscreenIndicator, fadeOuterDist) == 0x40 &&
+              offsetof(OffscreenIndicator, clampRadiusSq) == 0x44 &&
+              offsetof(OffscreenIndicator, iconTexHash) == 0x48 && offsetof(OffscreenIndicator, aabb) == 0x4c &&
+              offsetof(OffscreenIndicator, flags) == 0x64 && sizeof(OffscreenIndicator) == 0x68);
+
+struct OffscreenIndicatorSlot {
+    OffscreenIndicator buf[2];
+};
+static_assert(sizeof(OffscreenIndicatorSlot) == 0xd0);
+
+// Partial layout of the HUD context ([g_GuiMgr + 0x6c]) as read by
+// Hud_DrawOffscreenIndicators.
+struct HudOffscreenContext {
+    uint8_t x00[4];
+    uint8_t activeBuf;                 // +0x04 write buffer (0/1); reader uses 1 - activeBuf
+    uint8_t x05[0x10 - 0x05];
+    uint32_t counts[2];                // +0x10 entry count per buffer
+    uint8_t x18[0x3020 - 0x18];
+    uint8_t slotsBytes[0xce70 - 0x3020];  // +0x3020 OffscreenIndicatorSlot[]
+    float pulsePhase;                  // +0xce70 [0, 1] pulse/bob phase
+    const OffscreenIndicator &indicator(uint32_t index, uint32_t buf) const
+    {
+        return reinterpret_cast<const OffscreenIndicatorSlot *>(slotsBytes)[index].buf[buf];
+    }
+};
+static_assert(offsetof(HudOffscreenContext, activeBuf) == 0x04 && offsetof(HudOffscreenContext, counts) == 0x10 &&
+              offsetof(HudOffscreenContext, slotsBytes) == 0x3020 &&
+              offsetof(HudOffscreenContext, pulsePhase) == 0xce70);
+
+// Projects an indicator's 3D OBB into screen space and draws its 4 corner
+// L-brackets (0x00612800..0x0061312e): EAX = indicator, EDX = view, stack =
+// (scaleX, scaleY, rgba*, aabb[6]), ret 0x24. Reimplemented:
+// reimpl/hud/offscreen_indicators.hpp.
+inline constexpr Function<void(const OffscreenIndicator *ind, uint32_t view, float scaleX, float scaleY,
+                               const float *rgba, float minX, float minY, float minZ, float maxX, float maxY,
+                               float maxZ)>
+    Hud_IndicatorNdcToPixels{"Hud_IndicatorNdcToPixels",
+                             0x00612800u,
+                             {EAX, EDX, STK, STK, STK, STK, STK, STK, STK, STK, STK},
+                             Pops{0x24}};
+
+// Draws a textured screen-space quad (0x006178c0..0x00617c66, startup-patched
+// slot 0x024d2a54 -> gate 0x00412d97 `sub esp,0x154; jmp 0x006178cc`):
+// EAX = rgba[4], XMM2 = u0, 12 stack args (screenInfo, x0, y0, x1, y1,
+// texHash, v0, u1, v1, rotation, aspect, z), ret 0x30.
+inline constexpr Function<void(const float *rgba, float u0, void *screenInfo, float x0, float y0, float x1, float y1,
+                               uint32_t texHash, float v0, float u1, float v1, float rotation, float aspect, float z)>
+    Gui_DrawTexturedRect{"Gui_DrawTexturedRect",
+                         0x006178c0u,
+                         {EAX, XMM2, STK, STK, STK, STK, STK, STK, STK, STK, STK, STK, STK, STK},
+                         Pops{0x30}};
+
+// Pulse-ring texture hash used by Hud_DrawOffscreenIndicators (flag bit 0).
+using g_OffscreenPulseTexHash = Global<uint32_t, 0x00ed9fa4u>;
 
 // ---- the reticle state (Ghidra plates: ReticleState_Create, HudWeapons_PollChanged,
 // Reticle_UpdateState; docs/reverse_engineering/gui_scripts.md) ----
@@ -204,9 +281,12 @@ inline constexpr Function<void(LuaState *L, const char *s)> lua_pushstring{"lua_
 inline constexpr Function<void(LuaState *const *lua, int count)> LuaStack_PackPairsIntoTable{
     "LuaStack_PackPairsIntoTable", 0x005a12e0u, {STK, STK}, Pops{8}};
 
-// Hud_DrawQuad (0x00617c70) draws every world-marker quad. It is not
-// reimplemented: its material check is a SecuROM VM thunk (0x006188f0 ->
-// 0x0255e420) that crashed when called from our code (presumably it reads its
-// caller's frame). hooks/hud.cpp observes it instead.
+// Hud_DrawQuad (0x00617c70..0x00617db7): draws a screen-space world-marker or
+// pinned-marker quad. EAX = drawCtx ([[g_GuiMgr]+0x60]), XMM5 = cx, XMM6 = cy,
+// XMM1 = size, stack = (depth, rgba, texHash, xScale, yScale), ret 0x14.
+// Reimplemented: reimpl/hud/draw_quad.hpp.
+inline constexpr Function<void(const void *drawCtx, float cx, float cy, float size, float depth, const float *rgba,
+                               uint32_t texHash, float xScale, float yScale)>
+    Hud_DrawQuad{"Hud_DrawQuad", 0x00617c70u, {EAX, XMM5, XMM6, XMM1, STK, STK, STK, STK, STK}, Pops{0x14}};
 
 } // namespace mc2vr::game

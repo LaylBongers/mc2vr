@@ -202,7 +202,7 @@ void ViewContext_BuildCameraConstants(game::ViewContext *ctx)
     cmd[7] = 0;  // end of stream
     game::g_ScratchCmdNext::set(n + 8);
     scratch.cmdStream = cmd;
-    game::thunk_FUN_02537cb0(game::g_RenderShellPtr::get()->viewportMaterial);
+    game::PgMaterial_BindScratchAndViewType(game::g_RenderShellPtr::get()->viewportMaterial);
     game::PgPrimitiveScratchRecord_Submit(0, 0, 0xffff, 0, 0, 0, 0, scratch.materialIdx);
     scratch.viewId = (uint16_t)(scratch.viewId + 1);
     scratch.cmdStream = nullptr;

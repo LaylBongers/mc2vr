@@ -4,7 +4,7 @@
 // screen-space quads at the screen position and depth its single camera gives,
 // identical in both eyes, at a fixed pixel size: no stereo, and far too big on
 // the headset. Per quad record:
-//   - Build (hooks/hud.cpp at Hud_DrawQuad's renderer call, build thread):
+//   - Build (reimpl/hud/draw_quad.cpp, build thread):
 //     its centre, half height and depth.
 //     Consecutive quads at the same depth are one marker (background + icon):
 //     they share the first quad's centre as anchor and its half height for
@@ -28,7 +28,7 @@ bool set_size(const char *value);
 
 // ---- build side ----
 void on_quad(uint32_t record, float x, float y, float half_height, float depth);
-// PgPrimitive_PublishFrame return (hooks/hud.cpp).
+// PgPrimitive_PublishFrame return (reimpl/render/publish_frame.cpp).
 void on_publish();
 
 // ---- draw side (render thread) ----

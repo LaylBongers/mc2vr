@@ -77,8 +77,6 @@ inline constexpr Function<void *(uint32_t eax_zero, uint32_t ecx_zero, uint32_t 
     "Mem_PoolAlloc", 0x0084ae70u, {EAX, ECX, STK, STK}};
 inline constexpr Function<void(void *event, const char *key, const char *value)> GuiEvent_SetString{
     "GuiEvent_SetString", 0x0060d3a0u, {STK, STK, STK}};
-inline constexpr Function<uint8_t *(void *event, const char *key)> GuiEvent_AddField{
-    "GuiEvent_AddField", 0x0060d440u, {STK, STK}};
 inline constexpr Function<void(void *queue, void *event)> GuiMgr_QueueLuaEvent{
     "GuiMgr_QueueLuaEvent", 0x0060d4f0u, {ESI, STK}};
 

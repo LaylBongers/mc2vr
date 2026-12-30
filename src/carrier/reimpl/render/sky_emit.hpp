@@ -22,7 +22,7 @@
 //   then, with the sky flag clear, cloud render 2 (Sky::clouds);
 //   D. a technique-less record restoring the viewport to z 0..1.
 //
-// Calls (original): ViewCtx_GetViewport, thunk_FUN_02537cb0 x4,
+// Calls (original): ViewCtx_GetViewport, PgMaterial_BindScratchAndViewType x4,
 // PgPrimitiveScratchRecord_Submit x4, RenderShell vtable slot 17 x2,
 // Matrix_OrientFromDirection, D3DXMatrixScaling, D3DXMatrixMultiply, the
 // clouds object's vtable slot 2.

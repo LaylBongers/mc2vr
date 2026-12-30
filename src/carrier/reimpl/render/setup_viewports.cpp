@@ -77,7 +77,7 @@ void RenderShell_SetupViewports(uint32_t mode, game::RenderShell *shell)
     shell->viewCount = (uint16_t)(shell->viewCount + 1);
     v0.postChain = 0;
 
-    hud::on_viewports_set(reinterpret_cast<uint8_t *>(shell));  // VR: the HUD layer's UI scale / aspect mode
+    hud::on_viewports_set(shell);  // VR: the HUD layer's UI scale / aspect mode
 }
 
 } // namespace mc2vr::reimpl

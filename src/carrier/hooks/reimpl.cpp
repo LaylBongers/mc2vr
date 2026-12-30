@@ -42,11 +42,16 @@
 #include "reimpl/camera/slot_settings.hpp"
 #include "reimpl/input/pad_masks.hpp"
 #include "reimpl/input/update_mouse.hpp"
+#include "reimpl/gui/begin_display.hpp"
 #include "reimpl/gui/draw_view_widgets.hpp"
 #include "reimpl/gui/movie_widget_draw.hpp"
+#include "reimpl/gui/on_screen_resize.hpp"
+#include "reimpl/gui/widget_layout.hpp"
 #include "reimpl/gui/widget_mouse_hit.hpp"
 #include "reimpl/hud/ammo_state.hpp"
+#include "reimpl/hud/draw_quad.hpp"
 #include "reimpl/hud/hud_weapons_poll.hpp"
+#include "reimpl/hud/offscreen_indicators.hpp"
 #include "reimpl/hud/reticle_state.hpp"
 #include "reimpl/player/aim_ray.hpp"
 #include "reimpl/player/context_action.hpp"
@@ -57,6 +62,7 @@
 #include "reimpl/render/end_sub_view.hpp"
 #include "reimpl/render/material_flags.hpp"
 #include "reimpl/render/mesh_batch.hpp"
+#include "reimpl/render/publish_frame.hpp"
 #include "reimpl/render/render_cmd.hpp"
 #include "reimpl/render/sampler_states.hpp"
 #include "reimpl/render/setup_viewports.hpp"
@@ -95,6 +101,7 @@ const std::array kReplacements = {
     replace<game::RenderCmd_ExecuteStream, &reimpl::RenderCmd_ExecuteStream>(0x00856d3fu),
     replace<game::PgPrimitive_SubmitToGPU, &reimpl::PgPrimitive_SubmitToGPU>(0x0085647fu),
     replace<game::LtiRenderer_BeginSubmit, &reimpl::LtiRenderer_BeginSubmit>(0x0074ac2bu),
+    replace<game::LtiRenderer_PublishIfNewFrame, &reimpl::LtiRenderer_PublishIfNewFrame>(0x0074adecu),
     replace<game::RenderShell_EndSubView, &reimpl::RenderShell_EndSubView>(0x0062eebfu),
     replace<game::RenderShell_SetupViewports, &reimpl::RenderShell_SetupViewports>(0x0085ab47u),
     replace<game::ViewContext_BuildCameraConstants, &reimpl::ViewContext_BuildCameraConstants>(0x00859921u),
@@ -127,9 +134,14 @@ const std::array kReplacements = {
     replace<game::AmmoState_Create, &reimpl::AmmoState_Create>(0x005ee9aeu),
     replace<game::AmmoState_PollChanged, &reimpl::AmmoState_PollChanged>(0x005ee702u),
     replace<game::AmmoState_PublishVars, &reimpl::AmmoState_PublishVars>(0x005ee95fu),
+    replace<game::Hud_DrawOffscreenIndicators, &reimpl::Hud_DrawOffscreenIndicators>(0x006105deu),
+    replace<game::Hud_IndicatorNdcToPixels, &reimpl::Hud_IndicatorNdcToPixels>(0x0061312fu),
+    replace<game::Hud_DrawQuad, &reimpl::Hud_DrawQuad>(0x00617db8u),
+    replace<game::GuiRenderer_BeginDisplay, &reimpl::GuiRenderer_BeginDisplay>(0x004af47au),
     replace<game::GuiMgr_DrawViewWidgets, &reimpl::GuiMgr_DrawViewWidgets>(0x00619a84u),
     replace<game::MovieWidget_Draw, &reimpl::MovieWidget_Draw>(0x006219c4u),
     replace<game::Widget_CheckMouseHit, &reimpl::Widget_CheckMouseHit>(0x00627006u),
+    replace<game::Widget_CorrectForResolution, &reimpl::Widget_CorrectForResolution>(0x00628130u),
     replace<game::Inventory_SwitchPrimary, &reimpl::Inventory_SwitchPrimary>(0x00527b62u),
     replace<game::Inventory_SwitchSecondary, &reimpl::Inventory_SwitchSecondary>(0x00527ed8u),
     replace<game::Inventory_AttachToHardpoint, &reimpl::Inventory_AttachToHardpoint>(0x00527308u),
@@ -182,6 +194,10 @@ const std::array kCallSites = {
     // Plaintext, not a thunk: replaced at its one call site so ours can call it.
     CallSites{replace<game::CamShake_ApplyToPose, &Cam_ApplyShake>(0x0070c350u),
               {game::kCamUpdate_CallApplyShake}},
+    // LtiRenderer_OnScreenResize, GuiMgr_ctor, FUN_0060ad90, FUN_004bcd80:
+    // mutated entry (0x00609ef0 -> GuiMgr_OnScreenResize_Gate 0x00544338 -> 0x00609ef8), never hooked.
+    CallSites{replace<game::GuiMgr_OnScreenResize, &reimpl::GuiMgr_OnScreenResize>(0x00609ef0u),
+              {0x007494a3u, 0x0060ad52u, 0x0060adc0u, 0x004bd016u}},
 };
 
 // A redirected call site as a Replacement range (for the guard).

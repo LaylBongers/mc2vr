@@ -33,7 +33,8 @@ struct RenderShell {
     const uint8_t *reflectionFlag;     // +0x2b94: -> u8, nonzero = the view is the water reflection
     int32_t renderW;                   // +0x2b98
     int32_t renderH;                   // +0x2b9c
-    uint8_t x2ba0[0x2bb0 - 0x2ba0];
+    void *listener;                    // +0x2ba0: frame listener (vtbl[1] phase, vtbl[3] publish)
+    uint8_t x2ba4[0x2bb0 - 0x2ba4];
     float sunDirNeg[3];                // +0x2bb0: the negated sun direction (FUN_00466be0)
     uint8_t x2bbc[4];
     float cascadeBase;                 // +0x2bc0: the first cascade split
@@ -46,7 +47,8 @@ struct RenderShell {
     float saturation;                  // +0x2bd8: -> composite imageParams.z (role inferred)
     uint8_t x2bdc[0x2be4 - 0x2bdc];
     uint32_t frame;                    // +0x2be4: the frame number visibility is stamped with
-    uint8_t x2be8[0x2d28 - 0x2be8];
+    uint32_t publishedFrame;           // +0x2be8: last frame published by LtiRenderer_PublishIfNewFrame
+    uint8_t x2bec[0x2d28 - 0x2bec];
     IDirect3DDevice9 *device;          // +0x2d28: BeginSubmit's query device
     uint8_t x2d2c[0x3e8c - 0x2d2c];
     PgMaterial *viewportMaterial;      // +0x3e8c: the material of the view builder's viewport record
@@ -55,7 +57,8 @@ struct RenderShell {
     IDirect3DSurface9 *front;          // +0x3e98: the front; the composite's target
     IDirect3DSurface9 *depthCopySurface;  // +0x3e9c: level 0 of depthCopyTexture
     IDirect3DSurface9 *depthSurface;   // +0x3ea0
-    uint8_t x3ea4[0x3f8c - 0x3ea4];
+    uint8_t x3ea4[0x3f88 - 0x3ea4];
+    uint32_t r3f88;                    // +0x3f88: cleared to 0 by LtiRenderer_PublishIfNewFrame
     D3DVIEWPORT9 savedViewport;        // +0x3f8c: saved by the first shadow cascade's pass
     IDirect3DTexture9 *colorCopyTexture;  // +0x3fa4: "ColorBufferCopy", fp16 (op 12 destination)
     IDirect3DTexture9 *depthCopyTexture;  // +0x3fa8: "DepthBufferCopy", G32R32F
@@ -74,15 +77,17 @@ struct RenderShell {
 static_assert(offsetof(RenderShell, views) == 0x10 && offsetof(RenderShell, viewCount) == 0x2b90 &&
               offsetof(RenderShell, curView) == 0x2b92 && offsetof(RenderShell, reflectionFlag) == 0x2b94 &&
               offsetof(RenderShell, renderW) == 0x2b98 && offsetof(RenderShell, renderH) == 0x2b9c &&
-              offsetof(RenderShell, sunDirNeg) == 0x2bb0 && offsetof(RenderShell, cascadeBase) == 0x2bc0 &&
-              offsetof(RenderShell, aspectMode) == 0x2bc4 && offsetof(RenderShell, fovAspect) == 0x2bc8 &&
-              offsetof(RenderShell, tanHScale) == 0x2bcc && offsetof(RenderShell, uiFactorH) == 0x2bd0 &&
-              offsetof(RenderShell, renderScale) == 0x2bd4 && offsetof(RenderShell, saturation) == 0x2bd8 &&
-              offsetof(RenderShell, frame) == 0x2be4);
+              offsetof(RenderShell, listener) == 0x2ba0 && offsetof(RenderShell, sunDirNeg) == 0x2bb0 &&
+              offsetof(RenderShell, cascadeBase) == 0x2bc0 && offsetof(RenderShell, aspectMode) == 0x2bc4 &&
+              offsetof(RenderShell, fovAspect) == 0x2bc8 && offsetof(RenderShell, tanHScale) == 0x2bcc &&
+              offsetof(RenderShell, uiFactorH) == 0x2bd0 && offsetof(RenderShell, renderScale) == 0x2bd4 &&
+              offsetof(RenderShell, saturation) == 0x2bd8 && offsetof(RenderShell, frame) == 0x2be4 &&
+              offsetof(RenderShell, publishedFrame) == 0x2be8);
 static_assert(offsetof(RenderShell, device) == 0x2d28 && offsetof(RenderShell, viewportMaterial) == 0x3e8c &&
               offsetof(RenderShell, rt0Surface) == 0x3e90 && offsetof(RenderShell, autoDepth) == 0x3e94 &&
               offsetof(RenderShell, front) == 0x3e98 && offsetof(RenderShell, depthCopySurface) == 0x3e9c &&
-              offsetof(RenderShell, depthSurface) == 0x3ea0 && offsetof(RenderShell, savedViewport) == 0x3f8c &&
+              offsetof(RenderShell, depthSurface) == 0x3ea0 && offsetof(RenderShell, r3f88) == 0x3f88 &&
+              offsetof(RenderShell, savedViewport) == 0x3f8c &&
               offsetof(RenderShell, colorCopyTexture) == 0x3fa4 && offsetof(RenderShell, depthCopyTexture) == 0x3fa8 &&
               offsetof(RenderShell, mainTexture) == 0x43f0 && offsetof(RenderShell, shadowTexture) == 0x43f4 &&
               offsetof(RenderShell, shadowSurface) == 0x43f8 && offsetof(RenderShell, shadowColorTexture) == 0x43fc &&
@@ -168,6 +173,38 @@ inline constexpr Function<void()> RenderShell_BeginHalfResPass{"RenderShell_Begi
 // At frame time g_RenderShell holds the BASE LtiRenderer_vtbl (0x00bd38e8).
 constexpr uintptr_t kRenderShellObject = 0x017ceaf0u;  // g_RenderShell (g_RenderShellPtr points here)
 inline RenderShell *render_shell() { return reinterpret_cast<RenderShell *>(kRenderShellObject); }
+
+// Slot 2 LtiRenderer_PublishIfNewFrame (0x0074ada0..0x0074adeb): thiscall
+// RenderShell, called by RenderTask_PublishRecords. Reimplemented
+// (reimpl/render/publish_frame.hpp); this declares its entry and callees.
+inline constexpr Function<void(RenderShell *self)> LtiRenderer_PublishIfNewFrame{
+    "LtiRenderer_PublishIfNewFrame", 0x0074ada0u, {ECX}};
+inline constexpr Method<void(void *listener)> LtiListener_OnPublish{"LtiListener vtbl slot 3 (OnPublish)", 0x0c,
+                                                                    {ECX}};
+// Unlocks the shell's 3 dynamic buffers (+0x2d64..+0x2e5c) and zeroes their cursors.
+inline constexpr Function<void(RenderShell *self)> LtiRenderer_UnlockDynamicBuffers{
+    "LtiRenderer_UnlockDynamicBuffers", 0x00852f10u, {ESI}};
+// Flips the draw-record ping-pong read globals, sorts g_PrimitiveHead, resets producer state.
+inline constexpr Function<void()> PgPrimitive_PublishFrame{"PgPrimitive_PublishFrame", 0x00854da0u};
+
+// One immediate-mode 2D vertex passed to LtiRenderer_Draw2DBatch (stride 0x30).
+struct Vertex2D {
+    float x, y;          // +0x00, +0x04
+    float u, v;          // +0x08, +0x0c
+    float rgba[4];       // +0x10..+0x1f
+    uint8_t stripBreak;  // +0x20: nonzero (for idx >= 2) duplicates previous index
+    uint8_t pad[0x30 - 0x21];
+};
+static_assert(offsetof(Vertex2D, u) == 0x08 && offsetof(Vertex2D, rgba) == 0x10 &&
+              offsetof(Vertex2D, stripBreak) == 0x20 && sizeof(Vertex2D) == 0x30);
+
+// Slot 10 LtiRenderer_Draw2DBatch (0x00853650, +0x28): thiscall(shell, verts,
+// count, material, depth, primMode). Copies `count` stride-0x30 Vertex2D
+// entries into the dynamic 2D vertex buffer and emits a technique-75 /
+// view-type-8 PgPrimitive record (null material defaults to shell->viewportMaterial).
+inline constexpr Method<void(RenderShell *shell, const Vertex2D *verts, uint32_t count, const void *material,
+                             float depth, uint32_t primMode)>
+    LtiRenderer_Draw2DBatch{"LtiRenderer_Draw2DBatch", 0x28, {ECX, STK, STK, STK, STK, STK}};
 
 // Slot 15 LtiRenderer_BeginSubmit (Present prev, BeginScene, GPU sync, clear). AL = go.
 // Reimplemented (reimpl/render/begin_submit.hpp); this declares its entry.

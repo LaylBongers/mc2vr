@@ -29,7 +29,7 @@
 
 namespace mc2vr::game {
 
-constexpr size_t kMaxParams = 12;
+constexpr size_t kMaxParams = 16;
 
 // AL: EAX low byte only. XMMn: the register's low lane (a float).
 enum class Loc : uint8_t { Stack, EAX, ECX, EDX, EBX, ESI, EDI, XMM0, AL, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7 };

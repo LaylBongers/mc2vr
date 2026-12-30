@@ -11,11 +11,13 @@
 #include <cstring>
 
 #include "game/dx9.hpp"
+#include "game/gui.hpp"
 #include "game/hud.hpp"
 #include "game/render_cmd.hpp"
 #include "game/pg_primitive.hpp"
 #include "game/render_shell.hpp"
 #include "log.hpp"
+#include "reimpl/gui/on_screen_resize.hpp"
 #include "vr/render_outputs.hpp"
 #include "vr/render_size.hpp"
 #include "vr/ui_compositor.hpp"
@@ -45,25 +47,17 @@ std::atomic<bool> g_target_ready{false};
 std::atomic<bool> g_layout{false};
 uint64_t g_relayouts = 0;
 
-// The GUI manager's screen info ([g_GuiMgr+0x60]); +0 caches the view
-// count, a mismatch re-lays out every widget (GuiMgr_CheckViewCount 0x00609e40).
-constexpr uintptr_t kGuiScreenInfo = 0x60;
-
-// RenderShell aspect mode (+0x2bc4: 0 = 4:3 STANDARD, 1 = 16:9 WIDESCREEN,
-// 2/3 = script-set letterbox modes). OnScreenResize snaps it from the render
-// size (4:3 for the HMD's 0.9). Readers: the GUI's aspect check (0x00617f78,
+// RenderShell::aspectMode (0 = 4:3 STANDARD, 1 = 16:9 WIDESCREEN, 2/3 =
+// script-set letterbox modes). OnScreenResize snaps it from the render size
+// (4:3 for the HMD's 0.9). Readers: the GUI's aspect check (0x00617f78,
 // re-lays out on a change), Lua GetScreenRatio (0x005b02c5), BeginDisplay's
 // mode-3 pillarbox (0x004af05a), split-screen viewports (0x0085aa1e; single
-// view ignores it). Camera aspect uses +0x2bc8/+0x2bcc, not this.
-constexpr uintptr_t kAspectMode = 0x2bc4;
-constexpr uintptr_t kRenderW = 0x2b98, kRenderH = 0x2b9c;
+// view ignores it). Camera aspect uses fovAspect/tanHScale, not this.
 std::atomic<bool> g_mode_forced{false};
 
-// View blocks (docs/reverse_engineering/view_blocks.md): block b at
-// shell + b*0xe80; +0x2c H (int), +0x34 the UI scale H/480 (float, read by
-// GUI code only). +0x2b90 = the number of blocks RenderShell_SetupViewports
-// wrote (main viewport + one per player view).
-constexpr uintptr_t kViewH = 0x2c, kViewUiScale = 0x34, kViewCount = 0x2b90;
+// View blocks (docs/reverse_engineering/view_blocks.md; RenderShell::views):
+// each block's ViewContext holds vpH and uiScale (H/480, read by GUI code only);
+// RenderShell::viewCount is the number of blocks RenderShell_SetupViewports wrote.
 constexpr uint32_t kMaxBlocks = 3;
 // The stock UI scale per block, saved where the engine writes it.
 std::atomic<uint32_t> g_eye_scale_bits[kMaxBlocks] = {};
@@ -146,57 +140,62 @@ bool layout_16x9()
 
 namespace {
 
-uint32_t block_count(const uint8_t *shell)
+uint32_t block_count(const game::RenderShell *shell)
 {
-    uint16_t n;
-    std::memcpy(&n, shell + kViewCount, 2);
-    return n < kMaxBlocks ? n : kMaxBlocks;
+    return shell->viewCount < kMaxBlocks ? shell->viewCount : kMaxBlocks;
 }
 
 // The UI scale of every block: the layer's, or the stock H/480 back.
-void apply_ui_scale(uint8_t *shell, bool layout)
+void apply_ui_scale(game::RenderShell *shell, bool layout)
 {
     for (uint32_t b = 0, n = block_count(shell); b < n; b++) {
-        uint8_t *const block = shell + b * game::kRenderShellViewStride;
+        game::ViewContext &ctx = shell->views[b].ctx;
         uint32_t bits = layout ? kUiScaleBits : g_eye_scale_bits[b].load(std::memory_order_relaxed);
         if (!layout && bits == 0) {
-            int32_t h;
-            std::memcpy(&h, block + kViewH, 4);
-            const float scale = (float)h / 480.0f;
+            const float scale = (float)ctx.vpH / 480.0f;
             std::memcpy(&bits, &scale, 4);
         }
-        std::memcpy(block + kViewUiScale, &bits, 4);
+        std::memcpy(&ctx.uiScale, &bits, 4);
     }
 }
 
 // The aspect mode the GUI and scripts see: WIDESCREEN for the layer;
 // afterwards the engine's own 4:3 / 16:9 snap from the render size again.
 // Script-set letterbox modes (2/3) are left alone.
-void apply_aspect_mode(uint8_t *shell, bool layout)
+void apply_aspect_mode(game::RenderShell *shell, bool layout)
 {
-    uint32_t *const mode = reinterpret_cast<uint32_t *>(shell + kAspectMode);
-    if (*mode > 1) return;
+    if (static_cast<uint32_t>(shell->aspectMode) > 1u) return;
     if (layout) {
-        *mode = 1;
+        shell->aspectMode = 1;
         g_mode_forced.store(true, std::memory_order_relaxed);
     } else if (g_mode_forced.exchange(false, std::memory_order_relaxed)) {
-        const uint32_t w = *reinterpret_cast<const uint32_t *>(shell + kRenderW);
-        const uint32_t h = *reinterpret_cast<const uint32_t *>(shell + kRenderH);
-        if (w != 0 && h != 0) {
-            const float a = (float)w / (float)h;
-            *mode = std::fabs(a - 16.0f / 9.0f) < std::fabs(a - 4.0f / 3.0f) ? 1u : 0u;
+        if (shell->renderW > 0 && shell->renderH > 0) {
+            const float a = (float)shell->renderW / (float)shell->renderH;
+            shell->aspectMode = std::fabs(a - 16.0f / 9.0f) < std::fabs(a - 4.0f / 3.0f) ? 1 : 0;
         }
+    }
+}
+
+// Re-lays out every widget in the draw list via vtbl +0x5c (Widget_OnScreenChange
+// -> Widget_CorrectForResolution), matching GuiMgr_CheckViewCount (0x00609e40)
+// and GuiMgr_Update (0x00609580): runs on the update thread (sole writer of
+// drawList), without table->cs (neither engine caller locks it) and without
+// queueing a spurious GUI event 8.
+void relayout_all_widgets(game::GuiWidgetTable *table)
+{
+    for (game::WidgetListNode *node = table->drawList.next; node->self != nullptr; node = node->next) {
+        game::Widget_OnScreenChange(node->self);
     }
 }
 
 } // namespace
 
-void on_viewports_set(uint8_t *shell)
+void on_viewports_set(game::RenderShell *shell)
 {
     // The engine just wrote the stock blocks: their scales are the eye image's.
     for (uint32_t b = 0, n = block_count(shell); b < n; b++) {
         uint32_t bits;
-        std::memcpy(&bits, shell + b * game::kRenderShellViewStride + kViewUiScale, 4);
+        std::memcpy(&bits, &shell->views[b].ctx.uiScale, 4);
         g_eye_scale_bits[b].store(bits, std::memory_order_relaxed);
     }
     if (layout_16x9()) {
@@ -207,7 +206,7 @@ void on_viewports_set(uint8_t *shell)
 
 void on_screen_setup()
 {
-    uint8_t *const shell = game::g_RenderShellPtrB::get();
+    game::RenderShell *const shell = game::render_shell_b();
     if (shell != nullptr && layout_16x9()) apply_aspect_mode(shell, true);
 }
 
@@ -225,9 +224,12 @@ void on_update_tick()
         return;
     }
     uint8_t *const mgr = game::g_GuiMgr::get();
-    uint8_t *const shell = game::g_RenderShellPtrB::get();
-    uint32_t *const info = mgr != nullptr ? *reinterpret_cast<uint32_t **>(mgr + kGuiScreenInfo) : nullptr;
-    if (info == nullptr || shell == nullptr) {
+    game::RenderShell *const shell = game::render_shell_b();
+    auto *const info =
+        mgr != nullptr ? *reinterpret_cast<game::GuiScreenInfo **>(mgr + game::kGuiMgrScreenInfo) : nullptr;
+    auto *const table =
+        mgr != nullptr ? *reinterpret_cast<game::GuiWidgetTable **>(mgr + game::kGuiMgrWidgetTable) : nullptr;
+    if (info == nullptr || table == nullptr || shell == nullptr) {
         return;  // no GUI manager yet; retried next tick
     }
     // Ordered so that a build flagged with the layer's layout never sees the
@@ -242,10 +244,13 @@ void on_update_tick()
         apply_aspect_mode(shell, false);
     }
     // The GUI screen info and the scripts' resize event follow the layout
-    // (hooks/hud.cpp rewrites the size it reads)...
-    game::GuiMgr_OnScreenResize(mgr);
-    // ...and a bogus view count: full re-layout on the manager's next update.
-    *info = 0xffffffffu;
+    // (reimpl/gui/on_screen_resize.cpp substitutes the HUD layer size)...
+    reimpl::GuiMgr_OnScreenResize(mgr);
+    // Keep info->viewCount synced with the real view count (so
+    // GuiMgr_CheckViewCount doesn't fire a spurious GUI event 8) and re-lay out
+    // every widget directly for the new layout size.
+    info->viewCount = shell->viewCount;
+    relayout_all_widgets(table);
     g_relayouts++;
     MC2VR_LOG("hud: layout -> %s (GUI re-layout)", want ? "16:9 HUD layer" : "eye image (stock)");
 }

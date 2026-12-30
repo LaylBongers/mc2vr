@@ -121,7 +121,7 @@ void Sky_EmitRecords(Sky *sky, const float *camera)
     g_ScratchBucketOverride::set(1);
     sc.techniqueIdx = kNoTechnique;
     sc.rtWriteMask = kSkyBucket;
-    thunk_FUN_02537cb0(&sky->windowMat);
+    PgMaterial_BindScratchAndViewType(&sky->windowMat);
     submit(kRetWindow, 0, 0, 0xffff, 0, 0, 0, 0);
 
     // ---- B: the dome 0x47fa39-0x47fd81 ----
@@ -158,7 +158,7 @@ void Sky_EmitRecords(Sky *sky, const float *camera)
         }
         sc.cmdStream = s.end();
     }
-    thunk_FUN_02537cb0(haze ? &sky->domeHazeMat : &sky->domeMat);
+    PgMaterial_BindScratchAndViewType(haze ? &sky->domeHazeMat : &sky->domeMat);
     const int32_t segments = g_SkyDomeSegments::data()[g_SkyDomeLod::get()];
     const uint32_t verts = (uint32_t)((segments + 1) * (segments + 1));
     const uint32_t strip = (uint32_t)((segments + 2) * segments * 2 - 2);
@@ -191,7 +191,7 @@ void Sky_EmitRecords(Sky *sky, const float *camera)
         s.upload(2, g_PgSunVP::ptr()->sunPosition, pos, 1);
         sc.cmdStream = s.end();
     }
-    thunk_FUN_02537cb0(&sky->sunMat);
+    PgMaterial_BindScratchAndViewType(&sky->sunMat);
     submit(kRetSun, 0x3e, verts, 5, verts + 0x40, strip, 0x40, 0);
 
     // ---- cloud render 2 0x480074-0x480096 ----
@@ -220,7 +220,7 @@ void Sky_EmitRecords(Sky *sky, const float *camera)
     sc.techniqueIdx = kNoTechnique;
     sc.vertexShader = nullptr;
     sc.envIdx = 0;
-    thunk_FUN_02537cb0(&sky->restoreMat);
+    PgMaterial_BindScratchAndViewType(&sky->restoreMat);
     {
         const uint16_t seq = (uint16_t)(g_PrimSortSequence::get() + 1);
         g_PrimSortSequence::set(seq);

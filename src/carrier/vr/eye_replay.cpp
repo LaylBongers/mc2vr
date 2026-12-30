@@ -13,7 +13,6 @@
 #include "vr/eye_share.hpp"
 #include "vr/pacing.hpp"
 #include "hooks/frame_tick.hpp"
-#include "vr/hud_timing.hpp"
 #include "log.hpp"
 #include "vr/render_outputs.hpp"
 #include "vr/view_rewrite.hpp"
@@ -367,10 +366,6 @@ void set_pass(uint32_t pass)
     }
     prof_gpu::on_pass(pass);
     gui_census::on_pass(pass);
-
-    // HUD timing: boundary sample point (pass = the NEW pass; 1 =
-    // pass-1 start, 2 = pass 1 done, 0 = pass 2 done). Main thread.
-    hud_timing::on_boundary(pass);
 
     // Carrier-owned outputs: refresh the LEFT monitor mirror at 1->2 (before
     // the dumps below read it); end the transition frame at 2->0.

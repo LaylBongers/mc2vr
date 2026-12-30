@@ -191,7 +191,7 @@ void bind_technique(PgClouds *obj, const CloudRenderVP &tech, uint32_t *stream, 
     RenderShell *const shell = g_RenderShellPtr::get();
     RenderShell_Slot17(shell, &tech.base, &streams, 1);
     sc.vertexShader = tech.base.vertexShader;
-    thunk_FUN_02537cb0(&material);  // the material: sets the scratch materialIdx
+    PgMaterial_BindScratchAndViewType(&material);  // the material: sets the scratch materialIdx
 }
 
 } // namespace

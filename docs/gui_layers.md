@@ -19,7 +19,7 @@ Reimplemented ([reimpl.md](reimpl.md)); RE on the Ghidra plate. While `gui_layer
 
 ## Publish
 
-`on_publish` at `PgPrimitive_PublishFrame`'s return (`hooks/hud.cpp`, after `hud::on_publish`) freezes this build's ranges with the list under an SRW lock; layers not built publish empty. `published()` (render thread, once per frame) copies them, empty unless the published list is the one being drawn (`g_PrimitiveBase`, as `hud::begin_frame` checks).
+`on_publish` inside our `LtiRenderer_PublishIfNewFrame` reimplementation (`reimpl/render/publish_frame.cpp`, right after `PgPrimitive_PublishFrame` and `hud::on_publish`) freezes this build's ranges with the list under an SRW lock; layers not built publish empty. `published()` (render thread, once per frame) copies them, empty unless the published list is the one being drawn (`g_PrimitiveBase`, as `hud::begin_frame` checks).
 
 ## Log
 

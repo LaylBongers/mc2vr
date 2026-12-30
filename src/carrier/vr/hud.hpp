@@ -5,8 +5,8 @@
 // it ~14 cm in front of the face. Instead:
 //   - Build (RenderShell_EndSubView, build thread): the record-index ranges of
 //     the world markers and of the HUD are bracketed by the engine's record
-//     write count, and published with the record list (PgPrimitive_PublishFrame
-//     return, hooks/hud.cpp).
+//     write count, and published with the record list (reimpl
+//     LtiRenderer_PublishIfNewFrame).
 //   - Layout: while the layer is in use the GUI sees one fixed 16:9
 //     kLayoutW x kLayoutH screen, on every thread, with no temporary swaps
 //     (docs/reverse_engineering/view_blocks.md):
@@ -33,6 +33,10 @@
 
 #include <cstdint>
 
+namespace mc2vr::game {
+struct RenderShell;
+}
+
 namespace mc2vr::hud {
 
 // conf hud_distance=<metres> (default 1.5), hud_size=<degrees wide> (default 55).
@@ -53,13 +57,12 @@ constexpr uint32_t kUiScaleBits = 0x40100000u;  // 2.25f = kLayoutH / 480
 bool layout_16x9();
 // Once per update tick (FrameTick PostUpdateHook site): on a change of mode
 // (HMD in use — render_size::hmd_in_use — and the layer target exists), apply
-// the screen policy and make the GUI manager re-lay out every widget on its
-// next update.
+// the screen policy and re-lay out every widget directly.
 void on_update_tick();
 // End of our RenderShell_SetupViewports (reimpl/render/setup_viewports.cpp):
 // the stock view blocks were just written — remember their UI scales, apply
 // the policy.
-void on_viewports_set(uint8_t *shell);
+void on_viewports_set(game::RenderShell *shell);
 // After SetupRenderTargets / a device restore (vr/render_outputs): the engine
 // re-snaps the aspect mode there.
 void on_screen_setup();
@@ -71,8 +74,8 @@ uint32_t eye_scale_bits(uint32_t index);
 // Around the HUD steps (records the layout the build ran with).
 void begin_hud();
 void end_hud();
-// PgPrimitive_PublishFrame return (hooks/hud.cpp): the ranges of the list
-// just published.
+// LtiRenderer_PublishIfNewFrame (reimpl/render/publish_frame.cpp): the ranges
+// of the list just published.
 void on_publish();
 
 // ---- draw side (PgPrimitive_SubmitToGPU, render thread) ----

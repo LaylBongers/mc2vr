@@ -26,7 +26,7 @@
 //     inside its depth window.
 //
 // Calls (original): PgClouds_ClampParams, Matrix_Inverse4x4 x2,
-// D3DXMatrixMultiply, RenderShell vtable slot 17, thunk_FUN_02537cb0,
+// D3DXMatrixMultiply, RenderShell vtable slot 17, PgMaterial_BindScratchAndViewType,
 // PgPrimitiveScratchRecord_Submit (x2 / x1).
 // Writes directly: the scratch constant and command buffers and their next
 // counters, the scratch record's fields, g_PrimSortSequence (render 2).

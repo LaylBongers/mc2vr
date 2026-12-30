@@ -102,20 +102,6 @@
 #define MC2_QUEUE_COUNTERS_A ((uintptr_t)0x00ff3628u) // packed u16 consumer/producer
 #define MC2_QUEUE_COUNTERS_B ((uintptr_t)0x00ff362cu) // packed u16 producer batch
 
-// g_RenderQueue2 (0x00ff3650) — 2D/overlay submissions (docs/reverse_engineering/view_table.md).
-// No plaintext xref: the frame-ctx block carries &g_RenderQueue2 to an unlocated
-// render-worker consumer (frame-ctx +0x78/+0x90; queue1's counters are at +0x60/+0x6c/+0x9c/+0xa8).
-// Same struct as g_RenderQueue (elem +0x04, cap +0x08, buffer +0x0c, countersA +0x10
-// = low16 consumer-advanced / high16 producer elements, countersB +0x14). HUD
-// timing: the carrier samples these counters at Present + pass boundaries because
-// the consumer itself is unhookable (VM).
-#define MC2_G_RENDERQUEUE2 ((uintptr_t)0x00ff3650u)
-#define MC2_QUEUE2_ELEM_SIZE ((uintptr_t)0x00ff3654u)
-#define MC2_QUEUE2_CAPACITY ((uintptr_t)0x00ff3658u)
-#define MC2_QUEUE2_BUFFER ((uintptr_t)0x00ff365cu)
-#define MC2_QUEUE2_COUNTERS_A ((uintptr_t)0x00ff3660u)
-#define MC2_QUEUE2_COUNTERS_B ((uintptr_t)0x00ff3664u)
-
 // g_LtiRenderer (LtiRenderer*; NULL until the engine builds it) and the
 // offset of its dx9State (= the live IDirect3DDevice9*). Reading these is what
 // GetD3DDevice_Impl does, without entering the VM-slot thunk.
@@ -374,51 +360,19 @@
 // block `lea ecx,[esp+8]` before the closing QPC (x87 stack empty there).
 #define MC2_BUILDSCENE_ENTRY ((uintptr_t)0x0085ac50u)
 #define MC2_BUILDSCENE_LOOP_DONE ((uintptr_t)0x0085ad04u)
-// Hud_DrawQuad (0x00617c70) just before its renderer slot-10 call: the 6-byte
-// `mov ecx,[0x00dfb2f8]` after the vertex loop (not a branch target). There:
-// XMM5/XMM6 = the quad's centre, [esp+0x10] = the vertices (stride 0x30; vertex 0
-// y at +0x14 = centre y - half height), [ebp+8] = the depth (float).
-#define MC2_HUD_DRAWQUAD_EMIT ((uintptr_t)0x00617d91u)
-// Widget_CorrectForResolution (0x00627cc0, Ghidra plate) right after it loads
-// the view's W/H: XMM0 = W, XMM5 = H (floats). 7 bytes (`xorps xmm7,xmm7;
-// lea eax,[...]`); the flags of the `cmp` at 0x00627d01 are live for the `jz`
-// at 0x00627d32 (the MidHook stub preserves EFLAGS).
-#define MC2_WIDGET_LAYOUT_SIZE ((uintptr_t)0x00627d19u)
-// GuiMgr_OnScreenResize (0x00609ef0; entry is mutated code 0x00544338 that
-// loads EAX = [0x00dfb2f8] and jumps back into the plaintext body): the current
-// view's W just loaded into ECX (`cvtsi2ss xmm0,ecx; mov ecx,[ebp+0x60]`,
-// 7 bytes), and its H just loaded into EDI (`lahf; test ah,0x44; mov
-// [esp+0x14],edx`, 8 bytes; flags of the ucomiss live). Both feed the GUI
-// screen info [mgr+0x60]+4/+8 and the Lua NewScreenWidth/Height event.
-#define MC2_GUI_RESIZE_W ((uintptr_t)0x00609f1du)
-#define MC2_GUI_RESIZE_H ((uintptr_t)0x00609f2du)
 // The HUD layer's screen policy (vr/hud.hpp; docs/reverse_engineering/view_blocks.md).
 // The UI scale's source is our RenderShell_SetupViewports (reimpl); these are
-// the GUI loads that need the eye image's scale or the layer's W/H.
+// the eye-image GUI loads that need the stock scale back.
 // Hud_DrawWorldMarkers: the view's UI scale just loaded into XMM0 (`movzx ecx,
 // word [eax+0x2b92]`, 7 bytes). ECX = view index * 0xe80.
 #define MC2_WORLDMARKERS_SCALE ((uintptr_t)0x0060f659u)
 // Hud_DrawPinnedMarkers: the view's UI scale just loaded into XMM0 (`mov eax,
 // [ebp+0x10]; cmp dword [ebx+eax*4+0x18],0`, 8 bytes). EDI = view index * 0xe80.
 #define MC2_PINNEDMARKERS_SCALE ((uintptr_t)0x00611809u)
-// Hud_DrawOffscreenIndicators: the view's W (EAX) / H (ECX) just loaded from the
-// view context (`movss xmm2,[ebx]; addss xmm0,xmm6`, 8 bytes).
-#define MC2_OFFSCREEN_IND_WH ((uintptr_t)0x0061007du)
-// Hud_IndicatorNdcToPixels: H (XMM5) / W (XMM2) just converted (`movss
-// [esp+0x3c],xmm5`, 6 bytes), and later W (EDI) / H (EAX) just loaded (`mov esi,
-// [ebp+0x10]; movaps xmm6,xmm4`, 6 bytes; the x87 stack holds 2 values there).
-#define MC2_IND_NDC_WH_A ((uintptr_t)0x00612b91u)
-#define MC2_IND_NDC_WH_B ((uintptr_t)0x00612c7au)
-// GuiRenderer_BeginDisplay: the current view's x/y/W/H just copied into
-// renderer (EDI) +0x6c048..+0x6c054 (`cmp dword [ecx+0x2bc4],3`, 7 bytes).
-#define MC2_BEGINDISPLAY_VIEWRECT ((uintptr_t)0x004af05au)
 // FUN_005a1750 right after its call of the script system's Lua state setup
 // FUN_005a2c30 (0x005a1797): `mov edi,[esi+0x10]; mov eax,[edi+0x10]`, 6 bytes,
 // no branch target inside. ESI = the script system (+0x10 the lua_State).
 #define MC2_LUA_STATE_READY ((uintptr_t)0x005a179cu)
-// LtiRenderer_PublishIfNewFrame: `call PgPrimitive_PublishFrame` and its successor.
-#define MC2_PUBLISH_CALL ((uintptr_t)0x0074add1u)
-#define MC2_PUBLISH_RETURN ((uintptr_t)0x0074add6u)
 // PgPrimitiveScratchRecord_Submit entry ([esp] = emitter return address).
 #define MC2_PRIM_SCRATCH_SUBMIT ((uintptr_t)0x00854910u)
 #define MC2_G_PRIM_SCRATCH_TYPE ((uintptr_t)0x0116374cu)     // scratch record type byte
@@ -426,9 +380,8 @@
 #define MC2_RS_SUBVIEW_CUR_OFF ((uintptr_t)0x2b92u)          // g_RenderShell u16 current sub-view
 // The published draw-record list and its write counter: typed in game/pg_primitive.hpp.
 // Scaleform GFx 2.x GRenderer implementation (vtable 0x00bad178, ctor 0x004adfe0):
-// BeginDisplay (slot 5) entry, and the class's code range (all its draw-record
-// emitters lie inside it, every scene emitter outside).
-#define MC2_GUI_BEGIN_DISPLAY ((uintptr_t)0x004aefd0u)
+// code range (all its draw-record emitters lie inside it, every scene emitter
+// outside; BeginDisplay is declared in game/gui.hpp and reimplemented).
 #define MC2_GUI_RENDERER_CODE_LO ((uintptr_t)0x004ae2d0u)
 #define MC2_GUI_RENDERER_CODE_HI ((uintptr_t)0x004b051cu)
 

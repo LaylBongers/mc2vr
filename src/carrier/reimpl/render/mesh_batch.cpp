@@ -116,7 +116,7 @@ void MeshBatch_EmitDepthPrepass(MeshBatch *batch, MeshInstance *inst)
             if ((mat->flagsA0 & kMaterialSkipDepthPrepass) != 0) {
                 continue;
             }
-            thunk_FUN_02537cb0(mat);
+            PgMaterial_BindScratchAndViewType(mat);
             const uint16_t flags = mat->flagsA0;
             sc.viewType = (flags & kMaterialViewType10) != 0 ? 10 : ((flags & kMaterialAlphaTest) != 0 ? 2 : 1);
             build_census::set_emitter_override(kRetSubmit);

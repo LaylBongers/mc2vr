@@ -15,7 +15,7 @@
 // material allows it, view type 1 (opaque), 2 (alpha-tested) or 10.
 //
 // Calls (original): Frustum_TestSphere (the fix), RenderShell vtable slot
-// 17, thunk_FUN_02537cb0, PgPrimitiveScratchRecord_Submit.
+// 17, PgMaterial_BindScratchAndViewType, PgPrimitiveScratchRecord_Submit.
 // Writes directly: the scratch command and constant buffers and their next
 // counters, the scratch record's geometryObj, streamDataList, vertexShader,
 // cmdStream, techniqueIdx, streamCount and viewType.

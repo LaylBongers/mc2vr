@@ -25,8 +25,12 @@ bool set_enabled(const char *value);
 // Install the MidHooks (no-op unless enabled or the GUI marks are required).
 void install();
 
-// PublishFrame return (the production hook in hooks/hud.cpp taps it).
+// PublishFrame call/return (tapped directly by reimpl/render/publish_frame.cpp).
+void on_publish_call();
 void on_publish_return();
+
+// GuiRenderer_BeginDisplay entry (tapped directly by reimpl/gui/begin_display.cpp).
+void on_gui_begin_display(const void *self, uint32_t bg, const int32_t *vp, float x0, float x1, float y0, float y1);
 
 // debug_gui_census: install the hooks for the GUI record marks even with the
 // census itself off (its reports stay off). Before install().

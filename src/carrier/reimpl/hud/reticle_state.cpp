@@ -5,6 +5,7 @@
 #include "game/render_shell.hpp"
 #include "game/weapons.hpp"
 #include "log.hpp"
+#include "vr/hud.hpp"
 
 namespace mc2vr::reimpl {
 
@@ -55,11 +56,13 @@ void publish_lock_on(GuiVarTable *t, const ReticleState *self)
         return;
     }
     const float r = Float_TanTable(at<float>(lock, 8) * g_DegToRad::get()) * 10.0f;
-    const uint8_t *shell = g_RenderShellPtrB::get();
-    const int32_t height = at<int32_t>(shell, 0xeac);
-    const int32_t width = at<int32_t>(shell, 0xea8);
+    const RenderShell *const shell = render_shell_b();
+    const ViewContext &view1 = shell->views[1].ctx;
+    const bool hud_16x9 = hud::layout_16x9();
+    const int32_t width = hud_16x9 ? static_cast<int32_t>(hud::kLayoutW) : view1.vpW;
+    const int32_t height = hud_16x9 ? static_cast<int32_t>(hud::kLayoutH) : view1.vpH;
     alignas(16) float projection[16];
-    Camera_BuildProjection(projection, shell + 0xe90);
+    Camera_BuildProjection(projection, reinterpret_cast<const uint8_t *>(&view1));
     alignas(16) const float side[4] = {-0.0f - r, 0.0f, 10.0f, 1.0f};
     alignas(16) float side_out[4];
     D3DXVec4Transform(side_out, side, projection);

@@ -3,12 +3,9 @@
 
 namespace mc2vr::hooks {
 
-// MidHooks:
-//   - LtiRenderer_PublishIfNewFrame's PgPrimitive_PublishFrame return: the
-//     HUD/marker record ranges and the world-marker quads are published with
-//     the record list. Without it the HUD stays in the eye images.
-//   - Hud_DrawQuad before its renderer call: each world-marker quad (centre,
-//     half height, depth) for vr/world_markers. Without it markers stay mono.
+// MidHooks (2 marker-scale sites):
+//   - Hud_DrawWorldMarkers / Hud_DrawPinnedMarkers UI-scale loads: restore the
+//     stock eye-image UI scale while the 16:9 HUD layer is active.
 void install_hud();
 
 } // namespace mc2vr::hooks

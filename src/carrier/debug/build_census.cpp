@@ -357,7 +357,7 @@ void h_build_out(safetyhook::Context &)
     }
 }
 
-void h_pub_in(safetyhook::Context &)
+void pub_in()
 {
     const int64_t now = qpc_now();
     event(EV_PUB_IN, now);
@@ -424,37 +424,6 @@ void h_submit(safetyhook::Context &ctx)
     tally(((uint64_t)ret << 32) | ((uint64_t)view << 16) | ((uint64_t)type << 8) | 1u);
 }
 
-void h_gui_begin_display(safetyhook::Context &ctx)
-{
-    const int64_t now = qpc_now();
-    InterlockedIncrement(&g_gui_displays);
-    if (g_build_active && g_gui_t_first == 0) {
-        g_gui_t_first = now;
-        g_gui_first_index_sum += game::g_PrimWriteCount::get();
-        g_gui_first_index_n++;
-    }
-    // thiscall: ECX = renderer; [esp] ret, +4 GColor bg, +8 GViewport*, +0xc..+0x18 x0 x1 y0 y1.
-    const uint32_t *sp = (const uint32_t *)ctx.esp;
-    const uint32_t ret = sp[0];
-    for (int i = 0; i < g_bd_seen_n; i++) {
-        if (g_bd_seen[i] == ret) {
-            return;
-        }
-    }
-    if (g_bd_seen_n >= BD_SEEN_MAX) {
-        return;
-    }
-    g_bd_seen[g_bd_seen_n++] = ret;
-    const int32_t *vp = (const int32_t *)sp[2];
-    const float *f = (const float *)&sp[3];
-    MC2VR_LOG("build: GUI BeginDisplay #%d from %08x this=%08x bg=%08x viewport{buf %dx%d, rect %d,%d %dx%d} "
-              "frame x %.1f..%.1f y %.1f..%.1f | build=%d sub-view=%u",
-              g_bd_seen_n, ret, (unsigned)ctx.ecx, sp[1], vp ? vp[0] : -1, vp ? vp[1] : -1, vp ? vp[2] : -1,
-              vp ? vp[3] : -1, vp ? vp[4] : -1, vp ? vp[5] : -1, f[0], f[1], f[2], f[3], (int)g_build_active,
-              (unsigned)rs_u16(MC2_RS_SUBVIEW_CUR_OFF));
-    log_chain(ret, ctx.esp);
-}
-
 struct Site {
     const char *name;
     uintptr_t addr;
@@ -467,12 +436,10 @@ const Site SITES[] = {
     {"RenderTask_PublishRecords", MC2_RENDERTASK_PUBLISH, h_task_publish},
     {"BuildSceneRecords entry", MC2_BUILDSCENE_ENTRY, h_build_in},
     {"BuildSceneRecords loop done", MC2_BUILDSCENE_LOOP_DONE, h_build_out},
-    {"PublishFrame call", MC2_PUBLISH_CALL, h_pub_in},
     {"PgPrimitiveScratchRecord_Submit", MC2_PRIM_SCRATCH_SUBMIT, h_submit},
-    {"GUI GRenderer::BeginDisplay", MC2_GUI_BEGIN_DISPLAY, h_gui_begin_display},
 };
 constexpr size_t SITE_COUNT = sizeof(SITES) / sizeof(SITES[0]);
-constexpr size_t kTraceSites = 7;  // RenderTask_* x4, the build bracket, the PublishFrame call
+constexpr size_t kTraceSites = 6;  // RenderTask_* x4, the build bracket (PublishFrame / BeginDisplay are tapped in reimpl/)
 SafetyHookMid g_mid[SITE_COUNT];
 
 uint64_t g_window_frame0 = 0;
@@ -528,11 +495,48 @@ bool set_enabled(const char *value)
     return true;
 }
 
+void on_publish_call()
+{
+    if (g_installed) {
+        pub_in();
+    }
+}
+
 void on_publish_return()
 {
     if (g_installed) {
         pub_out();
     }
+}
+
+void on_gui_begin_display(const void *self, uint32_t bg, const int32_t *vp, float x0, float x1, float y0, float y1)
+{
+    if (!g_installed || (!g_enabled && !g_gui_marks_wanted)) {
+        return;
+    }
+    const int64_t now = qpc_now();
+    InterlockedIncrement(&g_gui_displays);
+    if (g_build_active && g_gui_t_first == 0) {
+        g_gui_t_first = now;
+        g_gui_first_index_sum += game::g_PrimWriteCount::get();
+        g_gui_first_index_n++;
+    }
+    const uint32_t ret = (uint32_t)(uintptr_t)__builtin_return_address(0);
+    for (int i = 0; i < g_bd_seen_n; i++) {
+        if (g_bd_seen[i] == ret) {
+            return;
+        }
+    }
+    if (g_bd_seen_n >= BD_SEEN_MAX) {
+        return;
+    }
+    g_bd_seen[g_bd_seen_n++] = ret;
+    MC2VR_LOG("build: GUI BeginDisplay #%d from %08x this=%08x bg=%08x viewport{buf %dx%d, rect %d,%d %dx%d} "
+              "frame x %.1f..%.1f y %.1f..%.1f | build=%d sub-view=%u",
+              g_bd_seen_n, ret, (unsigned)(uintptr_t)self, bg, vp ? vp[0] : -1, vp ? vp[1] : -1, vp ? vp[2] : -1,
+              vp ? vp[3] : -1, vp ? vp[4] : -1, vp ? vp[5] : -1, x0, x1, y0, y1, (int)g_build_active,
+              (unsigned)rs_u16(MC2_RS_SUBVIEW_CUR_OFF));
+    log_chain(ret, (uint32_t)(uintptr_t)&self);
 }
 
 void require_gui_marks()
@@ -581,7 +585,7 @@ void install()
     }
     g_window_frame0 = hooks::frame_count();
     g_installed = true;
-    MC2VR_LOG("build: %u hooks installed (+ the PublishFrame-return tap, hooks/hud.cpp)", (unsigned)n);
+    MC2VR_LOG("build: %u hooks installed (+ PublishFrame call/return taps in publish_frame.cpp)", (unsigned)n);
 }
 
 void report_window()

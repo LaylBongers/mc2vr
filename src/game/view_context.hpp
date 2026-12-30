@@ -173,15 +173,20 @@ inline constexpr Function<void(const float *target, float *out, const float *eye
 // The game's static D3DX (import thunk): out = (v, 1) * m, divided by w; stdcall.
 inline constexpr Function<float *(float *out, const float *v, const float *m)> D3DXVec3TransformCoord{
     "D3DXVec3TransformCoord", 0x0096bd70u, {STK, STK, STK}};
-// VM stub 0x00854740 (-> 0x02537cb0), patched at runtime to plaintext
-// 0x00500476 -> 0x00854749 (docs/reverse_engineering/data/vm_thunks_runtime.csv).
+// PgMaterial_BindScratchAndViewType (0x00854740; file-image slot -> 0x02537cb0,
+// patched at runtime to plaintext 0x00500476 -> 0x00854749;
+// docs/reverse_engineering/data/vm_thunks_runtime.csv).
 // Called before a scratch-record Submit with ECX = a material object: gives it
 // a scratch index if it has none (+0x180 == 0xffff; table 0x01163770, counter
 // 0x01163704), then sets the scratch record's materialIdx (+0x3c) and type
 // (+0x44, from the material's +0xa0 / +0x5c). Reads only ECX (EAX/EDX are
 // overwritten before use, ESI is saved).
-inline constexpr Function<void(const void *material)> thunk_FUN_02537cb0{"thunk_FUN_02537cb0", 0x00854740u,
-                                                                         {ECX}};
+inline constexpr Function<void(const void *material)> PgMaterial_BindScratchAndViewType{
+    "PgMaterial_BindScratchAndViewType", 0x00854740u, {ECX}};
+// Plaintext cdecl(float) (0x008547e0..0x0085483b): clamps depth to
+// [1.0f, 16383.0f] and writes trunc((1.0 / depth) * 16383.0) to
+// g_ScratchPrimitive.r34 (0x0116373c).
+inline constexpr Function<void(float depth)> PgPrimitive_SetDepthKey{"PgPrimitive_SetDepthKey", 0x008547e0u, {STK}};
 // PgPrimitiveScratchRecord_Submit(EAX primCount, EDX minIndex, primType,
 // maxIndex, startIndex, vertexCount, p5, materialIdx), cdecl. Copies the scratch
 // record into the queue with those draw fields (PgPrimitive +0x20, +0x14,

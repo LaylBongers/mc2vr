@@ -21,5 +21,5 @@ Live (2026-11-16, `debug_gui_census=on`, 3 captures, 184 GUI records): the GUI p
 
 ## OPEN
 
-- The game's own widgets: `Gui_DrawTexturedRect` (`0x006178c0`, a mutated stub; body at runtime `0x00412d97`) and `TextWidget_DrawGlyphRuns` pick materials by hash, and bind textures inside VM thunk `0x00854740`. Their sampler flags are presumably the assets' own; unverified.
+- The game's own widgets: `Gui_DrawTexturedRect` (`0x006178c0`, a mutated stub; body at runtime `0x00412d97`) and `TextWidget_DrawGlyphRuns` pick materials by hash, and bind materials via `PgMaterial_BindScratchAndViewType` (`0x00854740`, runtime-patched slot to native `0x00500476` → `0x00854749`). Their sampler flags are presumably the assets' own; unverified.
 - Slot `+4` (`InitDynamicTexture`) takes 6 arguments where GFx 2.x has 5, so the slot assignment there is uncertain.

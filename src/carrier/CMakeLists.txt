@@ -53,6 +53,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/render/mesh_batch.cpp
     reimpl/render/spatial_grid.cpp
     reimpl/render/material_flags.cpp
+    reimpl/render/publish_frame.cpp
     reimpl/render/render_cmd.cpp
     reimpl/render/sampler_states.cpp
     reimpl/render/setup_viewports.cpp
@@ -78,11 +79,16 @@ add_library(mc2vr_carrier SHARED
     reimpl/weapons/inventory_visibility.cpp
     reimpl/weapons/lua_disable_weapons.cpp
     reimpl/weapons/lua_get_all_weapons.cpp
+    reimpl/gui/begin_display.cpp
     reimpl/gui/draw_view_widgets.cpp
     reimpl/gui/movie_widget_draw.cpp
+    reimpl/gui/on_screen_resize.cpp
+    reimpl/gui/widget_layout.cpp
     reimpl/gui/widget_mouse_hit.cpp
     reimpl/hud/ammo_state.cpp
+    reimpl/hud/draw_quad.cpp
     reimpl/hud/hud_weapons_poll.cpp
+    reimpl/hud/offscreen_indicators.cpp
     reimpl/hud/reticle_state.cpp
     reimpl/weapons/weapon_scatter.cpp
     reimpl/weapons/throwable_events.cpp
@@ -123,7 +129,6 @@ add_library(mc2vr_carrier SHARED
     vr/ui_pointer.cpp
     vr/ui_stage.cpp
     vr/vr_menu.cpp
-    vr/hud_timing.cpp
     vr/msaa.cpp
     vr/occlusion_queries.cpp
     vr/pacing.cpp

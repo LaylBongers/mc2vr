@@ -18,7 +18,7 @@
 // Calls (original): ViewCtx_GetViewport, Matrix_Inverse4x4, D3DXMatrixMultiply,
 // Frustum_Build x2, ViewContext_BuildCascadeFrusta x2, ViewContext_FitShadowCascades
 // (reimplemented: reimpl/render/fit_shadow_cascades.hpp),
-// thunk_FUN_02537cb0 (the material step), PgPrimitiveScratchRecord_Submit.
+// PgMaterial_BindScratchAndViewType (the material step), PgPrimitiveScratchRecord_Submit.
 // Writes directly: the ctx (ViewContext fields), the g_ViewContextTable record,
 // g_CascadeSplitSum, g_ViewContextRecordNext, the scratch record (viewContextIdx,
 // techniqueIdx, vertexShader, envIdx, viewId, cmdStream), the scratch command
