@@ -5,3 +5,8 @@ inherits = "C142F94B"
 offset = [0.0, 1.0211, -0.035]
 parent = "56E69BE4"
 rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SteeringWheel]
+offset = [-0.874, 8.1892, -0.7503]
+parent = "255EAB53"
+rotation = [-25.03, -177.0, 0.69]

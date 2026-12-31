@@ -1,0 +1,26 @@
+kind = "template"
+inherits = "Salton Seahorse (PR)"
+
+[[PhysicalLink]]
+Hardpoint = "4A533305"
+NAME = "4A533305"
+child = "80009006"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "E208ED9B"
+NAME = "E208ED9B"
+child = "80009006"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "3B94C507"
+NAME = "3B94C507"
+child = "80009006"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

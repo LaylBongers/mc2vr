@@ -1,0 +1,32 @@
+kind = "template"
+inherits = "Cutter (PR)"
+
+[[PhysicalLink]]
+Hardpoint = "B180A56E"
+NAME = "B180A56E"
+child = "80002336"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "917BF5E0"
+NAME = "917BF5E0"
+child = "80002336"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "B180A56E"
+NAME = "B180A56E"
+child = "80002336"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "917BF5E0"
+NAME = "917BF5E0"
+child = "80002336"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

@@ -1,0 +1,32 @@
+kind = "template"
+inherits = "Omen (Full) (OC)"
+
+[[PhysicalLink]]
+Hardpoint = "D74AE95C"
+NAME = "57A5D6F7"
+child = "8000AACB"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "B1486EF3"
+NAME = "99C9D050"
+child = "8000AACA"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "E51D5290"
+NAME = "E51D5290"
+child = "80004632"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "FFE2A075"
+NAME = "FFE2A075"
+child = "80006EB5"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

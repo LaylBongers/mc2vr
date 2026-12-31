@@ -37,6 +37,7 @@
 #include "reimpl/ai/track_pose.hpp"
 #include "reimpl/camera/cam_car_update.hpp"
 #include "reimpl/vehicle/car_wheel_steer.hpp"
+#include "reimpl/vehicle/seat_controller_boat.hpp"
 #include "reimpl/vehicle/seat_controller_car.hpp"
 #include "reimpl/camera/cam_human_update.hpp"
 #include "reimpl/camera/slot_settings.hpp"
@@ -117,6 +118,7 @@ const std::array kReplacements = {
     replace<game::CamHuman_Update, &reimpl::CamHuman_Update>(0x0071e710u),
     replace<game::CamCar_Update, &reimpl::CamCar_Update>(0x00717c19u),
     replace<game::VehicleSeatControllerCar_Update, &reimpl::VehicleSeatControllerCar_Update>(0x00698f1cu),
+    replace<game::VehicleSeatControllerBoat_Update, &reimpl::VehicleSeatControllerBoat_Update>(0x00699220u),
     replace<game::CarWheel_UpdateSteer, &reimpl::CarWheel_UpdateSteer>(0x0044fc44u),
     replace<game::CamSlot_ComposeSettings, &reimpl::CamSlot_ComposeSettings>(0x0070afe7u),
     replace<game::Terrain_QuadtreeWalk, &reimpl::Terrain_QuadtreeWalk>(0x004a00edu),

@@ -5,3 +5,8 @@ inherits = "civ_veh_boat_fishing"
 offset = [-0.011, 1.0471, -0.0041]
 parent = "5124FB31"
 rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SteeringWheel]
+offset = [-0.8721, 5.2757, 8.212]
+parent = "255EAB53"
+rotation = [-25.03, -177.0, 0.69]

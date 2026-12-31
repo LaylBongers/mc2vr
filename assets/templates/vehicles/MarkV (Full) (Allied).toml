@@ -1,0 +1,38 @@
+kind = "template"
+inherits = "MarkV (Full) (Allied)"
+
+[[PhysicalLink]]
+Hardpoint = "B1486EF3"
+NAME = "A02A0B51"
+child = "80009B2A"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "B9A0C454"
+NAME = "B9A0C454"
+child = "80002336"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "B180A56E"
+NAME = "B180A56E"
+child = "80002336"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "917BF5E0"
+NAME = "917BF5E0"
+child = "80002336"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "199250EA"
+NAME = "199250EA"
+child = "80002336"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

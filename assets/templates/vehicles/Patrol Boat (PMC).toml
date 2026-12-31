@@ -1,0 +1,26 @@
+kind = "template"
+inherits = "Patrol Boat (PMC)"
+
+[[PhysicalLink]]
+Hardpoint = "B1486EF3"
+NAME = "A02A0B51"
+child = "80009B2A"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "19970A5D"
+NAME = "DAA57B5A"
+child = "8000A298"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "B1C38643"
+NAME = "A81F48B3"
+child = "8000A297"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

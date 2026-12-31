@@ -1,0 +1,26 @@
+kind = "template"
+inherits = "Speed Boat (Full)"
+
+[[PhysicalLink]]
+Hardpoint = "939C0C2F"
+NAME = "430502F7"
+child = "80008DC6"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "71999812"
+NAME = "6102F39A"
+child = "80008646"
+position = [0.0, 0.3, -0.6, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "899E3B08"
+NAME = "C25641DF"
+child = "80008DC6"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

@@ -40,6 +40,7 @@ add_library(mc2vr_carrier SHARED
     # reimpl/: reimplemented game systems (docs/reimpl.md).
     reimpl/camera/cam_car_update.cpp
     reimpl/vehicle/car_wheel_steer.cpp
+    reimpl/vehicle/seat_controller_boat.cpp
     reimpl/vehicle/seat_controller_car.cpp
     reimpl/camera/cam_human_update.cpp
     reimpl/camera/slot_settings.cpp

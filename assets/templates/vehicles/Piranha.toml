@@ -1,0 +1,26 @@
+kind = "template"
+inherits = "Piranha"
+
+[[PhysicalLink]]
+Hardpoint = "D7ACBD9E"
+NAME = "A02A0B51"
+child = "80008EF5"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "F7F691B0"
+NAME = "1E2282E6"
+child = "80008EF6"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "03157B3D"
+NAME = "761D31ED"
+child = "8000AAC9"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

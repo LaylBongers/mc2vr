@@ -49,6 +49,20 @@ inline constexpr Function<void(SeatControllerCar *self, uint32_t human, InputBin
     VehicleSeatControllerCar_Update{"VehicleSeatControllerCar_Update", 0x00698810u, {ECX, STK, STK, STK, STK},
                                     Pops{16}};
 
+// The boat seat controller (VehicleSeatControllerBoat_vtbl 0x00bcdcd0, a
+// ControllerPlayer variant): the fields its update reads.
+struct SeatControllerBoat {
+    uint8_t x00[0x14];
+    uint32_t vehicle;  // +0x14: the vehicle handle (the commands' target)
+};
+static_assert(offsetof(SeatControllerBoat, vehicle) == 0x14);
+
+// VehicleSeatControllerBoat_Update (vtable +0x0c): thiscall(controller; human,
+// binding, dt, x), ret 0x10. Reimplemented: reimpl/vehicle/seat_controller_boat.hpp.
+inline constexpr Function<void(SeatControllerBoat *self, uint32_t human, InputBinding *binding, float dt, uint32_t x)>
+    VehicleSeatControllerBoat_Update{"VehicleSeatControllerBoat_Update", 0x00698f70u, {ECX, STK, STK, STK, STK},
+                                     Pops{16}};
+
 // A vehicle command {target, hash, value, x}: VehicleCmdQueue_Post (ESI =
 // record) queues it for the vehicle's components (CarPhysics_HandleDriveCommand).
 struct VehicleCmd {
@@ -60,6 +74,9 @@ struct VehicleCmd {
 static_assert(sizeof(VehicleCmd) == 0x10);
 inline constexpr Function<void(const VehicleCmd *cmd)> VehicleCmdQueue_Post{"VehicleCmdQueue_Post", 0x00538d50u,
                                                                               {ESI}};
+// Boat vehicle command queue post (100-entry queue at 0x011c14a0, ESI = record):
+// VehicleSeatControllerBoat_Update queues throttle/brake/steer/handbrake here.
+inline constexpr Function<void(const VehicleCmd *cmd)> FUN_00538de0{"FUN_00538de0", 0x00538de0u, {ESI}};
 namespace vehicle_cmd {
 inline constexpr uint32_t kThrottle = 0x7d3b632cu;
 inline constexpr uint32_t kBrake = 0x0490757fu;

@@ -15,3 +15,8 @@ rotation = [0.0, 0.0, 0.0]
 offset = [0.2977, 0.8052, -0.1376]
 parent = "C043B7C5"
 rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SteeringWheel]
+offset = [0.8096, 1.1107, -0.7885]
+parent = "255EAB53"
+rotation = [-25.03, -177.0, 0.69]

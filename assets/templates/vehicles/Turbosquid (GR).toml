@@ -1,0 +1,14 @@
+kind = "template"
+inherits = "Turbosquid (GR)"
+
+[[PhysicalLink]]
+Hardpoint = "6A2B232D"
+NAME = "6A2B232D"
+child = "80006EB4"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

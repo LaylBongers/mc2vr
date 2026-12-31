@@ -47,6 +47,9 @@ std::string seat_hips_name(std::uint32_t seat_hardpoint);
 // with a VrSteeringWheel row whose ModelName is a rigid_model with its RimHardpoint (the size
 // templates "MC2VR Steering Wheel r<n>", "MC2VR Handlebars r<n>").
 inline const char *const WHEEL_PARENT = "MC2VR Steering Wheel";
+// Placeholder boat steering wheels copy their seat-relative wheel offset (from driver hips) and
+// orientation from this car template.
+inline const char *const BOAT_WHEEL_REFERENCE = "Phoenix (racing)";
 
 // A steering control to choose from: its template, its model, the rim radius (m) = the built
 // model's RimHardpoint distance from its origin (what the carrier reads), whether its ControlType
@@ -77,6 +80,7 @@ struct Seat {
     std::uint32_t vehicle_class = 0, vehicle_name = 0;
     std::uint32_t clip = 0;
     bool bike = false;   // Motorcycle class (the wheel stands in for the handlebar)
+    bool boat = false;   // ControllerBoat (placeholder wheel copied from BOAT_WHEEL_REFERENCE relative to driver hips)
     bool mid = false;    // the clip posed at its middle (a bike's analog steer clip), else frame 0
     std::array<V3, 2> palm{};   // left, right; the car model's space
     wheel_fit::Wheel<double> wheel{};   // the car model's space
@@ -155,6 +159,7 @@ struct Result {
     std::map<std::uint32_t, std::set<std::string>> authored_nodes;
     std::set<std::string> authored_vr_seats;
     int bikes = 0;   // Motorcycle-class driver seats among the seats
+    int boats = 0;   // ControllerBoat driver seats among the seats
     int helicopter_seats = 0;   // first-person-flagged seats of helicopters (third person: none derived)
     int no_model = 0, non_vehicles = 0;   // templates with seats left out: no ModelName (class bases), not vehicles
 };

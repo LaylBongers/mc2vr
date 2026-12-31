@@ -1,0 +1,20 @@
+kind = "template"
+inherits = "LCUR (Driver)"
+
+[[PhysicalLink]]
+Hardpoint = "7FDDCFE2"
+NAME = "7FDDCFE2"
+child = "80009471"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "D7ACBD9E"
+NAME = "D7ACBD9E"
+child = "80009471"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[PhysicalLink]]
+Hardpoint = "HP_VR_SteeringWheel"
+NAME = "SteeringWheel"
+child = "MC2VR Steering Wheel r18"
+position = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]

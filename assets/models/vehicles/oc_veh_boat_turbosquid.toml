@@ -5,3 +5,8 @@ inherits = "oc_veh_boat_turbosquid"
 offset = [0.3514, 0.7098, -0.028]
 parent = "07BBFF80"
 rotation = [0.0, 0.0, 0.0]
+
+[nodes.HP_VR_SteeringWheel]
+offset = [0.576, 1.0153, -0.5232]
+parent = "255EAB53"
+rotation = [-25.03, -177.0, 0.69]
