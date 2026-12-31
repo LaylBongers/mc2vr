@@ -179,8 +179,21 @@ inline RenderShell *render_shell() { return reinterpret_cast<RenderShell *>(kRen
 // (reimpl/render/publish_frame.hpp); this declares its entry and callees.
 inline constexpr Function<void(RenderShell *self)> LtiRenderer_PublishIfNewFrame{
     "LtiRenderer_PublishIfNewFrame", 0x0074ada0u, {ECX}};
+inline constexpr Method<void(void *listener, uint32_t phase, int32_t view)> LtiListener_OnViewPhase{
+    "LtiListener vtbl slot 1 (OnViewPhase)", 0x04, {ECX, STK, STK}};
 inline constexpr Method<void(void *listener)> LtiListener_OnPublish{"LtiListener vtbl slot 3 (OnPublish)", 0x0c,
                                                                     {ECX}};
+// Scene -> draw-record build (0x0085ac50..0x0085ad63): ESI = RenderShell *shell,
+// called by RenderTask_BuildScene. Reimplemented (reimpl/render/build_scene_records.hpp).
+inline constexpr Function<void(RenderShell *shell)> RenderShell_BuildSceneRecords{
+    "RenderShell_BuildSceneRecords", 0x0085ac50u, {ESI}};
+// Per-view scene primitive emitter (0x00466da0..0x00467820): stdcall(Scene *scene), `ret 4`.
+inline constexpr Function<void(void *scene)> Scene_EmitViewPrimitives{"Scene_EmitViewPrimitives", 0x00466da0u, {STK},
+                                                                      Pops{4}};
+using g_SceneBuildMs = Global<float, 0x01175624u>;
+using g_QpcPeriod = Global<float, 0x017d30bcu>;
+using g_TimeScale = Global<float, 0x00dfcdc8u>;
+using g_ShadowsEnabled = Global<uint8_t, 0x00dfb360u>;
 // Unlocks the shell's 3 dynamic buffers (+0x2d64..+0x2e5c) and zeroes their cursors.
 inline constexpr Function<void(RenderShell *self)> LtiRenderer_UnlockDynamicBuffers{
     "LtiRenderer_UnlockDynamicBuffers", 0x00852f10u, {ESI}};

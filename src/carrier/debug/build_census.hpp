@@ -25,6 +25,10 @@ bool set_enabled(const char *value);
 // Install the MidHooks (no-op unless enabled or the GUI marks are required).
 void install();
 
+// RenderShell_BuildSceneRecords entry/exit (tapped directly by reimpl/render/build_scene_records.cpp).
+void on_build_in();
+void on_build_out();
+
 // PublishFrame call/return (tapped directly by reimpl/render/publish_frame.cpp).
 void on_publish_call();
 void on_publish_return();

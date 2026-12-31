@@ -34,6 +34,7 @@ add_library(mc2vr_carrier SHARED
     hooks/reimpl.cpp
     hooks/render_outputs.cpp
     hooks/render_size.cpp
+    hooks/satellite_designator.cpp
     hooks/site.cpp
     hooks/vr_components.cpp
     # reimpl/: reimplemented game systems (docs/reimpl.md).
@@ -45,6 +46,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/render/begin_submit.cpp
     reimpl/render/bloom_emit_passes.cpp
     reimpl/render/build_camera_constants.cpp
+    reimpl/render/build_scene_records.cpp
     reimpl/render/clouds_emit.cpp
     reimpl/render/display_calibration.cpp
     reimpl/render/sky_emit.cpp
@@ -70,6 +72,7 @@ add_library(mc2vr_carrier SHARED
     reimpl/physics/stance.cpp
     reimpl/player/aim_ray.cpp
     reimpl/player/context_action.cpp
+    reimpl/player/select_view_mode.cpp
     reimpl/player/throw_velocity.cpp
     reimpl/weapons/inventory_draw.cpp
     reimpl/weapons/inventory_holster.cpp
@@ -138,6 +141,9 @@ add_library(mc2vr_carrier SHARED
     vr/steering_wheel_object.cpp
     vr/hand_panels.cpp
     vr/pda_handheld.cpp
+    vr/satellite_designator.cpp
+    vr/satellite_feed.cpp
+    vr/vr_display.cpp
     vr/head_hide.cpp
     vr/view_fade.cpp
     vr/poser_link.cpp
@@ -184,6 +190,9 @@ mc2vr_hlsl(mc2vr_carrier vr/GrabRing.hlsl ENTRY ps_main PROFILE ps_3_0 SYMBOL Gr
 mc2vr_hlsl(mc2vr_carrier vr/UiPanel.hlsl ENTRY vs_main PROFILE vs_3_0 SYMBOL UiPanelVP)
 mc2vr_hlsl(mc2vr_carrier vr/UiPanel.hlsl ENTRY ps_panel PROFILE ps_3_0 SYMBOL UiPanelFP)
 mc2vr_hlsl(mc2vr_carrier vr/UiPanel.hlsl ENTRY ps_beam PROFILE ps_3_0 SYMBOL UiBeamFP)
+# The overhead satellite camera tonemap/blit shader (vr/satellite_feed.cpp).
+mc2vr_hlsl(mc2vr_carrier vr/SatelliteBlit.hlsl ENTRY vs_main PROFILE vs_3_0 SYMBOL SatelliteBlitVP)
+mc2vr_hlsl(mc2vr_carrier vr/SatelliteBlit.hlsl ENTRY ps_main PROFILE ps_3_0 SYMBOL SatelliteBlitFP)
 
 # Reimplemented shaders (reimpl/shaders/, docs/shaders.md): HLSL compiled at
 # build time into generated/shaders/<name>.h (cmake/hlsl.cmake). At most two

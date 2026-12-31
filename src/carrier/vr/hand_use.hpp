@@ -20,7 +20,7 @@ enum class Use {
     kPulled,     // a thrown item's projectile is in the palm (cooking)
     kThrown,     // ... and thrown on the trigger's release (the hand let go of it)
     kFired,      // a gun's trigger went to the per-hand trigger module
-    kDetonated,  // a trigger item set off its charges
+    kDetonated,  // a trigger item set off its charges or activated a trigger designator
 };
 
 // The hand's trigger on what it holds, by its weapon class:
@@ -29,8 +29,9 @@ enum class Use {
 //     palm, the release throws it with the game's speed along the hand's aim;
 //   - gun (the flare and laser designators): weapons::hand_trigger, fired
 //     along the barrel;
-//   - trigger: a secondary detonates (Player_DetonateTrigger); the satellite
-//     designator does nothing yet (no satellite view in VR).
+//   - trigger: a secondary detonates (Player_DetonateTrigger); a support
+//     trigger designator (Satellite Designator) fires once on press to invoke
+//     its stored Lua callback (BeginSatelliteDesignation) unless already active.
 Use use(const interaction::Frame &f, int hand, uint32_t human, const weapons::Held &held,
         const interaction::HandInput &in, body_slot::Thrower &thrower);
 

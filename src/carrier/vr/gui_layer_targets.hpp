@@ -74,8 +74,9 @@ bool draw(void (*enter_view_type)(), void (*submit)(uint32_t index));
 // Non-null only while draw() is submitting a layer's records (render thread).
 const ViewportMap *active_viewport_map();
 
-// Direct read accessors for vr/ui_compositor (render thread).
+// Direct read accessors for vr/ui_compositor and vr/satellite_feed (render thread).
 IDirect3DTexture9 *texture(gui_layers::Layer layer);
+IDirect3DSurface9 *surface(gui_layers::Layer layer);
 bool drawn(gui_layers::Layer layer);
 
 // 10 s window report (render_dump.cpp poller); resets counters.

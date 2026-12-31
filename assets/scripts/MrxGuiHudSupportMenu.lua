@@ -2601,10 +2601,6 @@ function _VrGetItemStatus(oSupport, uCharacter, bShootingGalleryMode, bIsSelecte
 		return nil
 	end
 
-	if "Satellite Designator" == MrxVrSupport.DesignatorOf(oSupport, uCharacter) then
-		return "disabled"
-	end
-
 	local sDenial = _GetSupportDenial(oSupport, bShootingGalleryMode)
 	if not sDenial and bIsSelected and _sVrReason and "" ~= _sVrReason then
 		sDenial = "disabled"

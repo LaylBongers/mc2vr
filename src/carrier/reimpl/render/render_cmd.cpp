@@ -23,6 +23,7 @@
 #include "log.hpp"
 #include "vr/atlas_once.hpp"
 #include "vr/gui_layer_targets.hpp"
+#include "vr/satellite_feed.hpp"
 #include "vr/view_rewrite.hpp"
 
 namespace mc2vr::reimpl {
@@ -99,18 +100,26 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
             break;
         }
         case RenderCmdOp::SetRenderTargetAndDepth: {
+            if (satellite_feed::is_submitting()) break;
             const auto &cmd = as<rcmd::SetRenderTargetAndDepth>(c);
             Dx9_SetRenderTarget(0, cmd.color0);
             Dx9_SetDepthStencilSurface(cmd.depth, 0);
             break;
         }
         case RenderCmdOp::SetRenderTarget: {
+            if (satellite_feed::is_submitting()) break;
             const auto &cmd = as<rcmd::SetRenderTarget>(c);
             Dx9_SetRenderTarget(cmd.index, cmd.surface);
             break;
         }
         case RenderCmdOp::SetScreenConstants: {
             const auto &cmd = as<rcmd::SetScreenConstants>(c);
+            if (satellite_feed::is_submitting()) {
+                // VR: keep the 640x360 satellite target's viewport & screen constants.
+                RenderCmd_SetScreenConstants(0, 0, satellite_feed::kWidth, satellite_feed::kHeight, 0.0f, 1.0f, vs_ctx,
+                                             ps_ctx);
+                break;
+            }
             const gui_layer_targets::ViewportMap *const lm = gui_layer_targets::active_viewport_map();
             if (lm != nullptr) {
                 // VR: remap HUD-layout op-8 viewport (e.g. Scaleform BeginDisplay /
@@ -185,9 +194,11 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
             Dx9_SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
             break;
         case RenderCmdOp::ViewType9StretchBlit:
+            if (satellite_feed::is_submitting()) break;
             RenderShell_ViewType9_StretchBlit();
             break;
         case RenderCmdOp::StretchRectFromGlobal:
+            if (satellite_feed::is_submitting()) break;
             RenderCmd_StretchRectFromGlobal(as<rcmd::StretchRectFromGlobal>(c).a1);
             break;
         case RenderCmdOp::SetCullMode:
@@ -195,6 +206,7 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
             RenderCmd_ResetPassState();
             break;
         case RenderCmdOp::Clear: {
+            if (satellite_feed::is_submitting()) break;
             const auto &cmd = as<rcmd::Clear>(c);
             DWORD flags = cmd.flags;
             const gui_layer_targets::ViewportMap *const lm = gui_layer_targets::active_viewport_map();
@@ -209,6 +221,7 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
             break;
         }
         case RenderCmdOp::BeginSurfacePass: {
+            if (satellite_feed::is_submitting()) break;
             const auto &cmd = as<rcmd::SurfacePass>(c);
             if (cmd.gate == 1 || cmd.gate == 2) {
                 atlas_once::on_surface_begin(cmd.a3);  // VR: the atlas span (pass 1 only renders it)
@@ -217,6 +230,7 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
             break;
         }
         case RenderCmdOp::EndSurfacePass: {
+            if (satellite_feed::is_submitting()) break;
             const auto &cmd = as<rcmd::SurfacePass>(c);
             if (cmd.gate == 1 || cmd.gate == 2) {
                 atlas_once::on_surface_end(cmd.a1, cmd.a2, cmd.a3);  // VR: the atlas span's end
@@ -238,6 +252,7 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
             Dx9_ClearTexture(as<rcmd::Op21>(c).a1);
             break;
         case RenderCmdOp::StretchRect: {
+            if (satellite_feed::is_submitting()) break;
             const auto &cmd = as<rcmd::StretchRect>(c);
             IDirect3DDevice9 *device = GetD3DDevice();
             const HRESULT hr = Device_StretchRect(device, cmd.src, nullptr, cmd.dst, nullptr, D3DTEXF_NONE);
@@ -256,6 +271,7 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
             break;
         }
         case RenderCmdOp::BeginHalfRes: {
+            if (satellite_feed::is_submitting()) break;
             const bool begin = g_CurViewType::get() == 8;
             g_HalfResPassAllowed::set(1);
             if (begin) {
@@ -265,6 +281,7 @@ void RenderCmd_ExecuteStream(const uint32_t *stream, void *vs_ctx, void *ps_ctx)
             break;
         }
         case RenderCmdOp::EndHalfRes:
+            if (satellite_feed::is_submitting()) break;
             g_HalfResPassAllowed::set(0);
             break;
         }

@@ -9,6 +9,7 @@
 #include "vr/steering_wheel_object.hpp"
 #include "vr/hand_panels.hpp"
 #include "vr/pda_handheld.hpp"
+#include "vr/satellite_designator.hpp"
 #include "vr/interaction_game.hpp"
 
 #include <cstdint>
@@ -359,6 +360,8 @@ void on_player_update(uint8_t *player)
     hand_panels::on_frame();
     // The handheld left-hand PDA (model, kPda widget layer, backdrop suppression).
     pda_handheld::on_frame();
+    // The VR satellite designator (kPda widget layer tagging & cancel cleanup).
+    satellite_designator::on_frame();
 }
 
 bool on_context_action(const uint8_t *player, int *id, uint32_t *target, char *text, size_t text_size, bool *resend)

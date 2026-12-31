@@ -37,6 +37,7 @@
 #include "vr/hud.hpp"
 #include "vr/occlusion_queries.hpp"
 #include "vr/reversed_z.hpp"
+#include "vr/satellite_feed.hpp"
 #include "vr/ui_stage.hpp"
 #include "vr/world_markers.hpp"
 #include "vr/view_rewrite.hpp"
@@ -114,7 +115,9 @@ void exit_view_type(uint8_t vt)
 {
     switch (vt) {
     case 7:
-        Dx9_SetRenderTarget(0, g_RenderShellPtr::get()->rt0Surface);
+        if (!satellite_feed::is_submitting()) {
+            Dx9_SetRenderTarget(0, g_RenderShellPtr::get()->rt0Surface);
+        }
         Dx9_SetRenderTarget(1, nullptr);
         Dx9_SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
         [[fallthrough]];
@@ -124,7 +127,7 @@ void exit_view_type(uint8_t vt)
         Dx9_SetRenderState(D3DRS_DEPTHBIAS, 0);
         break;
     case 8:
-        if (g_HalfResPassActive::get() != 0) {
+        if (!satellite_feed::is_submitting() && g_HalfResPassActive::get() != 0) {
             RenderShell_EndHalfResPass();
             g_HalfResPassActive::set(0);
         }
@@ -490,13 +493,16 @@ void RenderShell_SetViewType(uint32_t view_type)
     if (cur == view_type) {
         return;
     }
+    const bool sat = satellite_feed::is_submitting();
     exit_view_type(cur);
     switch (view_type) {
     case 1:  // the depth prepass into DepthBufferCopy
         Dx9_SetRenderState(D3DRS_ALPHABLENDENABLE, 0);
-        Dx9_SetRenderTarget(0, render_shell()->depthCopySurface);
-        Dx9_SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
-        thunk_Dx9_Clear_Direct(0, nullptr, D3DCLEAR_TARGET, kDepthCopyClear, 1.0f, 0);
+        if (!sat) {
+            Dx9_SetRenderTarget(0, render_shell()->depthCopySurface);
+            Dx9_SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
+            thunk_Dx9_Clear_Direct(0, nullptr, D3DCLEAR_TARGET, kDepthCopyClear, 1.0f, 0);
+        }
         break;
     case 5:
     case 6:
@@ -507,13 +513,15 @@ void RenderShell_SetViewType(uint32_t view_type)
         break;
     case 8:
         Dx9_SetRenderState(D3DRS_ALPHABLENDENABLE, 1);
-        if (g_HalfResPassAllowed::get() != 0 && g_HalfResPassActive::get() == 0) {
+        if (!sat && g_HalfResPassAllowed::get() != 0 && g_HalfResPassActive::get() == 0) {
             RenderShell_BeginHalfResPass();
             g_HalfResPassActive::set(1);
         }
         break;
     case 9:
-        RenderShell_ViewType9_StretchBlit();
+        if (!sat) {
+            RenderShell_ViewType9_StretchBlit();
+        }
         break;
     default:
         break;
@@ -556,6 +564,11 @@ void submit_layer_record(uint32_t index)
     submit_record(g_PrimitiveBase::get() + index);
 }
 
+void submit_satellite_record(uint32_t index)
+{
+    submit_record(g_PrimitiveBase::get() + index);
+}
+
 // The HUD records of pass 1, drawn after the walk into the HUD layer.
 constexpr uint32_t kMaxHudRecords = 1024;
 uint16_t g_hud_records[kMaxHudRecords];
@@ -583,6 +596,13 @@ void submit_pass(uint32_t pass)
     // ---- frame start 0x85575a-0x8557ab ----
     uint16_t idx = g_PrimitiveHead::get();
     frame_start();
+    // VR: pass 1 renders the offscreen overhead satellite camera feed into its
+    // 640x360 HDR target and tonemaps/blits it into kPda (mc2vr_pda) BEFORE
+    // gui_layer_targets draws the 2D "Satellite overlay" widgets on top of it.
+    if (pass == 1 && satellite_feed::has_records() && satellite_feed::draw(&submit_satellite_record)) {
+        end_view_type();
+        frame_start();
+    }
     // VR: pass 1 draws the widget layers into their targets before the walk:
     // the gun panels drawn in it sample them (vr/gui_layer_targets.hpp). The
     // walk then starts from the stock frame-start state again.
@@ -600,6 +620,8 @@ void submit_pass(uint32_t pass)
         gui_census::on_record(idx, rec);  // debug tap
         if (atlas_once::on_record(ordinal++, idx)) {
             // pass 2: inside pass 1's shadow-atlas span
+        } else if (satellite_feed::is_satellite_record(idx)) {
+            // VR: offscreen overhead satellite camera record: drawn in pass 1 before the walk
         } else if (gui_layer_targets::is_layer_record(idx)) {
             // VR: a widget layer's (inside the HUD's range): drawn before the walk
         } else if (hud_layer && hud::is_hud_record(idx)) {
@@ -650,6 +672,7 @@ void PgPrimitive_SubmitToGPU()
     ui_stage::begin_frame();  // refreshes eye poses & STAGE->LOCAL for HUD + overlays
     hud::begin_frame();       // after ui_stage: needs compositor ready()
     gui_layer_targets::begin_frame();  // after the HUD's: checked against its ranges
+    satellite_feed::begin_frame();
     world_markers::begin_frame();
     submit_pass(1);
     eye_replay::begin_right_pass(xr.show);  // LEFT captured

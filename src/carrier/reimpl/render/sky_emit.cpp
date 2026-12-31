@@ -17,6 +17,7 @@
 #include "log.hpp"
 #include "reimpl/render/clouds_emit.hpp"
 #include "reimpl/render/scratch_stream.hpp"
+#include "vr/satellite_feed.hpp"
 
 namespace mc2vr::reimpl {
 
@@ -87,6 +88,7 @@ void submit(uint32_t ret, uint32_t count, uint32_t first, uint32_t p1, uint32_t 
 
 void Sky_EmitRecords(Sky *sky, const float *camera)
 {
+    if (satellite_feed::is_building()) return;
     PgPrimitive &sc = *g_ScratchPrimitive::ptr();
     RenderShell *const shell = render_shell_b();
     ViewContext *const ctx = &shell->views[shell->curView].ctx;

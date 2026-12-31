@@ -17,6 +17,7 @@
 #include "vr/adaptation.hpp"
 #include "vr/render_outputs.hpp"
 #include "vr/reversed_z.hpp"
+#include "vr/satellite_feed.hpp"
 
 namespace mc2vr::hooks::linear_scene {
 
@@ -242,7 +243,7 @@ IDirect3DPixelShader9 *on_set_ps(IDirect3DPixelShader9 *ps)
 bool on_set_rt0(IDirect3DSurface9 *surface)
 {
     IDirect3DSurface9 *const scene = shell_surface(game::kRenderShellRT0Surface);
-    const bool now = surface != nullptr && surface == scene;
+    const bool now = surface != nullptr && (surface == scene || satellite_feed::is_hdr_surface(surface));
     if (now == g_scene) return false;
     g_scene = now;
     IDirect3DPixelShader9 *const b = choose(g_game_ps);

@@ -19,6 +19,7 @@
 #include "vr/gui_layers.hpp"
 #include "vr/hud.hpp"
 #include "vr/render_outputs.hpp"
+#include "vr/satellite_feed.hpp"
 
 namespace mc2vr::gui_layer_targets {
 
@@ -235,9 +236,15 @@ bool draw(void (*enter_view_type)(), void (*submit)(uint32_t index))
 {
     IDirect3DDevice9 *const dev = render_outputs::device();
     if (dev == nullptr || !g_targets_ready) return false;
+    const bool sat_pda = satellite_feed::drew_to_pda();
     const bool any = g_frame_valid && collect();
     if (!any) {
         for (uint32_t l = 1; l < kCount; l++) {
+            if (l == gui_layers::kPda && sat_pda && g_targets[l].surface != nullptr) {
+                g_targets[l].dirty = true;
+                g_targets[l].drawn_this_frame = true;
+                continue;
+            }
             if (g_targets[l].dirty) clear_target(g_targets[l], dev);
         }
         return false;
@@ -269,8 +276,14 @@ bool draw(void (*enter_view_type)(), void (*submit)(uint32_t index))
     for (uint32_t l = 1; l < kCount; l++) {
         const LayerSpec &sp = gui_layers::spec((Layer)l);
         Target &t = g_targets[l];
+        const bool preserve_color = (l == gui_layers::kPda && sat_pda);
         const uint32_t n = g_record_count[l];
         if (t.surface == nullptr || n == 0) {
+            if (preserve_color && t.surface != nullptr) {
+                t.dirty = true;
+                t.drawn_this_frame = true;
+                continue;
+            }
             if (t.dirty) clear_target(t, dev);
             continue;
         }
@@ -280,6 +293,11 @@ bool draw(void (*enter_view_type)(), void (*submit)(uint32_t index))
         const float rw = src.x2 - src.x1, rh = src.y2 - src.y1;
         if (!(rw >= 1.0f && rh >= 1.0f)) {
             g_failures++;  // degenerate root rect
+            if (preserve_color) {
+                t.dirty = true;
+                t.drawn_this_frame = true;
+                continue;
+            }
             if (t.dirty) clear_target(t, dev);
             continue;
         }
@@ -294,11 +312,15 @@ bool draw(void (*enter_view_type)(), void (*submit)(uint32_t index))
 
         // Bind the layer's own target and depth-stencil directly; SetRenderTarget
         // resets the D3D viewport to full (0, 0, sp.width, sp.height), so Clear
-        // clears the whole target including any letterbox borders.
+        // clears the whole target including any letterbox borders. When the
+        // overhead satellite feed already blitted into kPda this frame, skip
+        // D3DCLEAR_TARGET so "Satellite overlay" composites directly on top.
         game::Dx9_SetRenderTarget(0, t.surface);
         game::Dx9_SetDepthStencilSurface(t.depth, 0);
-        const DWORD clear_flags = D3DCLEAR_TARGET | (t.depth != nullptr ? (D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL) : 0);
-        if (FAILED(dev->Clear(0, nullptr, clear_flags, 0x00000000, 1.0f, 0))) {
+        const DWORD clear_flags =
+            (preserve_color ? 0 : D3DCLEAR_TARGET) |
+            (t.depth != nullptr ? (D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL) : 0);
+        if (clear_flags != 0 && FAILED(dev->Clear(0, nullptr, clear_flags, 0x00000000, 1.0f, 0))) {
             g_failures++;
         }
 
@@ -369,6 +391,11 @@ const ViewportMap *active_viewport_map()
 IDirect3DTexture9 *texture(Layer layer)
 {
     return layer < kCount ? g_targets[layer].texture : nullptr;
+}
+
+IDirect3DSurface9 *surface(Layer layer)
+{
+    return layer < kCount ? g_targets[layer].surface : nullptr;
 }
 
 bool drawn(Layer layer)

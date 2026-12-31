@@ -7,6 +7,7 @@
 #include "game/render_shell.hpp"
 #include "vr/gui_layers.hpp"
 #include "vr/hud.hpp"
+#include "vr/satellite_feed.hpp"
 #include "vr/world_markers.hpp"
 
 namespace mc2vr::reimpl {
@@ -32,9 +33,10 @@ void LtiRenderer_PublishIfNewFrame(RenderShell *self)
     build_census::on_publish_call();  // debug tap (was MidHook at 0x0074add1)
     PgPrimitive_PublishFrame();
 
-    // VR: publish HUD/layer/marker ranges with the record list (was MidHook at 0x0074add6).
+    // VR: publish HUD/layer/satellite/marker ranges with the record list (was MidHook at 0x0074add6).
     hud::on_publish();
     gui_layers::on_publish();
+    satellite_feed::on_publish();
     world_markers::on_publish();
     build_census::on_publish_return();  // debug tap
 

@@ -20,6 +20,7 @@
 #include "vr/msaa.hpp"
 #include "vr/render_size.hpp"
 #include "vr/reversed_z.hpp"
+#include "vr/satellite_feed.hpp"
 
 namespace mc2vr::render_outputs {
 
@@ -298,6 +299,7 @@ void on_setup_done()
     msaa::ensure(engine_device());
     hud::ensure(engine_device());
     gui_layer_targets::on_setup_done(engine_device());  // registered where the engine registers its targets
+    satellite_feed::ensure(engine_device());
 }
 
 void on_device_restored()
@@ -307,6 +309,7 @@ void on_device_restored()
     msaa::ensure(engine_device());
     hud::ensure(engine_device());
     gui_layer_targets::ensure(engine_device());  // the widget layers' targets
+    satellite_feed::ensure(engine_device());
 }
 
 bool active()
@@ -355,6 +358,7 @@ void on_present(IDirect3DDevice9 *device)
     msaa::ensure(device);
     hud::ensure(device);
     gui_layer_targets::ensure(device);
+    satellite_feed::ensure(device);
     if (!active()) {
         return;
     }
@@ -439,6 +443,7 @@ void on_reset(bool before, long hr)
         msaa::on_reset_before();
         hud::on_reset_before();
         gui_layer_targets::on_reset_before();  // out of their registry entries too
+        satellite_feed::on_reset_before();
         // Engine slots were released by the engine's pre-Reset path
         // (RenderSystem_ReleaseDeviceResources -> LtiRenderer_ReleaseRenderTargets); drop ours so no
         // D3DPOOL_DEFAULT surface survives into Reset.

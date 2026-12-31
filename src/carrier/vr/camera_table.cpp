@@ -284,11 +284,19 @@ void on_entry_filled(uintptr_t rot, uintptr_t slot)
     if (!st && g_entries_n < ENTRIES_MAX) {
         st = &g_entries[g_entries_n++];
         *st = {rot, slot_idx, sub_idx, 0, 0};
-        MC2VR_LOG("camtable: entry first fill: rot=%p (slot=%u.%u) — union rewrite armed",
-                  (void *)rot, slot_idx, sub_idx);
+        MC2VR_LOG("camtable: entry first fill: rot=%p (slot=%u.%u) — %s",
+                  (void *)rot, slot_idx, sub_idx,
+                  slot_idx == 0 ? "union rewrite armed" : "mono (non-HMD slot)");
     }
     if (st) {
         st->fills++;
+    }
+
+    // Only player 0's main slot (slot 0) receives HMD union pose injection and
+    // frame calibration. Auxiliary slots (e.g. slot 1 CamPda for the VR
+    // satellite designator) stay mono with their own pose and projection.
+    if (slot_idx != 0) {
+        return;
     }
 
     // entry+0x10: the 3x3 rotation E, ROW-MAJOR, plus position at +0x30

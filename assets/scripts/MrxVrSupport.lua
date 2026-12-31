@@ -226,3 +226,28 @@ function _Activate(nIndex, nHand)
 		OnMenuChanged(oMenu)
 	end
 end
+
+-- Tags or untags "Satellite overlay" onto the "pda" render layer so the 2D
+-- satellite reticle and minigame draw on top of the live overhead feed on the
+-- held Satellite Designator tablet (vr/satellite_designator).
+function TagSatelliteLayer(nOn)
+	local bOk, sError = pcall(_TagSatelliteLayer, nOn)
+	if not bOk then
+		Vr.Log("MrxVrSupport.TagSatelliteLayer: " .. tostring(sError))
+	end
+end
+
+function _TagSatelliteLayer(nOn)
+	local uPlayer = Player.GetLocalPlayer()
+	if not uPlayer then
+		return
+	end
+
+	local oSat = MrxGuiBase.GetWidgetByNameAndOwner("Satellite overlay", uPlayer)
+	if not oSat or not oSat.BasicData or not oSat.BasicData.uId then
+		Vr.Log("MrxVrSupport.TagSatelliteLayer: Satellite overlay widget not found (nOn=" .. tostring(nOn) .. ")")
+		return
+	end
+
+	Vr.SetWidgetLayer(oSat.BasicData.uId, (nOn and 0 ~= nOn) and "pda" or "")
+end

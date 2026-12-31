@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "vr/controls.hpp"
+#include "vr/satellite_designator.hpp"
 #include "vr/vr_menu.hpp"
 
 namespace mc2vr::reimpl {
@@ -15,6 +16,7 @@ void PadState_UpdateMasks(PadState *pad)
 {
     controls::on_pad_bytes(pad);
     vr_menu::on_pad_bytes(pad);
+    satellite_designator::on_pad_bytes(pad);
 
     uint64_t held = 0;
     for (int i = 0; i < pad_id::kCount; i++) {

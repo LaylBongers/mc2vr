@@ -16,6 +16,7 @@
 #include "game/scene_objects.hpp"
 #include "log.hpp"
 #include "reimpl/render/mesh_batch.hpp"
+#include "vr/satellite_feed.hpp"
 
 namespace mc2vr::reimpl {
 
@@ -56,6 +57,11 @@ bool occlusion_visible(const RenderObject *obj, uint32_t frame)
 
 void ViewObjects_DrawAndEmitOcclusionBoxes(Scene *scene, RenderObject **objects, int32_t count)
 {
+    // VR: satellite offscreen view skips depth prepass and occlusion queries so it
+    // never polls, stamps, or overwrites views[1]'s occlusion-query history.
+    if (satellite_feed::is_building()) {
+        return;
+    }
     const uint32_t frame = render_shell_b()->frame;
     const bool boxes = !occlusion_off::boxes_off();
     for (int32_t i = 0; i < count; i++) {
@@ -88,21 +94,26 @@ void ObjectOcclusionQueries_PollAndMarkVisible(Scene *scene, RenderObject **obje
 {
     RenderShell *const shell = render_shell_b();
     const ViewContext &ctx = shell->views[shell->curView].ctx;
+    const bool sat = satellite_feed::is_building();
     for (int32_t i = 0; i < count; i++) {
         RenderObject *const obj = objects[i];
         // Fix: no poll here; ViewObjects_DrawAndEmitOcclusionBoxes stamped
         // the same objects earlier in this view's build.
-        if (!occlusion_visible(obj, shell->frame)) {
+        // VR: satellite view bypasses views[1]'s occlusion hysteresis so objects
+        // hidden from the player's eye still appear from overhead.
+        if (!sat && !occlusion_visible(obj, shell->frame)) {
             continue;
         }
         if ((masks[i] & ctx.objectMasks[ctx.objectMaskIdx]) == 0) {
-            if (obj->alpha > kDepthPrepassAlpha) {
+            if (!sat && obj->alpha > kDepthPrepassAlpha) {
                 g_mask_mismatch.fetch_add(1, std::memory_order_relaxed);
             }
             continue;
         }
         RenderObject_EmitScene(obj, scene);
-        obj->flags14 |= 8;
+        if (!sat) {
+            obj->flags14 |= 8;
+        }
     }
 }
 

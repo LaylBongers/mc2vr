@@ -9,6 +9,7 @@
 #include "game/player.hpp"
 #include "game/view_context.hpp"
 #include "game/weapons.hpp"
+#include "vr/satellite_designator.hpp"
 #include "vr/weapons.hpp"
 
 namespace mc2vr::reimpl {
@@ -101,9 +102,14 @@ void Player_UpdateAimRay(uint8_t *player, float *out, float dt)
     uint32_t &query = at<uint32_t>(player, player::kAimQuery);
     if (query != 0) query = 0;
 
+    const bool sat_use_slot1 =
+        (player == Player_GetByIndex(0)) && satellite_designator::slot1_entry_ready();
+
     // The player's camera-table slot.
     int slot;
-    if (at<uint8_t>(player, player::kOwnView) != 0) {
+    if (sat_use_slot1) {
+        slot = satellite_designator::kCameraSlot;
+    } else if (at<uint8_t>(player, player::kOwnView) != 0) {
         slot = at<int32_t>(player, player::kViewIndex) + 3;
     } else {
         slot = (at<int32_t>(player, player::kPadIndex) >= 0 ? 1 : 0) * 2 - 1;
@@ -140,7 +146,14 @@ void Player_UpdateAimRay(uint8_t *player, float *out, float dt)
     const uint32_t ignore = ray_ignore(human);
 
     float vr_origin[3], vr_dir[3];
-    if (weapons::aim_ray(player, ignore != human, vr_origin, vr_dir)) {
+    if (sat_use_slot1) {
+        // VR satellite designator: cast straight from slot 1's CamPda matrix
+        // (origin m[12..14] along forward m[8..10]), skipping gun barrel aim.
+        copy3(origin, &m[12]);
+        copy3(dir, &m[8]);
+        float tmp[3];
+        copy3(dir, Vector_Normalize(dir, tmp));
+    } else if (weapons::aim_ray(player, ignore != human, vr_origin, vr_dir)) {
         // VR: the active gun's muzzle along its barrel (already unit length).
         copy3(origin, vr_origin);
         copy3(dir, vr_dir);
@@ -168,7 +181,9 @@ void Player_UpdateAimRay(uint8_t *player, float *out, float dt)
     alignas(16) float start[4];
     Player_AimRayStart(ignore, player, start, &dist);
     query = Raycast_Issue(g_RaycastSystem::get(), start, end, 0, kRayType, ignore, 1, 0);
-    const uint32_t scanned = Player_ScanAimTarget(player, dist);
+    // Player_ScanAimTarget projects through slot 0's eye camera; skip it while
+    // satellite targeting uses slot 1 so player+0x11c tracks the satellite ray.
+    const uint32_t scanned = sat_use_slot1 ? 0u : Player_ScanAimTarget(player, dist);
     if (scanned != 0) {
         if (scanned != target) at<uint32_t>(player, player::kAimHuman) = 0;
         target = scanned;

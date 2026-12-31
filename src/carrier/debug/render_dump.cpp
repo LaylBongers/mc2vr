@@ -16,6 +16,7 @@
 #include "vr/hand_panels.hpp"
 #include "vr/pda_handheld.hpp"
 #include "vr/gui_layer_targets.hpp"
+#include "vr/satellite_feed.hpp"
 #include "vr/view_fade.hpp"
 #include "vr/cull_frustum.hpp"
 #include "vr/first_person.hpp"
@@ -265,6 +266,7 @@ void report_window()
     ui_pointer::report_window();
     vr_menu::report_window();
     gui_layer_targets::report_window();
+    satellite_feed::report_window();
     world_markers::report_window();
     gui_census::report_window();
     material_census::report_window();

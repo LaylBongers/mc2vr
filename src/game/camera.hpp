@@ -248,6 +248,25 @@ static_assert(offsetof(CamCar, view_toggle) == 0x618 && offsetof(CamCar, view_mo
               sizeof(CamCar) == 0x6d0);
 inline constexpr uintptr_t kCamCarVtbl = 0x00bd2018u;
 inline constexpr uintptr_t kCamScriptVtbl = 0x00bd2110u;  // class "script" (cinematic / hijack QTE shots)
+inline constexpr uintptr_t kCamPdaVtbl = 0x00bce478u;     // class "pda" (satellite designator overhead camera)
+
+// Activation snapshot passed to Cam::OnActivate (vtable +0x08), populated from
+// the outgoing camera by CamActivateInfo_FromCamera (FUN_0070a5c0).
+struct CamActivateInfo {
+    uint32_t class_id;  // +0x00: old_cam->vtable[+0x2c]()
+    Pose pose;          // +0x04..+0x23: CameraEntity_GetPoseRecord(old_cam)
+    float vel[3];       // +0x24..+0x2f: old_cam +0x70..+0x78
+};
+static_assert(sizeof(CamActivateInfo) == 0x30);
+
+// Populates CamActivateInfo (ESI) from old_cam (EDI); returns out.
+inline constexpr Function<CamActivateInfo *(Cam *old_cam, CamActivateInfo *out)> CamActivateInfo_FromCamera{
+    "CamActivateInfo_FromCamera", 0x0070a5c0u, {EDI, ESI}};
+// Cam vtable +0x08 (OnActivate): thiscall(cam, prev_info_or_null), ret 4.
+// For CamPda (0x0071f330), copies yaw from prev_info->pose.quat and initializes
+// the overhead working pose.
+inline constexpr Method<void(Cam *self, const CamActivateInfo *prev)> Cam_OnActivate{
+    "Cam_OnActivate", 0x08, {ECX, STK}};
 
 // CamCar_Update (CamCar_vtbl slot 4): thiscall(camera, dt), ret 4.
 // Reimplemented: reimpl/camera/cam_car_update.hpp.
@@ -311,6 +330,12 @@ inline constexpr Function<void(CamSlotLayer *layer, const CamSettings *record, f
 // The record's settings (ECX) into the slot's active entry (EAX).
 inline constexpr Function<void(const CamSettings *record, CamSlot *slot)> CamSlot_WriteEntrySettings{
     "CamSlot_WriteEntrySettings", 0x00466640u, {ECX, EAX}};
+// Assigns camera (or null) to a g_CameraTable slot: stdcall(slot, camera,
+// player), ret 0xc. Deactivates old camera (vtbl +0xc), installs new camera at
+// slot+0x1e0, starts switch blend, and calls new camera's OnActivate (vtbl +0x8).
+inline constexpr Function<void(CamSlot *slot, Cam *camera, uint8_t *player)> CamSlot_SetCamera{
+    "CamSlot_SetCamera", 0x0070abc0u, {STK, STK, STK}, Pops{0xc}};
+
 // The slot's entry settings from its camera through the layers: stdcall(slot,
 // dt), ret 8; CameraTable_FillFromPose's last step. Reimplemented:
 // reimpl/camera/slot_settings.hpp.

@@ -16,7 +16,7 @@
 
 #include <cstdint>
 
-#include "vr/vec_math.hpp"
+#include "vr/vr_display.hpp"
 
 namespace mc2vr::pda_handheld {
 
@@ -27,15 +27,7 @@ inline constexpr uint32_t kSurfaceId = 2;
 // consumed on the render thread by ui_stage for the Space::World cursor dot
 // overlay). `forward` is the screen's front normal (+Z of ScreenHardpoint,
 // pointing toward the viewer).
-struct ScreenPose {
-    math::Vec3 center{};
-    math::Vec3 right{1, 0, 0};
-    math::Vec3 up{0, 1, 0};
-    math::Vec3 forward{0, 0, 1};
-    float half_w = 0.0f;
-    float half_h = 0.0f;
-    bool valid = false;
-};
+using ScreenPose = vr_display::ScreenPose;
 
 // conf pda_mode=handheld|screen (default handheld).
 bool set_mode(const char *value);

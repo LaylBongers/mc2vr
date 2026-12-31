@@ -15,6 +15,7 @@
 #include "vr/hand_use.hpp"
 #include "vr/interaction.hpp"
 #include "vr/interaction_game.hpp"
+#include "vr/satellite_designator.hpp"
 #include "vr/script_api.hpp"
 #include "vr/vec_math.hpp"
 #include "vr/weapons.hpp"
@@ -43,12 +44,11 @@ uint8_t *find(uintptr_t store, uint32_t handle)
 }
 
 // What the slot shows for an entry: resolved directly from the designator
-// template's own stock ModelName (g_Rel_ObjectModel) and WeaponTrigger store
-// (trigger-class designators like Satellite Designator aren't VR yet).
+// template's own stock ModelName (g_Rel_ObjectModel).
 struct Display {
     char designator[48] = "";  // the designator template's name (Airstrike.EquipDesignator's argument)
     uint32_t model = 0;        // the designator template's ModelName hash (0: none / unresolved)
-    bool placeholder = false;  // shown and cycled, never activated in VR (WeaponTrigger: satellite)
+    bool placeholder = false;  // shown and cycled, never activated in VR
 };
 
 Display resolve_display(const char *designator)
@@ -67,9 +67,6 @@ Display resolve_display(const char *designator)
                   des_tmpl);
         return d;
     }
-    // Trigger-class designators (Satellite Designator) open the flat PDA
-    // satellite view rather than firing/throwing in VR; show as placeholder.
-    d.placeholder = find(g_Store_WeaponTrigger, des_tmpl) != nullptr;
     return d;
 }
 
@@ -157,7 +154,10 @@ public:
         if (!f.active) {
             if (human_ != 0) {
                 read(human_);
-                if (hand_ >= 0) let_go(f, "hands inactive");
+                if (hand_ >= 0) {
+                    if (satellite_designator::active()) satellite_designator::request_cancel();
+                    let_go(f, "hands inactive");
+                }
             }
             remove_display("hands inactive");
             clear_hold_state();
@@ -195,7 +195,8 @@ public:
             if (des_.weapon != 0) {
                 const bool live = des_.projectile != 0;
                 out.hold(h, kDesignator, des_.weapon);
-                if (!live) body_slot::claim_use(out, h, kCycle, des_.weapon, kClaimPriority);
+                if (!live && !satellite_designator::active())
+                    body_slot::claim_use(out, h, kCycle, des_.weapon, kClaimPriority);
                 if (weapon_class(des_.weapon) == static_cast<int>(WeaponClass::kThrown))
                     thrower_.aim(f, out, h, des_.weapon, live ? des_.projectile : des_.weapon);
             } else {
@@ -251,6 +252,9 @@ public:
     void release(const interaction::Frame &f, int hand, const interaction::Hold &hold) override
     {
         if ((hold.kind != kDisplayHold && hold.kind != kDesignator) || hand_ != hand) return;
+        if (satellite_designator::active()) {
+            satellite_designator::request_cancel();
+        }
         let_go(f, "released");
         clear_hold_state();
         sync_hud(0);
@@ -258,8 +262,8 @@ public:
                   (unsigned long long)f.number);
     }
 
-    // The trigger is the designator's own (hand_use: thrown, gun); on the
-    // display it does nothing.
+    // The trigger is the designator's own (hand_use: thrown, gun, trigger); on
+    // the display it does nothing.
     bool hold_update(const interaction::Frame &f, int hand, const interaction::Hold &hold,
                      const interaction::HandInput &in) override
     {
@@ -273,8 +277,11 @@ public:
                 *reinterpret_cast<uint16_t *>(inst + kInstanceFlags) |= 1;
             read(human_);
             sync_hud(0);
+        } else if (u == hand_use::Use::kDetonated) {
+            read(human_);
+            sync_hud(0);
         }
-        return u == hand_use::Use::kPulled || u == hand_use::Use::kThrown;
+        return u == hand_use::Use::kPulled || u == hand_use::Use::kThrown || u == hand_use::Use::kDetonated;
     }
 
     // The holding hand's use button: instant cancel (free) and synchronous
@@ -668,7 +675,7 @@ private:
     // Never called from inside a Lua binding (only from update/activate/release/press/hold_update).
     void sync_hud(int scroll_dir)
     {
-        const bool want_visible = hand_ >= 0 && !has_live_projectile();
+        const bool want_visible = hand_ >= 0 && !has_live_projectile() && !satellite_designator::active();
         const int sel_1based = sel_ + 1;
         const StoredEntry &e = selected();
         const Display *d = display_of(e);

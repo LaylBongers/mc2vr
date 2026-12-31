@@ -1,7 +1,22 @@
 kind = "template"
 inherits = "Satellite Designator"
 
+[[EquipmentDock]]
+LocalHardpoint = "HP_VR_Grip"
+RemoteHardpoint = "FA761573"
+priority = 1.0
+
+[ModelName]
+Model = "mc2vr_pda"
+
+[VrDisplay]
+GripHardpoint = "HP_VR_Grip"
+Interactive = 0
+ScreenHardpoint = "HP_VR_Screen"
+ScreenHeight = 0.162
+ScreenWidth = 0.288
+
 [VrWeapon]
-OneHanded = 0
+OneHanded = 1
 SupportEnd = 0.85
 SupportStart = 0.3

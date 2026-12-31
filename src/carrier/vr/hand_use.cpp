@@ -6,6 +6,7 @@
 #include "log.hpp"
 #include "reimpl/weapons/inventory_holster_done.hpp"
 #include "reimpl/weapons/weapon_trigger.hpp"
+#include "vr/satellite_designator.hpp"
 #include "vr/secondary_slot_engine.hpp"
 
 namespace mc2vr::hand_use {
@@ -54,8 +55,8 @@ Use use(const interaction::Frame &f, int hand, uint32_t human, const weapons::He
         weapons::hand_trigger(hand, w, in.fire);
         return Use::kFired;
     case static_cast<int>(WeaponClass::kTrigger):
-        if (held.source != Source::kSecondary || !in.fire.pressed) return Use::kNone;  // the satellite: not in VR yet
-        {
+        if (!in.fire.pressed) return Use::kNone;
+        if (held.source == Source::kSecondary) {
             const char *why = nullptr;
             const bool ok = secondary_slot::engine::detonate(human, w, &why);
             if (!ok) {
@@ -64,6 +65,34 @@ Use use(const interaction::Frame &f, int hand, uint32_t human, const weapons::He
             }
             return ok ? Use::kDetonated : Use::kNone;
         }
+        if (held.source == Source::kSupport) {
+            if (satellite_designator::active()) return Use::kNone;
+            RuntimeWeapon *const rw = runtime_weapon(w);
+            if (rw == nullptr || !reimpl::Weapon_CanFire(w)) {
+                MC2VR_LOG("hand_use: %s hand's trigger designator %08X: Weapon_CanFire refused | frame %llu",
+                          interaction::hand_name(hand), w, (unsigned long long)f.number);
+                return Use::kNone;
+            }
+            if (!reimpl::Weapon_PullTriggerByHand(w)) {
+                MC2VR_LOG("hand_use: %s hand's trigger designator %08X: Weapon_PullTriggerByHand refused | frame %llu",
+                          interaction::hand_name(hand), w, (unsigned long long)f.number);
+                return Use::kNone;
+            }
+            const bool fired = Weapon_FireShot(w, rw, nullptr, nullptr);
+            reimpl::Weapon_ReleaseTriggerByHand(w, g_WeaponFloat_MinusOne::get());
+            if (uint8_t *const inv =
+                    ComponentStore_FindData(reinterpret_cast<const void *>(g_Store_RuntimeInventory), human)) {
+                auto &busy = *reinterpret_cast<uint32_t *>(inv + runtime_inventory::kBusyWeapon);
+                if (busy == w) {
+                    busy = 0;
+                    weapons::on_busy_released(human, inv);
+                }
+            }
+            MC2VR_LOG("hand_use: %s hand's trigger designator %08X: fired=%d | frame %llu",
+                      interaction::hand_name(hand), w, fired ? 1 : 0, (unsigned long long)f.number);
+            return fired ? Use::kDetonated : Use::kNone;
+        }
+        return Use::kNone;
     default:
         return Use::kNone;
     }

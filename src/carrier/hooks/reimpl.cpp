@@ -55,9 +55,11 @@
 #include "reimpl/hud/reticle_state.hpp"
 #include "reimpl/player/aim_ray.hpp"
 #include "reimpl/player/context_action.hpp"
+#include "reimpl/player/select_view_mode.hpp"
 #include "reimpl/render/begin_submit.hpp"
 #include "reimpl/render/bloom_emit_passes.hpp"
 #include "reimpl/render/build_camera_constants.hpp"
+#include "reimpl/render/build_scene_records.hpp"
 #include "reimpl/render/clouds_emit.hpp"
 #include "reimpl/render/end_sub_view.hpp"
 #include "reimpl/render/material_flags.hpp"
@@ -102,6 +104,7 @@ const std::array kReplacements = {
     replace<game::PgPrimitive_SubmitToGPU, &reimpl::PgPrimitive_SubmitToGPU>(0x0085647fu),
     replace<game::LtiRenderer_BeginSubmit, &reimpl::LtiRenderer_BeginSubmit>(0x0074ac2bu),
     replace<game::LtiRenderer_PublishIfNewFrame, &reimpl::LtiRenderer_PublishIfNewFrame>(0x0074adecu),
+    replace<game::RenderShell_BuildSceneRecords, &reimpl::RenderShell_BuildSceneRecords>(0x0085ad64u),
     replace<game::RenderShell_EndSubView, &reimpl::RenderShell_EndSubView>(0x0062eebfu),
     replace<game::RenderShell_SetupViewports, &reimpl::RenderShell_SetupViewports>(0x0085ab47u),
     replace<game::ViewContext_BuildCameraConstants, &reimpl::ViewContext_BuildCameraConstants>(0x00859921u),
@@ -127,6 +130,7 @@ const std::array kReplacements = {
     replace<game::PadState_UpdateMasks, &reimpl::PadState_UpdateMasks>(0x004fb3aau),
     replace<game::Input_UpdateMouse, &reimpl::Input_UpdateMouse>(0x004fdb50u),
     replace<game::Player_SetContextAction, &reimpl::Player_SetContextAction>(0x006a0dcbu),
+    replace<game::Player_SelectViewMode, &reimpl::Player_SelectViewMode>(0x006a1e56u),
     replace<game::Player_UpdateAimRay, &reimpl::Player_UpdateAimRay>(0x006a2bceu),
     replace<game::HudWeapons_PollChanged, &reimpl::HudWeapons_PollChanged>(0x005f01a2u),
     replace<game::Reticle_UpdateState, &reimpl::Reticle_UpdateState>(0x005f04e5u),

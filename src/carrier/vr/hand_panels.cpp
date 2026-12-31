@@ -14,6 +14,7 @@
 #include "vr/body_slot.hpp"
 #include "vr/full_body.hpp"
 #include "vr/gui_layers.hpp"
+#include "vr/satellite_designator.hpp"
 #include "vr/support_slot.hpp"
 #include "vr/tracking.hpp"
 #include "vr/vec_math.hpp"
@@ -283,6 +284,7 @@ void on_frame()
     const bool layers = gui_layers::active();
     const int sup_hand = support_slot::held_hand();
     const bool sup_cooking = support_slot::has_live_projectile();
+    const bool sat_active = satellite_designator::active();
 
     uint32_t wanted_mask = 0;
     for (int hand = 0; hand < kHands; hand++) {
@@ -298,7 +300,7 @@ void on_frame()
             } else if (held.source == weapons::Source::kSecondary && held.projectile == 0) {
                 want_kind = Kind::kSecondary;
                 want_parent = human;
-            } else if (sup_hand == hand && !sup_cooking) {
+            } else if (sup_hand == hand && !sup_cooking && !sat_active) {
                 want_kind = Kind::kSupport;
                 want_parent = human;
             }

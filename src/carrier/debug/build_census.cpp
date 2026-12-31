@@ -325,7 +325,7 @@ void h_task_render(safetyhook::Context &)
     event(EV_TASK_RENDER, qpc_now());
 }
 
-void h_build_in(safetyhook::Context &)
+void build_in()
 {
     const int64_t now = qpc_now();
     event(EV_BUILD_IN, now);
@@ -341,7 +341,7 @@ void h_build_in(safetyhook::Context &)
     InterlockedExchange(&g_build_active, 1);
 }
 
-void h_build_out(safetyhook::Context &)
+void build_out()
 {
     const int64_t now = qpc_now();
     InterlockedExchange(&g_build_active, 0);
@@ -434,12 +434,10 @@ const Site SITES[] = {
     {"RenderTask_RenderFrame", MC2_RENDERTASK_RENDERFRAME, h_task_render},
     {"RenderTask_BuildScene", MC2_RENDERTASK_BUILDSCENE, h_task_build},
     {"RenderTask_PublishRecords", MC2_RENDERTASK_PUBLISH, h_task_publish},
-    {"BuildSceneRecords entry", MC2_BUILDSCENE_ENTRY, h_build_in},
-    {"BuildSceneRecords loop done", MC2_BUILDSCENE_LOOP_DONE, h_build_out},
     {"PgPrimitiveScratchRecord_Submit", MC2_PRIM_SCRATCH_SUBMIT, h_submit},
 };
 constexpr size_t SITE_COUNT = sizeof(SITES) / sizeof(SITES[0]);
-constexpr size_t kTraceSites = 6;  // RenderTask_* x4, the build bracket (PublishFrame / BeginDisplay are tapped in reimpl/)
+constexpr size_t kTraceSites = 4;  // RenderTask_* x4 (BuildSceneRecords / PublishFrame / BeginDisplay are tapped in reimpl/)
 SafetyHookMid g_mid[SITE_COUNT];
 
 uint64_t g_window_frame0 = 0;
@@ -493,6 +491,20 @@ bool set_enabled(const char *value)
     }
     MC2VR_LOG("build: debug_build_census = %s", value);
     return true;
+}
+
+void on_build_in()
+{
+    if (g_installed) {
+        build_in();
+    }
+}
+
+void on_build_out()
+{
+    if (g_installed) {
+        build_out();
+    }
 }
 
 void on_publish_call()

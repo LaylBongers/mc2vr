@@ -19,9 +19,9 @@
 #include "log.hpp"
 #include "vr/full_body.hpp"
 #include "vr/gui_layers.hpp"
-#include "vr/hud.hpp"
-#include "vr/ui_pointer.hpp"
+#include "vr/satellite_designator.hpp"
 #include "vr/vec_math.hpp"
+#include "vr/vr_display.hpp"
 #include "vr/weapons.hpp"
 #include "window_report.hpp"
 
@@ -67,14 +67,9 @@ struct ModelState {
     uint32_t serial = 0;
     uint64_t lost_frame = 0;
 
-    bool hp_resolved = false;
     bool link_has_grip = false;
     bool hp_error_logged = false;
-    Vec3 attach_pos{};
-    Quat attach_q{};
-    Vec3 screen_pos{};
-    Quat screen_q{};
-    vr_components::VrDisplay display{};
+    vr_display::Resolved display{};
 };
 ModelState g_pda{};
 
@@ -212,31 +207,12 @@ void publish_pose(const ScreenPose &sp)
     g_pose_seq.store(seq + 2, std::memory_order_release);
 }
 
-// Extracts an orthonormal right-handed rigid frame (position + unit quaternion)
-// from a 4x4 row-vector engine matrix (rows 0/1 = X/Y axes, row 3 = translation).
-bool extract_rigid_frame(const float m[16], Vec3 *out_pos, Quat *out_q)
-{
-    Vec3 x = math::load3(&m[0]);
-    Vec3 y = math::load3(&m[4]);
-    if (!math::normalize(x, &x, 1e-4f)) return false;
-    if (!math::normalize(math::reject(y, x), &y, 1e-4f)) return false;
-    const Vec3 z = math::cross(x, y);
-    *out_pos = math::load3(&m[12]);
-    *out_q = math::normalized(math::quat_from_basis(x, y, z));
-    return true;
-}
-
 void clear_instance()
 {
     g_pda.handle = 0;
     g_pda.parent = 0;
-    g_pda.hp_resolved = false;
     g_pda.link_has_grip = false;
     g_pda.hp_error_logged = false;
-    g_pda.attach_pos = {};
-    g_pda.attach_q = {};
-    g_pda.screen_pos = {};
-    g_pda.screen_q = {};
     g_pda.display = {};
 }
 
@@ -280,15 +256,14 @@ void write_link(uint32_t human, uint32_t handle)
     PhysicalLinkRecord rec{};
     rec.parent_hash = human_hardpoint::kLeftPalm;
     rec.child = handle;
-    Pose_SetIdentity(&rec.local, 0);
-    math::store3(rec.local.pos, g_pda.attach_pos);
-    rec.local.quat[0] = g_pda.attach_q.x;
-    rec.local.quat[1] = g_pda.attach_q.y;
-    rec.local.quat[2] = g_pda.attach_q.z;
-    rec.local.quat[3] = g_pda.attach_q.w;
+    if (g_pda.display.valid) {
+        rec.local = g_pda.display.attach_local[weapons::kLeftHand];
+    } else {
+        Pose_SetIdentity(&rec.local, 0);
+    }
     rec.local.serial = ++g_pda.serial;
     Relation_Set(reinterpret_cast<const void *>(g_Rel_RuntimePhysicalLink), human, handle, handle, &rec);
-    g_pda.link_has_grip = g_pda.hp_resolved;
+    g_pda.link_has_grip = g_pda.display.valid;
 }
 
 // Resolves GripHardpoint (for attach_local = inverse(HP_VR_Grip)) and
@@ -296,97 +271,28 @@ void write_link(uint32_t human, uint32_t handle)
 // live, caching them for this spawn and updating RuntimePhysicalLink right away.
 bool resolve_hardpoints()
 {
-    using namespace game;
-    if (g_pda.hp_resolved) return true;
+    if (g_pda.display.valid) return true;
     if (g_pda.handle == 0) return false;
 
-    const auto *display = hooks::vr_components::find<vr_components::VrDisplay>(g_pda.handle);
-    if (display == nullptr) {
-        if (!g_pda.hp_error_logged) {
+    const char *reason = nullptr;
+    if (!vr_display::resolve(g_pda.handle, &g_pda.display, &reason)) {
+        if (reason != nullptr && !g_pda.hp_error_logged) {
             g_pda.hp_error_logged = true;
-            MC2VR_LOG("pda_handheld: ERROR instance %08X has no VrDisplay component", g_pda.handle);
+            MC2VR_LOG("pda_handheld: ERROR resolve VrDisplay on %08X failed (%s)", g_pda.handle, reason);
         }
         return false;
     }
-
-    // Pose record first: Object_GetHardpointLocalMatrix resolves against it.
-    if (PoseStore_GetOwnerObject(g_pda.handle) == nullptr) return false;
-
-    alignas(16) float grip_m[16];
-    alignas(16) float screen_m[16];
-    const bool grip_ok = display->grip_hardpoint != 0 &&
-                         Object_GetHardpointLocalMatrix(display->grip_hardpoint, g_pda.handle, grip_m) != 0;
-    const bool screen_ok = display->screen_hardpoint != 0 &&
-                           Object_GetHardpointLocalMatrix(display->screen_hardpoint, g_pda.handle, screen_m) != 0;
-    if (!grip_ok || !screen_ok) {
-        if (!g_pda.hp_error_logged) {
-            g_pda.hp_error_logged = true;
-            MC2VR_LOG("pda_handheld: ERROR missing hardpoints on %08X (grip %08X=%d, screen %08X=%d)", g_pda.handle,
-                      display->grip_hardpoint, grip_ok ? 1 : 0, display->screen_hardpoint, screen_ok ? 1 : 0);
-        }
-        return false;
-    }
-
-    Vec3 gt{};
-    Quat gq{};
-    Vec3 st{};
-    Quat sq{};
-    if (!extract_rigid_frame(grip_m, &gt, &gq) || !extract_rigid_frame(screen_m, &st, &sq)) {
-        if (!g_pda.hp_error_logged) {
-            g_pda.hp_error_logged = true;
-            MC2VR_LOG("pda_handheld: ERROR degenerate hardpoint matrix on %08X", g_pda.handle);
-        }
-        return false;
-    }
-
-    const Quat attach_q = math::conj(gq);
-    const Vec3 attach_pos = -math::rotate(attach_q, gt);
-
-    g_pda.display = *display;
-    g_pda.attach_pos = attach_pos;
-    g_pda.attach_q = attach_q;
-    g_pda.screen_pos = st;
-    g_pda.screen_q = sq;
-    g_pda.hp_resolved = true;
 
     if (g_pda.parent != 0) {
         write_link(g_pda.parent, g_pda.handle);
     }
 
+    const auto &comp = g_pda.display.comp;
+    const auto &al = g_pda.display.attach_local[weapons::kLeftHand];
     MC2VR_LOG("pda_handheld: resolved VrDisplay on %08X: ScreenWidth=%.4f ScreenHeight=%.4f ScreenHardpoint=%08X "
               "GripHardpoint=%08X Interactive=%d | attach_local pos=(%.4f, %.4f, %.4f) quat=(%.4f, %.4f, %.4f, %.4f)",
-              g_pda.handle, display->screen_width, display->screen_height, display->screen_hardpoint,
-              display->grip_hardpoint, display->interactive, attach_pos.x, attach_pos.y, attach_pos.z, attach_q.x,
-              attach_q.y, attach_q.z, attach_q.w);
-    return true;
-}
-
-// Compute the PDA's exact world-space screen pose:
-// palm_world x attach_local x screen_local.
-bool read_world_screen_pose(uint32_t human, ScreenPose *out)
-{
-    if (!g_pda.hp_resolved) return false;
-
-    alignas(16) float palm_m[16];
-    if (game::Object_GetHardpointWorldMatrix(human, game::human_hardpoint::kLeftPalm, palm_m) < 1) return false;
-
-    Vec3 palm_pos{};
-    Quat palm_q{};
-    if (!extract_rigid_frame(palm_m, &palm_pos, &palm_q)) return false;
-
-    const Vec3 pda_world_pos = palm_pos + math::rotate(palm_q, g_pda.attach_pos);
-    const Quat pda_world_q = math::normalized(palm_q * g_pda.attach_q);
-
-    const Vec3 world_screen_center = pda_world_pos + math::rotate(pda_world_q, g_pda.screen_pos);
-    const Quat world_screen_q = math::normalized(pda_world_q * g_pda.screen_q);
-
-    out->center = world_screen_center;
-    out->right = math::rotate(world_screen_q, Vec3{1.0f, 0.0f, 0.0f});
-    out->up = math::rotate(world_screen_q, Vec3{0.0f, 1.0f, 0.0f});
-    out->forward = math::rotate(world_screen_q, Vec3{0.0f, 0.0f, 1.0f});
-    out->half_w = g_pda.display.screen_width * 0.5f;
-    out->half_h = g_pda.display.screen_height * 0.5f;
-    out->valid = true;
+              g_pda.handle, comp.screen_width, comp.screen_height, comp.screen_hardpoint, comp.grip_hardpoint,
+              comp.interactive, al.pos[0], al.pos[1], al.pos[2], al.quat[0], al.quat[1], al.quat[2], al.quat[3]);
     return true;
 }
 
@@ -417,7 +323,7 @@ bool spawn_pda(uint32_t human, uint32_t tmpl)
     if (Object_GetHardpointWorldMatrix(human, human_hardpoint::kLeftPalm, palm_m) < 1) return false;
     Vec3 palm_pos{};
     Quat palm_q{};
-    if (!extract_rigid_frame(palm_m, &palm_pos, &palm_q)) return false;
+    if (!vr_display::extract_rigid_frame(palm_m, &palm_pos, &palm_q)) return false;
 
     Pose spawn_pose{};
     Pose_SetIdentity(&spawn_pose, 0);
@@ -499,7 +405,7 @@ void deactivate(const char *why)
         MC2VR_LOG("pda_handheld: restored world pause while still in PDA flow");
     }
     g_unpaused_pda = false;
-    gui_layers::set_layer_wanted(gui_layers::kPda, false);
+    gui_layers::set_layer_wanted(gui_layers::kPda, satellite_designator::active());
     untag_widget();
     restore_bg(widget_table());
     restore_hidden_weapon();
@@ -599,7 +505,7 @@ void on_frame()
             g_hidden_weapon != 0) {
             deactivate("PDA closed or untracked");
         } else {
-            gui_layers::set_layer_wanted(gui_layers::kPda, false);
+            gui_layers::set_layer_wanted(gui_layers::kPda, satellite_designator::active());
         }
         return;
     }
@@ -675,7 +581,7 @@ void on_frame()
     }
     if (g_pda.handle == 0) {
         spawn_pda(human, tmpl);
-    } else if (!g_pda.hp_resolved) {
+    } else if (!g_pda.display.valid) {
         resolve_hardpoints();
     }
 }
@@ -699,39 +605,20 @@ void update_surface()
 
     unpause_pda_world();
 
-    if (g_pda.handle != 0 && !g_pda.hp_resolved) {
+    if (g_pda.handle != 0 && !g_pda.display.valid) {
         resolve_hardpoints();
     }
 
     full_body::StageFrame sf{};
     ScreenPose sp{};
-    if (!full_body::stage_frame(&sf) || !(sf.scale > 1e-4f) || !read_world_screen_pose(human, &sp)) {
+    if (!full_body::stage_frame(&sf) || !(sf.scale > 1e-4f) ||
+        !vr_display::world_screen_pose(human, weapons::kLeftHand, g_pda.display, &sp)) {
         publish_pose(ScreenPose{});
         return;
     }
 
-    if (g_pda.display.interactive != 0) {
-        const Quat w2s = math::conj(sf.stage_to_world);
-        const float inv_s = 1.0f / sf.scale;
-
-        // Map the exact world-space screen pose into OpenXR STAGE space via the
-        // posed eye anchor (sf.eye_world <-> sf.head.pos, scale sf.scale).
-        // ui_pointer::Surface::forward points AWAY from viewer (front normal = -forward),
-        // while ScreenPose::forward is the front normal (+Z of ScreenHardpoint, toward viewer).
-        ui_pointer::Surface surf{};
-        surf.id = kSurfaceId;
-        surf.center = sf.head.pos + math::rotate(w2s, sp.center - sf.eye_world) * inv_s;
-        surf.right = math::rotate(w2s, sp.right);
-        surf.up = math::rotate(w2s, sp.up);
-        surf.forward = -math::rotate(w2s, sp.forward);
-        surf.half_w = sp.half_w * inv_s;
-        surf.half_h = sp.half_h * inv_s;
-        surf.gui_x1 = 0.0f;
-        surf.gui_y1 = 0.0f;
-        surf.gui_x2 = static_cast<float>(hud::kLayoutW);
-        surf.gui_y2 = static_cast<float>(hud::kLayoutH);
-        surf.hand_mask = 1u << 1;  // right hand only
-        ui_pointer::add_surface(surf);
+    if (g_pda.display.comp.interactive != 0) {
+        vr_display::register_pointer_surface(kSurfaceId, sp, sf, 1u << weapons::kRightHand);
     }
 
     publish_pose(sp);
@@ -747,20 +634,20 @@ void on_before_attachments()
     const uint32_t human = tracked != 0 ? tracked : seated;
     if (human == 0 || human != g_pda.parent) return;
 
-    if (!g_pda.hp_resolved) {
+    if (!g_pda.display.valid) {
         resolve_hardpoints();
     }
     const auto *link = static_cast<const PhysicalLinkRecord *>(
         Relation_FindRecord(reinterpret_cast<const void *>(g_Rel_RuntimePhysicalLink), g_pda.handle, human));
     if (link == nullptr || link->parent_hash != human_hardpoint::kLeftPalm ||
-        (g_pda.hp_resolved && !g_pda.link_has_grip)) {
+        (g_pda.display.valid && !g_pda.link_has_grip)) {
         write_link(human, g_pda.handle);
     }
 
     // Refresh published world-space ScreenPose from THIS frame's freshly posed
     // kLeftPalm so the Space::World cursor dot has zero-frame lag.
     ScreenPose sp{};
-    if (read_world_screen_pose(human, &sp)) {
+    if (vr_display::world_screen_pose(human, weapons::kLeftHand, g_pda.display, &sp)) {
         publish_pose(sp);
     }
 

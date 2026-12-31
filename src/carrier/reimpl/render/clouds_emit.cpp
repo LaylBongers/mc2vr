@@ -16,6 +16,7 @@
 #include "game/view_context.hpp"
 #include "reimpl/render/scratch_stream.hpp"
 #include "vr/reversed_z_math.hpp"
+#include "vr/satellite_feed.hpp"
 #include "vr/view_rewrite.hpp"
 
 namespace mc2vr::reimpl {
@@ -198,6 +199,7 @@ void bind_technique(PgClouds *obj, const CloudRenderVP &tech, uint32_t *stream, 
 
 void PgClouds_EmitCloudRender1(PgClouds *obj, const float *camera)
 {
+    if (satellite_feed::is_building()) return;
     PgClouds_ClampParams(obj);
     ViewContext *const ctx = current_view();
     float *const consts = build_block(obj, camera, ctx);
@@ -261,6 +263,7 @@ namespace {
 // draw in (Fix, docs/clouds.md), null = as the original (inherited state).
 void emit_render2(PgClouds *obj, const float *camera, const SkyDepthWindow *window)
 {
+    if (satellite_feed::is_building()) return;
     PgClouds_ClampParams(obj);
     ViewContext *const ctx = current_view();
     float *const consts = build_block(obj, camera, ctx);

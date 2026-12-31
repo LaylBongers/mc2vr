@@ -22,6 +22,7 @@
 #include "vr/interaction.hpp"
 #include "vr/pda_handheld.hpp"
 #include "vr/render_size.hpp"
+#include "vr/satellite_designator.hpp"
 #include "vr/vec_math.hpp"
 #include "vr/weapons_engine.hpp"
 
@@ -1103,6 +1104,7 @@ void on_before_attachments()
     }
     hand_panels::on_before_attachments();
     pda_handheld::on_before_attachments();
+    satellite_designator::on_before_attachments();
     const uint32_t human = tracked_human();
     if (human == 0) return;
     Pose pose{};

@@ -15,6 +15,7 @@
 #include "hooks/render_outputs.hpp"
 #include "hooks/render_size.hpp"
 #include "hooks/interaction.hpp"
+#include "hooks/satellite_designator.hpp"
 #include "hooks/vr_components.hpp"
 #include "hooks/weapons.hpp"
 
@@ -38,6 +39,7 @@ void install_attach()
     install_hud();            // HUD layer: record ranges published with the list
     install_scripts();        // script system: the Vr script module
     install_interaction();    // VR interactions: the stage in the player update
+    install_satellite_designator(); // VR satellite designator: slot-1 teardown guard, Lua camera redirects, boundary clamp
     install_weapons();        // VR weapons: attachment queue, cinematic-mode entry
     install_head_hide();      // first-person head hide, after the camera update
     // Device-hook chain root (vsync patch + device VmtHook at creation):

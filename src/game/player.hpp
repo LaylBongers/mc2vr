@@ -24,16 +24,21 @@ inline constexpr uintptr_t kGrappleArmed = 0x158;// u8: 0 = grapple prompts get 
 inline constexpr uintptr_t kNearbyCount = 0x468; // i32: nearby pickup candidates
 inline constexpr uintptr_t kNearby = 0x46c;      // u32[]: their handles
 inline constexpr uintptr_t kModes = 0x04;       // PlayerMode*: the mode list, highest list priority first (docs/reverse_engineering/player_modes.md)
+inline constexpr uintptr_t kViewCamera = 0x08;  // Cam*: active view/camera owner selected by Player_SelectViewMode
+inline constexpr uintptr_t kModeBitsLo = 0x10;  // u32: merged mode bitmask low dword (+0x14 high), written by Player_SelectViewMode
+inline constexpr uintptr_t kModeBitsHi = 0x14;
 inline constexpr uintptr_t kBindingMask = 0x48;  // u32: the binding's (+0x38) enable mask, low dword (+0x4c the high one)
 inline constexpr uintptr_t kInputEnabled = 0x244;// u8: LuaPlayer_SetInputEnabled; 0 = no mode sees any low-dword id
 inline constexpr uintptr_t kInPmc = 0x463;       // u8: LuaPlayer_SetInPmc; the on-foot controls drop the combat ids (kPmcKeep)
 inline constexpr uintptr_t kPdaMenuMode = 0x1a4; // PlayerModePdaMenu* while dialog/support menu mode is pushed, else 0
+inline constexpr uintptr_t kPdaMode = 0x1a8;     // PlayerModePda* while satellite map mode (Player_SetPdaMapMode) is active, else 0
 inline constexpr uintptr_t kCinematicMode = 0x1b4;// PlayerModeScript* while in cinematic mode (Player_SetCinematicMode), else 0
 // The aim ray (Player_UpdateAimRay; docs/reverse_engineering/player_input.md#aim-ray).
 inline constexpr uintptr_t kViewIndex = 0x2c;    // i32: own camera-table slot - 3 (while +0x58 is set)
 inline constexpr uintptr_t kPadIndex = 0x30;     // i32: -1 = none
 inline constexpr uintptr_t kNoSticky = 0x24;     // u32: nonzero = no sticky target
 inline constexpr uintptr_t kOwnView = 0x58;      // u8: the player has its own camera slot (+0x2c + 3)
+inline constexpr uintptr_t kReticleOffsetX = 0x114;// float: the reticle's horizontal offset
 inline constexpr uintptr_t kReticleOffset = 0x118;// float: the reticle's vertical offset (the ray goes through it)
 inline constexpr uintptr_t kAimTarget = 0x11c;   // u32: the current aim target (cone scan, else the ray's hit)
 inline constexpr uintptr_t kAimHuman = 0x120;    // u32: the human the ray's last hit belongs to
@@ -68,6 +73,8 @@ inline constexpr uintptr_t kScriptVtbl = 0x00bce6a0u;   // cinematic mode (Playe
 inline constexpr uintptr_t kSubscription = 0x0c;   // PlayerModeVehicle's event subscription (not the vehicle: docs/reverse_engineering/player_modes.md)
 inline constexpr uintptr_t kSeatController = 0x14; // ControllerPlayer*: PlayerModeVehicle's seat controller (VehicleSeatController_Create)
 inline constexpr uintptr_t kPdaMenuDialogFlag = 0x18; // u8 on PlayerModePdaMenu: 1 = Lua_GuiSetDialogBoxMode (menus), 0 = Lua_GuiSetSupportMenuMode
+inline constexpr uintptr_t kPdaCamera = 0x0c;         // Cam*: CamPda owned by PlayerModePda (created in OnEnter 0x006a8a70, deleted in OnExit 0x006a8c30)
+inline constexpr uintptr_t kPdaCancelFlag = 0x49;     // u8 on PlayerModePda: read in PlayerModePda_Update (0x006a8e43); nonzero runs mode+0x40 cancel callback (SatelliteTargettingCancel) and clears it
 // The ids PlayerModeOnFoot_UpdateControls keeps while player +0x463 (in the
 // PMC): all but A, X, B, LT, LB, RT, RB, R3 (ANDed into the binding's mask
 // for the controller's call, restored after).
@@ -83,6 +90,30 @@ inline uint64_t PlayerMode_GetInputMask(const uint8_t *mode)
     const Fn fn = (*reinterpret_cast<Fn *const *>(mode))[0x3c / 4];
     return fn(mode);
 }
+
+// PlayerMode virtual methods used by Player_SelectViewMode (all thiscall).
+struct Cam;
+inline constexpr Method<int(uint8_t *mode)> PlayerMode_GetCameraPriority{"PlayerMode_GetCameraPriority", 0x20, {ECX}};
+inline constexpr Method<Cam *(uint8_t *mode)> PlayerMode_GetCamera{"PlayerMode_GetCamera", 0x24, {ECX}};
+inline constexpr Method<int(uint8_t *mode)> PlayerMode_GetMaskPriority{"PlayerMode_GetMaskPriority", 0x30, {ECX}};
+inline constexpr Method<void(uint8_t *mode, uint64_t *vals, uint64_t *ignore_mask)> PlayerMode_GetMaskBits{
+    "PlayerMode_GetMaskBits", 0x34, {ECX, STK, STK}};
+inline constexpr Method<float *(uint8_t *mode, float *out_xy)> PlayerMode_GetReticleOffset{
+    "PlayerMode_GetReticleOffset", 0x40, {ECX, STK}};
+inline constexpr Method<int(uint8_t *mode)> PlayerMode_GetReticlePriority{"PlayerMode_GetReticlePriority", 0x44, {ECX}};
+
+// Player_SelectViewMode (0x006a1c70..0x006a1e55): ESI = player, plain ret.
+// Called by Player_ApplyModeChanges_Native (0x024f193f) after linking/unlinking
+// modes and BEFORE destroying removed modes. Reimplemented:
+// reimpl/player/select_view_mode.hpp.
+inline constexpr Function<void(uint8_t *player)> Player_SelectViewMode{
+    "Player_SelectViewMode", 0x006a1c70u, {ESI}};
+// Copies camera +0x4f5 state from old_cam (EAX) to player->kViewCamera
+// (stdcall(player), ret 4) when the view camera changes in Player_SelectViewMode.
+inline constexpr Function<void(Cam *old_cam, uint8_t *player)> FUN_006a5330{
+    "FUN_006a5330", 0x006a5330u, {EAX, STK}, Pops{4}};
+// Default vertical reticle offset (0.25f) when no mode provides one.
+using g_DefaultReticleOffsetY = Global<float, 0x00bbc7dcu>;
 
 // Player_SetCinematicMode (thunk 0x006a2250, slot 0x024dcea0 lazily patched to
 // the mutated .text body 0x006b41b0): EAX = player, stdcall(bEnable, b2, f, i),
